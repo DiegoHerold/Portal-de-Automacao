@@ -9,10 +9,15 @@ Cada automação tem entradas diferentes. O Portal guarda e edita livremente (de
 Aqui ficam as regras: campo válido, valor convertido para o tipo do campo (aceita a forma
 brasileira, como ``1,5`` e ``31/10/2026``), padrão aplicado e obrigatório conferido. Campo
 criado no Portal chega à automação no pedido; ela só faz algo com ele se o código ler.
+
+Campo ``json`` com ``estrutura`` é uma lista de registros com colunas conhecidas (ex.: as
+rubricas ignoradas de uma empresa: código e descrição). A tela mostra uma tabela para
+preencher, e cada linha é conferida coluna a coluna.
 """
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
@@ -20,11 +25,15 @@ from datetime import date
 from typing import Any
 
 TIPOS = ("texto", "texto_longo", "numero", "inteiro", "sim_nao", "data", "mes_ano", "lista", "email", "pasta", "json")
+SUBTIPOS = ("texto", "inteiro", "numero")  # colunas de uma lista de registros
 FORMATO_CHAVE = re.compile(r"[a-z][a-z0-9_]{0,59}")
+FORMATO_SUBCHAVE = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,59}")
 LIMITE_CAMPOS = 60
 LIMITE_OPCOES = 100
 LIMITE_TEXTO = 2000
 LIMITE_TEXTO_LONGO = 20000
+LIMITE_ESTRUTURA = 10
+LIMITE_REGISTROS = 5000
 ORIGEM_AUTOMACAO, ORIGEM_PORTAL = "automacao", "portal"
 EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 SIM = ("sim", "s", "true", "1", "yes", "verdadeiro")
@@ -35,6 +44,19 @@ class FormularioInvalido(ValueError):
     def __init__(self, campos: dict[str, str]) -> None:
         super().__init__("; ".join(f"{k}: {v}" for k, v in campos.items()))
         self.campos = campos
+
+
+@dataclass(frozen=True)
+class Subcampo:
+    """Uma coluna de uma lista de registros (ex.: o código da rubrica)."""
+
+    chave: str
+    rotulo: str
+    tipo: str = "texto"
+    obrigatorio: bool = False
+
+    def publico(self) -> dict[str, Any]:
+        return {"chave": self.chave, "rotulo": self.rotulo, "tipo": self.tipo, "obrigatorio": self.obrigatorio}
 
 
 @dataclass(frozen=True)
@@ -49,11 +71,15 @@ class Campo:
     afeta_trabalho: bool = False  # coluna de item que muda o tempo do trabalho (estimativa)
     origem: str = "portal"  # "automacao": a automação declarou (Fase 8); "portal": alguém criou na tela
     fora_de_uso: bool = False  # a automação declarou antes e deixou de mandar (não apaga: só avisa)
+    estrutura: tuple[Subcampo, ...] = ()  # só no tipo json: as colunas de cada registro da lista
 
     def publico(self) -> dict[str, Any]:
-        return {"chave": self.chave, "rotulo": self.rotulo, "tipo": self.tipo, "obrigatorio": self.obrigatorio,
-                "padrao": self.padrao, "opcoes": list(self.opcoes), "ajuda": self.ajuda,
-                "afeta_trabalho": self.afeta_trabalho, "origem": self.origem, "fora_de_uso": self.fora_de_uso}
+        saida = {"chave": self.chave, "rotulo": self.rotulo, "tipo": self.tipo, "obrigatorio": self.obrigatorio,
+                 "padrao": self.padrao, "opcoes": list(self.opcoes), "ajuda": self.ajuda,
+                 "afeta_trabalho": self.afeta_trabalho, "origem": self.origem, "fora_de_uso": self.fora_de_uso}
+        if self.estrutura:
+            saida["estrutura"] = [s.publico() for s in self.estrutura]
+        return saida
 
 
 def _vazio(valor: Any) -> bool:
@@ -129,8 +155,44 @@ def converter(campo: Campo, valor: Any) -> Any:
             raise ValueError(f"escolha uma das opções: {', '.join(campo.opcoes)}")
         return texto
     if tipo == "json":
-        return valor
+        return _registros(campo, valor) if campo.estrutura else valor
     raise ValueError(f"tipo desconhecido: {tipo}")
+
+
+def _registros(campo: Campo, valor: Any) -> list[dict[str, Any]]:
+    """Lista de registros conferida coluna a coluna. Linha toda em branco sai; o que não é
+    coluna fica como veio (não perde dado que a automação guardou)."""
+    if isinstance(valor, str):
+        try:
+            valor = json.loads(valor)
+        except ValueError:
+            raise ValueError("envie uma lista") from None
+    if not isinstance(valor, list):
+        raise ValueError("envie uma lista")
+    if len(valor) > LIMITE_REGISTROS:
+        raise ValueError(f"até {LIMITE_REGISTROS} linhas")
+    colunas = {s.chave for s in campo.estrutura}
+    saida = []
+    for n, linha in enumerate(valor, 1):
+        if not isinstance(linha, dict):
+            raise ValueError(f"linha {n}: cada linha é um registro")
+        if all(_vazio(linha.get(s.chave)) for s in campo.estrutura) and not set(linha) - colunas:
+            continue
+        nova = dict(linha)
+        for s in campo.estrutura:
+            bruto = linha.get(s.chave)
+            if _vazio(bruto):
+                if s.obrigatorio:
+                    raise ValueError(f"linha {n}, {s.rotulo}: obrigatório")
+                if s.tipo != "texto":
+                    nova.pop(s.chave, None)
+                continue
+            try:
+                nova[s.chave] = converter(Campo(s.chave, s.rotulo, s.tipo), bruto)
+            except ValueError as exc:
+                raise ValueError(f"linha {n}, {s.rotulo}: {exc}") from None
+        saida.append(nova)
+    return saida
 
 
 def _campo(bruto: Any, posicao: int, erros: dict[str, str]) -> Campo | None:
@@ -160,11 +222,19 @@ def _campo(bruto: Any, posicao: int, erros: dict[str, str]) -> Campo | None:
             falhou = True
     ajuda = bruto.get("ajuda")
     ajuda = str(ajuda).strip()[:300] if not _vazio(ajuda) else None
+    estrutura: tuple[Subcampo, ...] = ()
+    if tipo == "json" and bruto.get("estrutura"):
+        lida = _estrutura(bruto.get("estrutura"))
+        if isinstance(lida, str):
+            erros[f"{onde}.estrutura"] = lida
+            falhou = True
+        else:
+            estrutura = lida
     if falhou:
         return None
     origem = ORIGEM_AUTOMACAO if bruto.get("origem") == ORIGEM_AUTOMACAO else ORIGEM_PORTAL
     campo = Campo(chave, rotulo, tipo, bool(bruto.get("obrigatorio")), None, opcoes, ajuda,
-                  bool(bruto.get("afeta_trabalho")), origem, bool(bruto.get("fora_de_uso")))
+                  bool(bruto.get("afeta_trabalho")), origem, bool(bruto.get("fora_de_uso")), estrutura)
     padrao = bruto.get("padrao")
     if not _vazio(padrao):
         try:
@@ -174,6 +244,23 @@ def _campo(bruto: Any, posicao: int, erros: dict[str, str]) -> Campo | None:
             return None
         campo = replace(campo, padrao=padrao)
     return campo
+
+
+def _estrutura(brutos: Any) -> tuple[Subcampo, ...] | str:
+    """As colunas de uma lista de registros, ou o motivo da recusa."""
+    if not isinstance(brutos, list) or not 1 <= len(brutos) <= LIMITE_ESTRUTURA:
+        return f"de 1 a {LIMITE_ESTRUTURA} colunas"
+    saida: list[Subcampo] = []
+    for bruto in brutos:
+        chave = str(bruto.get("chave") or "").strip() if isinstance(bruto, dict) else ""
+        if not FORMATO_SUBCHAVE.fullmatch(chave) or any(s.chave == chave for s in saida):
+            return f"coluna inválida ou repetida: {chave or '?'}"
+        tipo = str(bruto.get("tipo") or "texto")
+        if tipo not in SUBTIPOS:
+            return f"tipo de coluna desconhecido: {tipo}"
+        rotulo = str(bruto.get("rotulo") or "").strip()[:60] or chave.replace("_", " ").capitalize()
+        saida.append(Subcampo(chave, rotulo, tipo, bool(bruto.get("obrigatorio"))))
+    return tuple(saida)
 
 
 def validar_campos(brutos: Any) -> list[Campo]:
@@ -263,8 +350,31 @@ def de_esquema_json(esquema: Any, afetam_trabalho: Iterable[str] = ()) -> list[C
             tipo = "json"
         campos.append(Campo(str(chave), str(prop.get("title") or chave), tipo, chave in obrigatorios,
                             prop.get("default"), tuple(str(o) for o in prop.get("enum") or ()),
-                            prop.get("description"), chave in trabalho, ORIGEM_AUTOMACAO))
+                            prop.get("description"), chave in trabalho, ORIGEM_AUTOMACAO,
+                            estrutura=_estrutura_do_esquema(prop) if tipo == "json" else ()))
     return campos
+
+
+def _estrutura_do_esquema(prop: dict[str, Any]) -> tuple[Subcampo, ...]:
+    """Lista de objetos no JSON Schema (``type: array`` com ``items.properties``) vira uma lista
+    de registros; qualquer outra coisa continua JSON livre."""
+    itens = prop.get("items")
+    if prop.get("type") != "array" or not isinstance(itens, dict) or not isinstance(itens.get("properties"), dict):
+        return ()
+    obrigatorias = set(itens.get("required") or [])
+    tipos = {"integer": "inteiro", "number": "numero"}
+    lida = _estrutura([{"chave": k, "rotulo": p.get("title") if isinstance(p, dict) else None,
+                        "tipo": tipos.get(p.get("type"), "texto") if isinstance(p, dict) else "texto",
+                        "obrigatorio": k in obrigatorias} for k, p in itens["properties"].items()])
+    return () if isinstance(lida, str) else lida
+
+
+def completar_estrutura(campos: Iterable[Campo], sugeridos: Iterable[Campo]) -> list[Campo]:
+    """Lista JSON gravada antes de o Portal conhecer listas de registros (sem ``estrutura``) pega
+    as colunas que o manifesto da automação declara para ela."""
+    vindos = {c.chave: c.estrutura for c in sugeridos if c.estrutura}
+    return [replace(c, estrutura=vindos[c.chave]) if c.tipo == "json" and not c.estrutura and c.chave in vindos else c
+            for c in campos]
 
 
 def para_esquema_json(campos: Iterable[Campo]) -> dict[str, Any]:
@@ -312,8 +422,11 @@ def manter_marcas(atuais: Iterable[Campo], editados: Iterable[Campo]) -> list[Ca
     saida = []
     for c in editados:
         antes = gravados.get(c.chave)
+        # A estrutura de uma lista é da automação (a tela não edita): fica a gravada se o tipo continua json.
+        estrutura = antes.estrutura if antes and c.tipo == "json" and antes.tipo == "json" else c.estrutura
         saida.append(replace(c, origem=antes.origem if antes else ORIGEM_PORTAL,
-                             fora_de_uso=antes.fora_de_uso if antes else False))
+                             fora_de_uso=antes.fora_de_uso if antes else False,
+                             estrutura=estrutura if c.tipo == "json" else ()))
     return saida
 
 
@@ -321,7 +434,8 @@ def juntar(atuais: Iterable[Campo], declarados: Iterable[Campo]) -> tuple[list[C
     """Campos depois que a automação se declara (decisão de 11/11/2026: só acrescenta).
 
     - campo novo da automação entra no fim, marcado como dela;
-    - campo que já existe fica como está no Portal (nome, padrão, ajuda editados valem);
+    - campo que já existe fica como está no Portal (nome, padrão, ajuda editados valem); só
+      as colunas de uma lista de registros (``estrutura``) seguem a automação, que é dona do dado;
     - campo da automação que ela deixou de mandar fica ``fora_de_uso`` (não apaga);
     - campo criado no Portal nunca é tocado.
     Devolve os campos e o que mudou (``novos``, ``fora_de_uso``, ``voltaram``)."""
@@ -333,7 +447,9 @@ def juntar(atuais: Iterable[Campo], declarados: Iterable[Campo]) -> tuple[list[C
         if c.chave in vindos:
             if c.fora_de_uso:
                 mudou["voltaram"].append(c.chave)
-            saida.append(replace(c, fora_de_uso=False))
+            vindo = vindos[c.chave]
+            estrutura = vindo.estrutura if c.tipo == "json" and vindo.tipo == "json" and vindo.estrutura else c.estrutura
+            saida.append(replace(c, fora_de_uso=False, estrutura=estrutura))
         elif c.origem == ORIGEM_AUTOMACAO and not c.fora_de_uso:
             mudou["fora_de_uso"].append(c.chave)
             saida.append(replace(c, fora_de_uso=True))

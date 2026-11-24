@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from modules.catalog.domain.formulario import (
     Campo,
     Formulario,
+    completar_estrutura,
     da_automacao,
     de_esquema_json,
     de_guardados,
@@ -76,16 +77,17 @@ class SqlAlchemyItemRegistry:
     def formulario(self, automation_id: int) -> Formulario:
         """Campos em vigor: os do Portal, se alguém já editou; senão, os que o manifesto sugere."""
         form = self.db.get(AutomationFormRecord, automation_id)
+        spec = self.spec_do_manifesto(automation_id)
+        do_manifesto = de_esquema_json(spec.attributes_schema, spec.work_attributes) if spec is not None else []
         if form is not None:
-            return Formulario(de_guardados(form.entrada), de_guardados(form.colunas), "portal")
+            return Formulario(de_guardados(form.entrada), completar_estrutura(de_guardados(form.colunas), do_manifesto),
+                              "portal")
         manifesto = self.manifesto(automation_id) or {}
         try:
             entrada = da_automacao(validar_campos(manifesto.get("parameters") or []))
         except ValueError:
             entrada = []
-        spec = self.spec_do_manifesto(automation_id)
-        colunas = de_esquema_json(spec.attributes_schema, spec.work_attributes) if spec is not None else []
-        return Formulario(entrada, colunas, "manifesto")
+        return Formulario(entrada, do_manifesto, "manifesto")
 
     def item_da_automacao(self, automation_id: int) -> dict[str, Any] | None:
         """Nome, chave e grupo do item: do manifesto ou, sem ele, da declaração."""

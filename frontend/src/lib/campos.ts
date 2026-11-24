@@ -9,6 +9,9 @@ import { API_BASE_URL } from "@/lib/constants";
 export type TipoDeCampo =
   | "texto" | "texto_longo" | "numero" | "inteiro" | "sim_nao" | "data" | "mes_ano" | "lista" | "email" | "pasta" | "json";
 
+/** Uma coluna de uma lista de registros (ex.: o código da rubrica). */
+export type Subcampo = { chave: string; rotulo: string; tipo: "texto" | "inteiro" | "numero"; obrigatorio: boolean };
+
 export type Campo = {
   chave: string;
   rotulo: string;
@@ -22,7 +25,14 @@ export type Campo = {
   origem?: "automacao" | "portal";
   /** A automação deixou de mandar: não é pedido ao executar, mas não some. */
   fora_de_uso?: boolean;
+  /** Só no tipo json: a lista tem estas colunas (ex.: rubricas ignoradas: código e descrição). */
+  estrutura?: Subcampo[];
 };
+
+/** Os registros de um campo de lista (o que não é registro fica de fora). */
+export function registros(valor: unknown): Array<Record<string, unknown>> {
+  return Array.isArray(valor) ? valor.filter((r): r is Record<string, unknown> => !!r && typeof r === "object" && !Array.isArray(r)) : [];
+}
 
 export type Formulario = {
   origem: "manifesto" | "portal";

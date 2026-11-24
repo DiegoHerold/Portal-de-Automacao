@@ -12,6 +12,11 @@ caminho (Executar, webhook), a pendência fica ``substituida``.
 Quem recebe o e-mail: quem a automação disser (``a.email(..., continuar=[itens])`` põe o botão no
 e-mail dela); se a execução terminar com pendências sem nenhum aviso, o Portal manda um e-mail
 para quem pediu a execução. Continuar exige poder **executar** a automação.
+
+A tabela que a automação mandou na atenção (ex.: as rubricas a parametrizar) aparece no item.
+As ações dela (``adicionar_a_lista``, ex.: "Ignorar") gravam a linha na lista do item no cadastro
+(caso de uso do Catalog) e exigem poder **editar itens**; o valor vem sempre da tabela guardada,
+nunca do navegador. Depois, Continuar usa o cadastro atualizado.
 """
 
 from __future__ import annotations
@@ -30,6 +35,10 @@ class SemPendencia(LookupError):
 
 
 class SemPermissao(PermissionError):
+    pass
+
+
+class AcaoInvalida(ValueError):
     pass
 
 
@@ -69,7 +78,7 @@ def injetar_botao(corpo: str | None, link: str, itens: int) -> str:
 class Pendencias:
     def __init__(self, repo: Any, pode: Callable[[Any, int, str], bool], enfileirar: Callable[..., dict[str, Any]],
                  pedir_email: Callable[..., Any] | None, link_base: str, auditoria: Any = None,
-                 agora: Callable[[], datetime] | None = None) -> None:
+                 agora: Callable[[], datetime] | None = None, listas: Any = None) -> None:
         self.repo = repo
         self.pode = pode
         self.enfileirar = enfileirar  # (automation_id, execucao_original, itens: list[str], solicitante) -> {"execution_id", "itens"}
@@ -77,6 +86,7 @@ class Pendencias:
         self.link_base = link_base.rstrip("/")
         self.auditoria = auditoria
         self._agora = agora or (lambda: datetime.now(UTC))
+        self.listas = listas  # catalog.application.listas.ListaDoItem: as ações da atenção
 
     def link(self, aviso_id: str) -> str:
         return f"{self.link_base}/pendencias/{aviso_id}"
@@ -89,6 +99,7 @@ class Pendencias:
         self.sincronizar()
         grupos: dict[str, dict[str, Any]] = {}
         nomes: dict[int, str | None] = {}
+        por_execucao: dict[str, list[Any]] = {}
         for p in self.repo.aguardando():
             if not self.pode(ator, p.automation_id, "ver_execucoes"):
                 continue
@@ -98,7 +109,9 @@ class Pendencias:
                 "execucao_id": p.execution_id, "automacao": {"id": p.automation_id, "nome": nomes[p.automation_id]},
                 "pode_continuar": self.pode(ator, p.automation_id, "executar"), "desde": p.criada_em, "itens": []})
             grupo["desde"] = min(grupo["desde"], p.criada_em)
-            grupo["itens"].append(self._item(p))
+            por_execucao.setdefault(p.execution_id, []).append(p)
+        for execution_id, pendencias in por_execucao.items():
+            grupos[execution_id]["itens"] = self._itens(ator, execution_id, pendencias)
         return sorted(grupos.values(), key=lambda g: g["desde"], reverse=True)
 
     def aviso(self, ator: Any, aviso_id: str) -> dict[str, Any]:
@@ -120,9 +133,72 @@ class Pendencias:
         pendencias = self.repo.da_execucao(execution_id, chaves)
         aguardando = [p for p in pendencias if p.situacao == "aguardando"]
         return {"execucao_id": execution_id, "automacao": {"id": automation_id, "nome": self.repo.nome_da_automacao(automation_id)},
-                "avisado_em": avisado_em, "itens": [self._item(p) for p in pendencias],
+                "avisado_em": avisado_em, "itens": self._itens(ator, execution_id, pendencias),
                 "aguardando": len(aguardando), "pode_continuar": bool(aguardando) and self.pode(ator, automation_id, "executar"),
                 "resolucao": None if aguardando else self._resolucao(pendencias)}
+
+    def _itens(self, ator: Any, execution_id: str, pendencias: list[Any]) -> list[dict[str, Any]]:
+        """Cada pendência com a tabela da atenção e, para quem edita itens, as ações e as linhas
+        que já estão na lista (``feitas``, posições na tabela)."""
+        atencoes = self.repo.atencoes(execution_id, [p.item_key for p in pendencias])
+        saida = []
+        for p in pendencias:
+            item = self._item(p)
+            atencao = atencoes.get(p.item_key) or {}
+            tabela = atencao.get("tabela")
+            if isinstance(tabela, dict) and isinstance(tabela.get("linhas"), list):
+                item["tabela"] = {"colunas": tabela.get("colunas") or [], "linhas": tabela["linhas"]}
+                acoes = self._acoes(ator, p, atencao.get("acoes"), tabela["linhas"])
+                if acoes:
+                    item["acoes"] = acoes
+            saida.append(item)
+        return saida
+
+    def _acoes(self, ator: Any, p: Any, brutas: Any, linhas: list[Any]) -> list[dict[str, Any]]:
+        if self.listas is None or not isinstance(brutas, list) or not self.pode(ator, p.automation_id, "editar_itens"):
+            return []
+        saida = []
+        for a in brutas:
+            if not isinstance(a, dict) or a.get("tipo") != "adicionar_a_lista":
+                continue
+            coluna = str(a.get("coluna") or "")
+            presentes = self.listas.presentes(p.automation_id, p.item_key, str(a.get("lista") or ""), coluna,
+                                              bool(a.get("no_grupo")))
+            if presentes is None:
+                continue  # o item não está no cadastro do Portal: não há onde gravar
+            feitas = [i for i, linha in enumerate(linhas)
+                      if isinstance(linha, dict) and str(linha.get(coluna, "")).strip() in presentes]
+            saida.append({"id": a.get("id"), "rotulo": a.get("rotulo"), "lista": a.get("lista"),
+                          "no_grupo": bool(a.get("no_grupo")), "feitas": feitas})
+        return saida
+
+    def executar_acao(self, ator: Any, execution_id: str, item_key: str, acao_id: str,
+                      linhas: list[int] | None = None) -> dict[str, Any]:
+        """Uma ação da atenção nas linhas escolhidas (todas, sem ``linhas``)."""
+        self.sincronizar()
+        pendencia = next(iter(self.repo.da_execucao(execution_id, [item_key])), None)
+        if pendencia is None or not self.pode(ator, pendencia.automation_id, "ver_execucoes"):
+            raise SemPendencia("Pendência não encontrada.")
+        if self.listas is None or not self.pode(ator, pendencia.automation_id, "editar_itens"):
+            raise SemPermissao("Para isso, você precisa poder editar os itens desta automação.")
+        atencao = self.repo.atencoes(execution_id, [item_key]).get(item_key) or {}
+        acao = next((a for a in atencao.get("acoes") or []
+                     if isinstance(a, dict) and a.get("id") == acao_id and a.get("tipo") == "adicionar_a_lista"), None)
+        tabela = (atencao.get("tabela") or {}).get("linhas") or []
+        if acao is None:
+            raise SemPendencia("Ação não encontrada nesta pendência.")
+        escolhidas = list(range(len(tabela))) if linhas is None else linhas
+        if not escolhidas or any(not isinstance(i, int) or isinstance(i, bool) or not 0 <= i < len(tabela) for i in escolhidas):
+            raise AcaoInvalida("Escolha linhas da tabela da pendência.")
+        quem = str(getattr(ator, "id", "") or "") or "desconhecido"
+        try:
+            return self.listas.acrescentar(pendencia.automation_id, item_key, str(acao.get("lista")), str(acao.get("coluna")),
+                                           [tabela[i] for i in dict.fromkeys(escolhidas) if isinstance(tabela[i], dict)],
+                                           no_grupo=bool(acao.get("no_grupo")), por=quem, via=f"pendencia:{execution_id}")
+        except LookupError as exc:
+            raise SemPendencia(str(exc)) from exc
+        except ValueError as exc:
+            raise AcaoInvalida(str(exc)) from exc
 
     def _item(self, p: Any) -> dict[str, Any]:
         quem = self.repo.usuario(p.resolvida_por)

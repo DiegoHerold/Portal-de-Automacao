@@ -13,7 +13,7 @@ import { API_DE_TESTE } from "../playwright.config";
 const TELAS = "test-results/telas/pendencias";
 mkdirSync(TELAS, { recursive: true });
 
-type Pedido = { metodo: string; caminho: string };
+type Pedido = { metodo: string; caminho: string; corpo: unknown };
 
 async function preparar(page: Page, { logado = true, jaContinuado = false } = {}) {
   const erros: string[] = [];
@@ -30,11 +30,16 @@ async function preparar(page: Page, { logado = true, jaContinuado = false } = {}
   const agora = Date.now();
   const em = (s: number) => new Date(agora + s * 1000).toISOString();
   let continuado = jaContinuado;
+  const ignoradas = new Set<number>([1]);  // a 10 já está no cadastro
+  const tabela = { colunas: [{ chave: "codigo", titulo: "Rubrica" }, { chave: "descricao", titulo: "Descrição" }],
+    linhas: [{ codigo: 450, descricao: "Ajuda de custo" }, { codigo: 10, descricao: "Já ignorada" }, { codigo: 77, descricao: "Prêmio" }] };
   const item = (chave: string, rotulo: string) => ({
     id: `pnd_${chave}`, item: chave, rotulo, motivo: "2 rubricas a parametrizar", desde: em(-3600),
     situacao: continuado ? "continuada" : "aguardando", resolvida_em: continuado ? em(-300) : null,
     resolvida_via: continuado ? "email" : null, resolvida_por: continuado ? "Ana Lima" : null,
-    continuacao_execucao_id: continuado ? "exe_nova" : null });
+    continuacao_execucao_id: continuado ? "exe_nova" : null,
+    ...(chave === "5081" ? { tabela, acoes: [{ id: "ignorar", rotulo: "Ignorar", lista: "rubricas_ignoradas", no_grupo: false,
+      feitas: [...ignoradas].sort() }] } : {}) });
   const situacao = () => {
     const itens = [item("5081", "Strass Matriz"), item("5066", "Planet")];
     return { execucao_id: "exe_1", automacao: { id: 7, nome: "Integração Contábil · Folha" }, avisado_em: em(-3500), itens,
@@ -46,7 +51,7 @@ async function preparar(page: Page, { logado = true, jaContinuado = false } = {}
     const r: Request = route.request();
     const caminho = new URL(r.url()).pathname.replace("/api/v1", "");
     const json = (b: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(b) });
-    if (r.method() !== "GET") pedidos.push({ metodo: r.method(), caminho });
+    if (r.method() !== "GET") pedidos.push({ metodo: r.method(), caminho, corpo: r.postData() ? JSON.parse(r.postData()!) : null });
     if (caminho === "/auth/login") return json({ access_token: "token-novo", token_type: "bearer" });
     if (caminho === "/auth/me") {
       const autorizacao = r.headers()["authorization"];
@@ -55,6 +60,12 @@ async function preparar(page: Page, { logado = true, jaContinuado = false } = {}
     }
     if (caminho.endsWith("/avisos")) return route.fulfill({ status: 200, contentType: "text/event-stream", body: "event: pronto\ndata: {}\n\n" });
     if (caminho === "/pendencias/avisos/pav_1") return json(situacao());
+    if (caminho === "/pendencias/execucoes/exe_1/itens/5081/acoes/ignorar") {
+      const linhas: number[] = JSON.parse(r.postData() ?? "{}").linhas ?? [0, 1, 2];
+      const antes = ignoradas.size;
+      linhas.forEach((n) => ignoradas.add(n));
+      return json({ item: "5081", lista: "rubricas_ignoradas", acrescentados: ignoradas.size - antes, ja_estavam: linhas.length - (ignoradas.size - antes) });
+    }
     if (caminho === "/pendencias/avisos/pav_1/continuar" || caminho === "/pendencias/execucoes/exe_1/continuar") {
       if (continuado) return json({ erro: "Este processo já foi continuado.", resolucao: situacao().resolucao }, 409);
       continuado = true;
@@ -113,5 +124,37 @@ test("página Pendências: lista o que aguarda e continua", async ({ page }) => 
   await grupo.getByRole("button", { name: "Continuar processo" }).click();
   await expect(page.getByTestId("continuado")).toBeVisible();
   await expect.poll(() => pedidos.some((p) => p.caminho === "/pendencias/execucoes/exe_1/continuar")).toBe(true);
+  expect(erros).toEqual([]);
+});
+
+test("aviso: as rubricas aparecem e Ignorar grava no cadastro antes de continuar", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { erros, pedidos } = await preparar(page);
+  await page.goto("/pendencias/pav_1");
+  const tabela = page.locator("[data-item='5081']").getByTestId("tabela-da-atencao");
+  await expect(tabela.getByRole("row")).toHaveCount(4);
+  const linha = (codigo: string) => tabela.getByRole("row").filter({ has: page.getByRole("cell", { name: codigo, exact: true }) });
+  await expect(linha("10")).toContainText("no cadastro");  // já estava: sem botão
+  await expect(page.locator("[data-item='5066']").getByTestId("tabela-da-atencao")).toHaveCount(0);  // sem tabela, nada
+  await page.screenshot({ path: `${TELAS}/aviso-rubricas-1440.png`, fullPage: true, animations: "disabled" });
+  await linha("450").getByRole("button", { name: "Ignorar" }).click();
+  await expect(linha("450")).toContainText("no cadastro");
+  expect(pedidos.find((p) => p.caminho.endsWith("/acoes/ignorar"))?.corpo).toEqual({ linhas: [0] });
+  await expect(tabela.getByRole("button", { name: /Ignorar todas/ })).toHaveCount(0);  // falta uma só
+  await linha("77").getByRole("button", { name: "Ignorar" }).click();
+  await expect(linha("77")).toContainText("no cadastro");
+  await page.getByRole("button", { name: "Continuar processo" }).click();
+  await expect(page.getByTestId("continuado")).toBeVisible();
+  expect(erros).toEqual([]);
+});
+
+test("página Pendências: Ignorar todas de uma vez", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { erros, pedidos } = await preparar(page);
+  await page.goto("/pendencias");
+  const tabela = page.locator("[data-item='5081']").getByTestId("tabela-da-atencao");
+  await tabela.getByRole("button", { name: "Ignorar todas (2)" }).click();
+  await expect(tabela.getByText("no cadastro")).toHaveCount(3);
+  expect(pedidos.find((p) => p.caminho.endsWith("/acoes/ignorar"))?.corpo).toEqual({});
   expect(erros).toEqual([]);
 });

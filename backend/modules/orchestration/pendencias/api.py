@@ -5,6 +5,8 @@
 - ``POST /pendencias/avisos/{id}/continuar``: continua os itens do aviso que ainda aguardam.
 - ``GET /pendencias/execucoes/{id}``, ``POST /pendencias/execucoes/{id}/continuar`` (``{"itens": [...]}``
   opcional): o mesmo pela execução, no Portal.
+- ``POST /pendencias/execucoes/{id}/itens/{item}/acoes/{acao}`` (``{"linhas": [0, 2]}``, sem linhas = todas):
+  uma ação da atenção (ex.: "Ignorar" a rubrica), gravada no cadastro do item. Pede "editar itens".
 Já continuado: ``409`` com ``resolucao`` (quando, quem, por onde e a execução nova).
 """
 
@@ -22,7 +24,7 @@ from infrastructure.config import get_settings
 from infrastructure.database import get_db
 from modules.access.api.authorization import acesso_por_automacao
 from modules.access.api.dependencies import get_current_user
-from modules.orchestration.pendencias.aplicacao import JaResolvida, Pendencias, SemPendencia, SemPermissao
+from modules.orchestration.pendencias.aplicacao import AcaoInvalida, JaResolvida, Pendencias, SemPendencia, SemPermissao
 from modules.orchestration.pendencias.repositorio import SqlAlchemyPendencias
 
 router = APIRouter(prefix="/pendencias", tags=["orchestration"])
@@ -90,11 +92,15 @@ def pedir_email_do_portal(db: Session) -> Any:
 
 
 def pendencias(db: Session) -> Pendencias:
+    from modules.catalog.application.listas import ListaDoItem
+    from modules.catalog.infrastructure.repositories.sqlalchemy_itens import SqlAlchemyItemRegistry
     from modules.governance.infrastructure.adapters import build_governance_adapters
 
     acesso = acesso_por_automacao(db)
+    auditoria = build_governance_adapters(db).audit
     return Pendencias(SqlAlchemyPendencias(db), lambda user, aid, acao: acesso.pode(user, aid, acao), enfileirar_continuacao(db),
-                      pedir_email_do_portal(db), get_settings().frontend_url, build_governance_adapters(db).audit)
+                      pedir_email_do_portal(db), get_settings().frontend_url, auditoria,
+                      listas=ListaDoItem(SqlAlchemyItemRegistry(db), auditoria))
 
 
 def _fazer(db: Session, acao: Any) -> Any:
@@ -108,6 +114,9 @@ def _fazer(db: Session, acao: Any) -> Any:
     except SemPermissao as exc:
         db.rollback()
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except AcaoInvalida as exc:
+        db.rollback()
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except JaResolvida as exc:
         db.rollback()
         return JSONResponse(status_code=409, content=jsonable_encoder({"erro": str(exc), "resolucao": exc.resolucao}))
@@ -140,3 +149,12 @@ def continuar_pela_execucao(execution_id: str, corpo: dict[str, Any] = Body(defa
     if itens is not None and (not isinstance(itens, list) or not all(isinstance(i, str) for i in itens)):
         raise HTTPException(status_code=422, detail="itens: lista de chaves.")
     return _fazer(db, lambda: pendencias(db).continuar(user, execution_id=execution_id, itens=itens, via="portal"))
+
+
+@router.post("/execucoes/{execution_id}/itens/{item_key}/acoes/{acao_id}")
+def executar_acao(execution_id: str, item_key: str, acao_id: str, corpo: dict[str, Any] = Body(default={}),
+                  db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> Any:
+    linhas = corpo.get("linhas")
+    if linhas is not None and (not isinstance(linhas, list) or len(linhas) > 500):
+        raise HTTPException(status_code=422, detail="linhas: lista com as posições na tabela (até 500).")
+    return _fazer(db, lambda: pendencias(db).executar_acao(user, execution_id, item_key, acao_id, linhas))

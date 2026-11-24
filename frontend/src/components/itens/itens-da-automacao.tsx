@@ -8,7 +8,7 @@ import { useApi } from "@/hooks/use-api";
 import { useAuth } from "@/hooks/use-auth";
 import { API_BASE_URL } from "@/lib/constants";
 import { apiRequest } from "@/lib/api";
-import { ErroComCampos, enviar, mostrarValor, valoresIniciais, type Formulario } from "@/lib/campos";
+import { ErroComCampos, enviar, mostrarValor, registros, valoresIniciais, type Formulario } from "@/lib/campos";
 import { cn } from "@/lib/utils";
 import { ExecutarAutomacao } from "@/components/automacao/executar-automacao";
 import { PropostaDaAutomacao } from "@/components/itens/proposta-da-automacao";
@@ -34,6 +34,7 @@ export function ItensDaAutomacao({ id, embutido = false, nome = "Automação" }:
   const [executando, setExecutando] = useState(false);
   const form = useApi<Formulario>(`/automations/${id}/formulario`);
   const colunas = form.data?.colunas ?? [];
+  const listas = colunas.filter((c) => c.tipo === "json" && c.estrutura?.length);
 
   useEffect(() => {
     const t = setTimeout(() => setAplicada(busca.trim()), 300);
@@ -116,7 +117,20 @@ export function ItensDaAutomacao({ id, embutido = false, nome = "Automação" }:
                 <p className="truncate text-base font-medium text-titulo">
                   <span className="tabular mr-2 text-muted-foreground">{item.chave}</span>{item.rotulo}
                 </p>
-                {item.grupo && <p className="text-sm text-muted-foreground">filial de {item.grupo}</p>}
+                {(item.grupo || (dados.pode_editar && listas.length > 0)) && (
+                  <p className="text-sm text-muted-foreground">
+                    {item.grupo && <span>filial de {item.grupo}</span>}
+                    {/* Só quem edita recebe os atributos: para os outros, a contagem seria sempre zero. */}
+                    {dados.pode_editar && listas.map((c, n) => (
+                      <span key={c.chave}>
+                        {(item.grupo || n > 0) && " · "}
+                        <button className="hover:text-foreground hover:underline" onClick={() => setEditando(item)}>
+                          {c.rotulo}: {registros(item.atributos[c.chave]).length}
+                        </button>
+                      </span>
+                    ))}
+                  </p>
+                )}
               </div>
               {colunas.filter((c) => c.afeta_trabalho && item.atributos[c.chave] === true).map((c) => (
                 <span key={c.chave} className="hidden rounded-md bg-secondary px-2 py-0.5 text-sm text-secondary-foreground sm:inline">{c.rotulo}</span>
@@ -161,12 +175,25 @@ function Editar({ id, item, formulario, fechar, salvo }: { id: string; item: Ite
   const [geral, setGeral] = useState<string | null>(null);
   const nomeItem = formulario.item?.nome ?? "item";
 
+  // Colunas que repetem o código e o grupo (ex.: "codigo" e "matriz_codigo" da Integração) não aparecem:
+  // valem os campos Código e Grupo do topo, copiados para elas ao salvar.
+  const espelhos = [formulario.item?.chave, formulario.item?.grupo].filter((c): c is string => !!c);
+  const colunas = formulario.colunas.filter((c) => !espelhos.includes(c.chave));
+
   async function salvar() {
     setErros({});
     setGeral(null);
+    const atributos = { ...dados.atributos };
+    for (const c of formulario.colunas) {
+      if (c.chave === formulario.item?.chave) atributos[c.chave] = dados.chave;
+      else if (c.chave === formulario.item?.grupo) {
+        if (dados.grupo) atributos[c.chave] = dados.grupo;
+        else delete atributos[c.chave];
+      }
+    }
     try {
       await enviar(novo ? `/automations/${id}/itens` : `/automations/${id}/itens/${encodeURIComponent(item.chave)}`,
-        novo ? "POST" : "PUT", dados, token);
+        novo ? "POST" : "PUT", { ...dados, atributos }, token);
       toast({ title: "Salvo", kind: "success" });
       salvo();
       fechar();
@@ -195,7 +222,7 @@ function Editar({ id, item, formulario, fechar, salvo }: { id: string; item: Ite
         <label className="space-y-1.5 sm:col-span-2"><span className="text-sm font-medium">Nome</span>
           <input className={caixa} value={dados.rotulo} aria-label="Nome" onChange={(e) => setDados({ ...dados, rotulo: e.target.value })} />
           {erros.rotulo && <span className="block text-sm text-destructive">{erros.rotulo}</span>}</label>
-        {formulario.colunas.map((c) => (
+        {colunas.map((c) => (
           <CampoDeEntrada key={c.chave} campo={c} valor={dados.atributos[c.chave]} erro={erros[c.chave]}
             mudar={(v) => setDados({ ...dados, atributos: { ...dados.atributos, [c.chave]: v } })} />
         ))}

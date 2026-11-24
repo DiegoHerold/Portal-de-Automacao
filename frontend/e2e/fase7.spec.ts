@@ -39,7 +39,11 @@ const ITENS = [
 
 type Pedido = { metodo: string; caminho: string; corpo: unknown };
 
-async function preparar(page: Page, tema: "light" | "dark" = "light") {
+const RUBRICAS = { chave: "rubricas_ignoradas", rotulo: "Rubricas ignoradas", tipo: "json", obrigatorio: false, padrao: null, opcoes: [],
+  ajuda: "Rubricas que não precisam de parametrização.", afeta_trabalho: false,
+  estrutura: [{ chave: "codigo", rotulo: "Rubrica", tipo: "inteiro", obrigatorio: true }, { chave: "descricao", rotulo: "Descrição", tipo: "texto", obrigatorio: false }] };
+
+async function preparar(page: Page, tema: "light" | "dark" = "light", { rubricas = false, semEstrutura = false } = {}) {
   const pedidos: Pedido[] = [];
   const erros: string[] = [];
   page.on("console", (m) => m.type() === "error" && erros.push(m.text()));
@@ -52,6 +56,13 @@ async function preparar(page: Page, tema: "light" | "dark" = "light") {
   const agora = Date.now();
   const em = (s: number) => new Date(agora + s * 1000).toISOString();
   let formulario = structuredClone(FORMULARIO) as typeof FORMULARIO;
+  if (rubricas) formulario.colunas = [...formulario.colunas, RUBRICAS as unknown as (typeof FORMULARIO.colunas)[number]];
+  if (semEstrutura) {  // gravado antes das listas de registros: JSON livre, e as colunas que repetem código e matriz
+    const { estrutura: _, ...livre } = RUBRICAS;
+    formulario.colunas = [{ chave: "codigo", rotulo: "Código", tipo: "texto", obrigatorio: false, padrao: null, opcoes: [], ajuda: null, afeta_trabalho: false },
+      { chave: "matriz_codigo", rotulo: "Matriz", tipo: "texto", obrigatorio: false, padrao: null, opcoes: [], ajuda: null, afeta_trabalho: false },
+      ...formulario.colunas, livre as unknown as (typeof FORMULARIO.colunas)[number]];
+  }
   await page.route(`${API_DE_TESTE}/**`, async (route) => {
     const req = route.request();
     const url = new URL(req.url());
@@ -194,6 +205,56 @@ test("itens: editar usa as colunas da automação e mostra o erro no campo", asy
   await expect(form.getByText("obrigatório")).toBeVisible();
   await page.screenshot({ path: `${TELAS}/editar-item.png`, animations: "disabled" });
   expect(erros.filter((e) => !e.includes("422"))).toEqual([]);
+});
+
+test("itens: rubricas ignoradas numa tabela para acrescentar e tirar", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const { pedidos, erros } = await preparar(page, "light", { rubricas: true });
+  await abrir(page, "/automations/7#itens");
+  const linha = page.getByTestId("itens").getByRole("listitem").filter({ hasText: "Matriz de teste" });
+  await expect(linha).toContainText("Rubricas ignoradas: 1");
+  await linha.getByRole("button", { name: "Rubricas ignoradas: 1" }).click();  // a contagem abre o cadastro
+  const lista = page.getByTestId("lista-rubricas_ignoradas");
+  await expect(lista).toContainText("Rubricas que não precisam de parametrização.");
+  await expect(lista.getByRole("row")).toHaveCount(2);  // cabeçalho e a 450
+  await lista.getByLabel("Nova linha: Rubrica").fill("27");
+  await lista.getByLabel("Nova linha: Descrição").fill("Prêmio");
+  await lista.getByLabel("Nova linha: Rubrica").press("Enter");
+  await lista.getByLabel("Nova linha: Rubrica").fill("450");
+  await lista.getByRole("button", { name: "Acrescentar" }).click();
+  await expect(lista.getByRole("status")).toHaveText("Rubrica 450 já está na lista.");
+  await lista.getByLabel("Nova linha: Rubrica").fill("");
+  await lista.getByLabel("Nova linha: Descrição").fill("sem código");
+  await lista.getByRole("button", { name: "Acrescentar" }).click();
+  await expect(lista.getByRole("status")).toHaveText("Informe rubrica.");
+  await expect(lista).toContainText("2 na lista");
+  await expect(lista.getByRole("cell").first()).toHaveText("27");  // em ordem de código
+  await page.screenshot({ path: `${TELAS}/rubricas-ignoradas.png`, animations: "disabled" });
+  await lista.getByRole("button", { name: "Tirar 450" }).click();
+  await page.getByRole("button", { name: "Salvar" }).click();
+  await expect.poll(() => pedidos.find((p) => p.metodo === "PUT" && p.caminho === "/automations/7/itens/5081")?.corpo)
+    .toMatchObject({ atributos: { rubricas_ignoradas: [{ codigo: 27, descricao: "Prêmio" }] } });
+  expect(erros).toEqual([]);
+});
+
+test("itens: lista sem colunas declaradas vira tabela pelos dados; código e matriz não se repetem", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const { pedidos, erros } = await preparar(page, "dark", { semEstrutura: true });
+  await abrir(page, "/automations/7#itens");
+  await page.getByRole("button", { name: "Editar Matriz de teste" }).click();
+  const form = page.getByTestId("editar-item");
+  await expect(form.getByText("Código", { exact: true })).toHaveCount(1);
+  await expect(form.getByText("Matriz", { exact: true })).toHaveCount(0);
+  const lista = page.getByTestId("lista-rubricas_ignoradas");
+  await expect(lista.getByRole("columnheader")).toHaveText(["Codigo", ""]);
+  await lista.getByLabel("Nova linha: Codigo").fill("12");
+  await lista.getByLabel("Nova linha: Codigo").press("Enter");
+  await expect(lista).toContainText("2 na lista");
+  await page.screenshot({ path: `${TELAS}/rubricas-deduzidas-escuro.png`, animations: "disabled" });
+  await page.getByRole("button", { name: "Salvar" }).click();
+  await expect.poll(() => pedidos.find((p) => p.metodo === "PUT" && p.caminho === "/automations/7/itens/5081")?.corpo)
+    .toMatchObject({ atributos: { codigo: "5081", rubricas_ignoradas: [{ codigo: 450 }, { codigo: 12 }] } });
+  expect(erros).toEqual([]);
 });
 
 test("catálogo: a automação que está rodando aparece com o selo", async ({ page }) => {

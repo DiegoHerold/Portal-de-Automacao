@@ -392,3 +392,73 @@ def test_origem_vinda_de_fora_vale_pelo_texto() -> None:
     campo = Campo("x", "X", "texto", origem=automacao)
     saida, mudou = f.juntar([campo], [])
     assert mudou["fora_de_uso"] == ["x"] and saida[0].fora_de_uso is True
+
+
+# -- lista de registros (ex.: rubricas ignoradas da empresa) -------------------------------------
+
+RUBRICAS = {"type": "array", "title": "Rubricas ignoradas", "description": "Não param a integração.",
+            "items": {"type": "object", "required": ["codigo"],
+                      "properties": {"codigo": {"type": "integer", "title": "Rubrica"}, "descricao": {"type": "string"}}}}
+
+
+def _rubricas() -> Campo:
+    (campo,) = f.de_esquema_json({"properties": {"rubricas_ignoradas": RUBRICAS}})
+    return campo
+
+
+def test_lista_de_objetos_no_esquema_vira_lista_de_registros() -> None:
+    campo = _rubricas()
+    assert (campo.tipo, campo.ajuda) == ("json", "Não param a integração.")
+    assert campo.publico()["estrutura"] == [
+        {"chave": "codigo", "rotulo": "Rubrica", "tipo": "inteiro", "obrigatorio": True},
+        {"chave": "descricao", "rotulo": "Descricao", "tipo": "texto", "obrigatorio": False}]  # sem title: a chave
+    # Guardado e lido de novo, continua igual; sem estrutura, o público não muda (JSON livre).
+    assert validar_campos([campo.publico()]) == [campo]
+    assert "estrutura" not in c("json").publico()
+    (livre,) = f.de_esquema_json({"properties": {"x": {"type": "array", "items": {"type": "string"}}}})
+    assert livre.estrutura == ()
+
+
+def test_registros_conferidos_coluna_a_coluna() -> None:
+    campo = _rubricas()
+    assert converter(campo, [{"codigo": "450", "descricao": " Ajuda de custo "}, {"codigo": "", "descricao": ""},
+                             {"codigo": 7, "outra": "fica"}]) == [
+        {"codigo": 450, "descricao": "Ajuda de custo"}, {"codigo": 7, "outra": "fica"}]  # linha em branco sai
+    assert converter(campo, '[{"codigo": 1}]') == [{"codigo": 1}]
+    with pytest.raises(ValueError, match="linha 1, Rubrica: use um número inteiro"):
+        converter(campo, [{"codigo": "abc"}])
+    with pytest.raises(ValueError, match="linha 2, Rubrica: obrigatório"):
+        converter(campo, [{"codigo": 1}, {"descricao": "sem código"}])
+    with pytest.raises(ValueError, match="envie uma lista"):
+        converter(campo, {"codigo": 1})
+    assert valores([campo], {"rubricas_ignoradas": [{"codigo": "12"}]}) == {"rubricas_ignoradas": [{"codigo": 12}]}
+
+
+def test_estrutura_invalida_e_recusada() -> None:
+    with pytest.raises(FormularioInvalido) as erro:
+        validar_campos([{"chave": "l", "rotulo": "L", "tipo": "json", "estrutura": [{"chave": "a", "tipo": "data"}]}])
+    assert erro.value.campos == {"campos[0].estrutura": "tipo de coluna desconhecido: data"}
+    with pytest.raises(FormularioInvalido):
+        validar_campos([{"chave": "l", "rotulo": "L", "tipo": "json", "estrutura": [{"chave": "a"}, {"chave": "a"}]}])
+
+
+def test_estrutura_e_da_automacao() -> None:
+    campo = dataclasses.replace(_rubricas(), origem="automacao")
+    # A tela não edita a estrutura: ao gravar o formulário, fica a que estava.
+    (editado,) = f.manter_marcas([campo], [dataclasses.replace(campo, rotulo="Ignoradas", estrutura=())])
+    assert editado.rotulo == "Ignoradas" and editado.estrutura == campo.estrutura
+    (virou_texto,) = f.manter_marcas([campo], [dataclasses.replace(campo, tipo="texto", estrutura=())])
+    assert virou_texto.estrutura == ()
+    # A automação passa a mandar a estrutura de um campo que era JSON livre: vale a dela.
+    antigo = dataclasses.replace(campo, rotulo="Minhas rubricas", estrutura=())
+    (juntado,), mudou = f.juntar([antigo], [campo])
+    assert juntado.rotulo == "Minhas rubricas" and juntado.estrutura == campo.estrutura
+    assert not any(mudou.values())
+
+
+def test_lista_gravada_sem_estrutura_pega_a_do_manifesto() -> None:
+    gravada = Campo("rubricas_ignoradas", "Minhas rubricas", "json", origem="automacao")
+    outra = Campo("obs", "Obs", "json")
+    completos = f.completar_estrutura([gravada, outra, c("texto", chave="rubricas_ignoradas")], [_rubricas()])
+    assert completos[0].rotulo == "Minhas rubricas" and completos[0].estrutura == _rubricas().estrutura
+    assert completos[1].estrutura == () and completos[2].estrutura == ()  # sem sugestão, ou não é JSON: igual

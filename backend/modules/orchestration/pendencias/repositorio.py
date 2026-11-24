@@ -59,6 +59,16 @@ class SqlAlchemyPendencias:
         return list(self.db.scalars(select(PendenciaRecord).where(PendenciaRecord.situacao == "aguardando")
                                     .order_by(PendenciaRecord.criada_em.desc()).limit(limite)))
 
+    def atencoes(self, execution_id: str, item_keys: list[str]) -> dict[str, dict[str, Any]]:
+        """O que a automação mandou no evento de atenção de cada item (motivo, tabela, ações)."""
+        if not item_keys:
+            return {}
+        linhas = self.db.execute(text(
+            "SELECT item_key, attention FROM execution_items WHERE execution_id = :e AND item_key = ANY(:k) "
+            "AND attention IS NOT NULL ORDER BY coalesce(completed_at, updated_at)"),
+            {"e": execution_id, "k": list(item_keys)})
+        return {chave: dict(atencao) for chave, atencao in linhas if isinstance(atencao, dict)}  # a última vale
+
     def aviso(self, aviso_id: str) -> PendenciaAvisoRecord | None:
         return self.db.get(PendenciaAvisoRecord, aviso_id)
 

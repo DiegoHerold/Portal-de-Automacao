@@ -15,6 +15,12 @@ aviso.
   quanto tempo perguntou, o texto da pergunta e um botão por opção.
 - **Itens aguardando**, agrupados por execução: nome da automação, quantos itens, desde quando,
   link "ver execução" e a lista de itens (código, nome, motivo e o selo "aguardando").
+- **A tabela da automação** embaixo do item, quando ela mandou uma. Exemplo: as rubricas a
+  parametrizar na Integração Contábil.
+  - Quem pode editar os itens vê, em cada linha, a ação que a automação ofereceu (ex.:
+    **Ignorar**).
+  - A linha que já está no cadastro mostra "no cadastro".
+  - Com mais de uma linha por fazer, aparece também **Ignorar todas (N)**.
 - "Nenhum item aguardando" quando não há nada.
 - A página não se atualiza sozinha: recarregue para ver novidades.
 
@@ -47,8 +53,17 @@ aviso.
   novo" e sai da lista.
 - **Responder uma decisão de fluxo**: clicar numa opção grava a resposta e o fluxo segue pelo
   caminho escolhido na hora. Vale a primeira resposta.
+- **Ação de uma linha** (ex.: **Ignorar** uma rubrica):
+  - Grava a linha na lista do item no cadastro da automação (aba Itens). Ex.: rubricas ignoradas
+    da empresa.
+  - Só entram as colunas da lista. O que já está na lista não se repete.
+  - O valor sai da tabela que a automação mandou, nunca do navegador.
+  - Grava na hora e a pendência continua aguardando. Depois, **Continuar processo** roda o item
+    com o cadastro novo.
+  - Se o item não está no cadastro do Portal, a tabela aparece sem a ação.
 
-Continuar e responder ficam registrados na auditoria.
+Continuar, responder e as ações das linhas ficam registrados na auditoria. A ação da linha fica
+como mudança do item, com a pendência de origem.
 
 ## Quem recebe o aviso por e-mail
 
@@ -65,6 +80,8 @@ Continuar e responder ficam registrados na auditoria.
 - Ver itens e avisos: "ver execuções" na automação. Cada pessoa vê só as pendências das
   automações que vê.
 - Continuar processo: "executar" na automação. Sem ela, o aviso diz "peça a quem pode".
+- Ações das linhas (ex.: Ignorar): "editar itens" na automação. Sem ela, a tabela aparece sem os
+  botões.
 - Decisões de fluxo: só as pessoas perguntadas, ou um administrador, veem e respondem.
 
 ## Por dentro
@@ -80,9 +97,15 @@ Continuar e responder ficam registrados na auditoria.
     e-mail.
   - `GET /pendencias/execucoes/{id}`, `POST /pendencias/execucoes/{id}/continuar` — pela execução
     (aceita `{"itens": [...]}`). Já continuado: 409 com quem, quando e por onde.
+  - Cada item traz `tabela` (`colunas`, `linhas`) e, para quem edita itens, `acoes` com `feitas`
+    (posições das linhas que já estão na lista).
+  - `POST /pendencias/execucoes/{id}/itens/{item}/acoes/{acao}` — `{"linhas": [0, 2]}` (sem
+    `linhas`: todas). Devolve `acrescentados` e `ja_estavam`. Linha fora da tabela: 422. Sem
+    "editar itens": 403.
   - `GET /fluxos/decisoes`, `GET /fluxos/decisoes/{id}`,
     `POST /fluxos/decisoes/{id}/responder` (`{opcao, via}`). Já respondida: 409.
 - Regras no backend: `backend/modules/orchestration/pendencias/aplicacao.py`,
   `backend/modules/orchestration/pendencias/api.py`,
   `backend/modules/orchestration/pendencias/repositorio.py`,
-  `backend/modules/orchestration/fluxos/decisoes.py`, `backend/modules/orchestration/fluxos/api.py`.
+  `backend/modules/orchestration/fluxos/decisoes.py`, `backend/modules/orchestration/fluxos/api.py`,
+  `backend/modules/catalog/application/listas.py` (grava a linha no cadastro do item).
