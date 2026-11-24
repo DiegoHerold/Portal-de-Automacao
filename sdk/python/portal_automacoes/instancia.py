@@ -10,8 +10,9 @@ Uso típico numa máquina sem Agent:
   escopo do usuário: só esse usuário, nesta máquina, consegue usá-la. Nunca sai da máquina.
 - HTTPS, TLS 1.2+, certificado sempre validado. Credencial só no corpo ou no cabeçalho.
   Exceção provisória: ``permitir_http=True`` aceita http:// só na rede interna (``enderecos.py``).
-- Depois da inscrição, a instância fica pendente até o administrador aprová-la e escolher
-  a máquina no Portal. Enquanto isso, ``trabalhar`` só espera.
+- Código gerado no Portal já com a máquina: a instância entra aprovada nela. Sem máquina,
+  fica pendente até o administrador aprová-la e escolher a máquina; enquanto isso,
+  ``trabalhar`` só espera.
 """
 
 from __future__ import annotations
@@ -72,6 +73,7 @@ class Instancia:
         self.arquivo = arquivo
         self._tls = None if usa_http(self.portal) else contexto_tls(arquivo_ca)
         self._sessao: tuple[str, datetime] | None = None
+        self.status_da_inscricao: str | None = None  # só depois de ``inscrever``
 
     # -- inscrição e credencial ------------------------------------------------------------
     @classmethod
@@ -92,6 +94,8 @@ class Instancia:
                           {"codigo": codigo, "chave_publica": publica, "versao_sdk": versao_sdk,
                            "nome_maquina": nome_maquina or os.environ.get("COMPUTERNAME") or ""})
         instancia = cls(portal, str(resposta["instancia_id"]), chave, arquivo_ca, arquivo, permitir_http)
+        # "aprovada" quando o código foi gerado já com a máquina; senão "pendente".
+        instancia.status_da_inscricao = str(resposta.get("status") or "pendente")
         privada = chave.private_bytes(serialization.Encoding.DER, serialization.PrivateFormat.PKCS8,
                                       serialization.NoEncryption())
         arquivo.parent.mkdir(parents=True, exist_ok=True)
@@ -239,9 +243,13 @@ def _declarar(instancia: Instancia, declaracao: Any, avisar: Callable[[str], Non
     novos = (resposta.get("entrada") or {}).get("novos") or []
     fora = (resposta.get("entrada") or {}).get("fora_de_uso") or []
     tabela = resposta.get("tabela")
-    partes = [f"{len(novos)} campo(s) novo(s)" if novos else "", f"{len(fora)} fora de uso" if fora else "",
-              f"tabela: {tabela['novos']} novo(s), {tabela['alterados']} alterado(s) para aprovar" if tabela
-              and (tabela["novos"] or tabela["alterados"]) else ""]
+    if tabela and tabela.get("gravada"):  # Portal ainda sem itens: a primeira tabela entra direto
+        sobre_tabela = f"tabela: {tabela['novos']} item(ns) gravado(s) no cadastro"
+    elif tabela and (tabela["novos"] or tabela["alterados"]):
+        sobre_tabela = f"tabela: {tabela['novos']} novo(s), {tabela['alterados']} alterado(s) para aprovar"
+    else:
+        sobre_tabela = ""
+    partes = [f"{len(novos)} campo(s) novo(s)" if novos else "", f"{len(fora)} fora de uso" if fora else "", sobre_tabela]
     avisar("declaração enviada" + (": " + "; ".join(p for p in partes if p) if any(partes) else ": nada mudou"))
     return True
 

@@ -56,9 +56,11 @@ O cadastro do que a automação processa (empresas, clientes...). O nome da aba 
 
 - Contagem "N ativos de M", busca por código ou nome e **Filtros** (Ativos, Inativos, Todos; padrão: Ativos).
 - Cada item mostra código, nome, "filial de X" (quando é filial) e as colunas que mudam o tempo do trabalho marcadas como sim.
+- Para quem edita itens, cada item mostra também o tamanho das listas dele (ex.: "Rubricas ignoradas: 3"). Clicar abre o cadastro do item.
 - Marcar itens abre uma barra no rodapé com **Executar** (abre a janela Executar com esses itens).
 - Para quem edita itens:
   - **Novo** e **Editar** (lápis): código (não muda depois), grupo/matriz (se a automação tem grupo), nome, as colunas do item e **Ativo** (inativo não aparece para executar). Atributos guardados sem coluna aparecem como "Também guardado".
+  - **Lista de registros** (coluna que a automação declara como lista com colunas; ex.: as rubricas ignoradas da Integração Contábil, com rubrica e descrição): uma tabela em ordem do primeiro campo, com **X** para tirar a linha. Embaixo ficam os campos para **Acrescentar** (Enter também acrescenta). Valor repetido no primeiro campo e campo obrigatório vazio não entram. Nada é gravado antes de **Salvar**. O Portal confere cada linha (ex.: código precisa ser número inteiro) e mostra a linha com erro.
   - **Importar**: lê o `empresas.db` da Integração Contábil (`.db` ou `.sqlite`, até 20 MB), mostra Novos, Alterados (com o que mudou), Iguais e erros, e só grava ao clicar **Gravar N**. Com erro, não grava. Até 5000 itens por vez.
   - **Cadastro mandado pela automação**: quando a automação manda a tabela de itens dela ao conectar, aparece um aviso ("A automação mandou o cadastro de empresas dela...") com **Ver e aprovar** e **Descartar**. Nada entra sem aprovação; dá para escolher linha a linha. Linhas com erro não entram.
 - Toda mudança em item vai para a auditoria.
@@ -74,6 +76,7 @@ Cada campo tem nome (a chave é gerada do nome na criação e não muda depois),
 
 Regras:
 - A automação manda os campos dela ao conectar: o Portal só acrescenta, o que foi editado aqui continua valendo, e o que ela deixou de mandar fica marcado **fora de uso** (não é pedido ao executar). Campos que vieram dela têm a marca "da automação".
+- As colunas de uma lista de registros (ex.: rubrica e descrição das rubricas ignoradas) vêm da automação e esta tela não as muda. Se a automação passa a mandar outras, vale o que ela mandou.
 - Enquanto ninguém salvou, valem os campos sugeridos pelo manifesto; ao salvar, passam a valer os desta tela.
 - Campo novo chega à automação no pedido, mas só tem efeito se o código dela usar esse campo.
 - Apagar uma coluna não apaga o que já está guardado nos itens.
@@ -95,6 +98,7 @@ Todas as execuções desta automação, 30 por vez, com **Carregar mais**. Cada 
   - **Nova versão**: manifesto YAML (precisa ter `schema_version`, `runtime` e `entrypoint`; o `automation.id` deve ser a chave da automação), notas da versão e origem (repositório, branch, tag, commit, build).
   - Por versão: **Pacote** (envia o ZIP; limite de tamanho em Governança > Limites), **Validar** (manifesto com erro deixa a versão bloqueada), **Publicar** (exige pacote válido e a versão de runtime publicada, salvo automação externa; a versão publicada anterior passa a depreciada), **Depreciar** e **Bloquear** (motivo opcional). Todas pedem confirmação.
   - Clicar numa versão abre o detalhe: Resumo, Pacote, Validação (erros com campo, valor recebido e esperado), Origem e Técnico (JSON).
+- **Ligação na máquina** (só automação direta e só para quem gerencia máquinas): a mesma lista da Nova automação > Instalada numa máquina (máquina inscrita, conectada, se apresentou, primeiro teste), conferida sozinha. Sem nenhuma máquina inscrita, escolhe-se a máquina e **Gerar código** mostra os comandos para a máquina.
 - **Como roda**: tipo (executor), prioridade padrão, tempo limite e tentativas extras; e **Onde roda**: as máquinas inscritas para esta automação no modo direto, com versão, último sinal e situação (Aprovada, Esperando aprovação, Em quarentena, Revogada). Só quem gerencia máquinas vê essa lista. Link "Gerenciar em Máquinas".
 - **Disparos automáticos**: os agendamentos da automação (regra e Ligado/Desligado) e os webhooks dela (último uso e situação), com links para a Agenda e para Webhooks. Sem nenhum: "Roda só quando alguém pede."
 - **Segredos que usa** (só para quem vê Segredos): os segredos ligados, que a automação lê com `a.segredo("chave")`, com campos, último uso e situação. Quem gerencia Segredos pode **Ligar** um segredo e desligar (X).
@@ -113,12 +117,17 @@ Todas as execuções desta automação, 30 por vez, com **Carregar mais**. Cada 
 
 ## Como uma automação entra no Portal
 
-Toda automação nasce de um manifesto (`automation.yaml`; schema em `contracts/manifests/automation-manifest.schema.json`). O `automation.id` do manifesto é a chave da automação no Portal: importar de novo um manifesto com a mesma chave acrescenta uma versão à automação que já existe.
+Toda automação tem um manifesto (`automation.yaml`; schema em `contracts/manifests/automation-manifest.schema.json`). O `automation.id` do manifesto é a chave da automação no Portal: importar de novo um manifesto com a mesma chave acrescenta uma versão à automação que já existe. Na automação instalada numa máquina, o Portal monta o manifesto sozinho.
 
+0. **Instalada numa máquina** (Nova automação > Instalada numa máquina; o caminho de quem já tem a automação pronta numa máquina, como a Integração Contábil):
+   - informa-se nome, categoria, o que ela faz (opcional), como executa (usa a tela, usa o navegador ou segundo plano), a máquina (dá para cadastrar outra ali) e o tempo máximo (1 a 72 h, padrão 12);
+   - **Criar e gerar o código**: o Portal cria a automação (chave tirada do nome, sem acento; nome repetido ganha `-2`), publica a versão 1.0.0 com o manifesto mínimo (`entrypoint.type: "externa"`) e gera o código de inscrição já com a máquina;
+   - a tela mostra o passo a passo na máquina, cada passo com o comando inteiro e o botão **Copiar comando** (funciona também com o Portal aberto por `http://` e IP; se o navegador recusar, o comando fica selecionado para o Ctrl+C): 1. instalar o SDK (só na primeira vez), 2. inscrever (`portal-automacoes inscrever ...` com o código; marca "Feito" quando a máquina se inscreve), 3. deixar trabalhando (`portal-automacoes trabalhar ...`, completado pelo campo "Como a automação é iniciada"). Os passos ficam à vista até a máquina conectar; o botão **Ir para a automação** fica preso ao rodapé da janela. Embaixo, a lista do que falta, conferida sozinha a cada poucos segundos: **Máquina inscrita** (entra aprovada, pelo código), **Conectada** (último sinal), **Automação se apresentou** (o que ela pede e quantos itens) e **Primeiro teste** (a última execução);
+   - o que ela pede para executar, o que é um item e a tabela de itens ela manda ao se conectar. Com o Portal ainda sem nenhum item, essa primeira tabela entra direto no cadastro (sem erro de validação); depois, diferença vira prévia na aba Itens.
 1. **Enviar pacote ZIP** (Nova automação > Enviar pacote ZIP): o ZIP deve ter o `automation.yaml` na raiz ou dentro de uma única pasta. O Portal valida o manifesto e empacota; mostra nome, chave, versão, runtime, tamanho, SHA-256, erros e se a versão já foi importada. Se válido, preenche-se o mesmo formulário do Editar e clica-se **Criar automação**. **Cancelar** descarta o envio. A prévia expira em 30 minutos.
 2. **Importar do GitHub** (Nova automação > Importar do GitHub): conectar a conta (GitHub App), escolher o repositório, o branch e **Carregar projetos**. O Portal lê o `automation-workspace.yaml` da raiz e lista os `automation.yaml` encontrados, marcando inválidos, já importados e chaves repetidas. Escolhe-se um, **Configurar automação** e **Criar automação**. Depois, pushes no repositório marcam "há versão nova" na origem (webhook do GitHub), e **Verificar atualização** confere na hora.
 3. **Nova versão na aba Técnico**: manifesto colado e pacote enviado à parte, depois Validar e Publicar.
-4. **Automação externa (modo direto)**: manifesto com `entrypoint.type: "externa"`. Publica sem pacote nem runtime do Portal; a automação já está instalada na máquina e fala com o Portal pelo SDK Python (`sdk/python/`, pacote `portal_automacoes`). A máquina se inscreve com um código de uso único gerado em Máquinas e precisa ser aprovada lá. Ao conectar, ela manda os campos e a tabela de itens, que aparecem nas abas Entradas e Itens.
+4. **Automação externa (modo direto) com manifesto próprio**: manifesto com `entrypoint.type: "externa"`. Publica sem pacote nem runtime do Portal; a automação já está instalada na máquina e fala com o Portal pelo SDK Python (`sdk/python/`, pacote `portal_automacoes`). A máquina se inscreve com um código de uso único gerado em Máquinas; com a máquina escolhida no código, entra aprovada, senão é aprovada lá. Ao conectar, ela manda os campos e a tabela de itens, que aparecem nas abas Entradas e Itens. O caminho 0 faz o mesmo sem escrever o manifesto.
 
 Na criação pelo ZIP ou GitHub, a categoria é obrigatória. A primeira versão já entra publicada se a versão de runtime pedida estiver publicada; senão (e nas versões seguintes), fica para publicar na aba Técnico.
 
@@ -126,6 +135,7 @@ Na criação pelo ZIP ou GitHub, a categoria é obrigatória. A primeira versão
 
 - **Ver** (`automacoes.ver`, que dá `automation.read`): abre a lista e as páginas. A lista e a página mostram só automações das categorias em que a pessoa pode ver (pelos times dela ou permissões próprias).
 - **Gerenciar** (`automacoes.gerenciar`, que dá `automation.create`, `automation.update`, `automation.publish` e `automation.block`): mostra Nova automação, Editar, Arquivar e Restaurar na lista; libera importar (ZIP e GitHub) e as Exceções de acesso.
+- Instalada numa máquina: criar pede "criar" na categoria escolhida; gerar o código e a lista de ligação pedem `maquinas.gerenciar` (sem ela, a automação é criada e a tela avisa que o código não saiu).
 - Conferências do backend por automação:
   - editar, arquivar e restaurar: "editar" na categoria (`automation.update`);
   - executar (botão Executar e itens): ação **Executar** na automação; o botão do cartão depende também do Painel (`painel.ver`);
@@ -140,14 +150,16 @@ Na criação pelo ZIP ou GitHub, a categoria é obrigatória. A primeira versão
 ## Por dentro
 
 - Tela:
-  - Lista: `frontend/src/app/(dashboard)/automations/page.tsx`, `frontend/src/components/automations/automations-manager.tsx`, `automation-card.tsx`, `automation-form.tsx`, `new-automation-dialog.tsx`, `zip-import-flow.tsx`, `github-import-flow.tsx`, `frontend/src/lib/automation-config.ts`
-  - Página: `frontend/src/app/(dashboard)/automations/[id]/page.tsx`, `frontend/src/components/automacao/automacao-view.tsx`, `executar-automacao.tsx`, `arquivos-da-automacao.tsx`, `tecnico-da-automacao.tsx`, `frontend/src/components/automations/automation-versions-panel.tsx`
+  - Lista: `frontend/src/app/(dashboard)/automations/page.tsx`, `frontend/src/components/automations/automations-manager.tsx`, `automation-card.tsx`, `automation-form.tsx`, `new-automation-dialog.tsx`, `nova-instalada.tsx`, `zip-import-flow.tsx`, `github-import-flow.tsx`, `frontend/src/lib/automation-config.ts`
+  - Página: `frontend/src/app/(dashboard)/automations/[id]/page.tsx`, `frontend/src/components/automacao/automacao-view.tsx`, `executar-automacao.tsx`, `arquivos-da-automacao.tsx`, `tecnico-da-automacao.tsx`, `ligacao-da-automacao.tsx`, `frontend/src/components/automations/automation-versions-panel.tsx`
   - Itens: `frontend/src/app/(dashboard)/automations/[id]/itens/page.tsx`, `frontend/src/components/itens/itens-da-automacao.tsx`, `proposta-da-automacao.tsx`
   - Entradas: `frontend/src/components/campos/editor-de-campos.tsx`, `campo-de-entrada.tsx`, `frontend/src/lib/campos.ts`
   - Acesso: `frontend/src/app/(dashboard)/automations/[id]/acessos/page.tsx`, `frontend/src/components/acessos/acessos-da-automacao.tsx`
 - API (principais):
   - `GET /automations`, `GET /automations/{id}` — lista e uma automação.
   - `PUT /automations/{id}` — editar; `DELETE /automations/{id}` — arquivar; `POST /automations/{id}/restaurar`.
+  - `POST /automations/instalada` — Nova automação > Instalada numa máquina (`{nome, categoria_id, descricao?, modo, tempo_maximo_horas?}`; 422 com a mensagem); depois `POST /maquinas` (máquina nova), `POST /automations/{id}/instancias-diretas/codigos` com `{maquina_id}`.
+  - `GET /automations/{id}/instancias-diretas`, `GET /automations/{id}/formulario`, `GET /automations/{id}/itens?limite=1`, `GET .../itens/proposta`, `GET /historico?automacao=&limite=1` — a lista de ligação.
   - `PUT /automations/{id}/worker-preferences`; `POST /schedules`, `PUT /schedules/{id}`, `DELETE /schedules/{id}` — o gatilho do Editar.
   - `GET /painel`, `GET /painel/recentes`, `GET /painel/executaveis`, `GET /fila`, `GET /historico?automacao=` — rodando, fila, última execução, quem executa e histórico.
   - `POST /automations/import/upload`, `POST /automations/import/{staging_id}/confirm`, `DELETE /automations/import/{staging_id}` — importação por ZIP (e confirmação da do GitHub).
@@ -163,7 +175,8 @@ Na criação pelo ZIP ou GitHub, a categoria é obrigatória. A primeira versão
   - `backend/modules/catalog/api/imports.py`, `api/github_integrations.py`, `application/use_cases/imports.py`, `infrastructure/import_packaging.py` (importação)
   - `backend/modules/catalog/domain/manifest.py` (manifesto)
   - `backend/modules/catalog/api/itens.py`, `domain/itens.py` (itens e o pedido de execução)
-  - `backend/modules/catalog/api/formulario.py`, `domain/formulario.py` (entradas)
+  - `backend/modules/catalog/api/formulario.py`, `domain/formulario.py` (entradas; listas de registros com `estrutura`)
+  - `backend/modules/catalog/application/listas.py` (acrescentar à lista de um item, usado pelas ações das Pendências)
   - `backend/modules/storage/api/arquivos_da_automacao.py` (arquivos)
   - `backend/modules/access/api/concessoes.py`, `application/concessoes.py`, `domain/concessao.py` (acesso por automação)
   - `backend/modules/fleet/api/instancias_diretas.py` (máquinas do modo direto)

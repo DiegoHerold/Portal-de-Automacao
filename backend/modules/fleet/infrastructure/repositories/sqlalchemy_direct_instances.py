@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, NamedTuple
 
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
@@ -17,6 +17,13 @@ from modules.fleet.infrastructure.orm.models import (
 )
 
 
+class CodigoReservado(NamedTuple):
+    id: str
+    automation_id: int
+    machine_id: str | None  # escolhida ao gerar: a instância entra aprovada nela
+    created_by: str | None
+
+
 class SqlAlchemyDirectInstanceStore:
     def __init__(self, db: Session) -> None:
         self.db = db
@@ -26,15 +33,16 @@ class SqlAlchemyDirectInstanceStore:
         self.db.add(DirectEnrollmentCodeRecord(**campos))
         self.db.flush()
 
-    def reservar_codigo(self, code_hash: str, agora: datetime) -> tuple[str, int] | None:
+    def reservar_codigo(self, code_hash: str, agora: datetime) -> CodigoReservado | None:
         """Trava o código válido (FOR UPDATE): duas inscrições com o mesmo código, só uma passa."""
         linha = self.db.execute(
-            select(DirectEnrollmentCodeRecord.id, DirectEnrollmentCodeRecord.automation_id)
+            select(DirectEnrollmentCodeRecord.id, DirectEnrollmentCodeRecord.automation_id,
+                   DirectEnrollmentCodeRecord.machine_id, DirectEnrollmentCodeRecord.created_by)
             .where(DirectEnrollmentCodeRecord.code_hash == code_hash, DirectEnrollmentCodeRecord.used_at.is_(None),
                    DirectEnrollmentCodeRecord.expires_at > agora)
             .with_for_update()
         ).first()
-        return (linha[0], linha[1]) if linha else None
+        return CodigoReservado(*linha) if linha else None
 
     def marcar_codigo_usado(self, codigo_id: str, instancia_id: str, agora: datetime) -> None:
         self.db.execute(update(DirectEnrollmentCodeRecord).where(DirectEnrollmentCodeRecord.id == codigo_id)

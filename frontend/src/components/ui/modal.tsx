@@ -45,7 +45,9 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         className={cn(
-          "relative z-10 w-full max-w-lg animate-fade-in rounded-xl border border-border bg-card shadow-xl",
+          "relative z-10 w-full animate-fade-in rounded-xl border border-border bg-card shadow-xl",
+          // O cn não troca classes do Tailwind: com as duas, valia sempre a max-w-lg.
+          !className?.includes("max-w-") && "max-w-lg",
           className,
         )}
       >

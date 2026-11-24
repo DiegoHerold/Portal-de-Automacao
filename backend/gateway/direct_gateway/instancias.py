@@ -92,7 +92,7 @@ async def inscrever(request: Request, fabrica: Any = Depends(get_session_factory
         return corpo
     with _Uso(fabrica) as uso:
         try:
-            instancia_id = Inscrever(uso.store, uso.audit, uso.db, validar_chave_publica).execute(
+            instancia_id, status = Inscrever(uso.store, uso.audit, uso.db, validar_chave_publica).execute(
                 codigo=str(corpo.get("codigo") or ""), chave_publica=str(corpo.get("chave_publica") or ""),
                 nome=corpo.get("nome_maquina"), versao=corpo.get("versao_sdk"), agora=_agora(), ip=_ip(request))
         except ChaveInvalida as exc:
@@ -101,7 +101,7 @@ async def inscrever(request: Request, fabrica: Any = Depends(get_session_factory
             uso.db.rollback()
             _auditar_recusa(uso, "direto.inscricao.recusada", exc.motivo, request)
             return _erro(401, "código de inscrição inválido, vencido ou já usado")
-    return JSONResponse(status_code=201, content={"instancia_id": instancia_id, "status": "pendente"})
+    return JSONResponse(status_code=201, content={"instancia_id": instancia_id, "status": status})
 
 
 @router.post("/sessao/desafio")

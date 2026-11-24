@@ -8,6 +8,7 @@ import { useApi } from "@/hooks/use-api";
 import { useAuth } from "@/hooks/use-auth";
 import { useAvisos } from "@/hooks/use-avisos";
 import { apiRequest } from "@/lib/api";
+import { copiarTexto } from "@/lib/copiar";
 import { horario } from "@/lib/fila";
 import type { BlocoNaLinha, LinhaDoTempo } from "@/lib/painel";
 import { podeGerenciar } from "@/lib/permissions";
@@ -214,7 +215,8 @@ function Gerenciar({ mudou }: { mudou: () => void }) {
   const [apagando, setApagando] = useState<{ id: string; nome: string } | null>(null);
   const [nome, setNome] = useState("");
   const [automacao, setAutomacao] = useState("");
-  const [codigo, setCodigo] = useState<{ codigo: string; expira_em: string } | null>(null);
+  const [naMaquina, setNaMaquina] = useState("");
+  const [codigo, setCodigo] = useState<{ codigo: string; expira_em: string; maquina_id?: string | null } | null>(null);
 
   async function cadastrar() {
     try {
@@ -230,7 +232,8 @@ function Gerenciar({ mudou }: { mudou: () => void }) {
 
   async function gerarCodigo() {
     try {
-      setCodigo(await apiRequest(`/automations/${automacao}/instancias-diretas/codigos`, { method: "POST", token }));
+      setCodigo(await apiRequest(`/automations/${automacao}/instancias-diretas/codigos`,
+        { method: "POST", token, body: JSON.stringify(naMaquina ? { maquina_id: naMaquina } : {}) }));
     } catch (err) {
       toast({ title: "Não foi possível gerar o código", description: err instanceof Error ? err.message : undefined, kind: "error" });
     }
@@ -251,13 +254,21 @@ function Gerenciar({ mudou }: { mudou: () => void }) {
       </div>
       <div className="space-y-3">
         <p className="font-semibold text-titulo">Conectar uma automação direta</p>
-        <p className="text-sm text-muted-foreground">Gera um código de uso único, válido por 30 minutos, para a automação se inscrever pela máquina.</p>
-        <div className="flex gap-2">
+        <p className="text-sm text-muted-foreground">Gera um código de uso único, válido por 30 minutos, para a automação se
+          inscrever pela máquina. Escolhendo a máquina, a inscrição já entra aprovada nela.</p>
+        <div className="flex flex-wrap gap-2">
           <select value={automacao} onChange={(e) => setAutomacao(e.target.value)}
-            className="h-11 flex-1 rounded-md border border-input bg-background px-3" aria-label="Automação">
+            className="h-11 min-w-[12rem] flex-1 rounded-md border border-input bg-background px-3" aria-label="Automação">
             <option value="">Escolha a automação…</option>
             {(automacoes.data ?? []).map((a) => (
               <option key={a.id} value={a.id}>{a.name}</option>
+            ))}
+          </select>
+          <select value={naMaquina} onChange={(e) => setNaMaquina(e.target.value)}
+            className="h-11 min-w-[12rem] flex-1 rounded-md border border-input bg-background px-3" aria-label="Máquina do código">
+            <option value="">Aprovar depois</option>
+            {(maquinas.data?.maquinas ?? []).filter((m) => m.status === "ativa").map((m) => (
+              <option key={m.id} value={m.id}>Já aprovar em {m.nome}</option>
             ))}
           </select>
           <Button onClick={() => void gerarCodigo()} disabled={!automacao}>
@@ -292,8 +303,9 @@ function Gerenciar({ mudou }: { mudou: () => void }) {
         {codigo && (
           <div className="space-y-3 text-center">
             <p className="titulo-condensado select-all text-4xl tracking-widest text-titulo">{codigo.codigo}</p>
-            <p className="text-sm text-muted-foreground">Vale até {horario(codigo.expira_em)} e só uma vez.</p>
-            <Button variant="outline" onClick={() => void navigator.clipboard?.writeText(codigo.codigo)}>
+            <p className="text-sm text-muted-foreground">Vale até {horario(codigo.expira_em)} e só uma vez.
+              {codigo.maquina_id ? " A inscrição já entra aprovada na máquina escolhida." : " Depois aprove a inscrição aqui embaixo."}</p>
+            <Button variant="outline" onClick={() => void copiarTexto(codigo.codigo)}>
               <Copy className="h-4 w-4" /> Copiar
             </Button>
           </div>

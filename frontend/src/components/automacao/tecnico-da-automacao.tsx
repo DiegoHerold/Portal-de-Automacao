@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
-import { CalendarClock, GitBranch, KeyRound, Monitor, RotateCw, ShieldCheck, Webhook, X } from "lucide-react";
+import { CalendarClock, GitBranch, KeyRound, Monitor, PlugZap, RotateCw, ShieldCheck, Webhook, X } from "lucide-react";
 
+import { LigacaoDaAutomacao } from "@/components/automacao/ligacao-da-automacao";
 import { AutomationVersionsPanel } from "@/components/automations/automation-versions-panel";
 import { SituacaoDoSegredo, type Segredo } from "@/components/secrets/secrets-manager";
 import { SituacaoDoWebhook, type WebhookResumo } from "@/components/webhooks/webhooks-page";
@@ -28,7 +29,8 @@ import type { Schedule } from "@/types/schedule";
 /*
  * Aba Técnico da automação (12/11/2026): só o que faz sentido hoje, em blocos.
  * 1. Versões e publicação (com a origem do pacote).
- * 2. Como roda e onde (as instâncias diretas nas máquinas).
+ * 2. Ligação na máquina (18/11/2026, automação direta e quem gerencia máquinas): código e o que falta.
+ *    Como roda e onde (as instâncias diretas nas máquinas).
  * 3. Disparos automáticos (agendamentos e webhooks; 13/11/2026: os webhooks novos, sem gatilho em cadeia).
  * 4. Segredos que usa (13/11/2026): senhas que a automação pede com a.segredo("chave").
  * 5. Acessos: o normal é pelo time; aqui ficam as exceções.
@@ -106,6 +108,12 @@ export function TecnicoDaAutomacao({ id }: { id: string }) {
           </p>
           <AutomationVersionsPanel automation={a} />
         </Bloco>
+
+        {a.executor_type === "direto" && podeGerenciar(user, "maquinas") && (
+          <Bloco titulo="Ligação na máquina" icone={<PlugZap className="h-5 w-5 text-primary" />} testid="tecnico-ligacao">
+            <LigacaoDaAutomacao automationId={numero} chave={a.key || a.slug} />
+          </Bloco>
+        )}
 
         <Bloco titulo="Como roda" icone={<Monitor className="h-5 w-5 text-primary" />} testid="tecnico-como-roda"
           acao={<Link href="/maquinas" className="text-sm font-medium text-primary hover:underline">Gerenciar em Máquinas</Link>}>

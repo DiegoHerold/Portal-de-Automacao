@@ -50,6 +50,8 @@ def test_declaracao_junta_campos_e_poe_a_tabela_em_previa(cliente, sessao) -> No
         assert ruim.status_code == 422 and "parametros.campos[0].chave" in ruim.json()["campos"]
         assert cliente.post("/api/v1/direto/declaracao", content=b"{", headers={**cab, "Content-Type": "application/json"}).status_code == 400
 
+        # Já há um item no Portal: a tabela vira prévia (sem nenhum, ela entra direto; ver o teste abaixo).
+        assert cliente.post(f"{base}/itens", json={"chave": "1", "rotulo": "Um"}).status_code == 201
         tabela = [{"chave": "5081", "rotulo": "Matriz", "atributos": {"separar_por_custo": True}},
                   {"chave": "5082", "rotulo": "Filial", "grupo": "5081"}]
         r = cliente.post("/api/v1/direto/declaracao", headers=cab, json={
@@ -74,7 +76,6 @@ def test_declaracao_junta_campos_e_poe_a_tabela_em_previa(cliente, sessao) -> No
         assert [(c["chave"], c["rotulo"], c["fora_de_uso"]) for c in form["entrada"]] == [
             ("competencia", "Mês de referência", False), ("modo", "Modo", True)]
         # Fora de uso não é exigido no pedido; a competência é.
-        assert cliente.post(f"{base}/itens", json={"chave": "1", "rotulo": "Um"}).status_code == 201
         sem = cliente.post(f"{base}/itens/pedir-execucao", json={"chaves": ["1"]})
         assert sem.status_code == 422 and sem.json()["error"]["details"]["campos"] == {"competencia": "obrigatório"}
 

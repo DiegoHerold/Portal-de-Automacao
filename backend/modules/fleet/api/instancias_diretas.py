@@ -36,14 +36,24 @@ def _gestor(db: Session, user: Any) -> str:
 
 
 @router.post("/automations/{automation_id}/instancias-diretas/codigos", status_code=201)
-def gerar_codigo(automation_id: int, db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> dict[str, Any]:
-    """Código de uso único, válido por 30 minutos, mostrado uma vez só."""
+def gerar_codigo(automation_id: int, corpo: dict[str, Any] = Body(default={}), db: Session = Depends(get_db),
+                 user: Any = Depends(get_current_user)) -> dict[str, Any]:
+    """Código de uso único, válido por 30 minutos, mostrado uma vez só. Com ``maquina_id``, a
+    instância que se inscrever com ele já entra aprovada nessa máquina."""
     por = _gestor(db, user)
     if build_access_adapters(db).access.get_automation_category_id(automation_id) is None:
         raise HTTPException(status_code=404, detail="Automação não encontrada.")
-    codigo, expira = GerarCodigoDeInscricao(SqlAlchemyDirectInstanceStore(db), build_governance_adapters(db).audit,
-                                            db).execute(automation_id=automation_id, por=por, agora=datetime.now(UTC))
-    return {"codigo": codigo, "expira_em": expira.isoformat()}
+    maquina = corpo.get("maquina_id") if isinstance(corpo, dict) else None
+    if maquina is not None and not isinstance(maquina, str):
+        raise HTTPException(status_code=422, detail="maquina_id: informe o id da máquina.")
+    try:
+        codigo, expira = GerarCodigoDeInscricao(SqlAlchemyDirectInstanceStore(db), build_governance_adapters(db).audit,
+                                                db).execute(automation_id=automation_id, por=por, agora=datetime.now(UTC),
+                                                            maquina=maquina or None)
+    except TransicaoInvalida as exc:
+        db.rollback()
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"codigo": codigo, "expira_em": expira.isoformat(), "maquina_id": maquina or None}
 
 
 @router.get("/automations/{automation_id}/instancias-diretas")

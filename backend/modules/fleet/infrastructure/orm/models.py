@@ -306,6 +306,8 @@ class DirectEnrollmentCodeRecord(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     direct_instance_id: Mapped[str | None] = mapped_column(ForeignKey("direct_instances.id"), nullable=True)
+    # Escolhida ao gerar: quem se inscreve com o código já entra aprovado nela.
+    machine_id: Mapped[str | None] = mapped_column(ForeignKey("machines.id", ondelete="SET NULL"), nullable=True)
 
 
 class DirectChallengeRecord(Base):

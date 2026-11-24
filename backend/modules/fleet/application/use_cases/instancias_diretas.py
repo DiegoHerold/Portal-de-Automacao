@@ -69,15 +69,19 @@ class GerarCodigoDeInscricao:
     def __init__(self, store: Any, audit: Any, transaction: Any) -> None:
         self.store, self.audit, self.transaction = store, audit, transaction
 
-    def execute(self, *, automation_id: int, por: str, agora: datetime) -> tuple[str, datetime]:
+    def execute(self, *, automation_id: int, por: str, agora: datetime, maquina: str | None = None) -> tuple[str, datetime]:
+        """Com ``maquina``, quem se inscrever com o código já entra aprovado nela: o administrador
+        decidiu aqui, ao gerar (só no modo direto; o Agent continua com aprovação própria)."""
+        if maquina and not self.store.maquina_existe(maquina):
+            raise TransicaoInvalida("Máquina não encontrada ou inativa.")
         bruto = "".join(secrets.choice(ALFABETO) for _ in range(16))
         codigo = "-".join(bruto[i:i + 4] for i in range(0, 16, 4))
         expira = agora + VALIDADE_CODIGO
         codigo_id = f"dec_{uuid4().hex}"
         self.store.adicionar_codigo(id=codigo_id, automation_id=automation_id, code_hash=hash_de(codigo),
-                                    created_by=por, created_at=agora, expires_at=expira)
+                                    created_by=por, created_at=agora, expires_at=expira, machine_id=maquina or None)
         _auditar(self.audit, ator_tipo="user", ator=por, acao="direto.codigo.gerado", recurso=codigo_id, agora=agora,
-                 metadados={"automation_id": automation_id, "expira_em": expira.isoformat()})
+                 metadados={"automation_id": automation_id, "expira_em": expira.isoformat(), "maquina_id": maquina or None})
         self.transaction.commit()
         return codigo, expira
 
@@ -87,7 +91,9 @@ class Inscrever:
         self.store, self.audit, self.transaction, self.validar_chave = store, audit, transaction, validar_chave
 
     def execute(self, *, codigo: str, chave_publica: str, nome: str | None, versao: str | None,
-                agora: datetime, ip: str | None = None) -> str:
+                agora: datetime, ip: str | None = None) -> tuple[str, str]:
+        """Devolve ``(instancia_id, status)``. Código gerado com a máquina: entra aprovada nela
+        (aprovada por quem gerou o código); sem máquina, ou se ela saiu do cadastro: pendente."""
         normalizado = normalizar_codigo(codigo)
         if normalizado is None:
             raise Recusado("codigo_mal_formado")
@@ -95,16 +101,26 @@ class Inscrever:
         reservado = self.store.reservar_codigo(hash_de(normalizado), agora)
         if reservado is None:
             raise Recusado("codigo_invalido_vencido_ou_usado")
-        codigo_id, automation_id = reservado
         instancia_id = f"dri_{uuid4().hex[:16]}"
-        self.store.adicionar_instancia(id=instancia_id, automation_id=automation_id, status=PENDENTE, public_key=chave,
-                                       reported_name=(nome or "")[:255] or None, reported_version=(versao or "")[:80] or None,
-                                       created_at=agora)
-        self.store.marcar_codigo_usado(codigo_id, instancia_id, agora)
+        self.store.adicionar_instancia(id=instancia_id, automation_id=reservado.automation_id, status=PENDENTE,
+                                       public_key=chave, reported_name=(nome or "")[:255] or None,
+                                       reported_version=(versao or "")[:80] or None, created_at=agora)
+        self.store.marcar_codigo_usado(reservado.id, instancia_id, agora)
         _auditar(self.audit, ator_tipo="direct_instance", ator=instancia_id, acao="direto.inscricao", recurso=instancia_id,
-                 agora=agora, metadados={"automation_id": automation_id, "nome_informado": nome, "versao": versao, "ip": ip})
+                 agora=agora, metadados={"automation_id": reservado.automation_id, "nome_informado": nome, "versao": versao,
+                                         "ip": ip})
+        status = PENDENTE
+        if reservado.machine_id and self.store.maquina_existe(reservado.machine_id):
+            instancia = self.store.instancia(instancia_id)
+            status = instancia.status = transicao(PENDENTE, "aprovar", maquina=reservado.machine_id)
+            instancia.machine_id, instancia.approved_at = reservado.machine_id, agora
+            instancia.approved_by = reservado.created_by
+            _auditar(self.audit, ator_tipo="user", ator=reservado.created_by, acao="direto.instancia.aprovar",
+                     recurso=instancia_id, agora=agora, metadados={"via": f"codigo:{reservado.id}"},
+                     antes={"status": PENDENTE, "machine_id": None},
+                     depois={"status": status, "machine_id": reservado.machine_id})
         self.transaction.commit()
-        return instancia_id
+        return instancia_id, status
 
 
 class DecidirInstancia:

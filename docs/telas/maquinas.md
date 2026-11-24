@@ -33,7 +33,10 @@ A tela relê a cada 60 s e quando chega aviso de mudança (com 1,5 s de espera p
   máquina sem Agent, onde depois se aprovam automações diretas.
 - **Gerar código** para conectar uma automação direta: escolhe a automação e o Portal mostra um
   código de uso único, válido por 30 minutos. Ele aparece só uma vez (botão Copiar). É usado na
-  máquina, no comando de inscrição do SDK.
+  máquina, no comando de inscrição do SDK. Escolhendo também a máquina ("Já aprovar em…"), a
+  inscrição feita com esse código entra aprovada nela; com "Aprovar depois", fica esperando
+  aprovação na seção Automações diretas. O mesmo código com máquina sai da Nova automação >
+  Instalada numa máquina (ver [automacoes.md](automacoes.md)).
 - **Aprovar** uma instância pendente ou em quarentena: é preciso escolher em qual máquina ela roda.
 - **Quarentena** (instância aprovada): deixa de receber jobs até ser aprovada de novo.
 - **Revogar**: definitivo. Para voltar, a automação precisa se inscrever de novo.
@@ -67,7 +70,8 @@ Cadastrar, gerar código, decidir instâncias e apagar máquinas ficam registrad
   - `DELETE /maquinas/{id}?confirmar=true` — apagar (409 com a lista sem `confirmar`; 409 com
     execução rodando).
   - `GET /automations` — automações para o código de conexão.
-  - `POST /automations/{id}/instancias-diretas/codigos` — gera o código.
+  - `POST /automations/{id}/instancias-diretas/codigos` — gera o código (corpo opcional
+    `{"maquina_id"}`: a inscrição entra aprovada nessa máquina; máquina inexistente ou inativa: 422).
   - `GET /instancias-diretas`, `POST /instancias-diretas/{id}/{aprovar|quarentena|revogar}`.
 - Regras no backend: `backend/modules/telemetry/api/painel.py` (linha do tempo),
   `backend/modules/dispatch/domain/linha_do_tempo.py`,

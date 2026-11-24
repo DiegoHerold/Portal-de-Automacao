@@ -147,10 +147,14 @@ def test_automacao_externa_de_ponta_a_ponta_em_http(portal_http, cliente, sessao
     avisos: list[str] = []
     trabalhar(recarregada, executar, parar=lambda: bool(vistos), avisar=avisos.append, declaracao=declaracao)
     assert vistos == [job_id]
-    assert any(m.startswith("declaração enviada: 1 campo(s) novo(s)") and "tabela: 1 novo(s)" in m for m in avisos), avisos
+    assert any(m.startswith("declaração enviada: 1 campo(s) novo(s)") and "tabela: 1 item(ns) gravado(s)" in m
+               for m in avisos), avisos
     form = cliente.get(f"/api/v1/automations/{automacao['id']}/formulario").json()
     assert [(c["chave"], c["origem"]) for c in form["entrada"]] == [("competencia", "automacao")]
-    assert cliente.get(f"/api/v1/automations/{automacao['id']}/itens/proposta").json()["total"] == 1
+    # Portal sem nenhum item: a primeira tabela entra direto, sem prévia para aprovar.
+    assert cliente.get(f"/api/v1/automations/{automacao['id']}/itens/proposta").json() is None
+    itens = cliente.get(f"/api/v1/automations/{automacao['id']}/itens").json()["itens"]
+    assert [(i["chave"], i["rotulo"]) for i in itens] == [("5066", "Empresa 5066")]
     arquivos = cliente.get(f"/api/v1/automations/{automacao['id']}/arquivos").json()["arquivos"]
     assert [(x["nome"], x["item"], x["tipo"]) for x in arquivos] == [("Resumo 5066.txt", "5066", "text/plain")]
     baixado = cliente.get(f"/api/v1/automations/{automacao['id']}/arquivos/{arquivos[0]['id']}/baixar")
@@ -163,5 +167,5 @@ def test_automacao_externa_de_ponta_a_ponta_em_http(portal_http, cliente, sessao
     logs = [l["texto"] for l in cliente.get(f"/api/v1/execucoes/{execucao}/logs").json()["logs"]]
     assert "Empresa 5066 ativa" in logs
     print(f"\nexterna em HTTP: publicada sem pacote; job {job_id} foi para a instância direta (Agent ignorado);"
-          f" eventos recebidos; {visao['jobs'][0]['status']}; declarou competência + tabela (prévia);"
+          f" eventos recebidos; {visao['jobs'][0]['status']}; declarou competência + tabela (1º cadastro direto);"
           f" arquivo '{arquivos[0]['nome']}' na aba Arquivos e baixado")

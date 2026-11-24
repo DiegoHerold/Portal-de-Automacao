@@ -98,7 +98,10 @@ def main(argv: list[str] | None = None) -> int:
             print("ATENÇÃO: conexão sem TLS (http), aceita só na rede interna e provisoriamente.", file=sys.stderr)
         instancia = Instancia.inscrever(a.portal, codigo=codigo, nome=a.nome, arquivo_ca=a.ca,
                                         permitir_http=a.permitir_http)
-        print(f"Inscrita: instância {instancia.id}. Agora aprove no Portal (Máquinas > Gerenciar) escolhendo a máquina.")
+        if getattr(instancia, "status_da_inscricao", "pendente") == "aprovada":
+            print(f"Inscrita e já aprovada: instância {instancia.id}. Pode rodar o trabalhar.")
+        else:
+            print(f"Inscrita: instância {instancia.id}. Agora aprove no Portal (Máquinas > Gerenciar) escolhendo a máquina.")
         return 0
     instancia = Instancia.carregar(a.nome)
     if a.comando_cli == "status":

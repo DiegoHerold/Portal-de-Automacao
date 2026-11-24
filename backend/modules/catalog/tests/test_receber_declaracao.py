@@ -126,3 +126,18 @@ def test_declaracao_invalida_nao_grava_nada() -> None:
     with pytest.raises(FormularioInvalido):
         _receber(registro, {"parametros": [{"chave": "A"}]})
     assert registro.gravados == [] and registro.propostas == []
+
+
+def test_estrutura_nova_de_uma_lista_e_gravada() -> None:
+    atual = [Campo("rubricas_ignoradas", "Rubricas ignoradas", "json", origem="automacao")]
+    registro = _Registro(Formulario([], atual, "portal"), item={"nome": "Empresa", "chave": "codigo", "grupo": None})
+    coluna = {"chave": "rubricas_ignoradas", "rotulo": "Rubricas ignoradas", "tipo": "json",
+              "estrutura": [{"chave": "codigo", "rotulo": "Rubrica", "tipo": "inteiro", "obrigatorio": True}]}
+    _receber(registro, {"itens": {"nome": "Empresa", "chave": "codigo", "colunas": [coluna]}})
+    ((_, _, colunas, _, _),) = registro.gravados
+    assert [s.chave for s in colunas[0].estrutura] == ["codigo"]
+    _receber(_Registro(Formulario([], colunas, "portal"), item=registro.item), {"itens": {"nome": "Empresa", "chave": "codigo",
+                                                                                        "colunas": [coluna]}})
+    segundo = _Registro(Formulario([], colunas, "portal"), item=registro.item)
+    _receber(segundo, {"itens": {"nome": "Empresa", "chave": "codigo", "colunas": [coluna]}})
+    assert segundo.gravados == []  # igual: não grava de novo

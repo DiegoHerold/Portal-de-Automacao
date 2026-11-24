@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, File, Header, HTTPException, UploadFile, status
+from fastapi import APIRouter, Body, Depends, File, Header, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
 from infrastructure.github import GithubApiError, GithubAppClient, GithubAppNotConfiguredError
@@ -234,6 +234,30 @@ def create_automation(
     response = AutomationResponse.model_validate(result, from_attributes=True)
     _save_idempotency(db, "automation:create", idempotency_key, response.model_dump(mode="json"), str(response.id))
     return response
+
+
+@router.post("/automations/instalada", status_code=status.HTTP_201_CREATED)
+def criar_automacao_instalada(
+    corpo: dict[str, Any] = Body(...),
+    db: Session = Depends(get_db),
+    user: Any = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Nova automação instalada numa máquina (modo direto): automação e versão publicada de uma vez,
+    sem manifesto. O resto ela informa ao se conectar."""
+    from modules.catalog.application.instalada import CriarAutomacaoInstalada
+
+    categoria = corpo.get("categoria_id") if isinstance(corpo, dict) else None
+    if isinstance(categoria, int) and not isinstance(categoria, bool):
+        _ensure_category_action(db, user, categoria, "can_create")
+    adapters = build_catalog_adapters(db)
+    try:
+        automacao, versao = CriarAutomacaoInstalada(adapters.catalog, adapters.audit, adapters.outbox,
+                                                    adapters.transaction).execute(corpo, _actor(user))
+    except CatalogError as exc:
+        db.rollback()
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"id": automacao.id, "nome": automacao.name, "chave": automacao.key, "versao_id": versao.id,
+            "versao": versao.version}
 
 
 @router.put("/automations/{automation_id}", response_model=AutomationResponse)

@@ -228,12 +228,15 @@ receber jobs. Com ela, o Portal fica sabendo, sem cadastro manual:
   o que foi editado lá continua como está, e o que a automação deixou de mandar fica
   "fora de uso" (não some).
 - `tabela`: vira uma **prévia** na aba Itens; alguém com "editar itens" aprova ou descarta.
+  Se o Portal ainda não tem nenhum item, a primeira tabela (sem erro) entra direto no cadastro.
 - Pela linha de comando: `portal-automacoes trabalhar --nome folha --declaracao declaracao.json -- ...`
 
 - A chave privada é gerada na máquina e fica cifrada pelo DPAPI, no escopo do usuário que
   inscreveu: outro usuário ou outra máquina não a usa. O arquivo fica em
   `%LOCALAPPDATA%\PortalAutomacoes\instancias\`.
-- Até o administrador aprovar a instância e escolher a máquina, `trabalhar` só espera.
+- Código gerado no Portal já com a máquina (Nova automação > Instalada numa máquina, ou
+  Máquinas > Gerenciar > "Já aprovar em…"): a instância entra aprovada. Sem máquina, até o
+  administrador aprovar e escolher a máquina, `trabalhar` só espera.
 - Para automações que já existem, em que item e etapa começam e terminam em pontos
   diferentes do código: `iniciar_item`, `concluir_item`, `iniciar_etapa`,
   `concluir_etapa`. A emissão pode vir de mais de uma thread.

@@ -1,15 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowLeft, FileArchive, Github } from "lucide-react";
+import { ArrowLeft, FileArchive, Github, MonitorCog } from "lucide-react";
 
 import { Modal } from "@/components/ui/modal";
+import { NovaInstalada } from "@/components/automations/nova-instalada";
 import { ZipImportFlow } from "@/components/automations/zip-import-flow";
 import { GithubImportFlow } from "@/components/automations/github-import-flow";
 import type { Category } from "@/types/category";
 import type { Worker } from "@/types/worker";
 
-type Mode = "choose" | "zip" | "github";
+type Mode = "choose" | "instalada" | "zip" | "github";
 
 export function NewAutomationDialog({
   open,
@@ -34,7 +35,11 @@ export function NewAutomationDialog({
   const titles: Record<Mode, { title: string; description: string }> = {
     choose: {
       title: "Nova automação",
-      description: "Toda automação precisa de um pacote executável — importe do GitHub ou envie um ZIP.",
+      description: "Onde ela fica: instalada numa máquina, ou num pacote que o Agent roda.",
+    },
+    instalada: {
+      title: "Instalada numa máquina",
+      description: "A automação já está na máquina e fala com o Portal pelo SDK.",
     },
     zip: { title: "Enviar pacote ZIP", description: "Envie um pacote com automation.yaml para validação e importação." },
     github: { title: "Importar do GitHub", description: "Conecte um repositório e selecione as automações a importar." },
@@ -52,21 +57,41 @@ export function NewAutomationDialog({
       )}
 
       {mode === "choose" && (
-        <div className="grid gap-3 sm:grid-cols-2">
-          <ChoiceCard
-            icon={Github}
-            title="Importar do GitHub"
-            description="Descobre automation.yaml em um repositório conectado."
-            onClick={() => setMode("github")}
-          />
-          <ChoiceCard
-            icon={FileArchive}
-            title="Enviar pacote ZIP"
-            description="Envie manualmente um pacote com automation.yaml."
-            onClick={() => setMode("zip")}
-          />
+        <div className="space-y-3">
+          <button
+            onClick={() => setMode("instalada")}
+            className="flex w-full items-start gap-4 rounded-lg border-2 border-primary/40 p-5 text-left transition-colors hover:border-primary hover:bg-primary/5"
+          >
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+              <MonitorCog className="h-6 w-6" />
+            </span>
+            <span className="space-y-1">
+              <span className="block text-lg font-semibold text-titulo">Instalada numa máquina</span>
+              <span className="block text-sm text-muted-foreground">
+                Como a Integração Contábil: a automação fica na máquina e fala com o Portal pelo SDK. Você informa o
+                nome e a máquina; o Portal gera o comando para ligar.
+              </span>
+            </span>
+          </button>
+          <p className="pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Pacote para o Agent</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <ChoiceCard
+              icon={Github}
+              title="Importar do GitHub"
+              description="Descobre automation.yaml em um repositório conectado."
+              onClick={() => setMode("github")}
+            />
+            <ChoiceCard
+              icon={FileArchive}
+              title="Enviar pacote ZIP"
+              description="Envie manualmente um pacote com automation.yaml."
+              onClick={() => setMode("zip")}
+            />
+          </div>
         </div>
       )}
+
+      {mode === "instalada" && <NovaInstalada categories={categories} criada={onImported} />}
 
       {mode === "zip" && (
         <ZipImportFlow
