@@ -105,6 +105,9 @@ class SqlAlchemyUploadSessionRepository:
             expires_at=upload_session.expires_at,
             completed_at=upload_session.completed_at,
             aborted_at=upload_session.aborted_at,
+            opened_by_type=upload_session.opened_by_type,
+            agent_id=upload_session.agent_id,
+            agent_instance_id=upload_session.agent_instance_id,
         )
         self.db.add(row)
         self.db.flush()
@@ -141,6 +144,9 @@ class SqlAlchemyUploadSessionRepository:
             expires_at=row.expires_at,
             completed_at=row.completed_at,
             aborted_at=row.aborted_at,
+            opened_by_type=row.opened_by_type or "user",
+            agent_id=row.agent_id,
+            agent_instance_id=row.agent_instance_id,
         )
 
 

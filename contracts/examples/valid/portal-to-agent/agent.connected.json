@@ -1,0 +1,45 @@
+{
+  "descricao": "Resposta ao agent.connect, com os limites da conexão.",
+  "mensagem": {
+    "protocol_version": "1.0",
+    "message_id": "msg_p_connected_0001",
+    "message_type": "agent.connected",
+    "sent_at": "2026-11-27T13:00:00Z",
+    "agent_id": "agt_9f2Kq7LmP3xV8nR4tY6wZ1cB",
+    "agent_instance_id": "agi_4hT8mQ2vX7pL9kR3sW6yN1dF",
+    "payload": {
+      "selected_protocol_version": "1.0",
+      "minimum_supported_version": "1.0",
+      "portal_time": "2026-11-27T13:00:00.412Z",
+      "heartbeat_interval_seconds": 30,
+      "stale_after_seconds": 90,
+      "offline_after_seconds": 180,
+      "desired_agent_version": null,
+      "limits": {
+        "max_frame_bytes": 1048576,
+        "max_message_bytes": 65536,
+        "max_message_bytes_by_type": {
+          "agent.connect": 16384,
+          "agent.heartbeat": 24576,
+          "agent.sync_state": 262144,
+          "agent.capabilities.updated": 65536,
+          "execution.event.batch": 1000000
+        },
+        "max_capabilities_per_message": 200,
+        "max_events_per_batch": 500,
+        "rate_limit": {
+          "messages_per_second": 20,
+          "burst_messages": 40,
+          "bytes_per_second": 2097152,
+          "burst_bytes": 4194304
+        },
+        "refusals_before_disconnect": {
+          "count": 100,
+          "window_seconds": 60
+        },
+        "handshake_timeout_seconds": 15,
+        "clock_skew_seconds": 300
+      }
+    }
+  }
+}

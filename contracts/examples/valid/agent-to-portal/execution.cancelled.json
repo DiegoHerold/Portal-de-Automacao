@@ -1,0 +1,21 @@
+{
+  "descricao": "Parou a pedido (depois do item).",
+  "mensagem": {
+    "protocol_version": "1.0",
+    "message_id": "msg_a_cancelled_0001",
+    "message_type": "execution.cancelled",
+    "sent_at": "2026-11-27T13:00:00Z",
+    "agent_id": "agt_9f2Kq7LmP3xV8nR4tY6wZ1cB",
+    "agent_instance_id": "agi_4hT8mQ2vX7pL9kR3sW6yN1dF",
+    "payload": {
+      "execution_attempt_id": "att_5c1e0f3a9b7d4e21a6f08c3d2b1e9f70",
+      "event_id": "evt_0042",
+      "event_sequence": 42,
+      "occurred_at": "2026-11-27T13:10:00Z",
+      "result": {
+        "situacao": "interrompida",
+        "resumo": "Parou depois do item 5066."
+      }
+    }
+  }
+}

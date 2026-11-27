@@ -1,0 +1,54 @@
+{
+  "descricao": "Estados em snake_case minúsculo, sem apelidos.",
+  "mensagem": {
+    "protocol_version": "1.0",
+    "message_id": "msg_a_sync_0002",
+    "message_type": "agent.sync_state",
+    "sent_at": "2026-11-27T13:00:00Z",
+    "agent_id": "agt_9f2Kq7LmP3xV8nR4tY6wZ1cB",
+    "agent_instance_id": "agi_4hT8mQ2vX7pL9kR3sW6yN1dF",
+    "payload": {
+      "observed_at": "2026-11-27T13:00:00Z",
+      "reason": "connected",
+      "running_executions": [
+        {
+          "execution_id": "exe_3b5d7f9a1c3e4b6d8f0a2c4e6b8d0f1a",
+          "execution_attempt_id": "att_5c1e0f3a9b7d4e21a6f08c3d2b1e9f70",
+          "state": "Running",
+          "started_at": "2026-11-27T12:50:00Z"
+        },
+        {
+          "execution_id": "exe_9d1f3b5d7f9a4c2e6b8d0f2a4c6e8b0d",
+          "execution_attempt_id": "att_1a3c5e7b9d0f4a2c6e8b0d2f4a6c8e0b",
+          "state": "succeeded",
+          "started_at": "2026-11-27T12:30:00Z",
+          "occurred_at": "2026-11-27T12:58:00Z",
+          "exit_code": 0,
+          "result": {
+            "situacao": "ok",
+            "resumo": "12 empresas integradas"
+          }
+        }
+      ],
+      "leases": [
+        {
+          "lease_id": "lea_8b0d2f4a6c8e4b1d3f5a7c9e1b3d5f7a",
+          "execution_attempt_id": "att_5c1e0f3a9b7d4e21a6f08c3d2b1e9f70",
+          "state": "active"
+        }
+      ],
+      "reservations": [],
+      "pending_artifacts": [
+        {
+          "execution_attempt_id": "att_5c1e0f3a9b7d4e21a6f08c3d2b1e9f70",
+          "name": "passos/img_8f2c1a.jpg",
+          "size_bytes": 48211
+        }
+      ]
+    }
+  },
+  "erro_esperado": {
+    "codigo": "PAYLOAD_INVALID",
+    "caminho": "/payload/running_executions/0/state"
+  }
+}

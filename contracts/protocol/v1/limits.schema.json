@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/protocol/v1/limits.schema.json",
+  "title": "Limites do protocolo Portal-Agent",
+  "description": "Formato de protocol/v1/limits.json, a fonte única dos limites. O Portal manda o bloco websocket no agent.connected.",
+  "type": "object",
+  "required": ["protocol_version", "websocket", "https"],
+  "additionalProperties": false,
+  "properties": {
+    "protocol_version": { "const": "1.0" },
+    "websocket": { "$ref": "#/$defs/websocket" },
+    "https": {
+      "type": "object",
+      "required": ["max_json_body_bytes"],
+      "additionalProperties": false,
+      "properties": {
+        "max_json_body_bytes": {
+          "description": "Corpo JSON máximo nas rotas HTTPS do Agent (cadastro, desafio, sessão). Acima disso: 413.",
+          "type": "integer",
+          "minimum": 1024
+        }
+      }
+    }
+  },
+  "$defs": {
+    "websocket": {
+      "type": "object",
+      "required": [
+        "max_frame_bytes",
+        "max_message_bytes",
+        "max_message_bytes_by_type",
+        "max_capabilities_per_message",
+        "max_events_per_batch",
+        "rate_limit",
+        "refusals_before_disconnect",
+        "handshake_timeout_seconds",
+        "clock_skew_seconds"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "max_frame_bytes": {
+          "description": "Quadro de texto máximo (UTF-8). Acima disso o Portal fecha com 1009 sem ler.",
+          "type": "integer",
+          "minimum": 1024
+        },
+        "max_message_bytes": {
+          "description": "Mensagem máxima (o quadro inteiro, em bytes UTF-8) para os tipos sem limite próprio. Acima disso: portal.error MESSAGE_TOO_LARGE, sem fechar.",
+          "type": "integer",
+          "minimum": 1024
+        },
+        "max_message_bytes_by_type": {
+          "description": "Limite próprio de alguns tipos (o quadro inteiro). Nunca maior que max_frame_bytes.",
+          "type": "object",
+          "propertyNames": { "pattern": "^[a-z]+(\\.[a-z_]+)+$" },
+          "additionalProperties": { "type": "integer", "minimum": 1024 }
+        },
+        "max_capabilities_per_message": {
+          "description": "Itens no agent.capabilities.updated.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_events_per_batch": {
+          "description": "Eventos no execution.event.batch (igual ao modo direto).",
+          "type": "integer",
+          "minimum": 1
+        },
+        "rate_limit": {
+          "description": "Balde de fichas por conexão. Acima: portal.error RATE_LIMITED com retry_after_ms; a mensagem não é processada.",
+          "type": "object",
+          "required": ["messages_per_second", "burst_messages", "bytes_per_second", "burst_bytes"],
+          "additionalProperties": false,
+          "properties": {
+            "messages_per_second": { "type": "integer", "minimum": 1 },
+            "burst_messages": { "type": "integer", "minimum": 1 },
+            "bytes_per_second": { "type": "integer", "minimum": 1 },
+            "burst_bytes": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "refusals_before_disconnect": {
+          "description": "Recusas (portal.error) nesta janela que derrubam a conexão com portal.disconnect too_many_errors e 4008.",
+          "type": "object",
+          "required": ["count", "window_seconds"],
+          "additionalProperties": false,
+          "properties": {
+            "count": { "type": "integer", "minimum": 1 },
+            "window_seconds": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "handshake_timeout_seconds": {
+          "description": "Prazo para o agent.connect chegar depois que o WebSocket abre.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "clock_skew_seconds": {
+          "description": "Diferença máxima entre sent_at e o relógio do Portal. Acima: portal.error CLOCK_SKEW. O Agent corrige pelo portal_time do agent.connected.",
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    }
+  }
+}

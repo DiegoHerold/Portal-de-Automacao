@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/enrollment/v1/challenge.schema.json",
+  "title": "Desafio",
+  "description": "Desafio de uso único, válido por 60 segundos. O Agent assina portal-automacoes/agent/1|{agent_id}|{agent_instance_id}|{challenge_id}|{nonce}.",
+  "type": "object",
+  "required": ["challenge_id", "nonce", "expires_at"],
+  "additionalProperties": false,
+  "properties": {
+    "challenge_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "nonce": {
+      "description": "Aleatório em base64url sem preenchimento (sem '|').",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{16,128}$"
+    },
+    "expires_at": { "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time" }
+  }
+}

@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { Activity, Ban, Pause, Play, RefreshCw, Stethoscope, Wrench } from "lucide-react";
 
 import { AgentConfigurationPanel } from "@/components/agents/agent-configuration-panel";
-import { AgentCredentialsPanel } from "@/components/agents/agent-credentials-panel";
-import { AdministrativeStatusBadge, ConnectivityBadge, HealthStatusBadge, OccupancyStatusBadge } from "@/components/agents/agent-status-badges";
+import { AdministrativeStatusBadge, ConnectivityBadge, HealthStatusBadge, IdentidadeBadges, OccupancyStatusBadge } from "@/components/agents/agent-status-badges";
 import { DetailJson } from "@/components/shared/detail-json";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
@@ -30,6 +30,8 @@ import {
   setAgentMaintenance,
 } from "@/lib/agent-api";
 import { agentPoolLabel } from "@/lib/agent-policies";
+import { hasPermission, podeGerenciar } from "@/lib/permissions";
+import { agentIdentidadeMeta, identidadeMeta } from "@/lib/status";
 import { formatDateTime, relativeFromNow } from "@/lib/utils";
 import type { Agent, AgentCapability, AgentCapacity, AgentHistory } from "@/types/agent";
 
@@ -38,14 +40,18 @@ const TABS = [
   { value: "capacity", label: "Capacidade" },
   { value: "capabilities", label: "Capacidades" },
   { value: "history", label: "Histórico" },
-  { value: "config", label: "Configuração" },
-  { value: "credentials", label: "Credenciais" },
 ];
+const TAB_CONFIGURACAO = { value: "config", label: "Configuração" };
 
 type ActionKey = "enable" | "disable" | "drain" | "resume" | "maintenance" | "diagnostics" | "capabilities_refresh" | "update";
 
 export function AgentDetail({ id }: { id: string }) {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
+  // Botões só com a permissão de cada ação (o backend confere de novo em cada rota).
+  const podeLigar = hasPermission(user, "agent.manage");
+  const podeDesligar = hasPermission(user, "agent.disable");
+  const podeDiagnosticar = hasPermission(user, "agent.diagnose");
+  const podeAtualizar = hasPermission(user, "agent.update");
   const { toast } = useToast();
   const [tab, setTab] = useState("overview");
   const [busy, setBusy] = useState<ActionKey | null>(null);
@@ -60,6 +66,9 @@ export function AgentDetail({ id }: { id: string }) {
   if (agent.loading || !agent.data) return <Skeleton className="h-64 rounded-lg" />;
 
   const a = agent.data;
+  // Em quarentena ou revogado, o Agent não conecta: as ações daqui não têm efeito.
+  const identidadeValida = !a.identity_status || a.identity_status === "aprovada";
+  const tabs = podeLigar ? [...TABS, TAB_CONFIGURACAO] : TABS;
 
   async function run(action: ActionKey, fn: () => Promise<unknown>, successTitle: string) {
     setBusy(action);
@@ -85,7 +94,7 @@ export function AgentDetail({ id }: { id: string }) {
   async function handleDisable() {
     const t = requireToken();
     if (!t) return;
-    if (!window.confirm(`Desabilitar o Agent "${a.name}"? Ele para de receber trabalho e é desconectado.`)) return;
+    if (!window.confirm(`Desabilitar o Agent "${a.name}"? Ele para de receber trabalho e a conexão dele cai na hora.`)) return;
     const reason = window.prompt("Motivo (opcional):") ?? undefined;
     await run("disable", () => disableAgent(t, id, reason || undefined), "Agent desabilitado");
   }
@@ -119,33 +128,42 @@ export function AgentDetail({ id }: { id: string }) {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3">
         <div className="flex flex-wrap items-center gap-2">
-          <ConnectivityBadge status={a.connectivity_status} />
-          <AdministrativeStatusBadge status={a.administrative_status} />
-          {a.health_status !== "healthy" && <HealthStatusBadge status={a.health_status} />}
-          <OccupancyStatusBadge status={a.occupancy_status} />
-          {a.alerts.length > 0 && <Badge tone="warning">{a.alerts.join(", ")}</Badge>}
+          {identidadeValida && (
+            <>
+              <ConnectivityBadge status={a.connectivity_status} />
+              <AdministrativeStatusBadge status={a.administrative_status} />
+              {a.health_status !== "healthy" && <HealthStatusBadge status={a.health_status} />}
+              <OccupancyStatusBadge status={a.occupancy_status} />
+              {a.alerts.length > 0 && <Badge tone="warning">{a.alerts.join(", ")}</Badge>}
+            </>
+          )}
+          <IdentidadeBadges agent={a} />
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {a.administrative_status === "disabled" ? (
+        {identidadeValida ? (
+        <div className="flex flex-wrap items-center gap-2" data-testid="acoes-do-agent">
+          {!podeLigar && !podeDesligar && !podeDiagnosticar && (
+            <span className="text-sm text-muted-foreground">Só leitura: o seu papel não altera Agents.</span>
+          )}
+          {a.administrative_status === "disabled" ? (podeLigar && (
             <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => run("enable", () => enableAgent(token!, id), "Agent habilitado")}>
               {busy === "enable" ? <Spinner /> : <Play className="h-3.5 w-3.5" />} Habilitar
             </Button>
-          ) : (
+          )) : (podeDesligar && (
             <Button size="sm" variant="destructive" disabled={!!busy} onClick={handleDisable}>
               {busy === "disable" ? <Spinner /> : <Ban className="h-3.5 w-3.5" />} Desabilitar
             </Button>
-          )}
-          {a.administrative_status === "enabled" && (
+          ))}
+          {podeLigar && a.administrative_status === "enabled" && (
             <Button size="sm" variant="outline" disabled={!!busy} onClick={handleDrain}>
               {busy === "drain" ? <Spinner /> : <Pause className="h-3.5 w-3.5" />} Drenar
             </Button>
           )}
-          {(a.administrative_status === "draining" || a.administrative_status === "maintenance") && (
+          {podeLigar && (a.administrative_status === "draining" || a.administrative_status === "maintenance") && (
             <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => run("resume", () => resumeAgent(token!, id), "Agent retomado")}>
               {busy === "resume" ? <Spinner /> : <Play className="h-3.5 w-3.5" />} Retomar
             </Button>
           )}
-          {a.administrative_status === "maintenance" ? (
+          {!podeLigar ? null : a.administrative_status === "maintenance" ? (
             <Button size="sm" variant="outline" disabled={!!busy} onClick={() => handleMaintenance(false)}>
               {busy === "maintenance" ? <Spinner /> : <Wrench className="h-3.5 w-3.5" />} Sair da manutenção
             </Button>
@@ -156,26 +174,37 @@ export function AgentDetail({ id }: { id: string }) {
               </Button>
             )
           )}
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={!!busy}
-            onClick={() => run("diagnostics", () => requestAgentDiagnostics(token!, id), "Diagnóstico solicitado")}
-          >
-            {busy === "diagnostics" ? <Spinner /> : <Stethoscope className="h-3.5 w-3.5" />} Diagnóstico
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={!!busy}
-            onClick={() => run("capabilities_refresh", () => requestAgentCapabilitiesRefresh(token!, id), "Atualização de capacidades solicitada")}
-          >
-            {busy === "capabilities_refresh" ? <Spinner /> : <RefreshCw className="h-3.5 w-3.5" />} Recarregar capacidades
-          </Button>
+          {podeDiagnosticar && (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!!busy}
+                onClick={() => run("diagnostics", () => requestAgentDiagnostics(token!, id), "Diagnóstico solicitado")}
+              >
+                {busy === "diagnostics" ? <Spinner /> : <Stethoscope className="h-3.5 w-3.5" />} Diagnóstico
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!!busy}
+                onClick={() => run("capabilities_refresh", () => requestAgentCapabilitiesRefresh(token!, id), "Atualização de capacidades solicitada")}
+              >
+                {busy === "capabilities_refresh" ? <Spinner /> : <RefreshCw className="h-3.5 w-3.5" />} Recarregar capacidades
+              </Button>
+            </>
+          )}
         </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            {a.identity_status === "quarentena"
+              ? "Em quarentena: não conecta até ser aprovado de novo em Máquinas."
+              : "Revogado: não conecta mais. Para voltar, a máquina pede um cadastro novo."}
+          </p>
+        )}
       </div>
 
-      <Tabs value={tab} onValueChange={setTab} items={TABS} />
+      <Tabs value={tab} onValueChange={setTab} items={tabs} />
 
       {tab === "overview" && <OverviewTab agent={a} />}
 
@@ -185,10 +214,9 @@ export function AgentDetail({ id }: { id: string }) {
 
       {tab === "history" && <HistoryTab history={history} />}
 
-      {tab === "config" && <SectionCard title="Configuração"><AgentConfigurationPanel agentId={id} onSaved={agent.refetch} /></SectionCard>}
+      {tab === "config" && podeLigar && <SectionCard title="Configuração"><AgentConfigurationPanel agentId={id} onSaved={agent.refetch} /></SectionCard>}
 
-      {tab === "credentials" && <SectionCard title="Credenciais"><AgentCredentialsPanel agentId={id} /></SectionCard>}
-
+      {podeAtualizar && identidadeValida && (
       <SectionCard
         title="Solicitar atualização de versão"
         description={`Versão atual: ${a.current_version ?? "desconhecida"}${a.desired_version ? ` · desejada: ${a.desired_version}` : ""}`}
@@ -200,6 +228,7 @@ export function AgentDetail({ id }: { id: string }) {
           </Button>
         </div>
       </SectionCard>
+      )}
     </div>
   );
 }
@@ -212,8 +241,6 @@ function OverviewTab({ agent }: { agent: Agent }) {
           <div className="grid gap-4 sm:grid-cols-2">
             <Meta label="Hostname" value={<span className="tabular">{agent.hostname}</span>} />
             <Meta label="Agent ID" value={<span className="tabular text-xs">{agent.id}</span>} />
-            <Meta label="Identidade local" value={<span className="tabular text-xs">{agent.local_identity ?? "—"}</span>} />
-            <Meta label="Fingerprint" value={<span className="tabular text-xs">{agent.machine_fingerprint ?? "—"}</span>} />
             <Meta label="Versão atual" value={<span className="tabular">{agent.current_version ?? "—"}</span>} />
             <Meta label="Versão desejada" value={<span className="tabular">{agent.desired_version ?? "—"}</span>} />
             <Meta label="Protocolo" value={<span className="tabular">{agent.protocol_version ?? "—"}</span>} />
@@ -240,6 +267,8 @@ function OverviewTab({ agent }: { agent: Agent }) {
       </div>
 
       <div className="space-y-6">
+        <BlocoIdentidade agent={agent} />
+
         <SectionCard title="Recursos">
           <div className="space-y-3 text-sm">
             <InfoRow label="CPU" value={agent.cpu_percentage != null ? `${agent.cpu_percentage.toFixed(1)}%` : "—"} />
@@ -251,6 +280,70 @@ function OverviewTab({ agent }: { agent: Agent }) {
       </div>
     </div>
   );
+}
+
+/** Identidade do cadastro com aprovação: situação, força (TPM declarado ou fraca) e a máquina. */
+function BlocoIdentidade({ agent }: { agent: Agent }) {
+  const { user } = useAuth();
+  const situacao = agentIdentidadeMeta(agent.identity_status);
+  const forca = identidadeMeta(agent.identity_strength);
+  const gerenciaMaquinas = podeGerenciar(user, "maquinas");
+  const detalhe = agent.identidade;
+  return (
+    <SectionCard title="Identidade">
+      <div className="space-y-4 text-sm" data-testid="bloco-identidade">
+        <div className="space-y-1">
+          <p className="text-xs uppercase tracking-wide text-muted-foreground">Situação</p>
+          <Badge tone={situacao.tone}><situacao.icon className="h-3.5 w-3.5" /> {agent.identity_status ? situacao.label : "Sem cadastro"}</Badge>
+        </div>
+        <div className="space-y-1">
+          <p className="text-xs uppercase tracking-wide text-muted-foreground">Chave da máquina</p>
+          {agent.identity_strength ? (
+            <>
+              <Badge tone={forca.tone}><forca.icon className="h-3.5 w-3.5" /> {forca.label}</Badge>
+              <p className="text-muted-foreground">{forca.description}</p>
+            </>
+          ) : <p className="text-muted-foreground">Não informada (Agent do registro antigo).</p>}
+        </div>
+        <div className="space-y-1">
+          <p className="text-xs uppercase tracking-wide text-muted-foreground">Máquina</p>
+          <p className={detalhe?.maquina_nome ? undefined : "tabular"}>
+            {detalhe?.maquina_nome ?? agent.machine_id ?? "Sem máquina: não recebe trabalho"}
+          </p>
+        </div>
+        {(detalhe?.aprovado_em || detalhe?.em_quarentena_desde || detalhe?.revogado_em) && (
+          <div className="space-y-1">
+            <p className="text-xs uppercase tracking-wide text-muted-foreground">Quando</p>
+            {detalhe?.aprovado_em && <p>Aprovado em {formatDateTime(detalhe.aprovado_em)}</p>}
+            {detalhe?.em_quarentena_desde && agent.identity_status === "quarentena" && (
+              <p>Em quarentena desde {formatDateTime(detalhe.em_quarentena_desde)}</p>
+            )}
+            {detalhe?.revogado_em && <p>Revogado em {formatDateTime(detalhe.revogado_em)}</p>}
+          </div>
+        )}
+        {detalhe?.motivo && agent.identity_status !== "aprovada" && (
+          <div className="space-y-1">
+            <p className="text-xs uppercase tracking-wide text-muted-foreground">Motivo</p>
+            <p>{motivoDaIdentidade(detalhe.motivo)}</p>
+          </div>
+        )}
+        <p className="text-muted-foreground">
+          Aprovar, pôr em quarentena e revogar ficam em{" "}
+          {gerenciaMaquinas ? <Link href="/maquinas" className="font-medium text-primary hover:underline">Máquinas</Link> : "Máquinas"},
+          para quem gerencia máquinas. Quem aprovou fica na Auditoria.
+        </p>
+      </div>
+    </SectionCard>
+  );
+}
+
+const MOTIVOS_DA_IDENTIDADE: Record<string, string> = {
+  maquina_apagada: "A máquina foi apagada.",
+  registro_antigo: "Cadastro antigo, de antes da aprovação no Portal.",
+};
+
+function motivoDaIdentidade(motivo: string): string {
+  return MOTIVOS_DA_IDENTIDADE[motivo] ?? motivo;
 }
 
 function CapacityTab({ capacity }: { capacity: ReturnType<typeof useApi<AgentCapacity>> }) {

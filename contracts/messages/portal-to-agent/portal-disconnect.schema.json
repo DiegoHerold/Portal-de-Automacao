@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/messages/portal-to-agent/portal-disconnect.schema.json",
+  "title": "portal.disconnect payload",
+  "description": "Aviso antes de o Portal fechar a conexão. O código de fechamento vem em seguida (protocol/v1/close-codes.json).",
+  "type": "object",
+  "required": ["reason"],
+  "additionalProperties": false,
+  "properties": {
+    "reason": {
+      "description": "replaced_by_new_connection (4000), revoked/quarantined/disabled (4001), session_expired (4010), protocol_upgrade_required (4003), too_many_errors (4008), server_shutdown (1000).",
+      "enum": [
+        "replaced_by_new_connection",
+        "revoked",
+        "quarantined",
+        "disabled",
+        "session_expired",
+        "protocol_upgrade_required",
+        "too_many_errors",
+        "server_shutdown"
+      ]
+    },
+    "reconnect_after_seconds": {
+      "description": "Espera mínima antes de tentar de novo.",
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

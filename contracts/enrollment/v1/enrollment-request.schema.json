@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/enrollment/v1/enrollment-request.schema.json",
+  "title": "Pedido de cadastro do Agent",
+  "description": "POST /api/v1/agent-gateway/enrollment. A chave pública foi gerada na máquina (no TPM quando há). verification_code é calculado pelo Agent da própria chave; o Portal recalcula e recusa (422) se não bater.",
+  "type": "object",
+  "required": ["machine_name", "hostname", "public_key", "agent_version", "has_tpm", "installation_id", "verification_code"],
+  "additionalProperties": false,
+  "properties": {
+    "machine_name": {
+      "description": "Nome da máquina no Windows.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+    },
+    "hostname": {
+      "description": "Nome completo (FQDN) ou o próprio nome da máquina.",
+      "type": "string",
+      "maxLength": 253,
+      "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]{0,62})(\\.[A-Za-z0-9-]{1,63})*$"
+    },
+    "public_key": {
+      "description": "Chave pública ECDSA P-256 em PEM (SubjectPublicKeyInfo, BEGIN PUBLIC KEY).",
+      "type": "string",
+      "maxLength": 1024,
+      "pattern": "^-----BEGIN PUBLIC KEY-----\\r?\\n[A-Za-z0-9+/=\\r\\n]+-----END PUBLIC KEY-----(\\r?\\n)?$"
+    },
+    "agent_version": { "$ref": "../../protocol/v1/common.schema.json#/$defs/semver" },
+    "has_tpm": {
+      "description": "A chave está no TPM (declarado pelo Agent). false: o Portal marca identidade fraca.",
+      "type": "boolean"
+    },
+    "installation_id": {
+      "description": "UUID gerado na instalação; ajuda a reconhecer reinstalação e clone.",
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "verification_code": { "$ref": "#/$defs/verification_code" }
+  },
+  "$defs": {
+    "verification_code": {
+      "description": "Código de conferência: base32 (RFC 4648) de SHA-256(prefixo + DER da SPKI), 10 primeiros símbolos em XXXXX-XXXXX. Fórmula e vetores em test-vectors.json.",
+      "type": "string",
+      "pattern": "^[A-Z2-7]{5}-[A-Z2-7]{5}$"
+    }
+  }
+}

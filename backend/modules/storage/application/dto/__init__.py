@@ -71,9 +71,14 @@ class FailArtifactUploadCommand:
 
 @dataclass(frozen=True)
 class StoreUploadedArtifactBytesCommand:
+    """Bytes de um artefato. Quem envia: o Agent e a instância da sessão, ou a pessoa logada."""
+
     upload_session_id: str
     file_path: Path
     content_type: str | None = None
+    agent_id: str | None = None
+    agent_instance_id: str | None = None
+    user_id: str | None = None
 
 
 @dataclass(frozen=True)

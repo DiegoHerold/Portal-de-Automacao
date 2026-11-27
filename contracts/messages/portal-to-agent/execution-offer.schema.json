@@ -2,58 +2,117 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://portal-automacoes.local/contracts/messages/portal-to-agent/execution-offer.schema.json",
   "title": "execution.offer payload",
+  "description": "O Portal oferece uma tentativa a este Agent. O Agent faz a validação final de admissão e responde execution.accepted ou execution.rejected antes de expires_at. A oferta não leva parâmetros, itens nem URL do pacote: depois do commit o Agent busca a entrada e o pacote por HTTPS, com a sessão.",
   "type": "object",
   "required": [
     "execution_offer_id",
     "execution_attempt_id",
     "task_execution_id",
-    "automation_version_id",
+    "execution_id",
+    "automation",
+    "execution_mode",
     "runtime",
     "package",
-    "input",
-    "required_capabilities",
-    "required_pools",
+    "input_summary",
+    "resource_locks",
+    "timeouts",
     "expires_at"
   ],
   "additionalProperties": false,
   "properties": {
-    "execution_offer_id": { "type": "string" },
-    "execution_attempt_id": { "type": "string" },
-    "task_execution_id": { "type": "string" },
-    "automation_version_id": { "type": "string" },
+    "execution_offer_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "execution_attempt_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "task_execution_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "execution_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "automation": {
+      "type": "object",
+      "required": ["id", "key", "name", "version", "version_id"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+        "key": { "$ref": "../../protocol/v1/common.schema.json#/$defs/automation_key" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "version": { "$ref": "../../protocol/v1/common.schema.json#/$defs/semver" },
+        "version_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" }
+      }
+    },
+    "execution_mode": {
+      "description": "Pool da execução: tela ocupa a máquina sozinha (ADR-019).",
+      "$ref": "../../protocol/v1/common.schema.json#/$defs/pool"
+    },
     "runtime": {
       "type": "object",
-      "required": ["id"],
+      "required": ["id", "version"],
+      "additionalProperties": false,
       "properties": {
-        "id": { "type": "string" },
-        "version": { "type": "string" }
-      },
-      "additionalProperties": false
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9._-]{0,63}$" },
+        "version": { "$ref": "../../protocol/v1/common.schema.json#/$defs/version" }
+      }
     },
     "package": {
+      "description": "O pacote se baixa em GET /api/v1/agent-gateway/attempts/{execution_attempt_id}/package, com a sessão. O Agent confere tamanho e SHA-256 antes de abrir.",
       "type": "object",
-      "required": ["id", "sha256"],
+      "required": ["id", "sha256", "size_bytes"],
+      "additionalProperties": false,
       "properties": {
-        "id": { "type": "string" },
-        "download_url": { "type": "string" },
-        "sha256": { "type": "string" },
-        "size_bytes": { "type": "integer", "minimum": 0 }
-      },
-      "additionalProperties": false
+        "id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+        "sha256": { "$ref": "../../protocol/v1/common.schema.json#/$defs/sha256" },
+        "size_bytes": { "type": "integer", "minimum": 1 }
+      }
     },
-    "input": { "type": "object" },
+    "input_summary": {
+      "description": "Só o tamanho da entrada; parâmetros e itens vêm por GET /api/v1/agent-gateway/attempts/{execution_attempt_id}/input depois do commit.",
+      "type": "object",
+      "required": ["itens"],
+      "additionalProperties": false,
+      "properties": {
+        "itens": { "type": "integer", "minimum": 0 }
+      }
+    },
     "required_capabilities": {
+      "description": "Capacidades que a automação exige (o Agent recusa com CAPABILITY_UNAVAILABLE se faltar).",
       "type": "array",
+      "maxItems": 50,
       "items": { "$ref": "../../capabilities/capability-requirement.schema.json" }
     },
-    "required_pools": {
-      "type": "array",
-      "items": { "enum": ["interactive", "background", "browser"] }
-    },
     "resource_locks": {
+      "description": "Recursos exclusivos que a tentativa segura enquanto roda.",
       "type": "array",
-      "items": { "type": "string" }
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "required": ["key", "scope"],
+        "additionalProperties": false,
+        "properties": {
+          "key": { "type": "string", "pattern": "^[A-Za-z0-9_.:/-]{1,200}$" },
+          "scope": { "type": "string", "pattern": "^[a-z_]{1,40}$" }
+        }
+      }
     },
-    "expires_at": { "type": "string", "format": "date-time" }
+    "resources": {
+      "description": "O que a automação pede da máquina.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cpu_units": { "type": "integer", "minimum": 1 },
+        "memory_mb": { "type": "integer", "minimum": 1 },
+        "disk_mb": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "timeouts": {
+      "type": "object",
+      "required": ["lease_duration_seconds", "graceful_cancel_seconds"],
+      "additionalProperties": false,
+      "properties": {
+        "lease_duration_seconds": { "type": "integer", "minimum": 30 },
+        "graceful_cancel_seconds": { "type": "integer", "minimum": 0 },
+        "max_duration_seconds": {
+          "description": "Tempo máximo da execução (o Agent mata a árvore e manda execution.timed_out).",
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "expires_at": { "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time" }
   }
 }

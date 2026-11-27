@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/messages/agent-to-portal/execution-event-batch.schema.json",
+  "title": "execution.event.batch payload",
+  "description": "Lote de eventos de uma tentativa, em ordem de event_sequence. Os eventos da automação vão como event_type automation.event, sem alteração. Até 500 eventos e 1 000 000 de bytes por mensagem (igual ao modo direto). O portal.ack traz as sequências confirmadas.",
+  "type": "object",
+  "required": ["execution_attempt_id", "events"],
+  "additionalProperties": false,
+  "properties": {
+    "execution_attempt_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "events": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 500,
+      "items": { "$ref": "../../events/execution-event.schema.json" }
+    }
+  }
+}

@@ -29,6 +29,7 @@ LIMPADORES: dict[str, Limpador] = {
     "acesso.sessoes_diretas": fleet.sessoes_diretas,
     "acesso.tokens_de_job": dispatch.tokens_de_job,
     "acesso.codigos_vencidos": fleet.codigos_vencidos,
+    "acesso.sessoes_agents": fleet.sessoes_dos_agents,
     "interno.mensagens": telemetry.mensagens,
     "interno.idempotencia": shared.idempotencia,
     "execucoes.decisoes": dispatch.decisoes,

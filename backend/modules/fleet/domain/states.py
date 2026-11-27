@@ -11,16 +11,6 @@ from modules.fleet.domain.agent import (
 )
 
 
-REGISTRATION_TOKEN_ACTIVE = "active"
-REGISTRATION_TOKEN_USED = "used"
-REGISTRATION_TOKEN_EXPIRED = "expired"
-REGISTRATION_TOKEN_REVOKED = "revoked"
-
-CREDENTIAL_ACTIVE = "active"
-CREDENTIAL_EXPIRED = "expired"
-CREDENTIAL_ROTATED = "rotated"
-CREDENTIAL_REVOKED = "revoked"
-
 INTERACTIVE_UNAVAILABLE = "unavailable"
 INTERACTIVE_AVAILABLE_LOCKED = "available_locked"
 INTERACTIVE_AVAILABLE_UNLOCKED = "available_unlocked"
@@ -58,10 +48,6 @@ __all__ = [
     "AgentConnectivityStatus",
     "AgentHealthStatus",
     "AgentOccupancyStatus",
-    "CREDENTIAL_ACTIVE",
-    "CREDENTIAL_EXPIRED",
-    "CREDENTIAL_REVOKED",
-    "CREDENTIAL_ROTATED",
     "DEFAULT_AGENT_POOLS",
     "INTERACTIVE_AVAILABLE_LOCKED",
     "INTERACTIVE_AVAILABLE_UNLOCKED",
@@ -71,8 +57,4 @@ __all__ = [
     "POOL_BROWSER",
     "POOL_INTERACTIVE",
     "PresencePolicy",
-    "REGISTRATION_TOKEN_ACTIVE",
-    "REGISTRATION_TOKEN_EXPIRED",
-    "REGISTRATION_TOKEN_REVOKED",
-    "REGISTRATION_TOKEN_USED",
 ]

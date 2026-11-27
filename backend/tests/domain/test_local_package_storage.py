@@ -28,18 +28,16 @@ def test_put_and_exists(tmp_path: Path):
     assert storage.open_local_path("automations", "dominio.atualizar/1.0.0/package.zip").read_bytes() == b"fake-zip-bytes"
 
 
-def test_get_download_url_contains_valid_signed_token(tmp_path: Path):
+def test_armazenamento_local_nao_da_url_com_token(tmp_path: Path):
+    """Sem URL com token na query: o Portal serve o arquivo pela rota autenticada de quem pede."""
     storage = LocalPackageStorage()
     src = tmp_path / "package.zip"
     src.write_bytes(b"x")
     storage.put("automations", "k/1.0.0/package.zip", src)
 
-    url = storage.get_download_url("automations", "k/1.0.0/package.zip", expires_in_seconds=60)
-    assert "token=" in url
-    token = url.split("token=", 1)[1]
-    payload = JwtTokenIssuer().decode_package_download_token(token)
-    assert payload["bucket"] == "automations"
-    assert payload["object_key"] == "k/1.0.0/package.zip"
+    with pytest.raises(NotImplementedError):
+        storage.get_download_url("automations", "k/1.0.0/package.zip", expires_in_seconds=60)
+    assert not hasattr(JwtTokenIssuer(), "create_package_download_token")
 
 
 def test_delete_removes_object(tmp_path: Path):

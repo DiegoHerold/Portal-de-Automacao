@@ -2,12 +2,24 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://portal-automacoes.local/contracts/messages/portal-to-agent/execution-cancel.schema.json",
   "title": "execution.cancel payload",
+  "description": "Parar uma tentativa. agora: pede para parar, espera até graceful_until e mata a árvore em force_after. apos_item: a automação termina o item atual e para (sem prazo de força). O fim chega como execution.cancelled (ou o terminal que de fato aconteceu).",
   "type": "object",
-  "required": ["execution_attempt_id", "reason"],
+  "required": ["execution_id", "task_execution_id", "execution_attempt_id", "mode", "reason"],
   "additionalProperties": false,
   "properties": {
-    "execution_attempt_id": { "type": "string" },
-    "reason": { "type": "string" },
-    "requested_by": { "type": "string" }
-  }
+    "execution_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "task_execution_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "execution_attempt_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "mode": { "enum": ["agora", "apos_item"] },
+    "reason": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "requested_by": {
+      "description": "Quem pediu (id do usuário ou 'sistema').",
+      "type": "string",
+      "maxLength": 128
+    },
+    "graceful_until": { "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time" },
+    "force_after": { "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time" }
+  },
+  "if": { "required": ["mode"], "properties": { "mode": { "const": "agora" } } },
+  "then": { "required": ["graceful_until", "force_after"] }
 }

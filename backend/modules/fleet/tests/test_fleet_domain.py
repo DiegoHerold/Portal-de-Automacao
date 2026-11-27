@@ -6,7 +6,6 @@ from modules.fleet.domain.agent import Agent, AgentAdministrativeStatus, AgentCo
 from modules.fleet.domain.capability import AgentCapability, CapabilityStatus
 from modules.fleet.domain.configuration import AgentConfiguration
 from modules.fleet.domain.pool import AgentPool
-from modules.fleet.domain.registration import AgentCredential, AgentRegistrationToken
 
 
 def test_agent_uses_multidimensional_states() -> None:
@@ -17,42 +16,6 @@ def test_agent_uses_multidimensional_states() -> None:
 
     assert agent.connectivity_status == AgentConnectivityStatus.ONLINE
     assert agent.administrative_status == AgentAdministrativeStatus.DRAINING
-
-
-def test_registration_token_is_single_use() -> None:
-    now = datetime.utcnow()
-    token = AgentRegistrationToken(
-        id="art_1",
-        token_hash="hash",
-        status="active",
-        expires_at=now + timedelta(minutes=5),
-        created_by="1",
-        created_at=now,
-    )
-
-    token.ensure_usable(now)
-    token.mark_used("agt_1", now)
-
-    assert token.status == "used"
-    assert token.used_by_agent_id == "agt_1"
-
-
-def test_credential_revoke_blocks_usage() -> None:
-    now = datetime.utcnow()
-    credential = AgentCredential(
-        id="acr_1",
-        agent_id="agt_1",
-        credential_type="bearer_token",
-        public_identifier="pub",
-        secret_hash="hash",
-        status="active",
-        issued_at=now,
-    )
-
-    credential.revoke(now)
-
-    assert credential.status == "revoked"
-    assert credential.revoked_at == now
 
 
 def test_capability_key_is_typed() -> None:

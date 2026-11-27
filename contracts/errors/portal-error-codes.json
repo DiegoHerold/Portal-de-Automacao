@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/errors/portal-error-codes.json",
+  "title": "Código do portal.error",
+  "description": "Por que o Portal recusou uma mensagem do Agent. Em x-codigos, 'fatal' diz se o Portal fecha a conexão depois do erro e 'retryable' se a mesma mensagem (mesmo message_id e payload) pode ser reenviada depois e dar certo. O payload do portal.error leva os mesmos valores.",
+  "type": "string",
+  "enum": [
+    "AUTHENTICATION_FAILED",
+    "HANDSHAKE_INVALID",
+    "PROTOCOL_NEGOTIATION_FAILED",
+    "ENVELOPE_INVALID",
+    "PAYLOAD_INVALID",
+    "MESSAGE_TOO_LARGE",
+    "MESSAGE_TYPE_NOT_SUPPORTED",
+    "RATE_LIMITED",
+    "MESSAGE_ID_CONFLICT",
+    "CLOCK_SKEW",
+    "STATE_CONFLICT",
+    "NOT_FOUND",
+    "IDENTITY_MISMATCH",
+    "SESSION_EXPIRED",
+    "GATEWAY_INTERNAL_ERROR"
+  ],
+  "x-codigos": {
+    "AUTHENTICATION_FAILED": { "fatal": true, "retryable": false, "fechamento": 1008, "descricao": "A sessão não vale (token ausente, vencido ou revogado)." },
+    "HANDSHAKE_INVALID": { "fatal": true, "retryable": false, "fechamento": 1008, "descricao": "A primeira mensagem não é um agent.connect válido, ou chegou fora do prazo." },
+    "PROTOCOL_NEGOTIATION_FAILED": { "fatal": true, "retryable": false, "fechamento": 4003, "descricao": "Nenhuma versão de protocolo em comum." },
+    "ENVELOPE_INVALID": { "fatal": false, "retryable": false, "descricao": "Envelope fora do contrato (campo faltando, formato errado, command onde não cabe)." },
+    "PAYLOAD_INVALID": { "fatal": false, "retryable": false, "descricao": "Payload fora do schema do tipo." },
+    "MESSAGE_TOO_LARGE": { "fatal": false, "retryable": false, "descricao": "Mensagem acima do limite do tipo (dentro do quadro máximo)." },
+    "MESSAGE_TYPE_NOT_SUPPORTED": { "fatal": false, "retryable": false, "descricao": "Tipo desconhecido ou de outro sentido." },
+    "RATE_LIMITED": { "fatal": false, "retryable": true, "descricao": "Acima do limite de mensagens ou bytes por segundo. Reenviar depois de retry_after_ms." },
+    "MESSAGE_ID_CONFLICT": { "fatal": false, "retryable": false, "descricao": "O message_id já foi usado com outro conteúdo." },
+    "CLOCK_SKEW": { "fatal": false, "retryable": true, "descricao": "sent_at longe demais do relógio do Portal. Corrigir pelo portal_time e reenviar." },
+    "STATE_CONFLICT": { "fatal": false, "retryable": false, "descricao": "A mensagem não cabe no estado atual (ex.: oferta já vencida, tentativa já terminada)." },
+    "NOT_FOUND": { "fatal": false, "retryable": false, "descricao": "O que a mensagem cita não existe ou não é deste Agent." },
+    "IDENTITY_MISMATCH": { "fatal": true, "retryable": false, "fechamento": 1008, "descricao": "agent_id ou agent_instance_id da mensagem diferente da sessão." },
+    "SESSION_EXPIRED": { "fatal": true, "retryable": true, "fechamento": 4010, "descricao": "A sessão venceu. Abrir outra pelo desafio e reenviar na nova conexão." },
+    "GATEWAY_INTERNAL_ERROR": { "fatal": false, "retryable": true, "descricao": "Falha pontual do Portal ao processar. Reenviar com espera." }
+  }
+}

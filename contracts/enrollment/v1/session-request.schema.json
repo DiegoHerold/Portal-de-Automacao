@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/enrollment/v1/session-request.schema.json",
+  "title": "Pedido de sessão",
+  "description": "POST /api/v1/agent-gateway/session. Assinatura ECDSA P-256 com SHA-256, em DER e base64, sobre a mensagem do desafio. Chave ou assinatura inválida, desafio vencido ou já usado: 401 sem motivo (o motivo vai para a auditoria).",
+  "type": "object",
+  "required": ["agent_id", "agent_instance_id", "challenge_id", "signature"],
+  "additionalProperties": false,
+  "properties": {
+    "agent_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/agent_id" },
+    "agent_instance_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/agent_instance_id" },
+    "challenge_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "signature": {
+      "description": "Assinatura DER em base64 padrão, com preenchimento.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9+/]{8,128}={0,2}$"
+    }
+  }
+}

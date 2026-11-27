@@ -13,7 +13,6 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import text
 
-from modules.fleet.domain.value_objects import hash_secret
 from tests.db.semente import agente, automacao, maquina, novo, publicar
 
 
@@ -102,8 +101,8 @@ def test_limites_api_e_inicio_do_portal_nao_regrava(cliente, sessao) -> None:
     from modules.governance.infrastructure.adapters import build_governance_adapters
 
     tela = cliente.get("/api/v1/governance/limites").json()
-    gateway = next(i for i in tela["itens"] if i["chave"] == "gateway.max_message_bytes")
-    assert gateway["origem"] == "arquivo" and gateway["variavel_de_ambiente"]
+    # O tamanho de mensagem do Agent saiu da tela: vem do contrato (contracts/protocol/v1/limits.json).
+    assert all(i["chave"] != "gateway.max_message_bytes" for i in tela["itens"])
     assert cliente.put("/api/v1/governance/limites/gateway.max_message_bytes", json={"valor": 4096}).status_code == 422
     assert cliente.put("/api/v1/governance/limites/execution.max_concurrent", json={"valor": 0}).status_code == 422
     assert cliente.put("/api/v1/governance/system-limits/execution.max_concurrent",
@@ -150,23 +149,24 @@ def test_tempo_e_repeticoes_respeitam_o_teto(sessao) -> None:
 
 
 def test_limite_de_agents_e_intervalo_minimo(cliente, sessao) -> None:
-    from modules.fleet.application.use_cases import RegisterAgent
-    from modules.fleet.domain.errors import AgentRegistrationError
-    from modules.fleet.infrastructure.adapters import build_fleet_adapters
+    """O limite de Agents cadastrados vale na aprovação do pedido (aprovados e em quarentena contam;
+    revogado não conta)."""
+    from tests.db.test_agent_cadastro import pedir_cadastro
 
-    a = build_fleet_adapters(sessao)
-    existentes = len(a.agents.list())
-    caso = RegisterAgent(a.agents, a.registration_tokens, a.credentials, a.configurations, None, None, a.transaction,
-                         max_agents=lambda: existentes)
-    sessao.execute(text("INSERT INTO agent_registration_tokens (id, token_hash, status, expires_at)"
-                        " VALUES ('art_lim', :h, 'active', now() + interval '1 hour')"),
-                   {"h": hash_secret("tok-limite")})
-    sessao.commit()
+    agente(sessao, maquina(sessao))  # pelo menos um cadastrado
+    cadastrados = _contar(sessao, "SELECT count(*) FROM agents WHERE identity_status IN ('aprovada', 'quarentena')")
+    pedido = pedir_cadastro(cliente)
+    corpo = {"codigo_conferencia": pedido.codigo, "nova_maquina": {"nome": f"LIM-{uuid.uuid4().hex[:6]}"},
+             "tipo": "dedicada"}
+    _definir_limite(sessao, "agent.max_registered", cadastrados)
     try:
-        caso.execute("tok-limite", {"local_identity": "nova-maquina", "hostname": "nova"})
-        raise AssertionError("deveria recusar acima do limite")
-    except AgentRegistrationError as exc:
-        assert "limite" in str(exc).lower()
+        r = cliente.post(f"/api/v1/agents/cadastros/{pedido.pedido_id}/aprovar", json=corpo)
+        assert r.status_code == 409 and "limite" in r.text.lower(), r.text
+        _definir_limite(sessao, "agent.max_registered", cadastrados + 1)
+        r = cliente.post(f"/api/v1/agents/cadastros/{pedido.pedido_id}/aprovar", json=corpo)
+        assert r.status_code == 200, r.text
+    finally:
+        _definir_limite(sessao, "agent.max_registered", 100)
 
     automation_id, _ = automacao(sessao)
     corpo = {"name": "a cada 2 min", "automation_id": automation_id, "schedule_type": "interval", "interval_seconds": 120,
@@ -200,6 +200,13 @@ def test_execucoes_ao_mesmo_tempo_seguram_a_fila(cliente, sessao) -> None:
     from modules.governance.infrastructure.limites import ler_limite
 
     anterior = ler_limite(sessao, "execution.max_concurrent")
+    # O despacho marca antes as tentativas diretas sem sinal como perdidas. Sobras de testes anteriores
+    # (o banco é da suíte) cairiam no meio e abririam vaga a mais: marca já, antes de contar.
+    from modules.dispatch.infrastructure.adapters.fila import build_fila
+
+    fila = build_fila(sessao)
+    fila.marcar_perdidos.execute(datetime.now(UTC))
+    fila.transaction.commit()
     ocupadas = SqlAlchemyQueueReader(sessao).em_andamento()
     _definir_limite(sessao, "execution.max_concurrent", ocupadas + 1)
     try:

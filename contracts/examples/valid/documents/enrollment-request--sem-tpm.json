@@ -1,0 +1,13 @@
+{
+  "descricao": "Sem TPM: identidade fraca.",
+  "schema": "enrollment/v1/enrollment-request.schema.json",
+  "documento": {
+    "machine_name": "MAQ194",
+    "hostname": "maq194.biason.local",
+    "public_key": "-----BEGIN PUBLIC KEY-----\r\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIdxeik/jeeu9C8UeckI9SmY0X1KE\r\nCkJtGFLt9n5N6oDr6qYB1WG97Vha3m1r8xAZmmHFjS539dTQTJovwPzLtw==\r\n-----END PUBLIC KEY-----\r\n",
+    "agent_version": "0.1.0",
+    "has_tpm": false,
+    "installation_id": "6f1c2b9e-4d7a-4c3e-9b1f-2a8d5e7c0b41",
+    "verification_code": "C6GRV-254ZX"
+  }
+}

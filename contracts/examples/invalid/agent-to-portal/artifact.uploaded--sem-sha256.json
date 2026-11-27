@@ -1,0 +1,21 @@
+{
+  "descricao": "Falta sha256.",
+  "mensagem": {
+    "protocol_version": "1.0",
+    "message_id": "msg_a_artuploaded_0002",
+    "message_type": "artifact.uploaded",
+    "sent_at": "2026-11-27T13:00:00Z",
+    "agent_id": "agt_9f2Kq7LmP3xV8nR4tY6wZ1cB",
+    "agent_instance_id": "agi_4hT8mQ2vX7pL9kR3sW6yN1dF",
+    "payload": {
+      "artifact_id": "art_7e1d3c5b9a2f4e6d8c0b1a3f5e7d9c2b",
+      "execution_attempt_id": "att_5c1e0f3a9b7d4e21a6f08c3d2b1e9f70",
+      "upload_session_id": "ups_3f5a7c9e1b3d4f6a8c0e2b4d6f8a0c1e",
+      "size_bytes": 48211
+    }
+  },
+  "erro_esperado": {
+    "codigo": "PAYLOAD_INVALID",
+    "caminho": "/payload/sha256"
+  }
+}

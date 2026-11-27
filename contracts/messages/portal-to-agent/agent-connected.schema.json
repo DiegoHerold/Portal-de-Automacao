@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/messages/portal-to-agent/agent-connected.schema.json",
+  "title": "agent.connected payload",
+  "description": "Resposta do Portal ao agent.connect: protocolo escolhido, relógio do Portal, intervalos de presença, versão desejada do Agent e os limites desta conexão.",
+  "type": "object",
+  "required": [
+    "selected_protocol_version",
+    "minimum_supported_version",
+    "portal_time",
+    "heartbeat_interval_seconds",
+    "stale_after_seconds",
+    "offline_after_seconds",
+    "desired_agent_version",
+    "limits"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "selected_protocol_version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+$" },
+    "minimum_supported_version": {
+      "description": "Menor versão de protocolo que o Portal ainda aceita.",
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+$"
+    },
+    "portal_time": {
+      "description": "Relógio do Portal. O Agent usa a diferença para corrigir o sent_at.",
+      "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time"
+    },
+    "heartbeat_interval_seconds": { "type": "integer", "minimum": 5 },
+    "stale_after_seconds": { "type": "integer", "minimum": 5 },
+    "offline_after_seconds": { "type": "integer", "minimum": 5 },
+    "desired_agent_version": {
+      "description": "Versão que o Portal quer nesta máquina, ou null se não há pedido.",
+      "oneOf": [
+        { "$ref": "../../protocol/v1/common.schema.json#/$defs/semver" },
+        { "type": "null" }
+      ]
+    },
+    "limits": { "$ref": "../../protocol/v1/limits.schema.json#/$defs/websocket" }
+  }
+}

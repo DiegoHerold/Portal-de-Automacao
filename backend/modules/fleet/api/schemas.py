@@ -5,40 +5,6 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 
-class CreateRegistrationTokenRequest(BaseModel):
-    expires_in_seconds: int = Field(default=3600, ge=60, le=60 * 60 * 24 * 30)
-    metadata: dict[str, Any] = Field(default_factory=dict)
-
-
-class RegisterAgentRequest(BaseModel):
-    registration_token: str
-    local_identity: str
-    hostname: str
-    name: str | None = None
-    machine_fingerprint: str | None = None
-    agent_version: str | None = None
-    operating_system: str | None = None
-    architecture: str | None = None
-    capabilities: list[dict[str, Any]] = Field(default_factory=list)
-
-
-class RotateCredentialResponse(BaseModel):
-    id: str
-    agent_id: str
-    public_identifier: str
-    secret: str
-    bearer_token: str
-
-
-class RevokeCredentialRequest(BaseModel):
-    credential_id: str
-
-
-class StartAgentInstanceRequest(BaseModel):
-    agent_version: str | None = None
-    process_started_at: str | None = None
-
-
 class MaintenanceRequest(BaseModel):
     enabled: bool = True
 
@@ -69,11 +35,13 @@ class AgentUpdateRequest(BaseModel):
     desired_version: str
 
 
-class AgentCommandRequest(BaseModel):
-    payload: dict[str, Any] = Field(default_factory=dict)
+class AgentDiagnosticRequest(BaseModel):
+    """Pedido de diagnóstico: só o motivo (vai para o log do Agent). Campos a mais são ignorados."""
+
+    reason: str | None = Field(default=None, max_length=200)
 
 
-class WorkerCreateRequest(BaseModel):
+class WorkerFields(BaseModel):
     name: str
     hostname: str
     ip_address: str | None = None
@@ -100,11 +68,10 @@ class WorkerCreateRequest(BaseModel):
     is_active: bool = True
 
 
-class WorkerUpdateRequest(WorkerCreateRequest):
-    pass
+class WorkerResponse(WorkerFields):
+    """Leitura de compatibilidade (/workers). Criar ou alterar Agent por aqui não existe mais:
+    o Agent entra só pelo cadastro com aprovação."""
 
-
-class WorkerResponse(WorkerCreateRequest):
     id: int
     last_heartbeat_at: str | None = None
     active_jobs: int = 0

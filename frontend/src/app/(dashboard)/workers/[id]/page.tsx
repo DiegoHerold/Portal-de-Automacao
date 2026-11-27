@@ -15,7 +15,7 @@ export default async function AgentDetailPage({ params }: { params: Promise<{ id
         <ChevronRight className="h-4 w-4" />
         <span className="tabular text-foreground">{id}</span>
       </nav>
-      <PageTitle eyebrow="Detalhe" title="Agent" description="Status, capacidade, capacidades, histórico, configuração e credenciais." />
+      <PageTitle eyebrow="Detalhe" title="Agent" description="Conexão, identidade, capacidade, histórico e configuração." />
       <AgentDetail id={id} />
     </div>
   );

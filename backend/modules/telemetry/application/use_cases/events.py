@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import UTC, datetime
 from typing import Any
@@ -38,6 +39,22 @@ MAX_EVENTS_PER_BATCH = 500
 MAX_EVENT_PAYLOAD_BYTES = 64 * 1024
 MAX_BATCH_BYTES = 1_000_000
 TERMINAL_ATTEMPT_STATUSES = {"succeeded", "failed", "cancelled", "timed_out", "lost", "rejected", "expired"}
+# Tamanho da coluna execution_events.id.
+MAX_EVENT_ID_CHARS = 80
+
+
+def id_do_evento_do_agent(execution_attempt_id: str, event_id: str) -> str:
+    """Id guardado de um evento do modo agente.
+
+    O ``event_id`` que o Agent manda vale dentro da tentativa (o contrato numera os eventos por
+    tentativa, e o próprio exemplo usa ``evt_0001``) e pode ter até 128 caracteres; no banco o id é
+    global e tem até 80. Guardar o do Agent como veio fazia o segundo ``evt_0001`` do Portal (de
+    outra tentativa) quebrar a chave e o lote voltar como erro interno, para sempre. Por isso o id
+    guardado leva a tentativa junto (determinístico: o reenvio do mesmo lote dá o mesmo id)."""
+    composto = f"{execution_attempt_id}:{event_id}"
+    if len(composto) <= MAX_EVENT_ID_CHARS:
+        return composto
+    return "eva_" + hashlib.sha256(composto.encode("utf-8")).hexdigest()
 
 
 class IngestExecutionEventBatch:
@@ -144,9 +161,13 @@ class IngestExecutionEventBatch:
                 raise TelemetryValidationError("Event payload is too large.")
             event_type = str(raw_event["event_type"])
             normalized_payload, level, message = self.validator.validate(event_type, payload, raw_event.get("level"))
+            event_id = str(raw_event["event_id"])
+            if command.executor_type != "direct":
+                # Modo direto: o event_id do SDK (UUID), como sempre foi. Modo agente: ver a função.
+                event_id = id_do_evento_do_agent(context.execution_attempt_id, event_id)
             telemetry_events.append(
                 ExecutionEventDTO(
-                    id=str(raw_event["event_id"]),
+                    id=event_id,
                     execution_id=context.execution_id,
                     task_execution_id=context.task_execution_id,
                     execution_attempt_id=context.execution_attempt_id,

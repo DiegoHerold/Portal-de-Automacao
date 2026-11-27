@@ -3,7 +3,9 @@
 - Com execução rodando nela: não apaga (espere terminar ou pare a execução).
 - Com automação, Agent ou job da fila ligados a ela: só apaga com a confirmação de quem pediu,
   depois de ver a lista. As automações ficam sem máquina (a instância direta volta a esperar
-  aprovação), o Agent fica sem máquina e os jobs da fila podem ir para outra máquina que sirva.
+  aprovação), o Agent é revogado (conexão cortada na hora; para voltar, a máquina pede um
+  cadastro novo) e os jobs da fila podem ir para outra máquina que sirva. Não existe Agent
+  aprovado sem máquina.
 - A máquina sai das telas e do despacho. O registro fica, marcado como apagado, para o histórico
   das execuções que rodaram nela; o nome fica livre para uma máquina nova.
 """
@@ -38,12 +40,16 @@ def tem_vinculos(vinculos: dict[str, Any]) -> bool:
 
 class RemoverMaquina:
     def __init__(self, maquinas: Any, uso: Any, audit: Any, transaction: Any,
-                 agora: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
+                 agora: Callable[[], datetime] = lambda: datetime.now(UTC),
+                 revogar_agent: Callable[[str, str | None, datetime], None] | None = None,
+                 avisar_agent: Callable[[str], None] | None = None) -> None:
         self.maquinas = maquinas
         self.uso = uso
         self.audit = audit
         self.transaction = transaction
         self.agora = agora
+        self.revogar_agent = revogar_agent or (lambda _agent_id, _por, _agora: None)
+        self.avisar_agent = avisar_agent or (lambda _agent_id: None)
 
     def vinculos(self, machine_id: str) -> dict[str, Any]:
         maquina = self.maquinas.obter(machine_id)
@@ -61,6 +67,9 @@ class RemoverMaquina:
             raise MaquinaOcupada(f"{vinculos['rodando']} execução(ões) rodando nesta máquina: espere terminar ou pare antes.")
         if tem_vinculos(vinculos) and not confirmar:
             raise PrecisaConfirmar(vinculos)
+        agents = [a["id"] for a in vinculos["agents"]]
+        for agent_id in agents:
+            self.revogar_agent(agent_id, ator_id, self.agora())
         self.maquinas.desvincular(machine_id)
         liberados = self.uso.liberar(machine_id)
         self.maquinas.marcar_removida(machine_id, self.agora())
@@ -70,8 +79,11 @@ class RemoverMaquina:
             before={"nome": vinculos["maquina"]["nome"],
                     "automacoes": [{"instancia_id": a["instancia_id"], "automation_id": a["automation_id"],
                                     "situacao": a["situacao"]} for a in vinculos["automacoes"]],
-                    "agents": [a["id"] for a in vinculos["agents"]]},
-            after={"jobs_liberados": liberados, "confirmado": bool(confirmar)}, occurred_at=self.agora()))
+                    "agents": agents},
+            after={"jobs_liberados": liberados, "agents_revogados": agents, "confirmado": bool(confirmar)},
+            occurred_at=self.agora()))
         self.transaction.commit()
+        for agent_id in agents:
+            self.avisar_agent(agent_id)  # depois do commit: o gateway corta a conexão na hora
         return {"id": machine_id, "nome": vinculos["maquina"]["nome"], "automacoes_sem_maquina": len(vinculos["automacoes"]),
-                "agents_sem_maquina": len(vinculos["agents"]), "jobs_liberados": liberados}
+                "agents_revogados": len(agents), "jobs_liberados": liberados}

@@ -1,0 +1,25 @@
+{
+  "descricao": "Commit da oferta aceita.",
+  "mensagem": {
+    "protocol_version": "1.0",
+    "message_id": "msg_cmd_3e5a7c9e1b3d4f5a7c9e1b3d5f7a9c1e",
+    "message_type": "execution.commit",
+    "sent_at": "2026-11-27T13:00:00Z",
+    "agent_id": "agt_9f2Kq7LmP3xV8nR4tY6wZ1cB",
+    "agent_instance_id": "agi_4hT8mQ2vX7pL9kR3sW6yN1dF",
+    "command": {
+      "command_id": "cmd_3e5a7c9e1b3d4f5a7c9e1b3d5f7a9c1e",
+      "command_sequence": 18,
+      "attempt": 1,
+      "expires_at": "2026-11-27T13:10:01Z"
+    },
+    "payload": {
+      "execution_offer_id": "off_7b9d1f3a5c7e4b9d1f3a5c7e9b1d3f5a",
+      "execution_id": "exe_3b5d7f9a1c3e4b6d8f0a2c4e6b8d0f1a",
+      "execution_attempt_id": "att_5c1e0f3a9b7d4e21a6f08c3d2b1e9f70",
+      "task_execution_id": "tsk_2e4a6c8e0b2d4f6a8c0e2b4d6f8a0c2e",
+      "lease_id": "lea_8b0d2f4a6c8e4b1d3f5a7c9e1b3d5f7a",
+      "lease_expires_at": "2026-11-27T13:10:01Z"
+    }
+  }
+}

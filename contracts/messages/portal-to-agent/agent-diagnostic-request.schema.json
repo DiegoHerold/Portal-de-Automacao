@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/messages/portal-to-agent/agent-diagnostic-request.schema.json",
+  "title": "agent.diagnostic.request payload",
+  "description": "Pede um diagnóstico do Agent. O que entra no diagnóstico é fixo no Agent (regra S3: nada de comando livre); a resposta é agent.diagnostic.result.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "reason": {
+      "description": "Por que foi pedido (vai para o log do Agent).",
+      "type": "string",
+      "maxLength": 200
+    }
+  }
+}

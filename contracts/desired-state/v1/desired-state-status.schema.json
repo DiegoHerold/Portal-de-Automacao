@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/desired-state/v1/desired-state-status.schema.json",
+  "title": "Andamento do estado desejado",
+  "description": "O que a máquina já aplicou e o estado de cada item (plano, seção 9). error_code é obrigatório em falhou.",
+  "type": "object",
+  "required": ["revision_applied", "revision_target", "observed_at", "items"],
+  "additionalProperties": false,
+  "properties": {
+    "revision_applied": {
+      "description": "Última revisão aplicada por inteiro (0 se nenhuma).",
+      "type": "integer",
+      "minimum": 0
+    },
+    "revision_target": {
+      "description": "Revisão que a máquina está aplicando agora (0 se nunca recebeu).",
+      "type": "integer",
+      "minimum": 0
+    },
+    "observed_at": { "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time" },
+    "items": {
+      "type": "array",
+      "maxItems": 250,
+      "items": {
+        "type": "object",
+        "required": ["kind", "key", "version", "state", "since"],
+        "additionalProperties": false,
+        "properties": {
+          "kind": { "enum": ["agent", "runtime", "browser", "automation"] },
+          "key": { "type": "string", "pattern": "^[a-z][a-z0-9._-]{0,99}$" },
+          "version": { "$ref": "../../protocol/v1/common.schema.json#/$defs/version" },
+          "state": {
+            "enum": [
+              "ok",
+              "baixando",
+              "verificando",
+              "preparando",
+              "aguardando_maquina_livre",
+              "aplicando",
+              "em_observacao",
+              "voltou_para_anterior",
+              "falhou"
+            ]
+          },
+          "since": {
+            "description": "Desde quando está neste estado.",
+            "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time"
+          },
+          "error_code": { "$ref": "../../protocol/v1/common.schema.json#/$defs/error_code" }
+        },
+        "if": { "required": ["state"], "properties": { "state": { "const": "falhou" } } },
+        "then": { "required": ["error_code"] }
+      }
+    }
+  }
+}

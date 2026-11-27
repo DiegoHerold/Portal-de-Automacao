@@ -1,0 +1,21 @@
+{
+  "descricao": "RATE_LIMITED exige retry_after_ms.",
+  "mensagem": {
+    "protocol_version": "1.0",
+    "message_id": "msg_p_error_0003",
+    "message_type": "portal.error",
+    "sent_at": "2026-11-27T13:00:00Z",
+    "agent_id": "agt_9f2Kq7LmP3xV8nR4tY6wZ1cB",
+    "agent_instance_id": "agi_4hT8mQ2vX7pL9kR3sW6yN1dF",
+    "payload": {
+      "code": "RATE_LIMITED",
+      "message": "Devagar.",
+      "retryable": true,
+      "fatal": false
+    }
+  },
+  "erro_esperado": {
+    "codigo": "PAYLOAD_INVALID",
+    "caminho": "/payload/retry_after_ms"
+  }
+}

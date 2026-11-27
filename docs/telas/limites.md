@@ -32,14 +32,16 @@ Os tetos que protegem o Portal e as máquinas: tamanho de pacote, execuções ao
 | `execution.max_timeout_seconds` | Tempo máximo de uma execução | 14400 s (4 horas) | 60 s a 7 dias | Teto do tempo limite declarado pela automação. Quem pede mais recebe este valor, ao montar o job. |
 | `execution.max_retries` | Repetições automáticas | 3 | 0 a 20 | Teto de novas tentativas quando uma execução falha. Quem pede mais recebe este valor, ao montar o job. |
 | `schedule.min_interval_seconds` | Intervalo mínimo entre repetições | 60 s | 60 s a 1 dia | Menor intervalo aceito num agendamento do tipo intervalo, ao criar e editar. |
-| `agent.max_registered` | Agents cadastrados | 100 | 1 a 10000 | Quantos Agents podem ser cadastrados. Um Agent que já existe sempre pode se registrar de novo. |
-| `gateway.max_message_bytes` | Tamanho máximo de mensagem do Agent | 65536 bytes (64 KB) | 1 KB a 10 MB | Maior mensagem que um Agent manda pelo canal de comunicação. **Vem do arquivo** (`AGENT_GATEWAY_MAX_MESSAGE_BYTES`); não muda pela tela. |
+| `agent.max_registered` | Agents cadastrados | 100 | 1 a 10000 | Quantos Agents podem estar aprovados ou em quarentena ao mesmo tempo; revogado não conta. Vale ao aprovar um pedido de cadastro em Máquinas: acima do limite, a aprovação é recusada (409) até aumentar o limite ou revogar um Agent. |
+| `agent.max_pending` | Pedidos de cadastro pendentes | 20 | 1 a 1000 | Quantos pedidos de cadastro de Agent podem esperar aprovação ao mesmo tempo. Acima disso, o pedido novo da máquina é recusado (429) até alguém aprovar ou recusar os que esperam em Máquinas. |
 | `realtime.max_sse_connections` | Telas acompanhando ao mesmo tempo | 250 | 10 a 5000 | Conexões ao vivo (Painel, Fila, Acompanhar) abertas juntas. Acima disso, a tela tenta de novo em alguns segundos. |
 | `fluxo.max_blocos` | Blocos por fluxo | 500 | 10 a 5000 | Quantos blocos um fluxo pode ter, ao salvar e publicar. |
 | `fluxo.max_passos` | Passos por execução | 10000 | 100 a 1000000 | Quantos blocos uma execução de fluxo roda no total. Protege contra laço sem fim. |
 | `fluxo.max_voltas` | Voltas por laço | 1000 | 10 a 100000 | Quantas voltas um laço (repetir, enquanto, para cada) pode dar. |
 | `fluxo.max_duracao_segundos` | Tempo máximo de um fluxo | 604800 s (7 dias) | 60 s a 30 dias | Quanto uma execução de fluxo pode durar, contando as esperas. |
 | `fluxo.max_partes` | Partes por divisão | 50 | 2 a 500 | Em quantas partes "Dividir automação entre máquinas" reparte o trabalho, ao pôr na fila. |
+
+Os limites do canal com o Agent (tamanho de cada mensagem, mensagens por segundo, tamanho do lote de eventos) não aparecem aqui: vêm do contrato, em `contracts/protocol/v1/limits.json`, e são os mesmos no Portal e no Agent.
 
 ## Quem pode
 

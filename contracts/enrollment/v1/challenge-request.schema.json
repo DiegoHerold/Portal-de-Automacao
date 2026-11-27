@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/enrollment/v1/challenge-request.schema.json",
+  "title": "Pedido de desafio",
+  "description": "POST /api/v1/agent-gateway/session/challenge. agent_instance_id é o da instância que vai abrir a sessão (novo a cada partida do núcleo).",
+  "type": "object",
+  "required": ["agent_id", "agent_instance_id"],
+  "additionalProperties": false,
+  "properties": {
+    "agent_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/agent_id" },
+    "agent_instance_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/agent_instance_id" }
+  }
+}

@@ -171,6 +171,11 @@ acessa. Aberto sem porta, o frontend chama a API no mesmo endereço; aberto por 
 - **Backend**: `backend\.venv\Scripts\python -m pytest -q` em `backend/`. Os testes de banco criam um PostgreSQL
   descartável (`portal_testes_automaticos`), aplicam todas as migrations e apagam no fim; nunca usam o banco do
   Portal nem a pasta real de arquivos.
+- **Agent de ponta a ponta**: o simulador de Agent fica em `backend/tools/agent_simulado/` (HTTPS e `wss` com a CA
+  fixada, contrato conferido nos dois sentidos). O teste de aceite da Fase 1 (`tests/db/test_agent_ponta_a_ponta.py`)
+  e o de robustez do gateway (`tests/db/test_agent_gateway_robustez.py`) sobem o Portal de verdade num subprocesso
+  (HTTPS com CA de teste, banco descartável). Só eles, em `backend/`:
+  `pytest -q tests/db/test_agent_ponta_a_ponta.py tests/db/test_agent_gateway_robustez.py`.
 - **Motor dos fluxos**: `pytest modules/orchestration/fluxos/tests`.
 - **SDK**: `pytest` em `sdk/python/`.
 - **Telas**: `npx playwright test` em `frontend/`. A API é simulada dentro de cada teste; o servidor de teste usa a
@@ -183,6 +188,13 @@ acessa. Aberto sem porta, o frontend chama a API no mesmo endereço; aberto por 
 - `contracts/` é a fonte única: protocolo (`protocol/v1`, envelope com `protocol_version`, `message_id`,
   `message_type`, `sent_at`, `agent_id`, `agent_instance_id`, `payload`), mensagens Portal⇄Agent, estados de
   execução, eventos da automação (`automation-events/v1`: etapa, item, progresso, log, passo, atenção, espera,
-  pausa), manifesto da automação (`manifests/`) e fluxos (`flows/v1`).
+  pausa), manifesto da automação (`manifests/`) e fluxos (`flows/v1`). Para o Agent: cadastro e sessão
+  (`enrollment/v1`, com vetores de teste do código de conferência e da assinatura), estado desejado
+  (`desired-state/v1`), catálogo fechado de ações (`actions/v1`), limites e códigos de fechamento
+  (`protocol/v1/limits.json`, `close-codes.json`) e códigos de erro (`errors/`). O guia está em
+  `contracts/README.md`.
+- O gateway valida contra os contratos toda mensagem que entra e toda que sai
+  (`backend/modules/shared/infrastructure/contracts.py`); fora do contrato não passa. Os exemplos de
+  `contracts/examples/` são testados em `backend/tests/contracts/` e serão os mesmos do Agent .NET.
 - O SDK Python (`sdk/python/`, pacote `portal_automacoes`) implementa esses eventos nos dois modos, segredos,
   arquivos, itens e partes do trabalho (`job.parte`). Documentação de uso: `sdk/python/README.md`.

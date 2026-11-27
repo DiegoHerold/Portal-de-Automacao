@@ -1,0 +1,22 @@
+{
+  "descricao": "renewal_sequence começa em 1.",
+  "mensagem": {
+    "protocol_version": "1.0",
+    "message_id": "msg_a_lease_0002",
+    "message_type": "execution.lease.renew",
+    "sent_at": "2026-11-27T13:00:00Z",
+    "agent_id": "agt_9f2Kq7LmP3xV8nR4tY6wZ1cB",
+    "agent_instance_id": "agi_4hT8mQ2vX7pL9kR3sW6yN1dF",
+    "payload": {
+      "execution_attempt_id": "att_5c1e0f3a9b7d4e21a6f08c3d2b1e9f70",
+      "lease_id": "lea_8b0d2f4a6c8e4b1d3f5a7c9e1b3d5f7a",
+      "renewal_sequence": 0,
+      "running": false,
+      "observed_at": "2026-11-27T13:00:05Z"
+    }
+  },
+  "erro_esperado": {
+    "codigo": "PAYLOAD_INVALID",
+    "caminho": "/payload/renewal_sequence"
+  }
+}

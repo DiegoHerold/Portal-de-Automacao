@@ -1,0 +1,40 @@
+{
+  "descricao": "Andamento rumo à revisão 42.",
+  "mensagem": {
+    "protocol_version": "1.0",
+    "message_id": "msg_a_desired_0001",
+    "message_type": "agent.desired_state.status",
+    "sent_at": "2026-11-27T13:00:00Z",
+    "agent_id": "agt_9f2Kq7LmP3xV8nR4tY6wZ1cB",
+    "agent_instance_id": "agi_4hT8mQ2vX7pL9kR3sW6yN1dF",
+    "payload": {
+      "revision_applied": 41,
+      "revision_target": 42,
+      "observed_at": "2026-11-27T13:00:00Z",
+      "items": [
+        {
+          "kind": "agent",
+          "key": "agent",
+          "version": "0.2.0",
+          "state": "aguardando_maquina_livre",
+          "since": "2026-11-27T12:40:00Z"
+        },
+        {
+          "kind": "automation",
+          "key": "integracao-contabil",
+          "version": "2.3.0",
+          "state": "ok",
+          "since": "2026-11-20T09:00:00Z"
+        },
+        {
+          "kind": "runtime",
+          "key": "python",
+          "version": "3.13.9",
+          "state": "falhou",
+          "since": "2026-11-27T12:55:00Z",
+          "error_code": "SIGNATURE_INVALID"
+        }
+      ]
+    }
+  }
+}

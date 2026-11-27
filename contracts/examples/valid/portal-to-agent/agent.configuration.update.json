@@ -1,0 +1,41 @@
+{
+  "descricao": "Configuração nova, substituindo uma pendente.",
+  "mensagem": {
+    "protocol_version": "1.0",
+    "message_id": "msg_cmd_5d7f9b1d3f5a4c7e9b1d3f5a7c9e1b3d",
+    "message_type": "agent.configuration.update",
+    "sent_at": "2026-11-27T13:00:00Z",
+    "agent_id": "agt_9f2Kq7LmP3xV8nR4tY6wZ1cB",
+    "agent_instance_id": "agi_4hT8mQ2vX7pL9kR3sW6yN1dF",
+    "correlation_id": "cmd_5d7f9b1d3f5a4c7e9b1d3f5a7c9e1b3d",
+    "command": {
+      "command_id": "cmd_5d7f9b1d3f5a4c7e9b1d3f5a7c9e1b3d",
+      "command_sequence": 11,
+      "attempt": 1,
+      "expires_at": "2026-11-28T13:00:00Z",
+      "supersedes": "cmd_1b3d5f7a9c1e4b3d5f7a9c1e3b5d7f9a"
+    },
+    "payload": {
+      "revision": 3,
+      "configuration": {
+        "heartbeat_interval_seconds": 30,
+        "stale_after_seconds": 90,
+        "offline_after_seconds": 180,
+        "administrator_pool_limits": {
+          "interactive": 1,
+          "browser": 1,
+          "background": 2
+        },
+        "enabled_pools": [
+          "interactive",
+          "browser",
+          "background"
+        ],
+        "allowlist_capabilities": [],
+        "maintenance": false,
+        "desired_version": null,
+        "restrictions": {}
+      }
+    }
+  }
+}

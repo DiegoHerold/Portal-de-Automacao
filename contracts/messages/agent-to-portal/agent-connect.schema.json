@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/messages/agent-to-portal/agent-connect.schema.json",
+  "title": "agent.connect payload",
+  "description": "Primeira mensagem depois que o WebSocket abre (handshake). Vem com envelope completo; agent_id e agent_instance_id do envelope têm de bater com a sessão que abriu a conexão.",
+  "type": "object",
+  "required": ["agent_version", "supported_protocol_versions", "started_at", "machine_name"],
+  "additionalProperties": false,
+  "properties": {
+    "agent_version": { "$ref": "../../protocol/v1/common.schema.json#/$defs/semver" },
+    "supported_protocol_versions": {
+      "description": "Versões de protocolo que o Agent fala, da preferida para a menos preferida.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+$" }
+    },
+    "started_at": {
+      "description": "Quando o núcleo desta instância partiu.",
+      "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time"
+    },
+    "machine_name": {
+      "description": "Nome da máquina no Windows.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+    },
+    "hostname": {
+      "description": "Nome completo (FQDN), se houver.",
+      "type": "string",
+      "maxLength": 253,
+      "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]{0,62})(\\.[A-Za-z0-9-]{1,63})*$"
+    },
+    "desired_state_revision_applied": {
+      "description": "Última revisão do estado desejado já aplicada (0 se nenhuma).",
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
@@ -39,3 +40,17 @@ def assinatura_confere(pem: str, mensagem: bytes, assinatura_b64: str) -> bool:
         return True
     except (InvalidSignature, ValueError, binascii.Error, TypeError):
         return False
+
+
+# -- Agent (seção 6 do plano): o código de conferência e a chave única saem do DER da chave ----
+
+
+def chave_publica_der(pem: str) -> bytes:
+    """DER da SubjectPublicKeyInfo. Só depois de ``validar_chave_publica``."""
+    chave = serialization.load_pem_public_key(pem.encode("ascii"))
+    return chave.public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+
+
+def sha256_da_chave(pem: str) -> str:
+    """Identifica a chave sem depender de espaços ou quebras de linha do PEM."""
+    return hashlib.sha256(chave_publica_der(pem)).hexdigest()

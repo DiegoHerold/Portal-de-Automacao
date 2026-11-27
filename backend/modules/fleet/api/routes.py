@@ -4,33 +4,24 @@ from dataclasses import asdict, is_dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Body, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from infrastructure.config import get_settings
 from infrastructure.database import get_db
-from modules.access.api.authorization import ensure_permission
+from modules.access.api.authorization import ensure_permission, precisa
 from modules.access.api.dependencies import get_current_user
 from modules.fleet.api.schemas import (
-    AgentCommandRequest,
-    AgentConfigurationPatchRequest,
+    AgentDiagnosticRequest,
     AgentPatchRequest,
     AgentUpdateRequest,
-    CreateRegistrationTokenRequest,
     DisableAgentRequest,
     MaintenanceRequest,
-    RegisterAgentRequest,
-    RevokeCredentialRequest,
-    RotateCredentialResponse,
-    StartAgentInstanceRequest,
-    WorkerCreateRequest,
     WorkerResponse,
-    WorkerUpdateRequest,
 )
 from modules.fleet.application.dto import ActorDTO, AgentDTO
 from modules.fleet.application.use_cases import (
-    CreateAgentRegistrationToken,
     DisableAgent,
     DrainAgent,
     EnableAgent,
@@ -40,27 +31,34 @@ from modules.fleet.application.use_cases import (
     GetAgentHistory,
     GetAgentInstances,
     ListAgents,
-    RegisterAgent,
     RequestAgentCapabilitiesRefresh,
     RequestAgentDiagnostic,
     RequestAgentUpdate,
     ResumeAgent,
-    RevokeAgentCredential,
-    RevokeAgentRegistrationToken,
-    RotateAgentCredential,
     SetAgentMaintenance,
-    StartAgentInstance,
     UpdateAgentConfiguration,
-    ValidateAgentCredential,
 )
-from modules.fleet.application.use_cases._shared import default_configuration
-from modules.fleet.domain.errors import FleetError
-from modules.fleet.domain.value_objects import generate_agent_id
+from modules.fleet.domain.errors import AgentNotFoundError, FleetError, MessageValidationError
 from modules.fleet.infrastructure.adapters import build_fleet_adapters
 from modules.fleet.infrastructure.orm.models import FleetWorkerRecord
-from modules.governance.infrastructure.limites import ler_limite
+from modules.shared.infrastructure.contracts import validate_document
+from modules.telemetry.infrastructure.realtime.postgres import CANAL_AGENT, notificar
 
 router = APIRouter()
+
+# Permissão por papel nas rotas /agents (Agents, na tela). O cadastro (pedidos, aprovar, quarentena,
+# revogar) fica em cadastro_agents.py e exige maquinas.gerenciar. A lista também serve à tela Runtimes.
+LER_LISTA = [Depends(precisa("agent.read", "runtime.read"))]
+LER = [Depends(precisa("agent.read"))]
+GERENCIAR = [Depends(precisa("agent.manage"))]
+DESLIGAR = [Depends(precisa("agent.disable"))]
+DIAGNOSTICAR = [Depends(precisa("agent.diagnose"))]
+ATUALIZAR = [Depends(precisa("agent.update"))]
+
+
+def _avisar_gateway(agent_id: str) -> None:
+    """Desligar também derruba a conexão do Agent na hora (o gateway escuta este canal)."""
+    notificar(CANAL_AGENT, agent_id)
 
 
 @router.get("/workers/installer-config")
@@ -69,6 +67,7 @@ def installer_config(_user: Any = Depends(get_current_user)) -> dict[str, str]:
     base = settings.backend_public_url.rstrip("/")
     ws_base = base.replace("https://", "wss://").replace("http://", "ws://")
     return {
+        "portal_url": base,
         "central_api_url": f"{base}/api",
         "central_websocket_url": f"{ws_base}/api/v1/agent-gateway/connect",
     }
@@ -92,192 +91,52 @@ def get_worker(worker_id: int, db: Session = Depends(get_db), user: Any = Depend
     return _worker_response(db, agent)
 
 
-@router.post("/workers", response_model=WorkerResponse, status_code=status.HTTP_201_CREATED)
-def create_worker(
-    payload: WorkerCreateRequest,
-    db: Session = Depends(get_db),
-    user: Any = Depends(get_current_user),
-) -> WorkerResponse:
-    ensure_permission(db, user, "agent.manage")
-    now = datetime.now(UTC)
-    adapters = build_fleet_adapters(db)
-    created = adapters.agents.add(
-        AgentDTO(
-            id=payload.agent_id or generate_agent_id(),
-            worker_id=None,
-            name=payload.name,
-            hostname=payload.hostname,
-            enabled=payload.is_active,
-            connectivity_status=_compat_connectivity(payload.status),
-            administrative_status="enabled" if payload.is_active else "disabled",
-            health_status="healthy",
-            occupancy_status="busy" if payload.status == "busy" else "idle",
-            current_version=payload.agent_version,
-            desired_version=payload.desired_version,
-            protocol_version=None,
-            created_at=now,
-            updated_at=now,
-            last_seen_at=None,
-            disabled_at=None if payload.is_active else now,
-            local_identity=payload.machine_id,
-            machine_fingerprint=payload.machine_id,
-        )
-    )
-    adapters.configurations.save(default_configuration(created.id))
-    adapters.transaction.commit()
-    return _worker_response(db, created)
-
-
-@router.put("/workers/{worker_id}", response_model=WorkerResponse)
-def update_worker(
-    worker_id: int,
-    payload: WorkerUpdateRequest,
-    db: Session = Depends(get_db),
-    user: Any = Depends(get_current_user),
-) -> WorkerResponse:
-    ensure_permission(db, user, "agent.manage")
-    adapters = build_fleet_adapters(db)
-    agent = _get_agent_by_worker_id(db, worker_id)
-    updated = adapters.agents.save(
-        AgentDTO(
-            **{
-                **asdict(agent),
-                "name": payload.name,
-                "hostname": payload.hostname,
-                "enabled": payload.is_active,
-                "connectivity_status": _compat_connectivity(payload.status),
-                "administrative_status": "enabled" if payload.is_active else "disabled",
-                "occupancy_status": "busy" if payload.status == "busy" else agent.occupancy_status,
-                "current_version": payload.agent_version or agent.current_version,
-                "desired_version": payload.desired_version or agent.desired_version,
-                "local_identity": payload.machine_id or agent.local_identity,
-                "machine_fingerprint": payload.machine_id or agent.machine_fingerprint,
-                "updated_at": datetime.now(UTC),
-            }
-        )
-    )
-    adapters.transaction.commit()
-    return _worker_response(db, updated)
-
-
 @router.delete("/workers/{worker_id}", status_code=status.HTTP_204_NO_CONTENT, response_model=None)
 def delete_worker(worker_id: int, db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> None:
     ensure_permission(db, user, "agent.disable")
     adapters = build_fleet_adapters(db)
     agent = _get_agent_by_worker_id(db, worker_id)
-    DisableAgent(adapters.agents, adapters.audit, adapters.outbox, adapters.transaction).execute(
+    DisableAgent(adapters.agents, adapters.audit, adapters.outbox, adapters.transaction, avisar=_avisar_gateway).execute(
         agent.id,
         actor=_actor(user),
         reason="disabled through /workers compatibility API",
     )
 
 
-@router.post("/agents/registration-tokens", status_code=status.HTTP_201_CREATED)
-def create_registration_token(
-    payload: CreateRegistrationTokenRequest,
-    db: Session = Depends(get_db),
-    user: Any = Depends(get_current_user),
-) -> dict[str, Any]:
-    adapters = build_fleet_adapters(db)
-    result = CreateAgentRegistrationToken(adapters.registration_tokens, adapters.audit, adapters.outbox, adapters.transaction).execute(
-        _actor(user),
-        expires_in_seconds=payload.expires_in_seconds,
-        metadata=payload.metadata,
-    )
-    data = _json(result)
-    data["registration_token"] = data.pop("token")
-    return data
-
-
-@router.post("/agents/registration-tokens/{token_id}/revoke")
-def revoke_registration_token(
-    token_id: str,
-    db: Session = Depends(get_db),
-    user: Any = Depends(get_current_user),
-) -> dict[str, Any]:
-    adapters = build_fleet_adapters(db)
-    try:
-        result = RevokeAgentRegistrationToken(adapters.registration_tokens, adapters.audit, adapters.outbox, adapters.transaction).execute(token_id, _actor(user))
-    except FleetError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return _json(result)
-
-
-@router.post("/agents/register", status_code=status.HTTP_201_CREATED)
-def register_agent(payload: RegisterAgentRequest, db: Session = Depends(get_db)) -> dict[str, Any]:
-    adapters = build_fleet_adapters(db)
-    try:
-        result = RegisterAgent(
-            adapters.agents,
-            adapters.registration_tokens,
-            adapters.credentials,
-            adapters.configurations,
-            adapters.audit,
-            adapters.outbox,
-            adapters.transaction,
-            max_agents=lambda: ler_limite(db, "agent.max_registered"),
-        ).execute(payload.registration_token, payload.model_dump(exclude={"registration_token"}))
-    except FleetError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    data = _json(result)
-    credential = data["credential"]
-    credential["bearer_token"] = f"{credential['public_identifier']}:{credential['secret']}"
-    return data
-
-
-@router.post("/agents/{agent_id}/credentials/rotate", response_model=RotateCredentialResponse)
-def rotate_credential(
-    agent_id: str,
-    db: Session = Depends(get_db),
-    user: Any = Depends(get_current_user),
-) -> RotateCredentialResponse:
-    adapters = build_fleet_adapters(db)
-    try:
-        credential = RotateAgentCredential(adapters.credentials, adapters.audit, adapters.outbox, adapters.transaction).execute(agent_id, _actor(user))
-    except FleetError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    if credential.secret is None:
-        raise HTTPException(status_code=500, detail="Credential secret was not issued.")
-    return RotateCredentialResponse(
-        id=credential.id,
-        agent_id=credential.agent_id,
-        public_identifier=credential.public_identifier,
-        secret=credential.secret,
-        bearer_token=f"{credential.public_identifier}:{credential.secret}",
-    )
-
-
-@router.post("/agents/{agent_id}/credentials/revoke")
-def revoke_credential(
-    agent_id: str,
-    payload: RevokeCredentialRequest,
-    db: Session = Depends(get_db),
-    user: Any = Depends(get_current_user),
-) -> dict[str, Any]:
-    adapters = build_fleet_adapters(db)
-    try:
-        credential = RevokeAgentCredential(adapters.credentials, adapters.audit, adapters.outbox, adapters.transaction).execute(agent_id, payload.credential_id, _actor(user))
-    except FleetError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return _json(credential)
-
-
-@router.get("/agents")
+@router.get("/agents", dependencies=LER_LISTA)
 def list_agents(db: Session = Depends(get_db), _user: Any = Depends(get_current_user)) -> list[dict[str, Any]]:
     adapters = build_fleet_adapters(db)
     return [_json(agent) for agent in ListAgents(adapters.agents).execute()]
 
 
-@router.get("/agents/{agent_id}")
+@router.get("/agents/{agent_id}", dependencies=LER)
 def get_agent(agent_id: str, db: Session = Depends(get_db), _user: Any = Depends(get_current_user)) -> dict[str, Any]:
     adapters = build_fleet_adapters(db)
     try:
-        return _json(GetAgent(adapters.agents).execute(agent_id))
+        dados = _json(GetAgent(adapters.agents).execute(agent_id))
     except FleetError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {**dados, "identidade": _identidade_do_agent(db, agent_id)}
 
 
-@router.patch("/agents/{agent_id}")
+def _identidade_do_agent(db: Session, agent_id: str) -> dict[str, Any]:
+    """Quando foi aprovado, o motivo da última mudança (quarentena, revogação, máquina apagada) e o nome
+    da máquina, para o detalhe do Agent não depender de quem pode ver a tela Máquinas. Quem aprovou
+    fica na Auditoria."""
+    from modules.fleet.infrastructure.orm.models import AgentRecord, MachineRecord
+
+    linha = db.execute(
+        select(AgentRecord.approved_at, AgentRecord.quarantined_at, AgentRecord.revoked_at,
+               AgentRecord.identity_reason, MachineRecord.name)
+        .outerjoin(MachineRecord, MachineRecord.id == AgentRecord.machine_id)
+        .where(AgentRecord.id == agent_id)).one()
+    def iso(valor: datetime | None) -> str | None:
+        return valor.isoformat() if valor else None
+    return {"aprovado_em": iso(linha.approved_at), "em_quarentena_desde": iso(linha.quarantined_at),
+            "revogado_em": iso(linha.revoked_at), "motivo": linha.identity_reason, "maquina_nome": linha.name}
+
+
+@router.patch("/agents/{agent_id}", dependencies=GERENCIAR)
 def patch_agent(
     agent_id: str,
     payload: AgentPatchRequest,
@@ -289,7 +148,14 @@ def patch_agent(
         config_payload = payload.configuration.model_dump(exclude_none=True) if payload.configuration else {}
         if payload.desired_version:
             config_payload["desired_version"] = payload.desired_version
-        result = UpdateAgentConfiguration(adapters.agents, adapters.configurations, adapters.commands, adapters.audit, adapters.outbox, adapters.transaction).execute(agent_id, _actor(user), config_payload)
+        try:
+            result = UpdateAgentConfiguration(adapters.agents, adapters.configurations, adapters.commands, adapters.audit,
+                                              adapters.outbox, adapters.transaction, conferir=validate_document).execute(
+                agent_id, _actor(user), config_payload)
+        except AgentNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except MessageValidationError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         return _json(result)
     if payload.name:
         agent = adapters.agents.get(agent_id)
@@ -301,93 +167,88 @@ def patch_agent(
     return get_agent(agent_id, db, user)
 
 
-@router.post("/agents/{agent_id}/instances", status_code=status.HTTP_201_CREATED)
-def start_agent_instance(
-    agent_id: str,
-    payload: StartAgentInstanceRequest,
-    authorization: str | None = Header(default=None),
-    db: Session = Depends(get_db),
-) -> dict[str, Any]:
-    adapters = build_fleet_adapters(db)
-    _validate_agent_bearer(adapters, authorization, agent_id)
-    try:
-        instance = StartAgentInstance(adapters.agents, adapters.instances, adapters.audit, adapters.outbox, adapters.transaction).execute(
-            agent_id,
-            payload.agent_version,
-            process_started_at=payload.process_started_at,
-        )
-    except FleetError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return _json(instance)
-
-
-@router.post("/agents/{agent_id}/enable")
+@router.post("/agents/{agent_id}/enable", dependencies=GERENCIAR)
 def enable_agent(agent_id: str, db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> dict[str, Any]:
     adapters = build_fleet_adapters(db)
     return _json(EnableAgent(adapters.agents, adapters.audit, adapters.outbox, adapters.transaction).execute(agent_id, _actor(user)))
 
 
-@router.post("/agents/{agent_id}/disable")
+@router.post("/agents/{agent_id}/disable", dependencies=DESLIGAR)
 def disable_agent(agent_id: str, payload: DisableAgentRequest = Body(default_factory=DisableAgentRequest), db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> dict[str, Any]:
     adapters = build_fleet_adapters(db)
-    return _json(DisableAgent(adapters.agents, adapters.audit, adapters.outbox, adapters.transaction).execute(agent_id, _actor(user), payload.reason))
+    return _json(DisableAgent(adapters.agents, adapters.audit, adapters.outbox, adapters.transaction, avisar=_avisar_gateway).execute(agent_id, _actor(user), payload.reason))
 
 
-@router.post("/agents/{agent_id}/drain")
+@router.post("/agents/{agent_id}/drain", dependencies=GERENCIAR)
 def drain_agent(agent_id: str, db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> dict[str, Any]:
     adapters = build_fleet_adapters(db)
     return _json(DrainAgent(adapters.agents, adapters.audit, adapters.outbox, adapters.transaction).execute(agent_id, _actor(user)))
 
 
-@router.post("/agents/{agent_id}/resume")
+@router.post("/agents/{agent_id}/resume", dependencies=GERENCIAR)
 def resume_agent(agent_id: str, db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> dict[str, Any]:
     adapters = build_fleet_adapters(db)
     return _json(ResumeAgent(adapters.agents, adapters.audit, adapters.outbox, adapters.transaction).execute(agent_id, _actor(user)))
 
 
-@router.post("/agents/{agent_id}/maintenance")
+@router.post("/agents/{agent_id}/maintenance", dependencies=GERENCIAR)
 def maintenance_agent(agent_id: str, payload: MaintenanceRequest, db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> dict[str, Any]:
     adapters = build_fleet_adapters(db)
     return _json(SetAgentMaintenance(adapters.agents, adapters.configurations, adapters.audit, adapters.outbox, adapters.transaction).execute(agent_id, _actor(user), payload.enabled))
 
 
-@router.post("/agents/{agent_id}/diagnostics")
-def request_diagnostics(agent_id: str, payload: AgentCommandRequest = Body(default_factory=AgentCommandRequest), db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> dict[str, Any]:
+@router.post("/agents/{agent_id}/diagnostics", dependencies=DIAGNOSTICAR)
+def request_diagnostics(agent_id: str, payload: AgentDiagnosticRequest = Body(default_factory=AgentDiagnosticRequest), db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> dict[str, Any]:
+    """O diagnóstico é fixo no Agent (regra S3): só um motivo curto vai junto, nunca payload livre."""
     adapters = build_fleet_adapters(db)
-    return _json(RequestAgentDiagnostic(adapters.agents, adapters.commands, adapters.diagnostics, adapters.audit, adapters.outbox, adapters.transaction).execute(agent_id, _actor(user), payload.payload))
+    try:
+        return _json(RequestAgentDiagnostic(adapters.agents, adapters.commands, adapters.diagnostics, adapters.audit, adapters.outbox, adapters.transaction).execute(agent_id, _actor(user), payload.reason))
+    except AgentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except MessageValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-@router.post("/agents/{agent_id}/capabilities/refresh")
+@router.post("/agents/{agent_id}/capabilities/refresh", dependencies=DIAGNOSTICAR)
 def request_capability_refresh(agent_id: str, db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> dict[str, Any]:
     adapters = build_fleet_adapters(db)
-    return _json(RequestAgentCapabilitiesRefresh(adapters.agents, adapters.commands, adapters.audit, adapters.outbox, adapters.transaction).execute(agent_id, _actor(user)))
+    try:
+        return _json(RequestAgentCapabilitiesRefresh(adapters.agents, adapters.commands, adapters.audit, adapters.outbox, adapters.transaction).execute(agent_id, _actor(user)))
+    except AgentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
-@router.post("/agents/{agent_id}/update")
+@router.post("/agents/{agent_id}/update", dependencies=ATUALIZAR)
 def request_update(agent_id: str, payload: AgentUpdateRequest, db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> dict[str, Any]:
     adapters = build_fleet_adapters(db)
-    return _json(RequestAgentUpdate(adapters.agents, adapters.commands, adapters.audit, adapters.outbox, adapters.transaction).execute(agent_id, _actor(user), payload.desired_version))
+    try:
+        return _json(RequestAgentUpdate(adapters.agents, adapters.commands, adapters.audit, adapters.outbox, adapters.transaction,
+                                        conferir=validate_document).execute(agent_id, _actor(user), payload.desired_version))
+    except AgentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except MessageValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-@router.get("/agents/{agent_id}/instances")
+@router.get("/agents/{agent_id}/instances", dependencies=LER)
 def list_agent_instances(agent_id: str, db: Session = Depends(get_db), _user: Any = Depends(get_current_user)) -> list[dict[str, Any]]:
     adapters = build_fleet_adapters(db)
     return [_json(item) for item in GetAgentInstances(adapters.instances).execute(agent_id)]
 
 
-@router.get("/agents/{agent_id}/capabilities")
+@router.get("/agents/{agent_id}/capabilities", dependencies=LER)
 def list_agent_capabilities(agent_id: str, db: Session = Depends(get_db), _user: Any = Depends(get_current_user)) -> list[dict[str, Any]]:
     adapters = build_fleet_adapters(db)
     return [_json(item) for item in GetAgentCapabilities(adapters.capabilities).execute(agent_id)]
 
 
-@router.get("/agents/{agent_id}/capacity")
+@router.get("/agents/{agent_id}/capacity", dependencies=LER)
 def get_agent_capacity(agent_id: str, db: Session = Depends(get_db), _user: Any = Depends(get_current_user)) -> dict[str, Any]:
     adapters = build_fleet_adapters(db)
     return _json(GetAgentCapacity(adapters.pools, adapters.snapshots).execute(agent_id))
 
 
-@router.get("/agents/{agent_id}/history")
+@router.get("/agents/{agent_id}/history", dependencies=LER)
 def get_agent_history(agent_id: str, db: Session = Depends(get_db), _user: Any = Depends(get_current_user)) -> dict[str, Any]:
     adapters = build_fleet_adapters(db)
     history = GetAgentHistory(adapters.instances).execute(agent_id)
@@ -512,29 +373,6 @@ def _compat_connectivity(value: str | None) -> str:
     if value == "disabled":
         return "offline"
     return "offline"
-
-
-def _validate_agent_bearer(adapters, authorization: str | None, expected_agent_id: str):
-    public_identifier, secret = _parse_bearer(authorization)
-    if not public_identifier or not secret:
-        raise HTTPException(status_code=401, detail="Agent credential is required.")
-    try:
-        agent = ValidateAgentCredential(adapters.agents, adapters.credentials, adapters.transaction).execute(public_identifier, secret)
-    except FleetError as exc:
-        raise HTTPException(status_code=401, detail=str(exc)) from exc
-    if agent.id != expected_agent_id:
-        raise HTTPException(status_code=403, detail="Credential does not belong to this Agent.")
-    return agent
-
-
-def _parse_bearer(authorization: str | None) -> tuple[str | None, str | None]:
-    if not authorization:
-        return None, None
-    scheme, _, value = authorization.partition(" ")
-    if scheme.lower() != "bearer" or ":" not in value:
-        return None, None
-    public_identifier, _, secret = value.partition(":")
-    return public_identifier.strip(), secret.strip()
 
 
 def _json(value: Any) -> Any:

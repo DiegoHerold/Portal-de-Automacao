@@ -1,0 +1,13 @@
+{
+  "descricao": "Ação sem argumentos não aceita args.",
+  "schema": "actions/v1/actions.schema.json",
+  "documento": {
+    "action": "drenar",
+    "args": {
+      "forcar": true
+    }
+  },
+  "erro_esperado": {
+    "codigo": "DOCUMENT_INVALID"
+  }
+}

@@ -82,7 +82,8 @@ class SqlAlchemyQueueReader:
                                     .order_by(InteractiveSessionSnapshotRecord.observed_at.desc()).limit(1))
             maquinas[agente.machine_id].agentes.append({
                 "id": agente.id, "online": agente.connectivity_status == "online",
-                "habilitado": bool(agente.enabled) and agente.administrative_status in ("enabled", "active"),
+                "habilitado": bool(agente.enabled) and agente.administrative_status in ("enabled", "active")
+                and agente.identity_status == "aprovada",
                 "bloqueada": bool(sessao)})
         for instancia in self.db.scalars(select(DirectInstanceRecord).where(DirectInstanceRecord.machine_id.is_not(None))):
             if instancia.machine_id not in maquinas:

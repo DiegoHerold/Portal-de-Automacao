@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/enrollment/v1/enrollment-response.schema.json",
+  "title": "Resposta do pedido de cadastro",
+  "description": "201 com o pedido pendente. A mesma chave com pedido ainda pendente devolve o mesmo pedido (200). O Agent guarda agent_id e mostra o código no status.json até ser aprovado.",
+  "type": "object",
+  "required": ["enrollment_id", "agent_id", "status", "verification_code", "expires_at"],
+  "additionalProperties": false,
+  "properties": {
+    "enrollment_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "agent_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/agent_id" },
+    "status": { "const": "pending" },
+    "verification_code": { "$ref": "enrollment-request.schema.json#/$defs/verification_code" },
+    "expires_at": {
+      "description": "Quando o pedido vence sem decisão (7 dias). Depois disso, pedir de novo.",
+      "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time"
+    }
+  }
+}

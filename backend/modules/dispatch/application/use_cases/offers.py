@@ -16,12 +16,24 @@ from modules.dispatch.application.ports import (
     ResourceLockRepository,
     TransactionManager,
 )
+from modules.dispatch.domain.errors import (
+    ExecutionAttemptNotFound,
+    ExecutionLeaseNotFound,
+    ExecutionOfferNotFound,
+    OfferSecurityError,
+    TaskNotDispatchable,
+)
+from modules.dispatch.domain.fila import espera_para_voltar, requisitos_sem_destino
 from modules.dispatch.domain.lease import ExecutionLease
 from modules.dispatch.domain.offer import ExecutionOffer, RejectionCode
 from modules.dispatch.domain.states import ExecutionLeaseStatus, ExecutionOfferStatus
-from modules.orchestration.application.dto import ExecutionAttemptDTO, ExecutionOfferDTO
+from modules.orchestration.application.dto import ExecutionAttemptDTO, ExecutionOfferDTO, TaskExecutionDTO
 from modules.orchestration.application.ports import ExecutionAttemptRepository, TaskExecutionRepository
 from modules.orchestration.domain.execution_attempt import ExecutionAttempt
+
+# Job que já terminou, está sendo cancelado ou ficou perdido: não recebe commit nem volta para a fila.
+TAREFA_ENCERRADA = {"succeeded", "failed", "cancelled", "timed_out", "skipped", "cancelling", "lost"}
+TENTATIVA_ATIVA = {"offered", "accepted", "committed", "preparing", "running", "cancel_requested"}
 
 
 class AcceptExecutionOffer:
@@ -101,8 +113,10 @@ class RejectExecutionOffer:
         saved_offer = self.offers.save(_offer_to_dto(offer))
         self.attempts.save(_attempt_to_dto(attempt))
         task = self.tasks.get(attempt.task_execution_id)
-        if task is not None:
-            self.tasks.save(replace(task, status="ready", available_at=now, last_scheduling_failure={"code": "AGENT_REJECTED", "agent_id": agent_id, "rejection_code": code.value}))
+        if task is not None and task.status not in TAREFA_ENCERRADA:
+            falha = {"code": "AGENT_REJECTED", "agent_id": agent_id, "rejection_code": code.value}
+            self.tasks.save(devolver_a_fila(task, now, falha) if task.enqueue_batch_id
+                            else replace(task, status="ready", available_at=now, last_scheduling_failure=falha))
         self.reservations.release_for_offer(saved_offer.id, now)
         self.locks.release_for_attempt(attempt.id, now, "offer_rejected")
         self.commands.acknowledge_by_payload(agent_id, "execution.offer", "execution_offer_id", offer_id, "rejected", now)
@@ -112,21 +126,34 @@ class RejectExecutionOffer:
 
 
 class CommitExecutionOffer:
+    """O único commit de oferta do Portal (o Orchestration não tem outro).
+
+    Só depois deste commit o Agent prepara e inicia. O lease vale ``lease_duration_seconds`` (600 s)
+    mais ``lease_grace_seconds`` (60 s) de graça. Job que já terminou ou está sendo cancelado não
+    recebe commit: a oferta é cancelada, as reservas e travas saem e o Agent recebe a recusa.
+    """
+
     def __init__(
         self,
         attempts: ExecutionAttemptRepository,
+        tasks: TaskExecutionRepository,
         offers: ExecutionOfferRepository,
         leases: ExecutionLeaseRepository,
         commands: AgentCommandPort,
         outbox: OutboxPort,
         transaction: TransactionManager,
+        reservations: OfferReservationPort | None = None,
+        locks: ResourceLockRepository | None = None,
     ) -> None:
         self.attempts = attempts
+        self.tasks = tasks
         self.offers = offers
         self.leases = leases
         self.commands = commands
         self.outbox = outbox
         self.transaction = transaction
+        self.reservations = reservations
+        self.locks = locks
 
     def execute(self, *, offer_id: str, attempt_id: str, agent_id: str, agent_instance_id: str) -> dict[str, Any]:
         offer_dto = _require_offer(self.offers, offer_id)
@@ -137,6 +164,10 @@ class CommitExecutionOffer:
             self.transaction.commit()
             return {"offer": offer_dto, "lease": existing_lease, "command_id": None, "idempotent": True}
         now = utcnow()
+        task = self.tasks.get(attempt_dto.task_execution_id)
+        if task is None or task.status in TAREFA_ENCERRADA:
+            self._abandon(offer_dto, attempt_dto, now)
+            raise TaskNotDispatchable("O job já terminou ou está sendo cancelado: a oferta não recebe commit.")
         policy = offer_dto.requirements_snapshot.get("timeout_policy") if isinstance(offer_dto.requirements_snapshot.get("timeout_policy"), dict) else {}
         lease_duration = _positive_int(policy.get("lease_duration_seconds"), 600)
         lease_grace = _positive_int(policy.get("lease_grace_seconds"), 60)
@@ -159,25 +190,38 @@ class CommitExecutionOffer:
         saved_offer = self.offers.save(_offer_to_dto(offer), commit_token_hash=hashlib.sha256(lease.id.encode("utf-8")).hexdigest())
         self.attempts.save(_attempt_to_dto(attempt))
         saved_lease = self.leases.add(_lease_to_dto(lease))
-        requirements = offer_dto.requirements_snapshot if isinstance(offer_dto.requirements_snapshot, dict) else {}
+        # Formato de contracts/messages/portal-to-agent/execution-commit.schema.json: a identidade vai só no envelope.
         command = self.commands.create(
             agent_id,
             "execution.commit",
             {
                 "execution_offer_id": saved_offer.id,
-                "execution_id": requirements.get("execution_id"),
+                "execution_id": task.execution_id,
                 "execution_attempt_id": attempt.id,
                 "task_execution_id": attempt.task_execution_id,
-                "agent_id": agent_id,
-                "agent_instance_id": agent_instance_id,
                 "lease_id": saved_lease.id,
-                "lease_expires_at": saved_lease.expires_at.isoformat(),
+                "lease_expires_at": utc_text(saved_lease.expires_at),
             },
             expires_at=lease_expires_at,
+            agent_instance_id=agent_instance_id,
         )
         self.outbox.append_event("execution_offer.committed", "execution_offer", saved_offer.id, {"execution_offer_id": saved_offer.id, "lease_id": saved_lease.id, "command_id": command.id})
         self.transaction.commit()
         return {"offer": saved_offer, "lease": saved_lease, "command_id": command.id, "idempotent": False}
+
+    def _abandon(self, offer: ExecutionOfferDTO, attempt: ExecutionAttemptDTO, now: datetime) -> None:
+        """Oferta de um job encerrado: cancela a oferta e a tentativa e solta o que estava reservado."""
+        if offer.status in {ExecutionOfferStatus.PENDING.value, ExecutionOfferStatus.ACCEPTED.value}:
+            self.offers.save(replace(offer, status=ExecutionOfferStatus.CANCELLED.value, responded_at=offer.responded_at or now))
+        if attempt.status in {"offered", "accepted"}:
+            self.attempts.save(replace(attempt, status="cancelled", completed_at=now, error_code="TASK_NOT_DISPATCHABLE",
+                                       error_message="O job terminou ou foi cancelado antes do commit."))
+        if self.reservations is not None:
+            self.reservations.release_for_offer(offer.id, now)
+        if self.locks is not None:
+            self.locks.release_for_attempt(attempt.id, now, "task_not_dispatchable")
+        self.outbox.append_event("execution_offer.cancelled", "execution_offer", offer.id, {"execution_offer_id": offer.id, "reason": "task_not_dispatchable"})
+        self.transaction.commit()
 
 
 class ExpireExecutionOffer:
@@ -211,21 +255,27 @@ class ExpireExecutionOffer:
     def _expire_one(self, offer_dto: ExecutionOfferDTO, now: datetime) -> ExecutionOfferDTO:
         if offer_dto.status == ExecutionOfferStatus.EXPIRED.value:
             return offer_dto
-        attempt_dto = _require_attempt(self.attempts, offer_dto.execution_attempt_id)
-        offer = _offer_from_dto(offer_dto).expire(now)
-        attempt = _attempt_from_dto(attempt_dto).mark_expired(now)
-        saved = self.offers.save(_offer_to_dto(offer))
-        self.attempts.save(_attempt_to_dto(attempt))
-        task = self.tasks.get(attempt.task_execution_id)
-        if task is not None:
-            self.tasks.save(replace(task, status="ready", available_at=now, last_scheduling_failure={"code": "OFFER_EXPIRED", "offer_id": saved.id}))
+        saved = self.offers.save(_offer_to_dto(_offer_from_dto(offer_dto).expire(now)))
+        attempt_dto = self.attempts.get(offer_dto.execution_attempt_id)
+        # A tentativa pode já ter saído por outro caminho (cancelada antes do commit): só a oferta vence.
+        if attempt_dto is not None and attempt_dto.status in {"offered", "accepted"}:
+            attempt = self.attempts.save(_attempt_to_dto(_attempt_from_dto(attempt_dto).mark_expired(now)))
+            task = self.tasks.get(attempt.task_execution_id)
+            if task is not None and task.status not in TAREFA_ENCERRADA:
+                falha = {"code": "OFFER_EXPIRED", "offer_id": saved.id}
+                self.tasks.save(devolver_a_fila(task, now, falha) if task.enqueue_batch_id
+                                else replace(task, status="ready", available_at=now, last_scheduling_failure=falha))
         self.reservations.release_for_offer(saved.id, now)
-        self.locks.release_for_attempt(attempt.id, now, "offer_expired")
+        self.locks.release_for_attempt(offer_dto.execution_attempt_id, now, "offer_expired")
         self.outbox.append_event("execution_offer.expired", "execution_offer", saved.id, {"execution_offer_id": saved.id})
         return saved
 
 
 class RenewExecutionLease:
+    """Renova o lease da tentativa. Lease ``suspect`` (passou do prazo sem renovação) volta a
+    ``active`` se a renovação chega dentro da graça. Fora disso, o lease não muda e o ``portal.ack``
+    leva o status (``expired``, ``revoked``, ``completed``): o Agent para a execução."""
+
     def __init__(self, attempts: ExecutionAttemptRepository, leases: ExecutionLeaseRepository, outbox: OutboxPort, transaction: TransactionManager) -> None:
         self.attempts = attempts
         self.leases = leases
@@ -233,19 +283,21 @@ class RenewExecutionLease:
         self.transaction = transaction
 
     def execute(self, command: LeaseRenewalCommand) -> ExecutionLeaseDTO:
-        attempt = _require_attempt(self.attempts, command.execution_attempt_id)
-        if attempt.agent_id != command.agent_id or attempt.agent_instance_id != command.agent_instance_id:
+        attempt = self.attempts.get(command.execution_attempt_id)
+        if attempt is None or attempt.agent_id != command.agent_id or attempt.agent_instance_id != command.agent_instance_id:
             self.transaction.rollback()
-            raise ValueError("ExecutionAttempt belongs to another Agent or AgentInstance.")
+            raise ExecutionAttemptNotFound("ExecutionAttempt not found for this Agent and AgentInstance.")
         lease = self.leases.get(command.lease_id)
-        if lease is None or lease.execution_attempt_id != command.execution_attempt_id:
+        if lease is None or lease.execution_attempt_id != command.execution_attempt_id \
+                or lease.agent_id != command.agent_id or lease.agent_instance_id != command.agent_instance_id:
             self.transaction.rollback()
-            raise ValueError("ExecutionLease not found for attempt.")
-        if lease.agent_id != command.agent_id or lease.agent_instance_id != command.agent_instance_id:
-            self.transaction.rollback()
-            raise ValueError("ExecutionLease belongs to another Agent or AgentInstance.")
+            raise ExecutionLeaseNotFound("ExecutionLease not found for this attempt.")
         now = utcnow()
-        if lease.status != "active":
+        reactivated = lease.status == ExecutionLeaseStatus.SUSPECT.value and _naive(lease.grace_until) >= _naive(now) \
+            and attempt.status in TENTATIVA_ATIVA
+        if reactivated:
+            lease = replace(lease, status=ExecutionLeaseStatus.ACTIVE.value)
+        if lease.status != ExecutionLeaseStatus.ACTIVE.value:
             self.transaction.commit()
             return lease
         duration = max(int((_naive(lease.expires_at) - _naive(lease.issued_at)).total_seconds()), 60)
@@ -270,7 +322,7 @@ class RenewExecutionLease:
             grace_until=now + timedelta(seconds=duration + grace),
         )
         saved = self.leases.save(_lease_to_dto(renewed))
-        self.outbox.append_event("execution_lease.renewed", "execution_attempt", attempt.id, {"execution_attempt_id": attempt.id, "lease_id": saved.id, "renewal_sequence": saved.renewal_sequence})
+        self.outbox.append_event("execution_lease.renewed", "execution_attempt", attempt.id, {"execution_attempt_id": attempt.id, "lease_id": saved.id, "renewal_sequence": saved.renewal_sequence, "reactivated": reactivated})
         self.transaction.commit()
         return saved
 
@@ -308,22 +360,31 @@ class ReleaseAttemptDispatchResources:
         return {"execution_attempt_id": execution_attempt_id, "released": True}
 
 
+def devolver_a_fila(task: TaskExecutionDTO, now: datetime, falha: dict[str, Any]) -> TaskExecutionDTO:
+    """Job da fila que o Agent recusou (ou cuja oferta venceu) volta para a fila, sem a máquina, o Agent
+    e a trava de tela que a fila tinha escolhido, e espera antes de ser entregue de novo: não vai na hora
+    para a mesma máquina. Recusa não é falha da automação."""
+    return replace(task, status="queued", available_at=now + espera_para_voltar(task.scheduling_attempts),
+                   next_scheduling_attempt_at=None, last_scheduling_failure=falha,
+                   requirements_snapshot=requisitos_sem_destino(task.requirements_snapshot))
+
+
 def _ensure_offer_matches(offer: ExecutionOfferDTO, attempt: ExecutionAttemptDTO, agent_id: str, agent_instance_id: str) -> None:
     if offer.execution_attempt_id != attempt.id or offer.agent_id != agent_id or offer.agent_instance_id != agent_instance_id:
-        raise ValueError("Offer, attempt, Agent and AgentInstance do not match.")
+        raise OfferSecurityError("Offer, attempt, Agent and AgentInstance do not match.")
 
 
 def _require_attempt(attempts: ExecutionAttemptRepository, attempt_id: str) -> ExecutionAttemptDTO:
     attempt = attempts.get(attempt_id)
     if attempt is None:
-        raise ValueError("ExecutionAttempt not found.")
+        raise ExecutionAttemptNotFound("ExecutionAttempt not found.")
     return attempt
 
 
 def _require_offer(offers: ExecutionOfferRepository, offer_id: str) -> ExecutionOfferDTO:
     offer = offers.get(offer_id)
     if offer is None:
-        raise ValueError("ExecutionOffer not found.")
+        raise ExecutionOfferNotFound("ExecutionOffer not found.")
     return offer
 
 
@@ -393,6 +454,9 @@ def _attempt_from_dto(dto: ExecutionAttemptDTO) -> ExecutionAttempt:
         output=dto.output,
         result=dto.result,
         resource_usage=dto.resource_usage,
+        executor_type=dto.executor_type,
+        executor_id=dto.executor_id,
+        machine_id=dto.machine_id,
     )
 
 
@@ -420,6 +484,9 @@ def _attempt_to_dto(attempt: ExecutionAttempt) -> ExecutionAttemptDTO:
         output=attempt.output,
         result=attempt.result,
         resource_usage=attempt.resource_usage,
+        executor_type=attempt.executor_type,
+        executor_id=attempt.executor_id,
+        machine_id=attempt.machine_id,
     )
 
 
@@ -454,6 +521,12 @@ def _naive(value: datetime) -> datetime:
 
 def utcnow() -> datetime:
     return datetime.now(UTC)
+
+
+def utc_text(value: datetime) -> str:
+    """RFC 3339 em UTC com ``Z`` (formato do protocolo)."""
+    value = value.astimezone(UTC) if value.tzinfo is not None else value.replace(tzinfo=UTC)
+    return value.isoformat().replace("+00:00", "Z")
 
 
 def new_id(prefix: str) -> str:

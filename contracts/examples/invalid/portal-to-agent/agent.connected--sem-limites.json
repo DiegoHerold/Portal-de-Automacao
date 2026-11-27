@@ -1,0 +1,24 @@
+{
+  "descricao": "Falta limits.",
+  "mensagem": {
+    "protocol_version": "1.0",
+    "message_id": "msg_p_connected_0002",
+    "message_type": "agent.connected",
+    "sent_at": "2026-11-27T13:00:00Z",
+    "agent_id": "agt_9f2Kq7LmP3xV8nR4tY6wZ1cB",
+    "agent_instance_id": "agi_4hT8mQ2vX7pL9kR3sW6yN1dF",
+    "payload": {
+      "selected_protocol_version": "1.0",
+      "minimum_supported_version": "1.0",
+      "portal_time": "2026-11-27T13:00:00.412Z",
+      "heartbeat_interval_seconds": 30,
+      "stale_after_seconds": 90,
+      "offline_after_seconds": 180,
+      "desired_agent_version": null
+    }
+  },
+  "erro_esperado": {
+    "codigo": "PAYLOAD_INVALID",
+    "caminho": "/payload/limits"
+  }
+}

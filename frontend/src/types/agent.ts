@@ -7,6 +7,18 @@ export type AgentConnectivityStatus = "connecting" | "online" | "stale" | "disco
 export type AgentAdministrativeStatus = "pending_registration" | "enabled" | "draining" | "maintenance" | "updating" | "disabled";
 export type AgentHealthStatus = "healthy" | "degraded" | "error";
 export type AgentOccupancyStatus = "idle" | "busy" | "saturated";
+/** Situação da identidade (cadastro com aprovação): só a aprovada conecta. Agents do registro antigo ficam revogados. */
+export type AgentIdentityStatus = "aprovada" | "quarentena" | "revogada";
+/** forte = a máquina declarou TPM; fraca = chave em software. */
+export type AgentIdentidadeDetalhe = {
+  aprovado_em: string | null;
+  em_quarentena_desde: string | null;
+  revogado_em: string | null;
+  motivo: string | null;
+  maquina_nome: string | null;
+};
+
+export type AgentIdentityStrength = "forte" | "fraca";
 
 /** Resumo de um pool embutido em AgentDTO.pools (backend .../infrastructure/repositories/sqlalchemy_fleet.py::_pool_dict) — sem observed_at/revision, ao contrário de AgentPool (GET /agents/{id}/capacity). */
 export type AgentPoolSummary = {
@@ -48,6 +60,12 @@ export type Agent = {
   local_identity: string | null;
   machine_fingerprint: string | null;
   worker_id: number | null;
+  /** Gravados pelo cadastro com aprovação (tela Máquinas); só leitura aqui. */
+  machine_id: string | null;
+  identity_status: AgentIdentityStatus | null;
+  identity_strength: AgentIdentityStrength | null;
+  /** Só no detalhe (`GET /agents/{id}`): datas e motivo da identidade e o nome da máquina. */
+  identidade?: AgentIdentidadeDetalhe;
   cpu_percentage: number | null;
   memory_percentage: number | null;
   disk_free_mb: number | null;
@@ -201,48 +219,4 @@ export type AgentConfiguration = {
 export type AgentConfigurationUpdateResult = {
   configuration: AgentConfiguration;
   command: AgentCommand;
-};
-
-export type RegistrationTokenStatus = "active" | "used" | "expired" | "revoked";
-
-/**
- * POST /agents/registration-tokens devolve `registration_token` (segredo em texto pleno) —
- * SÓ nesta resposta. GET de listagem não existe no backend; nunca é reexibido depois.
- */
-export type RegistrationToken = {
-  id: string;
-  status: RegistrationTokenStatus;
-  expires_at: string;
-  created_by: string | null;
-  created_at: string;
-  used_at: string | null;
-  used_by_agent_id: string | null;
-  revoked_at: string | null;
-  metadata: Record<string, unknown>;
-  registration_token?: string;
-};
-
-export type CredentialStatus = "active" | "expired" | "rotated" | "revoked";
-
-/** POST /agents/{id}/credentials/rotate — `secret`/`bearer_token` em texto pleno só nesta resposta. */
-export type RotateCredentialResult = {
-  id: string;
-  agent_id: string;
-  public_identifier: string;
-  secret: string;
-  bearer_token: string;
-};
-
-/** Resposta de POST /agents/{id}/credentials/revoke (AgentCredentialDTO sem secret). */
-export type AgentCredential = {
-  id: string;
-  agent_id: string;
-  credential_type: string;
-  public_identifier: string;
-  status: CredentialStatus;
-  issued_at: string;
-  expires_at: string | null;
-  last_used_at: string | null;
-  rotated_at: string | null;
-  revoked_at: string | null;
 };

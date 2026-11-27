@@ -19,14 +19,6 @@ def generate_agent_instance_id() -> str:
     return f"agi_{secrets.token_urlsafe(18).replace('-', '').replace('_', '')[:24]}"
 
 
-def generate_registration_token() -> str:
-    return f"reg_{secrets.token_urlsafe(32)}"
-
-
-def generate_agent_secret() -> str:
-    return f"ac_{secrets.token_urlsafe(40)}"
-
-
 def hash_secret(secret: str, pepper: str = "") -> str:
     payload = f"{pepper}:{secret}".encode("utf-8")
     return hashlib.sha256(payload).hexdigest()

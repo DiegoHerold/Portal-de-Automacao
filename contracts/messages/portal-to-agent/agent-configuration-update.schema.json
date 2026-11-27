@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/messages/portal-to-agent/agent-configuration-update.schema.json",
+  "title": "agent.configuration.update payload",
+  "description": "Configuração inteira do Agent (substitui a anterior). Uma configuração nova substitui as pendentes (command.supersedes). O Agent ignora revisão menor que a aplicada.",
+  "type": "object",
+  "required": ["revision", "configuration"],
+  "additionalProperties": false,
+  "properties": {
+    "revision": { "type": "integer", "minimum": 1 },
+    "configuration": {
+      "type": "object",
+      "required": ["heartbeat_interval_seconds", "stale_after_seconds", "offline_after_seconds"],
+      "additionalProperties": false,
+      "properties": {
+        "heartbeat_interval_seconds": { "type": "integer", "minimum": 5 },
+        "stale_after_seconds": { "type": "integer", "minimum": 5 },
+        "offline_after_seconds": { "type": "integer", "minimum": 5 },
+        "administrator_pool_limits": {
+          "description": "Teto de execuções ao mesmo tempo em cada pool, decidido pelo administrador.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "interactive": { "type": "integer", "minimum": 0 },
+            "browser": { "type": "integer", "minimum": 0 },
+            "background": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "enabled_pools": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "../../protocol/v1/common.schema.json#/$defs/pool" }
+        },
+        "allowlist_capabilities": {
+          "type": "array",
+          "maxItems": 200,
+          "items": { "type": "string", "maxLength": 120 }
+        },
+        "maintenance": { "type": "boolean" },
+        "desired_version": {
+          "oneOf": [
+            { "$ref": "../../protocol/v1/common.schema.json#/$defs/semver" },
+            { "type": "null" }
+          ]
+        },
+        "restrictions": {
+          "description": "Restrições declarativas (dados, nunca comandos).",
+          "type": "object",
+          "maxProperties": 20
+        }
+      }
+    }
+  }
+}

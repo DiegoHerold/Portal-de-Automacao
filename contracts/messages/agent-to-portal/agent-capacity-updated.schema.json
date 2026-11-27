@@ -2,5 +2,52 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://portal-automacoes.local/contracts/messages/agent-to-portal/agent-capacity-updated.schema.json",
   "title": "agent.capacity.updated payload",
-  "$ref": "../../capacity/capacity-snapshot.schema.json"
+  "description": "Capacidade atual que o Agent observa em cada pool. O Agent manda só o que vê (recomendado, em uso, reservado); o limite do administrador e o efetivo são do Portal (capacity/capacity-snapshot.schema.json).",
+  "type": "object",
+  "required": ["observed_at", "revision", "pools"],
+  "additionalProperties": false,
+  "properties": {
+    "observed_at": { "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time" },
+    "revision": {
+      "description": "Cresce a cada mudança; o Portal ignora revisão menor que a última.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "ttl_seconds": {
+      "description": "Validade deste retrato.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "pools": { "$ref": "#/$defs/pools" }
+  },
+  "$defs": {
+    "pools": {
+      "type": "object",
+      "required": ["interactive", "browser", "background"],
+      "additionalProperties": false,
+      "properties": {
+        "interactive": { "$ref": "#/$defs/pool" },
+        "browser": { "$ref": "#/$defs/pool" },
+        "background": { "$ref": "#/$defs/pool" }
+      }
+    },
+    "pool": {
+      "type": "object",
+      "required": ["recommended_total", "used", "reserved"],
+      "additionalProperties": false,
+      "properties": {
+        "recommended_total": {
+          "description": "Quantas execuções a máquina aguenta neste pool agora.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "used": { "type": "integer", "minimum": 0 },
+        "reserved": {
+          "description": "Ofertas aceitas que ainda não começaram.",
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
 }

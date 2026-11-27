@@ -2,5 +2,15 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://portal-automacoes.local/contracts/messages/agent-to-portal/artifact-uploaded.schema.json",
   "title": "artifact.uploaded payload",
-  "$ref": "../../artifacts/artifact.schema.json"
+  "description": "O PUT do arquivo terminou. O Portal confere tamanho e SHA-256 contra o que recebeu antes de marcar o artefato disponível. Só então o Agent apaga a cópia local.",
+  "type": "object",
+  "required": ["artifact_id", "execution_attempt_id", "upload_session_id", "size_bytes", "sha256"],
+  "additionalProperties": false,
+  "properties": {
+    "artifact_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "execution_attempt_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "upload_session_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "size_bytes": { "type": "integer", "minimum": 0 },
+    "sha256": { "$ref": "../../protocol/v1/common.schema.json#/$defs/sha256" }
+  }
 }

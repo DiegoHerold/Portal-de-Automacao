@@ -1,0 +1,19 @@
+{
+  "descricao": "status failed exige error.",
+  "mensagem": {
+    "protocol_version": "1.0",
+    "message_id": "msg_a_diag_0002",
+    "message_type": "agent.diagnostic.result",
+    "sent_at": "2026-11-27T13:00:00Z",
+    "agent_id": "agt_9f2Kq7LmP3xV8nR4tY6wZ1cB",
+    "agent_instance_id": "agi_4hT8mQ2vX7pL9kR3sW6yN1dF",
+    "payload": {
+      "command_id": "cmd_2d7f9a1c4e6b4f0a8c3e5d7b9a1c3e5f",
+      "status": "failed"
+    }
+  },
+  "erro_esperado": {
+    "codigo": "PAYLOAD_INVALID",
+    "caminho": "/payload/error"
+  }
+}

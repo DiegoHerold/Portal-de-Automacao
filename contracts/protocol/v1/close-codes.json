@@ -1,0 +1,15 @@
+{
+  "descricao": "Códigos de fechamento do WebSocket do Agent. 'reconectar' diz o que o Agent faz depois: imediato (com a espera crescente normal), nova_sessao (abre outra sessão pelo desafio e reconecta), nao (para de tentar até mudar algo: versão, cadastro ou decisão do administrador).",
+  "codigos": {
+    "1000": { "nome": "normal", "descricao": "Fechamento combinado (ex.: o Portal está parando, depois de portal.disconnect server_shutdown).", "reconectar": "imediato" },
+    "1003": { "nome": "binario", "descricao": "Chegou um quadro binário; o protocolo só usa texto (JSON).", "reconectar": "imediato" },
+    "1008": { "nome": "identidade", "descricao": "Autenticação ou identidade inválida: handshake fora do contrato, agent_id ou agent_instance_id diferente da sessão.", "reconectar": "nova_sessao" },
+    "1009": { "nome": "quadro_grande", "descricao": "Quadro acima de max_frame_bytes.", "reconectar": "imediato" },
+    "1011": { "nome": "interno", "descricao": "Erro interno do Portal que impede seguir (ex.: banco fora).", "reconectar": "imediato" },
+    "4000": { "nome": "substituida", "descricao": "Outra conexão do mesmo Agent entrou no lugar desta (portal.disconnect replaced_by_new_connection). A instância antiga não reconecta: se ela voltar e derrubar a nova, o Portal trata como identidade duplicada.", "reconectar": "nao" },
+    "4001": { "nome": "revogado_ou_quarentena", "descricao": "O Agent foi revogado, posto em quarentena ou desabilitado. A sessão diz o estado; só volta com nova decisão do administrador.", "reconectar": "nova_sessao" },
+    "4003": { "nome": "protocolo_incompativel", "descricao": "Nenhuma versão de protocolo em comum (portal.disconnect protocol_upgrade_required).", "reconectar": "nao" },
+    "4008": { "nome": "erros_demais", "descricao": "Recusas demais na janela de refusals_before_disconnect (portal.disconnect too_many_errors).", "reconectar": "imediato" },
+    "4010": { "nome": "sessao_vencida", "descricao": "A sessão que abriu a conexão venceu e não há outra válida do mesmo Agent e instância (portal.disconnect session_expired).", "reconectar": "nova_sessao" }
+  }
+}

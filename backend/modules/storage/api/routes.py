@@ -36,7 +36,13 @@ from modules.storage.application.use_cases import (
     ListExecutionArtifacts,
     StoreUploadedArtifactBytes,
 )
-from modules.storage.domain.errors import ArtifactNotFound, ArtifactSecurityError, ArtifactValidationError, StorageError
+from modules.storage.domain.errors import (
+    ArtifactConflict,
+    ArtifactNotFound,
+    ArtifactSecurityError,
+    ArtifactValidationError,
+    StorageError,
+)
 from modules.storage.infrastructure.adapters import build_storage_adapters
 from modules.storage.domain.states import ArtifactStatus
 
@@ -89,7 +95,10 @@ async def upload_artifact_bytes(
     upload_session_id: str,
     request: Request,
     db: Session = Depends(get_db),
+    user: Any = Depends(get_current_user),
 ) -> dict[str, Any]:
+    """Upload de quem abriu a sessão pelo login (``/artifacts/initiate-upload``). Sessão aberta por um
+    Agent sobe pela rota do Agent (``/agent-gateway/uploads/{id}``), com a sessão dele."""
     max_bytes = _system_limit_bytes(db, "artifact.max_size_mb", get_settings().max_upload_size_mb)
     content_type = request.headers.get("content-type") or "application/octet-stream"
     temp_path: Path | None = None
@@ -109,8 +118,13 @@ async def upload_artifact_bytes(
             adapters.upload_sessions,
             adapters.object_storage,
             adapters.transaction,
-        ).execute(StoreUploadedArtifactBytesCommand(upload_session_id=upload_session_id, file_path=temp_path, content_type=content_type))
+        ).execute(StoreUploadedArtifactBytesCommand(upload_session_id=upload_session_id, file_path=temp_path,
+                                                    content_type=content_type, user_id=str(user.id)))
         return {"ok": True, "artifact": to_payload(artifact)}
+    except (ArtifactSecurityError, ArtifactNotFound) as exc:
+        raise HTTPException(status_code=403, detail="Sessão de upload de outra pessoa ou inexistente.") from exc
+    except ArtifactConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except StorageError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     finally:

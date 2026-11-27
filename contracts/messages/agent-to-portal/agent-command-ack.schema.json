@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/messages/agent-to-portal/agent-command-ack.schema.json",
+  "title": "agent.command.ack payload",
+  "description": "Confirmação de um comando (mensagem de classe 'comando'). received: chegou e foi guardado; completed: feito (com result, se houver); rejected: não executa (reason_code); failed: tentou e deu errado. Comando repetido (mesmo command_id) recebe a mesma confirmação, sem executar de novo.",
+  "type": "object",
+  "required": ["command_id", "command_sequence", "status"],
+  "additionalProperties": false,
+  "properties": {
+    "command_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "command_sequence": { "type": "integer", "minimum": 1 },
+    "status": { "enum": ["received", "completed", "rejected", "failed"] },
+    "reason_code": {
+      "description": "EXPIRED: passou do expires_at. UNKNOWN_ACTION: ação fora do catálogo desta versão. MIN_INTERVAL: repetida antes do intervalo mínimo. INVALID: fora do contrato.",
+      "enum": ["EXPIRED", "UNKNOWN_ACTION", "MIN_INTERVAL", "INVALID"]
+    },
+    "detail": { "$ref": "../../protocol/v1/common.schema.json#/$defs/short_text" },
+    "result": {
+      "description": "Resultado da ação, quando há (ex.: verificar_agora devolve a revisão aplicada).",
+      "type": "object",
+      "maxProperties": 50
+    }
+  },
+  "if": { "required": ["status"], "properties": { "status": { "const": "rejected" } } },
+  "then": { "required": ["reason_code"] }
+}

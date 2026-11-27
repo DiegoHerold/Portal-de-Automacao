@@ -50,8 +50,8 @@ def test_validacao_de_limites() -> None:
     assert validar_limite("execution.max_concurrent", 5) == 5
     with pytest.raises(ConfiguracaoInvalida):
         validar_limite("execution.max_concurrent", 0)
-    with pytest.raises(ConfiguracaoInvalida, match=".env"):
-        validar_limite("gateway.max_message_bytes", 2048)
+    with pytest.raises(ConfiguracaoInvalida, match="desconhecido"):
+        validar_limite("gateway.max_message_bytes", 2048)  # agora vem do contrato do Agent, não daqui
     with pytest.raises(ConfiguracaoInvalida, match="desconhecido"):
         validar_limite("nao.existe", 1)
     with pytest.raises(ConfiguracaoInvalida, match="guardado sempre"):

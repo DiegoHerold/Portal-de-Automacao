@@ -1,0 +1,22 @@
+{
+  "descricao": "Estado fora da lista.",
+  "schema": "desired-state/v1/desired-state-status.schema.json",
+  "documento": {
+    "revision_applied": 41,
+    "revision_target": 42,
+    "observed_at": "2026-11-27T13:00:00Z",
+    "items": [
+      {
+        "kind": "agent",
+        "key": "agent",
+        "version": "0.2.0",
+        "state": "instalando",
+        "since": "2026-11-27T12:40:00Z"
+      }
+    ]
+  },
+  "erro_esperado": {
+    "codigo": "DOCUMENT_INVALID",
+    "caminho": "/items/0/state"
+  }
+}

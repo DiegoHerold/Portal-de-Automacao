@@ -9,6 +9,7 @@ from modules.fleet.application.use_cases.administration import (
 )
 from modules.fleet.application.use_cases.commands import (
     AcknowledgeAgentCommand,
+    ExpireAgentCommands,
     RequestAgentCapabilitiesRefresh,
     RequestAgentDiagnostic,
     RequestAgentUpdate,
@@ -31,14 +32,6 @@ from modules.fleet.application.use_cases.presence import (
     RecordAgentHeartbeat,
     StartAgentInstance,
 )
-from modules.fleet.application.use_cases.registration import (
-    CreateAgentRegistrationToken,
-    RegisterAgent,
-    RevokeAgentCredential,
-    RevokeAgentRegistrationToken,
-    RotateAgentCredential,
-    ValidateAgentCredential,
-)
 from modules.fleet.application.use_cases.worker_preferences import (
     GetAutomationWorkerPreferences,
     ReplaceAutomationWorkerPreferences,
@@ -47,11 +40,11 @@ from modules.fleet.application.use_cases.worker_preferences import (
 __all__ = [
     "AcknowledgeAgentCommand",
     "CloseAgentInstance",
-    "CreateAgentRegistrationToken",
     "DetectStaleAgents",
     "DisableAgent",
     "DrainAgent",
     "EnableAgent",
+    "ExpireAgentCommands",
     "GetAgent",
     "GetAgentCapabilities",
     "GetAgentCapacity",
@@ -65,17 +58,12 @@ __all__ = [
     "RecordAgentDisconnected",
     "RecordAgentHeartbeat",
     "RecordAgentMachineProfile",
-    "RegisterAgent",
     "RequestAgentCapabilitiesRefresh",
     "RequestAgentDiagnostic",
     "RequestAgentUpdate",
     "ResumeAgent",
     "ReplaceAutomationWorkerPreferences",
-    "RevokeAgentCredential",
-    "RevokeAgentRegistrationToken",
-    "RotateAgentCredential",
     "SetAgentMaintenance",
     "StartAgentInstance",
     "UpdateAgentConfiguration",
-    "ValidateAgentCredential",
 ]

@@ -221,3 +221,33 @@ def pode_repetir_sozinho(pool: str, seguro_repetir: bool) -> bool:
 def maquina_da_retomada(maquina_anterior: str | None, estado_central: bool) -> str | None:
     """Continuar de onde parou volta para a mesma máquina, salvo estado central."""
     return None if estado_central else maquina_anterior
+
+
+# ---------------------------------------------------------------------- volta para a fila (modo agente)
+
+ESCOPO_TRAVA_DE_TELA = "maquina_tela"
+# Espera antes de a fila tentar de novo um job que o Agent recusou, cuja oferta venceu ou que nenhum
+# Agent pôde receber: cresce a cada volta, para não reenviar na hora para a mesma máquina.
+ESPERAS_DE_VOLTA_S = (5, 15, 30, 60, 120, 300)
+
+
+def requisitos_sem_destino(requisitos: dict[str, Any] | None) -> dict[str, Any]:
+    """Os requisitos do job sem a máquina e o Agent escolhidos pela fila e sem a trava de tela dela."""
+    saida = dict(requisitos or {})
+    saida.pop("dispatch", None)
+    saida["exclusive_resources"] = [r for r in saida.get("exclusive_resources") or []
+                                    if not (isinstance(r, dict) and r.get("scope") == ESCOPO_TRAVA_DE_TELA)]
+    return saida
+
+
+def espera_para_voltar(voltas: int) -> timedelta:
+    """Quanto o job espera na fila antes de ser entregue de novo (``voltas``: quantas vezes já foi)."""
+    return timedelta(seconds=ESPERAS_DE_VOLTA_S[min(max(voltas, 0), len(ESPERAS_DE_VOLTA_S) - 1)])
+
+
+def pronto_para_entregar(disponivel_em: datetime | None, agora: datetime) -> bool:
+    """Job que voltou para a fila com espera só é entregue depois dela."""
+    if disponivel_em is None:
+        return True
+    a = disponivel_em if disponivel_em.tzinfo is not None else disponivel_em.replace(tzinfo=agora.tzinfo)
+    return a <= agora

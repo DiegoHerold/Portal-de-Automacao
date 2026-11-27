@@ -41,6 +41,10 @@ class UploadSessionRecord(Base):
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     aborted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Quem abriu (agent | user): só ele envia os bytes.
+    opened_by_type: Mapped[str] = mapped_column(String(10), nullable=False, server_default="user")
+    agent_id: Mapped[str | None] = mapped_column(String(80))
+    agent_instance_id: Mapped[str | None] = mapped_column(String(80))
 
 
 class ArtifactRecord(Base):

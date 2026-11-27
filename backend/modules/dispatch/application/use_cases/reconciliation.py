@@ -249,26 +249,25 @@ class ReconcileAgentSyncState:
             )
 
         handler_map = {
-            "succeeded": (HandleExecutionCompleted, "completed_at"),
-            "failed": (HandleExecutionFailed, "failed_at"),
-            "cancelled": (HandleExecutionCancelled, "cancelled_at"),
-            "timed_out": (HandleExecutionTimedOut, "timed_out_at"),
+            "succeeded": HandleExecutionCompleted,
+            "failed": HandleExecutionFailed,
+            "cancelled": HandleExecutionCancelled,
+            "timed_out": HandleExecutionTimedOut,
         }
-        handler_entry = handler_map.get(agent_state)
-        if handler_entry is None:
+        handler_class = handler_map.get(agent_state)
+        if handler_class is None:
             raise ValueError(f"Cannot apply terminal sync state {agent_state}.")
-        handler_class, timestamp_field = handler_entry
+        # O mesmo formato do terminal (contracts/messages/agent-to-portal/execution-terminal.schema.json).
         payload = {
             "execution_attempt_id": attempt_id,
-            "occurred_at": item.get("occurred_at") or item.get(timestamp_field) or now.isoformat(),
-            timestamp_field: item.get(timestamp_field) or item.get("completed_at") or now.isoformat(),
+            "occurred_at": item.get("occurred_at") or now.isoformat(),
             "output": item.get("output") if isinstance(item.get("output"), dict) else {},
-            "result": item.get("result") if isinstance(item.get("result"), dict) else {"source": "agent.sync_state"},
+            "result": {**(item.get("result") if isinstance(item.get("result"), dict) else {}), "source": "agent.sync_state"},
             "exit_code": _int_or_none(item.get("exit_code")),
             "resource_usage": item.get("resource_usage") if isinstance(item.get("resource_usage"), dict) else None,
-            "code": item.get("code") or item.get("error_code"),
-            "error_message": item.get("error_message") or item.get("message"),
         }
+        if isinstance(item.get("error"), dict):
+            payload["error"] = item["error"]
         details = handler_class(
             self.executions,
             self.tasks,
@@ -351,6 +350,12 @@ class ReconcileAgentSyncState:
             status = ReconciliationStatus.APPLIED.value
         elif decision.get("decision") in {CONFLICT, REQUIRES_INTERVENTION}:
             status = ReconciliationStatus.NEEDS_ATTENTION.value
+        attempt_id = _string(decision.get("execution_attempt_id"))
+        if attempt_id and self.attempts.get(attempt_id) is None:
+            # Tentativa que o Portal não conhece (PORTAL_ATTEMPT_NOT_FOUND): o id que o Agent mandou fica
+            # só nos detalhes. Ligar o registro a ela quebraria a chave estrangeira e o sync_state
+            # inteiro voltaria como erro interno, para sempre (o Agent reenvia o mesmo retrato).
+            attempt_id = None
         record = ReconciliationRecordDTO(
             id=f"rec_{uuid4().hex}",
             kind=kind,
@@ -361,7 +366,7 @@ class ReconcileAgentSyncState:
             completed_at=now if status == ReconciliationStatus.APPLIED.value else None,
             agent_id=command.agent_id,
             agent_instance_id=command.agent_instance_id,
-            execution_attempt_id=_string(decision.get("execution_attempt_id")),
+            execution_attempt_id=attempt_id,
         )
         self.reconciliations.add(record)
 

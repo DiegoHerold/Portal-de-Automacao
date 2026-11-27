@@ -1,0 +1,11 @@
+{
+  "descricao": "Pedido pendente.",
+  "schema": "enrollment/v1/enrollment-response.schema.json",
+  "documento": {
+    "enrollment_id": "enr_4b6d8f0a2c4e4b6d8f0a2c4e6b8d0f2a",
+    "agent_id": "agt_gSe9ErtANuaCfhBzRXj7hXTK",
+    "status": "pending",
+    "verification_code": "C6GRV-254ZX",
+    "expires_at": "2026-12-04T13:00:00Z"
+  }
+}

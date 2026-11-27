@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/messages/portal-to-agent/portal-ack.schema.json",
+  "title": "portal.ack payload",
+  "description": "O Portal guardou e processou a mensagem do Agent (correlation_id do envelope = message_id dela). duplicate: já tinha sido processada; o resultado é o mesmo. Só depois do ack o Agent tira a mensagem da fila local.",
+  "type": "object",
+  "required": ["ok", "message_id", "message_type", "duplicate"],
+  "additionalProperties": false,
+  "properties": {
+    "ok": { "const": true },
+    "message_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/message_id" },
+    "message_type": { "type": "string", "pattern": "^[a-z]+(\\.[a-z_]+)+$" },
+    "duplicate": { "type": "boolean" },
+    "result": {
+      "description": "Resultado do processamento. Obrigatório (e com formato fixo) para execution.event.batch, artifact.created e execution.lease.renew.",
+      "type": "object"
+    }
+  },
+  "allOf": [
+    {
+      "if": { "required": ["message_type"], "properties": { "message_type": { "const": "execution.event.batch" } } },
+      "then": { "required": ["result"], "properties": { "result": { "$ref": "#/$defs/event_batch_result" } } }
+    },
+    {
+      "if": { "required": ["message_type"], "properties": { "message_type": { "const": "artifact.created" } } },
+      "then": { "required": ["result"], "properties": { "result": { "$ref": "#/$defs/artifact_created_result" } } }
+    },
+    {
+      "if": { "required": ["message_type"], "properties": { "message_type": { "const": "execution.lease.renew" } } },
+      "then": { "required": ["result"], "properties": { "result": { "$ref": "#/$defs/lease_renew_result" } } }
+    }
+  ],
+  "$defs": {
+    "event_batch_result": {
+      "description": "Sequências confirmadas. O Agent tira da fila local tudo até highest_contiguous_sequence e reenvia as faixas que faltam.",
+      "type": "object",
+      "required": ["execution_attempt_id", "accepted_events", "duplicate_events", "acknowledgement"],
+      "additionalProperties": false,
+      "properties": {
+        "message_type": { "const": "execution.event.ack" },
+        "execution_attempt_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+        "accepted_events": { "type": "integer", "minimum": 0 },
+        "duplicate_events": { "type": "integer", "minimum": 0 },
+        "acknowledgement": {
+          "type": "object",
+          "required": ["execution_attempt_id", "highest_received_sequence", "highest_contiguous_sequence", "missing_ranges", "duplicate_sequences"],
+          "additionalProperties": false,
+          "properties": {
+            "execution_attempt_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+            "highest_received_sequence": { "type": "integer", "minimum": 0 },
+            "highest_contiguous_sequence": { "type": "integer", "minimum": 0 },
+            "missing_ranges": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["from", "to"],
+                "additionalProperties": false,
+                "properties": {
+                  "from": { "type": "integer", "minimum": 1 },
+                  "to": { "type": "integer", "minimum": 1 }
+                }
+              }
+            },
+            "duplicate_sequences": {
+              "type": "array",
+              "items": { "type": "integer", "minimum": 1 }
+            },
+            "updated_at": { "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time" }
+          }
+        }
+      }
+    },
+    "artifact_created_result": {
+      "description": "Onde subir o arquivo. upload_url é um caminho da rota de upload do Agent no próprio Portal (relativo, ou absoluto na mesma origem); o Agent recusa outra origem e manda a sessão no PUT.",
+      "type": "object",
+      "required": ["artifact", "upload_url", "upload_session_id", "expires_at"],
+      "additionalProperties": false,
+      "properties": {
+        "artifact": {
+          "type": "object",
+          "required": ["id", "execution_attempt_id", "name", "status"],
+          "properties": {
+            "id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+            "execution_attempt_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+            "name": { "type": "string", "maxLength": 255 },
+            "status": { "enum": ["created", "uploading", "available", "failed", "expired"] }
+          }
+        },
+        "upload_url": {
+          "type": "string",
+          "maxLength": 512,
+          "pattern": "^(https://[A-Za-z0-9.-]+(:[0-9]{1,5})?)?/api/v1/agent-gateway/uploads/[A-Za-z0-9_.:-]{1,128}$"
+        },
+        "upload_session_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+        "expires_at": { "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time" }
+      }
+    },
+    "lease_renew_result": {
+      "description": "Lease depois da renovação. status diferente de active ou suspect: o Agent para a execução.",
+      "type": "object",
+      "required": ["lease_id", "status", "expires_at", "renewal_sequence"],
+      "additionalProperties": false,
+      "properties": {
+        "lease_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+        "status": { "enum": ["active", "suspect", "expired", "revoked", "completed"] },
+        "expires_at": { "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time" },
+        "renewal_sequence": { "type": "integer", "minimum": 1 }
+      }
+    }
+  }
+}

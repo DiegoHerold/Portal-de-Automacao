@@ -9,12 +9,10 @@ from modules.fleet.infrastructure.repositories import (
     SqlAlchemyAgentCommandRepository,
     SqlAlchemyAgentConfigurationRepository,
     SqlAlchemyAgentConnectionRepository,
-    SqlAlchemyAgentCredentialRepository,
     SqlAlchemyAgentDiagnosticRepository,
     SqlAlchemyAgentInstanceRepository,
     SqlAlchemyAgentMachineProfileRepository,
     SqlAlchemyAgentPoolRepository,
-    SqlAlchemyAgentRegistrationTokenRepository,
     SqlAlchemyAgentRepository,
     SqlAlchemyAgentResourceSnapshotRepository,
     SqlAlchemyFleetOutbox,
@@ -29,8 +27,6 @@ from modules.telemetry.infrastructure.repositories import SqlAlchemyInboxReposit
 class FleetAdapters:
     agents: SqlAlchemyAgentRepository
     instances: SqlAlchemyAgentInstanceRepository
-    registration_tokens: SqlAlchemyAgentRegistrationTokenRepository
-    credentials: SqlAlchemyAgentCredentialRepository
     profiles: SqlAlchemyAgentMachineProfileRepository
     snapshots: SqlAlchemyAgentResourceSnapshotRepository
     capabilities: SqlAlchemyAgentCapabilityRepository
@@ -50,8 +46,6 @@ def build_fleet_adapters(db: Session) -> FleetAdapters:
     return FleetAdapters(
         agents=SqlAlchemyAgentRepository(db),
         instances=SqlAlchemyAgentInstanceRepository(db),
-        registration_tokens=SqlAlchemyAgentRegistrationTokenRepository(db),
-        credentials=SqlAlchemyAgentCredentialRepository(db),
         profiles=SqlAlchemyAgentMachineProfileRepository(db),
         snapshots=SqlAlchemyAgentResourceSnapshotRepository(db),
         capabilities=SqlAlchemyAgentCapabilityRepository(db),

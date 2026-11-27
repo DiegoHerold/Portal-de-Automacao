@@ -1,0 +1,13 @@
+{
+  "descricao": "'|' quebraria a mensagem assinada.",
+  "schema": "enrollment/v1/challenge.schema.json",
+  "documento": {
+    "challenge_id": "chl_ebb4429b2b06c0f4077002f1aab3edba",
+    "nonce": "abc|defghijklmnopqrstu",
+    "expires_at": "2026-11-27T13:01:00Z"
+  },
+  "erro_esperado": {
+    "codigo": "DOCUMENT_INVALID",
+    "caminho": "/nonce"
+  }
+}

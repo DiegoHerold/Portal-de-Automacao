@@ -10,6 +10,8 @@ import {
   Circle,
   PauseCircle,
   SkipForward,
+  ShieldAlert,
+  ShieldCheck,
   type LucideIcon,
 } from "lucide-react";
 
@@ -224,6 +226,36 @@ export const AGENT_OCCUPANCY_STATUS: Record<string, StatusMeta> = {
 
 export function agentOccupancyStatusMeta(status?: string | null): StatusMeta {
   return (status && AGENT_OCCUPANCY_STATUS[status]) || { label: status || "—", tone: "neutral", icon: Circle, dot: "bg-muted-foreground" };
+}
+
+/**
+ * Situação da identidade do Agent (agents.identity_status, cadastro com aprovação em Máquinas).
+ * Só a aprovada conecta e recebe trabalho; a quarentena volta com "Aprovar de novo"; revogado é
+ * definitivo (a máquina pede um cadastro novo). Agents do registro antigo aparecem como revogados.
+ */
+export const AGENT_IDENTIDADE: Record<string, StatusMeta> = {
+  aprovada: { label: "Aprovado", tone: "success", icon: CheckCircle2, dot: "bg-success" },
+  quarentena: { label: "Em quarentena", tone: "warning", icon: PauseCircle, dot: "bg-warning" },
+  revogada: { label: "Revogado", tone: "neutral", icon: Ban, dot: "bg-muted-foreground" },
+};
+
+export function agentIdentidadeMeta(status?: string | null): StatusMeta {
+  return (status && AGENT_IDENTIDADE[status]) || { label: status || "—", tone: "neutral", icon: Circle, dot: "bg-muted-foreground" };
+}
+
+/**
+ * Selo da força da identidade (agents.identity_strength; no pedido, `identidade`). "Forte" quer
+ * dizer que a máquina declarou TPM: o Portal não tem como provar, por isso "(declarado)".
+ */
+export const IDENTIDADE_DA_MAQUINA: Record<string, StatusMeta> = {
+  forte: { label: "TPM (declarado)", tone: "info", icon: ShieldCheck, dot: "bg-info",
+    description: "A máquina declarou que guarda a chave no TPM: a chave não sai dela." },
+  fraca: { label: "Identidade fraca", tone: "warning", icon: ShieldAlert, dot: "bg-warning",
+    description: "Sem TPM: a chave fica no disco e pode ser copiada para outra máquina." },
+};
+
+export function identidadeMeta(forca?: string | null): StatusMeta {
+  return (forca && IDENTIDADE_DA_MAQUINA[forca]) || { label: "Identidade desconhecida", tone: "neutral", icon: Circle, dot: "bg-muted-foreground" };
 }
 
 /** Incoming webhook lifecycle/status labels. */

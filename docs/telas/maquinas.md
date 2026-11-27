@@ -1,10 +1,19 @@
 # Máquinas
 
 Linha do tempo de cada máquina: o que rodou, o que roda agora e o que a fila prevê. Para quem
-gerencia, também é onde se cadastram e apagam máquinas e se aprovam as automações em modo direto.
+gerencia, também é onde entram os Agents (pedidos de cadastro com o código de conferência), onde se
+cadastram, editam e apagam máquinas e onde se aprovam as automações em modo direto.
 
 ## O que aparece
 
+- **Pedidos de cadastro** (só para quem gerencia, e só quando há pedido esperando), no topo:
+  - um pedido por máquina que instalou o Agent: nome da máquina, hostname, versão do Agent, IP,
+    "pediu há…" e "vence em…" (o pedido vence em 7 dias);
+  - o **código de conferência** em letra grande (`XXXXX-XXXXX`), o mesmo que a máquina mostra;
+  - o selo da identidade: **TPM (declarado)** (a máquina disse que guarda a chave no TPM) ou
+    **Identidade fraca** (chave em software, pode ser copiada);
+  - **Nome repetido** quando já existe máquina, Agent ou outro pedido com o mesmo nome;
+  - os botões **Recusar** e **Aprovar**.
 - **Janela da linha do tempo**: 3 h (2 h antes e 1 h depois de agora), 12 h (6 + 6, padrão) ou
   24 h (12 + 12).
 - **Linha do tempo** (uma faixa por máquina):
@@ -17,64 +26,139 @@ gerencia, também é onde se cadastram e apagam máquinas e se aprovam as automa
   - bloco de automação que a pessoa não vê aparece como "Ocupada", sem nome nem itens e sem link.
   - Janela longa rola na horizontal; ao abrir, o "agora" fica a um terço da área visível.
 - Rodapé: "Atualiza sozinha" quando recebe avisos ao vivo; senão "Relendo a cada minuto".
-- Para quem gerencia, abaixo:
-  - painel **Gerenciar** (botão no topo): cadastrar máquina, gerar código de conexão e lista de
-    máquinas cadastradas (com a situação quando não está "ativa");
-  - **Automações diretas**: cada instância direta com automação, máquina (ou o nome informado),
-    situação (Aguardando aprovação, Aprovada, Em quarentena, Revogada) e o último sinal. A seção
-    some quando não há nenhuma.
+- Para quem gerencia, o botão **Gerenciar** (no topo) abre:
+  - **Máquinas cadastradas**, em tabela:
+    - **Máquina**: nome (e a situação quando não está "ativa");
+    - **Tipo**: Dedicada ou PC de funcionário; no PC de funcionário, o horário da pessoa
+      ("Seg a Sex, 07:00–19:00"); e "Até N em segundo plano";
+    - **Agent**: "Sem Agent", ou a conexão (Online, Offline...) e a situação quando não está
+      habilitado; "Em quarentena" ou "Revogado"; o selo da identidade; hostname, versão e "último
+      sinal há…" ("ainda não conectou" antes da primeira conexão); e os botões Quarentena (ou
+      Aprovar de novo) e Revogar;
+    - Editar e Apagar (ícones);
+  - **Cadastrar máquina**;
+  - **Conectar uma automação direta** (código de uso único).
+- **Automações diretas** (para quem gerencia): cada instância direta com automação, máquina (ou o
+  nome informado), situação (Aguardando aprovação, Aprovada, Em quarentena, Revogada) e o último
+  sinal. A seção some quando não há nenhuma.
 
-A tela relê a cada 60 s e quando chega aviso de mudança (com 1,5 s de espera para juntar avisos).
+A tela relê a linha do tempo e a lista de máquinas a cada 60 s, a linha do tempo também quando
+chega aviso de mudança (com 1,5 s de espera para juntar avisos), e os pedidos de cadastro a cada
+15 s.
 
 ## O que dá para fazer
 
 - **Abrir uma execução**: clicar num bloco concluído ou rodando leva a Acompanhar.
-- **Cadastrar máquina**: informa o nome (2 a 120 caracteres, sem repetir). Serve também para
-  máquina sem Agent, onde depois se aprovam automações diretas.
+- **Aprovar um pedido de cadastro** (janela "Aprovar o Agent de…"):
+  1. **Código de conferência**: a pessoa **digita** o código que lê na tela da máquina (no fim da
+     instalação ou no status do Agent). Aceita minúsculas e sem hífen; só letras A–Z e números 2–7.
+     O Portal confere com o que calculou da chave da máquina.
+  2. **Em qual máquina**: criar uma máquina nova (o nome vem do pedido e pode mudar) ou usar uma já
+     cadastrada **sem Agent** (se houver uma sem Agent com o mesmo nome, ela já vem escolhida).
+  3. **Como a máquina é usada**: os mesmos campos de cadastrar e editar (abaixo).
+  - Identidade fraca mostra um aviso âmbar antes: aprove só se conhece a máquina e ela fica num
+    lugar controlado.
+  - Erros aparecem no topo da janela, sem fechar: código errado (422) — "O código de conferência
+    não é o que a máquina mostra."; pedido já decidido ou vencido, máquina que já tem Agent, nome
+    em uso ou limite "Agents cadastrados" atingido (409, e a lista é relida).
+  - Aprovado: o pedido some, a máquina (nova ou escolhida) fica ligada ao Agent e ele conecta
+    sozinho na próxima tentativa (ver [agent.md](agent.md), "Como um Agent se liga").
+- **Recusar um pedido**: janela de confirmação ("A máquina não entra no Portal. Para tentar de
+  novo, ela precisa pedir outro cadastro.") com motivo opcional, que fica na auditoria.
+- **Cadastrar máquina** e **Editar** (mesma janela):
+  - nome (2 a 120 caracteres, sem repetir);
+  - **tipo**: **Dedicada** (só do robô, que usa a tela a qualquer hora) ou **PC de funcionário**
+    (uma pessoa trabalha nele);
+  - **horário da pessoa**, só no PC de funcionário: dias da semana e das/às. Padrão sugerido: seg a
+    sex, 07:00 às 19:00. Nesse horário o robô não usa a tela; em segundo plano roda a qualquer hora.
+    Voltar para Dedicada apaga o horário;
+  - **em segundo plano ao mesmo tempo**: 1 a 20, padrão 2. Automação de tela é sempre uma por vez.
+  - Máquina sem Agent também entra aqui; depois se aprovam nela as automações diretas. Editar vale
+    para os próximos trabalhos; o que está rodando continua.
+- **Quarentena** (Agent aprovado): a janela explica antes de chamar — a conexão cai na hora e o
+  Agent para de receber trabalho; o que estiver rodando nele perde o contato e aparece como job
+  perdido na Fila; volta com Aprovar de novo, na mesma máquina. Motivo opcional.
+- **Aprovar de novo** (Agent em quarentena): volta a conectar e receber trabalho na mesma máquina.
+  A janela lembra que quarentena automática quer dizer duas máquinas com a mesma identidade.
+- **Revogar** (Agent aprovado ou em quarentena): **definitivo**. A conexão cai na hora e aquela
+  identidade nunca mais entra; a máquina continua cadastrada, sem Agent. Para voltar, a máquina
+  pede um cadastro novo e alguém aprova aqui. Motivo opcional.
 - **Gerar código** para conectar uma automação direta: escolhe a automação e o Portal mostra um
   código de uso único, válido por 30 minutos. Ele aparece só uma vez (botão Copiar). É usado na
   máquina, no comando de inscrição do SDK. Escolhendo também a máquina ("Já aprovar em…"), a
   inscrição feita com esse código entra aprovada nela; com "Aprovar depois", fica esperando
   aprovação na seção Automações diretas. O mesmo código com máquina sai da Nova automação >
   Instalada numa máquina (ver [automacoes.md](automacoes.md)).
-- **Aprovar** uma instância pendente ou em quarentena: é preciso escolher em qual máquina ela roda.
-- **Quarentena** (instância aprovada): deixa de receber jobs até ser aprovada de novo.
-- **Revogar**: definitivo. Para voltar, a automação precisa se inscrever de novo.
+- **Aprovar** uma instância direta pendente ou em quarentena: é preciso escolher em qual máquina ela
+  roda. **Quarentena** (instância aprovada): deixa de receber jobs até ser aprovada de novo.
+  **Revogar**: definitivo; para voltar, a automação precisa se inscrever de novo.
 - **Apagar máquina**: abre uma confirmação que mostra antes o que depende dela:
   - com execução rodando nela, não deixa apagar (espere terminar ou pare a execução);
   - com automações, Agents ou pedidos da fila ligados, pede "Apagar mesmo assim". As automações
-    ficam sem máquina e voltam a esperar aprovação; o Agent fica sem máquina e não recebe trabalho
-    até ser ligado a outra; os pedidos da fila presos a ela passam a poder rodar em qualquer
-    máquina que sirva;
+    ficam sem máquina e voltam a esperar aprovação; o **Agent é revogado** e a conexão dele cai na
+    hora (não existe Agent aprovado sem máquina; para usar aquele PC de novo, aprove o cadastro novo
+    que a máquina pedir); os pedidos da fila presos a ela passam a poder rodar em qualquer máquina
+    que sirva;
   - a máquina sai das telas e do despacho; o histórico das execuções continua com o nome dela.
 
-Cadastrar, gerar código, decidir instâncias e apagar máquinas ficam registrados na auditoria.
+Aprovar e recusar pedidos (e código errado na aprovação), quarentena, revogar, aprovar de novo,
+cadastrar, alterar e apagar máquinas, gerar código e decidir instâncias ficam registrados na
+auditoria.
 
 ## Quem pode
 
 - `maquinas.ver` (ou `painel.ver`): vê a linha do tempo. Nome, itens e link de cada bloco só das
-  automações em que a pessoa pode ver execuções.
-- `maquinas.gerenciar`: botão Gerenciar (cadastrar e apagar máquinas, gerar código) e a seção
-  Automações diretas (aprovar, quarentena, revogar).
+  automações em que a pessoa pode ver execuções. Não vê pedidos de cadastro, nem o botão
+  Gerenciar, nem Automações diretas; a tela nem pede `/agents/cadastros` ou `/maquinas`.
+- `maquinas.gerenciar`: pedidos de cadastro (aprovar, recusar), Gerenciar (cadastrar, editar e
+  apagar máquinas; quarentena, aprovar de novo e revogar Agents; gerar código) e Automações diretas
+  (aprovar, quarentena, revogar).
 - Admin pode tudo.
 
 ## Por dentro
 
 - Tela: `frontend/src/app/(dashboard)/maquinas/page.tsx`,
-  `frontend/src/components/maquinas/maquinas-view.tsx`
+  `frontend/src/components/maquinas/maquinas-view.tsx` (linha do tempo, Gerenciar, Agent da máquina,
+  quarentena/revogar, apagar, automações diretas),
+  `frontend/src/components/maquinas/pedidos-de-cadastro.tsx` (pedidos e recusar),
+  `frontend/src/components/maquinas/aprovar-agent.tsx` (aprovação),
+  `frontend/src/components/maquinas/campos-da-maquina.tsx` (tipo, horário da pessoa e segundo plano,
+  usado em cadastrar, editar e aprovar), `frontend/src/lib/maquinas-api.ts` (tipos, chamadas,
+  código de conferência), `frontend/src/lib/status.ts` (`agentIdentidadeMeta`, `identidadeMeta`).
 - API:
   - `GET /painel/linha-do-tempo?horas_antes=&horas_depois=` — blocos por máquina (1 a 48 h).
   - `GET /painel/avisos` — SSE de mudança.
-  - `GET /maquinas`, `POST /maquinas` — listar e cadastrar.
+  - `GET /maquinas` — cada máquina com `tipo`, `horario_da_pessoa`, `simultaneas_segundo_plano`,
+    `capacidade` e `agent` (`{id, nome, hostname, identidade, forca, conectividade, situacao,
+    versao, ultimo_sinal}` ou `null`).
+  - `POST /maquinas` (`{nome, tipo?, horario_da_pessoa?, simultaneas_segundo_plano?}`, tipo padrão
+    `dedicada`) e `PATCH /maquinas/{id}` (só o que vier muda) — 422 campo inválido (horário em
+    máquina dedicada, dias fora de 1–7, hora fora de HH:MM, início igual ao fim, limite fora de
+    1–20); 409 nome em uso.
   - `GET /maquinas/{id}/vinculos` — o que depende da máquina.
   - `DELETE /maquinas/{id}?confirmar=true` — apagar (409 com a lista sem `confirmar`; 409 com
     execução rodando).
+  - `GET /agents/cadastros` — pedidos pendentes (`?todos=1` inclui recusados e vencidos dos últimos
+    30 dias).
+  - `POST /agents/cadastros/{id}/aprovar` —
+    `{codigo_conferencia, maquina_id | nova_maquina: {nome}, tipo, horario_da_pessoa?, simultaneas_segundo_plano?}`;
+    422 código errado ou corpo inválido; 409 já decidido, vencido, máquina com Agent, nome em uso,
+    limite; 404.
+  - `POST /agents/cadastros/{id}/recusar` — `{motivo?}`.
+  - `POST /agents/{agent_id}/quarentena` e `/revogar` (`{motivo?}`), `POST /agents/{agent_id}/reaprovar`
+    — 409 transição inválida (revogado não volta; aprovar de novo sem máquina).
   - `GET /automations` — automações para o código de conexão.
   - `POST /automations/{id}/instancias-diretas/codigos` — gera o código (corpo opcional
     `{"maquina_id"}`: a inscrição entra aprovada nessa máquina; máquina inexistente ou inativa: 422).
   - `GET /instancias-diretas`, `POST /instancias-diretas/{id}/{aprovar|quarentena|revogar}`.
 - Regras no backend: `backend/modules/telemetry/api/painel.py` (linha do tempo),
   `backend/modules/dispatch/domain/linha_do_tempo.py`,
-  `backend/modules/fleet/api/instancias_diretas.py`,
+  `backend/modules/fleet/api/instancias_diretas.py` (máquinas e instâncias diretas),
+  `backend/modules/fleet/api/cadastro_agents.py` (pedidos, aprovar, recusar, quarentena, revogar),
+  `backend/modules/fleet/application/use_cases/cadastro_agent.py`,
+  `backend/modules/fleet/domain/maquina.py` (tipo, horário da pessoa, limite em segundo plano),
+  `backend/modules/fleet/domain/identidade.py` (código de conferência, situações e transições),
   `backend/modules/fleet/application/remover_maquina.py`,
-  `backend/modules/fleet/domain/instancia_direta.py` (situações e transições).
+  `backend/modules/fleet/domain/instancia_direta.py`.
+- Testes de tela: `frontend/e2e/agents-cadastro.spec.ts` (pedidos, aprovar, recusar, quarentena,
+  revogar, editar, papel que só vê) e `frontend/e2e/times-e-maquinas.spec.ts` (apagar máquina).

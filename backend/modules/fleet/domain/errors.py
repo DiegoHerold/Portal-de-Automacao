@@ -13,18 +13,6 @@ class AgentDisabledError(FleetError):
     pass
 
 
-class AgentCredentialError(FleetError):
-    pass
-
-
-class AgentRegistrationError(FleetError):
-    pass
-
-
-class DuplicateAgentRegistrationError(AgentRegistrationError):
-    pass
-
-
 class InvalidAgentStateTransition(FleetError):
     pass
 
@@ -43,3 +31,7 @@ class MessageValidationError(FleetError):
 
 class MessageTypeNotSupportedError(FleetError):
     pass
+
+
+class AgentCommandNotFoundError(FleetError):
+    """O comando citado não existe ou não é deste Agent."""

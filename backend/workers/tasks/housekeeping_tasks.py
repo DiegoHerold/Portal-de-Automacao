@@ -1,6 +1,6 @@
 from workers.celery_app import celery_app
 from infrastructure.database import SessionLocal
-from modules.fleet.application.use_cases import DetectStaleAgents
+from modules.fleet.application.use_cases import DetectStaleAgents, ExpireAgentCommands
 from modules.fleet.infrastructure.adapters import build_fleet_adapters
 from modules.dispatch.application.use_cases import ExpireExecutionOffer, ReconcileExpiredLeases
 from modules.dispatch.infrastructure.adapters import build_dispatch_adapters
@@ -16,7 +16,10 @@ def ping() -> str:
 def detect_stale_agents() -> dict[str, int]:
     with SessionLocal() as db:
         adapters = build_fleet_adapters(db)
-        return DetectStaleAgents(adapters.agents, adapters.configurations, adapters.transaction).execute()
+        resultado = DetectStaleAgents(adapters.agents, adapters.configurations, adapters.transaction).execute()
+        # Comandos de Agents desconectados que passaram da validade (o gateway vence os dos conectados).
+        resultado["commands_expired"] = ExpireAgentCommands(adapters.commands, adapters.transaction).execute()
+        return resultado
 
 
 @celery_app.task(name="workers.tasks.housekeeping_tasks.expire_execution_offers")

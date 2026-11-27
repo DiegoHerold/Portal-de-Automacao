@@ -29,6 +29,7 @@ from modules.access.api.papeis import router as papeis_router
 from modules.access.api.contas_de_servico import router as contas_de_servico_router
 from modules.access.api.acesso import router as acesso_router
 from modules.access.api.times import router as times_router
+from modules.fleet.api.cadastro_agents import router as cadastro_agents_router
 from modules.fleet.api.instancias_diretas import router as admin_instancias_router
 from modules.dispatch.api.fila import router as fila_router
 from modules.fleet.api.routes import router as fleet_module_router
@@ -139,6 +140,7 @@ def register_catalog_routes(router: APIRouter) -> None:
 
 
 def register_fleet_routes(router: APIRouter) -> None:
+    router.include_router(cadastro_agents_router)  # antes de /agents/{agent_id}: /agents/cadastros
     router.include_router(fleet_module_router, tags=["fleet"])
     router.include_router(agent_gateway_router)
     router.include_router(direct_gateway_router)

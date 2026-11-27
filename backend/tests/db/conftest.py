@@ -54,6 +54,16 @@ def engine():
     admin.close()
 
 
+@pytest.fixture(scope="session")
+def portal_real(engine, tmp_path_factory):
+    """Portal de verdade (uvicorn em HTTPS com CA de teste) num subprocesso, no banco de teste. Um só
+    para a sessão (``tests/db/portal_real.py``); encerrado no fim, mesmo se um teste falhar."""
+    from tests.db.portal_real import subir_portal
+
+    with subir_portal(tmp_path_factory.mktemp("portal_real")) as portal:
+        yield portal
+
+
 @pytest.fixture
 def sessao(engine) -> Session:
     fabrica = sessionmaker(bind=engine, expire_on_commit=False)

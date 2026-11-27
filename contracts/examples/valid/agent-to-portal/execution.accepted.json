@@ -1,0 +1,22 @@
+{
+  "descricao": "Oferta aceita depois da validação de admissão.",
+  "mensagem": {
+    "protocol_version": "1.0",
+    "message_id": "msg_a_accepted_0001",
+    "message_type": "execution.accepted",
+    "sent_at": "2026-11-27T13:00:00Z",
+    "agent_id": "agt_9f2Kq7LmP3xV8nR4tY6wZ1cB",
+    "agent_instance_id": "agi_4hT8mQ2vX7pL9kR3sW6yN1dF",
+    "payload": {
+      "execution_offer_id": "off_7b9d1f3a5c7e4b9d1f3a5c7e9b1d3f5a",
+      "execution_attempt_id": "att_5c1e0f3a9b7d4e21a6f08c3d2b1e9f70",
+      "accepted_at": "2026-11-27T13:00:01Z",
+      "reserved_pools": {
+        "browser": 1
+      },
+      "resource_reservations": [
+        "portal-nfse:5066"
+      ]
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "descricao": "status fora da lista.",
+  "mensagem": {
+    "protocol_version": "1.0",
+    "message_id": "msg_a_update_0002",
+    "message_type": "agent.update.progress",
+    "sent_at": "2026-11-27T13:00:00Z",
+    "agent_id": "agt_9f2Kq7LmP3xV8nR4tY6wZ1cB",
+    "agent_instance_id": "agi_4hT8mQ2vX7pL9kR3sW6yN1dF",
+    "payload": {
+      "command_id": "cmd_6a8c0e2f4b6d4a8c9e1f3b5d7a9c1e3f",
+      "status": "instalando",
+      "current_version": "0.1.0",
+      "target_version": "0.2.0",
+      "progress": 35.5
+    }
+  },
+  "erro_esperado": {
+    "codigo": "PAYLOAD_INVALID",
+    "caminho": "/payload/status"
+  }
+}

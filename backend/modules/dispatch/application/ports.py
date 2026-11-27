@@ -64,7 +64,8 @@ class AgentCommandStore(Protocol):
 
 
 class AgentCommandPort(Protocol):
-    def create(self, agent_id: str, message_type: str, payload: dict[str, Any], expires_at: datetime | None = None):
+    def create(self, agent_id: str, message_type: str, payload: dict[str, Any], expires_at: datetime | None = None,
+               agent_instance_id: str | None = None):
         raise NotImplementedError
 
     def acknowledge_by_payload(self, agent_id: str, message_type: str, payload_key: str, payload_value: str, status: str, acknowledged_at: datetime):

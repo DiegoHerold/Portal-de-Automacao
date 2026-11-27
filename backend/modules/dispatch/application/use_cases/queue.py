@@ -20,7 +20,9 @@ from modules.dispatch.domain.fila import (
     JobNaFila,
     Maquina,
     prever,
+    pronto_para_entregar,
     proximo_job,
+    requisitos_sem_destino,
     vagas_livres,
 )
 
@@ -219,14 +221,12 @@ class DespacharFila:
         # Oferta recusada não é falha: o job volta para a fila e é planejado de novo.
         for parado in self.reader.ready_sem_tentativa():
             tarefa = self.tasks.get(parado.id)
-            requisitos = dict(tarefa.requirements_snapshot or {})
-            requisitos.pop("dispatch", None)
-            requisitos["exclusive_resources"] = [r for r in requisitos.get("exclusive_resources") or []
-                                                 if not (isinstance(r, dict) and r.get("scope") == "maquina_tela")]
-            self.tasks.save(replace(tarefa, status="queued", requirements_snapshot=requisitos, last_scheduling_failure=None))
+            self.tasks.save(replace(tarefa, status="queued", requirements_snapshot=requisitos_sem_destino(tarefa.requirements_snapshot),
+                                    last_scheduling_failure=None))
         jobs, maquinas, detalhes, lidas = self.montar.execute(agora)
         lidas_por_id = {m.id: m for m in lidas}
-        restantes = list(jobs)
+        # Job que voltou do Agent (recusa, oferta vencida) espera antes de ser entregue de novo.
+        restantes = [job for job in jobs if pronto_para_entregar(detalhes[job.id]["tarefa"].available_at, agora)]
         entregues: list[dict[str, Any]] = []
         vagas = None if self.limite_simultaneas is None else self.limite_simultaneas() - self.reader.em_andamento()
         for maquina in sorted(maquinas, key=lambda m: m.id):
@@ -258,7 +258,8 @@ class DespacharFila:
                 travas = [r for r in requisitos.get("exclusive_resources") or []
                           if not (isinstance(r, dict) and r.get("scope") == "maquina_tela")]
                 requisitos["exclusive_resources"] = [*travas, {"key": f"machine:{maquina.id}:screen", "scope": "maquina_tela"}]
-            self.tasks.save(replace(tarefa, status="ready", ready_at=agora, requirements_snapshot=requisitos))
+            self.tasks.save(replace(tarefa, status="ready", ready_at=agora, requirements_snapshot=requisitos,
+                                    available_at=None, next_scheduling_attempt_at=None))
             return {"job_id": job.id, "maquina_id": maquina.id, "modo": "agente", "executor": agente["id"]}
         direta = next((d for d in lida.diretas if d["automation_id"] == detalhe["automation_id"]
                        and d["status"] == "aprovada" and d["com_sinal"]), None)

@@ -79,12 +79,14 @@ LIMITES: tuple[Limite, ...] = (
            "Criação e edição de agendamentos."),
     # Máquinas
     Limite("agent.max_registered", "Máquinas", "Agents cadastrados",
-           "Quantos Agents podem ser cadastrados. Um Agent que já existe sempre pode se registrar de novo.",
-           "quantidade", 100, 1, 10000, "Registro de um Agent novo."),
-    Limite("gateway.max_message_bytes", "Máquinas", "Tamanho máximo de mensagem do Agent",
-           "Maior mensagem que um Agent pode mandar pelo canal de comunicação.", "bytes", 65536, 1024, 10485760,
-           "Canal de comunicação com os Agents.", origem="arquivo",
-           variavel_de_ambiente="AGENT_GATEWAY_MAX_MESSAGE_BYTES"),
+           "Quantos Agents podem estar aprovados ou em quarentena ao mesmo tempo. Revogado não conta.",
+           "quantidade", 100, 1, 10000, "Aprovação de um pedido de cadastro de Agent."),
+    Limite("agent.max_pending", "Máquinas", "Pedidos de cadastro pendentes",
+           "Quantos pedidos de cadastro de Agent podem esperar aprovação ao mesmo tempo. Acima disso, "
+           "o pedido novo é recusado até alguém aprovar ou recusar os que estão esperando.",
+           "quantidade", 20, 1, 1000, "Pedido de cadastro de um Agent."),
+    # Os limites do canal com o Agent (tamanho de mensagem, taxa) vêm do contrato
+    # (contracts/protocol/v1/limits.json), iguais no Portal e no Agent: não mudam por aqui.
     # Tempo real
     Limite("realtime.max_sse_connections", "Tempo real", "Telas acompanhando ao mesmo tempo",
            "Quantas conexões de atualização ao vivo (painel, fila, execução) o Portal mantém abertas juntas. "
@@ -142,10 +144,15 @@ LIMPEZAS: tuple[Limpeza, ...] = (
             "Credencial temporária que cada job usa para falar com o Portal.",
             "Tokens vencidos ou revogados há mais tempo que o prazo.",
             7, 1, 365),
-    Limpeza("acesso.codigos_vencidos", "Acesso e segurança", "Códigos de cadastro não usados",
-            "Códigos para cadastrar Agents e automações em modo direto.",
-            "Códigos que venceram sem uso há mais tempo que o prazo. Os usados ficam.",
+    Limpeza("acesso.codigos_vencidos", "Acesso e segurança", "Códigos e pedidos de cadastro não usados",
+            "Códigos para cadastrar automações em modo direto e pedidos de cadastro de Agents.",
+            "Códigos que venceram sem uso e pedidos de Agent vencidos ou recusados há mais tempo que o prazo. "
+            "Os usados e os aprovados ficam.",
             30, 1, 3650),
+    Limpeza("acesso.sessoes_agents", "Acesso e segurança", "Sessões vencidas dos Agents",
+            "Sessões e desafios de login dos Agents.",
+            "Sessões e desafios vencidos, usados ou revogados há mais tempo que o prazo.",
+            7, 1, 365),
     # Comunicação interna
     Limpeza("interno.mensagens", "Comunicação interna", "Mensagens internas processadas",
             "Fila de mensagens entre as partes do Portal (entrada e saída).",

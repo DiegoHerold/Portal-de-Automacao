@@ -1,0 +1,64 @@
+{
+  "descricao": "Anel fora da lista.",
+  "mensagem": {
+    "protocol_version": "1.0",
+    "message_id": "msg_cmd_desejado_0002",
+    "message_type": "agent.desired_state",
+    "sent_at": "2026-11-27T13:00:00Z",
+    "agent_id": "agt_9f2Kq7LmP3xV8nR4tY6wZ1cB",
+    "agent_instance_id": "agi_4hT8mQ2vX7pL9kR3sW6yN1dF",
+    "command": {
+      "command_id": "cmd_0f2a4c6e8b0d4f2a4c6e8b0d2f4a6c8e",
+      "command_sequence": 16,
+      "attempt": 1,
+      "expires_at": "2026-11-28T13:00:00Z"
+    },
+    "payload": {
+      "machine_id": "mch_194",
+      "revision": 42,
+      "issued_at": "2026-11-27T12:00:00Z",
+      "machine_type": "dedicada",
+      "ring": "beta",
+      "agent": {
+        "version": "0.2.0",
+        "minimum_version": "0.1.0"
+      },
+      "runtimes": [
+        {
+          "key": "python",
+          "version": "3.13.9"
+        },
+        {
+          "key": "uv",
+          "version": "0.9.7"
+        }
+      ],
+      "browsers": [
+        {
+          "key": "chromium",
+          "version": "1.55.0"
+        }
+      ],
+      "automations": [
+        {
+          "key": "integracao-contabil",
+          "version": "2.3.0",
+          "kind": "B",
+          "direct_mode_active": true
+        },
+        {
+          "key": "conferencia-fiscal",
+          "version": "1.1.0",
+          "kind": "A",
+          "direct_mode_active": false
+        }
+      ],
+      "person_hours": null,
+      "background_concurrency": 2
+    }
+  },
+  "erro_esperado": {
+    "codigo": "PAYLOAD_INVALID",
+    "caminho": "/payload/ring"
+  }
+}

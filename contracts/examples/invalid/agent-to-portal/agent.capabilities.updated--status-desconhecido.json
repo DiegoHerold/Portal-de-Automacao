@@ -1,0 +1,45 @@
+{
+  "descricao": "status fora da lista.",
+  "mensagem": {
+    "protocol_version": "1.0",
+    "message_id": "msg_a_capabilities_0002",
+    "message_type": "agent.capabilities.updated",
+    "sent_at": "2026-11-27T13:00:00Z",
+    "agent_id": "agt_9f2Kq7LmP3xV8nR4tY6wZ1cB",
+    "agent_instance_id": "agi_4hT8mQ2vX7pL9kR3sW6yN1dF",
+    "payload": {
+      "revision": 3,
+      "capabilities": [
+        {
+          "key": "agent.background_execution",
+          "status": "ligado",
+          "observed_at": "2026-11-27T13:00:00Z"
+        },
+        {
+          "key": "browser.playwright",
+          "status": "available",
+          "version": "1.55.0",
+          "observed_at": "2026-11-27T13:00:00Z",
+          "attributes": {
+            "browsers": [
+              "chromium"
+            ]
+          },
+          "source": "agent"
+        },
+        {
+          "key": "windows.desktop",
+          "status": "degraded",
+          "observed_at": "2026-11-27T13:00:00Z",
+          "attributes": {
+            "motivo": "tela bloqueada"
+          }
+        }
+      ]
+    }
+  },
+  "erro_esperado": {
+    "codigo": "PAYLOAD_INVALID",
+    "caminho": "/payload/capabilities/0/status"
+  }
+}

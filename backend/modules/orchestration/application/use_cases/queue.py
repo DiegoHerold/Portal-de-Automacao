@@ -15,14 +15,19 @@ from uuid import uuid4
 
 from modules.dispatch.domain.fila import agrupar, chave_de_duplicata, maquina_da_retomada
 from modules.orchestration.application.dto import ExecutionDTO, TaskExecutionDTO
+from modules.orchestration.application.use_cases.conclusao import (  # noqa: F401 - reexportados (fila, painel)
+    SITUACAO_PARA_STATUS,
+    TERMINAIS,
+    concluir_tentativa,
+    fechar_execucao,
+    situacao_geral,
+)
 from modules.orchestration.application.use_cases.executions import (
     _default_timeout_policy,
     _requirements_snapshot,
     _retry_policy,
 )
 
-SITUACAO_PARA_STATUS = {"ok": "succeeded", "atencao": "succeeded", "erro": "failed", "interrompida": "cancelled"}
-TERMINAIS = {"succeeded", "failed", "cancelled", "timed_out", "skipped"}
 # Item que não precisa rodar de novo ao continuar: deu certo, foi ignorado ou espera uma pessoa.
 ITENS_FEITOS = {"ok", "ignorado", "atencao"}
 MODOS_DE_PARAR = ("apos_item", "agora")
@@ -40,29 +45,6 @@ class QueueStore(Protocol):
     def reset_progress(self, task_execution_id: str) -> None: ...
     def last_attempt(self, task_execution_id: str) -> Any: ...
     def itens_da_execucao(self, execution_id: str) -> list[dict[str, Any]]: ...
-
-
-def situacao_geral(finais: list[str]) -> str:
-    """Situação da execução quando todos os jobs terminaram. Parada por uma pessoa conta como
-    cancelada (e não como falha), a menos que algum job tenha dado certo."""
-    if all(s == "succeeded" for s in finais):
-        return "succeeded"
-    if any(s == "succeeded" for s in finais):
-        return "partially_succeeded"
-    return "cancelled" if any(s == "cancelled" for s in finais) else "failed"
-
-
-def fechar_execucao(executions: Any, tasks: Any, execution_id: str, at: datetime) -> str | None:
-    """Fecha a execução quando o último job terminou. Devolve a situação, ou None se algum segue."""
-    finais = [t.status for t in tasks.list_for_execution(execution_id)]
-    if not finais or not all(s in TERMINAIS for s in finais):
-        return None
-    execucao = executions.get(execution_id)
-    if execucao is None:
-        return None
-    geral = situacao_geral(finais)
-    executions.save(replace(execucao, status=geral, completed_at=execucao.completed_at or at))
-    return geral
 
 
 @dataclass(frozen=True)
@@ -190,17 +172,8 @@ class ConcluirTentativaDireta:
         if tentativa is None or tentativa.executor_type != "direct" or tentativa.status in TERMINAIS:
             return
         status = SITUACAO_PARA_STATUS.get(situacao, "failed")
-        self.attempts.save(replace(tentativa, status=status, completed_at=at,
-                                   error_message=resumo if status != "succeeded" else None))
-        self.locks.release_for_attempt(attempt_id, at, f"tentativa_{status}")
-        tarefa = self.tasks.get(tentativa.task_execution_id)
-        if tarefa is None:
-            return
-        if status == "cancelled" and not resumo:
-            resumo = "Parada a pedido." if tarefa.status == "cancelling" else None
-        self.tasks.save(replace(tarefa, status=status, completed_at=at,
-                                failure_summary=resumo if status != "succeeded" else None))
-        fechar_execucao(self.executions, self.tasks, tarefa.execution_id, at)
+        concluir_tentativa(self.executions, self.tasks, self.attempts, self.locks, tentativa, status=status,
+                           resumo=resumo, at=at)
 
 
 class PararExecucao:

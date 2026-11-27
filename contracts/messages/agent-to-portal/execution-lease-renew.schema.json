@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/messages/agent-to-portal/execution-lease-renew.schema.json",
+  "title": "execution.lease.renew payload",
+  "description": "Renova o lease da tentativa. A primeira renovação vem antes de iniciar: se falhar, o Agent não inicia. O portal.ack traz o lease renovado.",
+  "type": "object",
+  "required": ["execution_attempt_id", "lease_id", "renewal_sequence", "running", "observed_at"],
+  "additionalProperties": false,
+  "properties": {
+    "execution_attempt_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "lease_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "renewal_sequence": {
+      "description": "Cresce a cada renovação do mesmo lease.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "running": {
+      "description": "false enquanto prepara (antes de iniciar).",
+      "type": "boolean"
+    },
+    "observed_at": { "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time" }
+  }
+}

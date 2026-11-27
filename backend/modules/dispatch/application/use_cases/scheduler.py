@@ -17,7 +17,10 @@ from modules.dispatch.application.ports import (
     TransactionManager,
 )
 from modules.dispatch.domain.candidate import DispatchCandidate
+from modules.dispatch.domain.entrega import quantos_itens
+from modules.dispatch.domain.fila import requisitos_sem_destino
 from modules.dispatch.domain.offer import ExecutionOffer
+from modules.dispatch.domain.policies import required_pool_for_execution_mode
 from modules.dispatch.domain.reservation import ResourceReservation
 from modules.dispatch.domain.resource_lock import ResourceLock, normalize_resource_key
 from modules.dispatch.domain.scoring import CandidateScoreInput, CandidateScoringWeights, calculate_candidate_score
@@ -89,7 +92,9 @@ class ScheduleTaskExecution:
         if task is None:
             raise ValueError("TaskExecution not found.")
         requirements = _task_requirements(task, self.automation_versions)
-        excluded_agent_ids = _rejected_agent_ids(self.attempts, task)
+        # Job da fila: a fila escolheu máquina e Agent pela capacidade da máquina. Um Agent que recusou
+        # antes (por falta de vaga, por exemplo) pode receber de novo depois da espera.
+        excluded_agent_ids = set() if _escolhido_pela_fila(requirements) else _rejected_agent_ids(self.attempts, task)
         evaluated = FindEligibleAgents(self.candidates, self.reservations, self.locks).execute(requirements, excluded_agent_ids=excluded_agent_ids, now=now)
         ranked = RankDispatchCandidates().execute(evaluated, requirements)
         selected = SelectBestAgent().execute(ranked)
@@ -101,16 +106,31 @@ class ScheduleTaskExecution:
                 "message": "No eligible Agent was available for this TaskExecution.",
                 "evaluated_candidates": len(ranked),
             }
-            saved_task = self.ready_tasks.save(
-                replace(
-                    task,
-                    available_at=next_at,
-                    scheduling_attempts=task.scheduling_attempts + 1,
-                    last_scheduling_attempt_at=now,
-                    next_scheduling_attempt_at=next_at,
-                    last_scheduling_failure=failure,
+            if task.enqueue_batch_id:
+                # Job da fila: volta para a fila (sem a máquina escolhida) e espera antes de ir de novo.
+                saved_task = self.ready_tasks.save(
+                    replace(
+                        task,
+                        status="queued",
+                        available_at=next_at,
+                        scheduling_attempts=task.scheduling_attempts + 1,
+                        last_scheduling_attempt_at=now,
+                        next_scheduling_attempt_at=None,
+                        last_scheduling_failure=failure,
+                        requirements_snapshot=requisitos_sem_destino(task.requirements_snapshot),
+                    )
                 )
-            )
+            else:
+                saved_task = self.ready_tasks.save(
+                    replace(
+                        task,
+                        available_at=next_at,
+                        scheduling_attempts=task.scheduling_attempts + 1,
+                        last_scheduling_attempt_at=now,
+                        next_scheduling_attempt_at=next_at,
+                        last_scheduling_failure=failure,
+                    )
+                )
             decision = self.decisions.add(
                 DispatchDecisionDTO(
                     id=new_id("dspdec"),
@@ -139,6 +159,7 @@ class ScheduleTaskExecution:
             runtime_version_id=str(requirements.get("runtime_version_id") or "") or None,
             package_id=str(requirements.get("package_id") or "") or None,
             now=now,
+            machine_id=(requirements.get("dispatch") or {}).get("machine_id"),
         )
         offer_timeout = _timeout_policy(requirements).get("offer_timeout_seconds", 60)
         offer_expires_at = now + timedelta(seconds=int(offer_timeout))
@@ -160,7 +181,9 @@ class ScheduleTaskExecution:
         saved_task = self.ready_tasks.save(
             replace(
                 task,
-                status="queued",
+                # Job da fila continua "ready" (liberado para este Agent) enquanto a oferta corre: "queued" é
+                # "esperando na fila" e faria a fila entregá-lo de novo. O legado segue como era.
+                status=task.status if task.enqueue_batch_id else "queued",
                 queued_at=task.queued_at or now,
                 current_attempt_number=attempt_number,
                 scheduling_attempts=task.scheduling_attempts + 1,
@@ -170,7 +193,8 @@ class ScheduleTaskExecution:
                 requirements_snapshot=requirements,
             )
         )
-        command = self.commands.create(selected.agent_id, "execution.offer", _execution_offer_payload(offer_dto, saved_task, requirements), expires_at=offer_expires_at)
+        # A oferta fica presa à instância escolhida: outra instância do mesmo Agent nunca a recebe.
+        command = self.commands.create(selected.agent_id, "execution.offer", _execution_offer_payload(offer_dto, saved_task, requirements), expires_at=offer_expires_at, agent_instance_id=selected.agent_instance_id)
         decision = self.decisions.add(
             DispatchDecisionDTO(
                 id=new_id("dspdec"),
@@ -322,6 +346,10 @@ class FindEligibleAgents:
             available = (pool or {}).get("available") if isinstance(pool, dict) else None
             if available is not None:
                 available_units.append(max(int(available) - persistent_reserved, 0))
+            if exigido:
+                # A fila já conferiu a vaga pela capacidade da máquina (política do administrador). O que o
+                # Agent informa é a capacidade atual: ele faz a admissão final e recusa se não couber.
+                continue
             if available is None or int(available) - persistent_reserved <= 0:
                 candidate = candidate.reject("POOL_UNAVAILABLE", "Required pool is unavailable.", pool_type=pool_type)
 
@@ -405,7 +433,6 @@ def _requirements_from_version(version: AutomationVersionSnapshotDTO, task: Task
             "runtime": {"id": version.runtime_id, "version": version.runtime_version},
             "package": {
                 "id": version.package_id,
-                "download_url": version.package_download_url,
                 "sha256": version.package_sha256,
                 "size_bytes": version.package_size_bytes,
             },
@@ -418,25 +445,35 @@ def _requirements_from_version(version: AutomationVersionSnapshotDTO, task: Task
 def _enrich_requirements(requirements: dict[str, Any], version: AutomationVersionSnapshotDTO | None) -> dict[str, Any]:
     if version is None:
         return requirements
+    # O pacote é o publicado da versão (id, sha256, tamanho); nenhuma URL fica guardada no job: o Agent
+    # baixa pela rota autenticada da tentativa. URL antiga de um retrato salvo é descartada.
     package = {
         "id": version.package_id,
-        "download_url": version.package_download_url,
         "sha256": version.package_sha256,
         "size_bytes": version.package_size_bytes,
         **(requirements.get("package") if isinstance(requirements.get("package"), dict) else {}),
     }
-    if not package.get("download_url"):
-        package["download_url"] = version.package_download_url
+    package.pop("download_url", None)
     return {
         **requirements,
         "automation_id": version.automation_id,
-        "automation_key": version.automation_key,
+        "automation_key": version.automation_key or _chave_do_manifesto(version.manifest),
         "automation_name": version.automation_name,
         "automation_version": version.version,
         "package": package,
         "resources": requirements.get("resources") or requirements.get("resource_requirements") or version.resources,
         "capabilities": requirements.get("capabilities") or requirements.get("required_capabilities") or version.required_capabilities,
     }
+
+
+def _chave_do_manifesto(manifest: Any) -> str | None:
+    automacao = manifest.get("automation") if isinstance(manifest, dict) else None
+    chave = automacao.get("id") if isinstance(automacao, dict) else None
+    return str(chave) if chave else None
+
+
+def _escolhido_pela_fila(requirements: dict[str, Any]) -> bool:
+    return bool((requirements.get("dispatch") or {}).get("required_agent_id"))
 
 
 def _rejected_agent_ids(attempts: ExecutionAttemptRepository, task: TaskExecutionDTO) -> set[str]:
@@ -488,31 +525,61 @@ def _scheduling_backoff(attempts: int) -> timedelta:
 
 
 def _execution_offer_payload(offer, task: TaskExecutionDTO, requirements: dict[str, Any]) -> dict[str, Any]:
-    offer_ttl_seconds = max(int((_naive(offer.expires_at) - _naive(offer.offered_at)).total_seconds()), 0)
-    return {
+    """Oferta no formato de ``contracts/messages/portal-to-agent/execution-offer.schema.json``.
+
+    Não leva parâmetros, itens nem URL do pacote: depois do commit o Agent busca a entrada
+    (``/attempts/{id}/input``) e o pacote (``/attempts/{id}/package``) por HTTPS com a sessão. A
+    identidade do Agent vai só no envelope."""
+    policy = _timeout_policy(requirements)
+    package = requirements.get("package") if isinstance(requirements.get("package"), dict) else {}
+    runtime = requirements.get("runtime") if isinstance(requirements.get("runtime"), dict) else {}
+    timeouts: dict[str, Any] = {
+        "lease_duration_seconds": _positive_int(policy.get("lease_duration_seconds"), 600),
+        "graceful_cancel_seconds": max(int(policy.get("graceful_cancel_seconds") or 30), 0),
+    }
+    if _positive_int(policy.get("execution_timeout_seconds"), 0):
+        timeouts["max_duration_seconds"] = _positive_int(policy.get("execution_timeout_seconds"), 0)
+    payload: dict[str, Any] = {
         "execution_offer_id": offer.id,
-        "execution_id": task.execution_id,
         "execution_attempt_id": offer.execution_attempt_id,
         "task_execution_id": task.id,
-        "agent_id": offer.agent_id,
-        "agent_instance_id": offer.agent_instance_id,
-        "automation_id": str(requirements.get("automation_id") or "") or None,
-        "automation_key": requirements.get("automation_key"),
-        "automation_name": requirements.get("automation_name"),
-        "automation_version": requirements.get("automation_version"),
-        "automation_version_id": str(task.automation_version_id),
-        "execution_mode": requirements.get("execution_mode"),
-        "runtime": requirements.get("runtime") or {},
-        "package": requirements.get("package") or {},
-        "input": {"parameters": task.parameters},
+        "execution_id": task.execution_id,
+        "automation": {
+            "id": str(requirements.get("automation_id") or ""),
+            "key": requirements.get("automation_key"),
+            "name": requirements.get("automation_name"),
+            "version": requirements.get("automation_version"),
+            "version_id": str(task.automation_version_id),
+        },
+        "execution_mode": required_pool_for_execution_mode(str(requirements.get("execution_mode") or "background")),
+        "runtime": {"id": runtime.get("id"), "version": runtime.get("version")},
+        "package": {"id": package.get("id"), "sha256": package.get("sha256"), "size_bytes": package.get("size_bytes")},
+        "input_summary": {"itens": quantos_itens(task.input)},
+        "resource_locks": [_lock_da_oferta(resource) for resource in _exclusive_resources(requirements)],
         "resources": _resource_requirements(requirements),
-        "capabilities": _required_capabilities(requirements),
-        "required_capabilities": _required_capabilities(requirements),
-        "required_pools": _required_pools(requirements),
-        "resource_locks": _exclusive_resources(requirements),
-        "reservation_ttl_seconds": offer_ttl_seconds,
-        "expires_at": offer.expires_at.isoformat(),
+        "timeouts": timeouts,
+        "expires_at": _utc_text(offer.expires_at),
     }
+    capabilities = [_capability_da_oferta(item) for item in _required_capabilities(requirements)]
+    if capabilities:
+        payload["required_capabilities"] = capabilities
+    return payload
+
+
+def _lock_da_oferta(resource: Any) -> dict[str, str]:
+    if isinstance(resource, dict):
+        return {"key": str(resource.get("key")), "scope": str(resource.get("scope") or "global")}
+    return {"key": str(resource), "scope": "global"}
+
+
+def _capability_da_oferta(item: Any) -> dict[str, Any]:
+    if isinstance(item, dict):
+        return {campo: item[campo] for campo in ("key", "version", "attributes") if item.get(campo) is not None}
+    return {"key": str(item)}
+
+
+def _utc_text(value: datetime) -> str:
+    return _naive(value).isoformat().replace("+00:00", "Z")
 
 
 def _attempt_to_dto(attempt: ExecutionAttempt) -> ExecutionAttemptDTO:
@@ -539,6 +606,9 @@ def _attempt_to_dto(attempt: ExecutionAttempt) -> ExecutionAttemptDTO:
         output=attempt.output,
         result=attempt.result,
         resource_usage=attempt.resource_usage,
+        executor_type=attempt.executor_type,
+        executor_id=attempt.executor_id,
+        machine_id=attempt.machine_id,
     )
 
 

@@ -1,0 +1,9 @@
+{
+  "descricao": "Pendente: sem token.",
+  "schema": "enrollment/v1/session.schema.json",
+  "documento": {
+    "status": "pending",
+    "agent_id": "agt_gSe9ErtANuaCfhBzRXj7hXTK",
+    "identity": "weak"
+  }
+}

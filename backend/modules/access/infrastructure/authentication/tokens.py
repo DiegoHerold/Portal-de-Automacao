@@ -19,16 +19,6 @@ class JwtTokenIssuer:
     def decode_access_token(self, token: str) -> dict[str, Any]:
         return jwt.decode(token, self.settings.secret_key, algorithms=[self.settings.algorithm])
 
-    def create_package_download_token(self, bucket: str, object_key: str, expires_seconds: int = 300) -> str:
-        expire = datetime.now(UTC) + timedelta(seconds=expires_seconds)
-        return self._encode({"scope": "package_download", "bucket": bucket, "object_key": object_key, "exp": expire})
-
-    def decode_package_download_token(self, token: str) -> dict[str, Any]:
-        payload = self.decode_access_token(token)
-        if payload.get("scope") != "package_download":
-            raise ValueError("Token invalido para download de pacote.")
-        return payload
-
     def _encode(self, payload: dict[str, Any]) -> str:
         return jwt.encode(payload, self.settings.secret_key, algorithm=self.settings.algorithm)
 

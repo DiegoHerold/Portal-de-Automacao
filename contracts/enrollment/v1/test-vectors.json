@@ -1,0 +1,102 @@
+{
+  "descricao": "Vetores de teste do cadastro do Agent. Gerados com chaves ECDSA P-256 reais; as chaves privadas não foram guardadas. O Portal (Python) e o Agent (C#) conferem contra os mesmos vetores.",
+  "codigo_de_conferencia": {
+    "formula": "base32(SHA-256(prefixo + DER da SPKI)), alfabeto RFC 4648 (A-Z, 2-7), 10 primeiros símbolos, formato XXXXX-XXXXX",
+    "prefixo": "portal-automacoes/agent-enrollment/1\n",
+    "vetores": [
+      {
+        "descricao": "Chave A, PEM com quebra de linha LF.",
+        "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIdxeik/jeeu9C8UeckI9SmY0X1KE\nCkJtGFLt9n5N6oDr6qYB1WG97Vha3m1r8xAZmmHFjS539dTQTJovwPzLtw==\n-----END PUBLIC KEY-----\n",
+        "sha256_hex": "178d1aebbccdc9a118ac8b84b7b20832b920cc313ebb605c316bb7c7511c821e",
+        "codigo": "C6GRV-254ZX"
+      },
+      {
+        "descricao": "A mesma chave A, PEM com CRLF: o código é o mesmo (vale o DER, não o texto).",
+        "public_key_pem": "-----BEGIN PUBLIC KEY-----\r\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIdxeik/jeeu9C8UeckI9SmY0X1KE\r\nCkJtGFLt9n5N6oDr6qYB1WG97Vha3m1r8xAZmmHFjS539dTQTJovwPzLtw==\r\n-----END PUBLIC KEY-----\r\n",
+        "sha256_hex": "178d1aebbccdc9a118ac8b84b7b20832b920cc313ebb605c316bb7c7511c821e",
+        "codigo": "C6GRV-254ZX"
+      },
+      {
+        "descricao": "Chave B.",
+        "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE9iWN6LfXMQKBi9j4pUjkFlVOPIIO\nGtiymWkdUJ82f+/GRh5PNpsxWdKV+jJJdEsaA7BnmnIExMCdivT5AjcR3g==\n-----END PUBLIC KEY-----\n",
+        "sha256_hex": "516c7deed06159896ffcf729d9af0d24e5eb7e0ffe7a6a674c0cef7e8b01fb94",
+        "codigo": "KFWH3-3WQMF"
+      },
+      {
+        "descricao": "Chave C.",
+        "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEdxCoiI+TKiVo63AL/hsjvTNemhii\nvW3nHiH6ocHB/nZDS/LDNHk2iPhqb8B1yKIiMXNs9LYQMQqRZafbMhO2ig==\n-----END PUBLIC KEY-----\n",
+        "sha256_hex": "efac0e11582c26c407f0897d64bb5cb960f4258289867e1ae325f22d9f981b1c",
+        "codigo": "56WA4-EKYFQ"
+      }
+    ]
+  },
+  "mensagem_assinada": {
+    "formula": "portal-automacoes/agent/1|{agent_id}|{agent_instance_id}|{challenge_id}|{nonce}",
+    "codificacao": "UTF-8, sem quebra de linha no fim",
+    "vetores": [
+      {
+        "descricao": "Vetor 1.",
+        "agent_id": "agt_gSe9ErtANuaCfhBzRXj7hXTK",
+        "agent_instance_id": "agi_VTBmGeBWWFkCkvnb0lsZQJ4U",
+        "challenge_id": "chl_ebb4429b2b06c0f4077002f1aab3edba",
+        "nonce": "7bdxJq21_Mt2pwdfG5_UUJvplB67iO4l-o3TyzIdVL0",
+        "mensagem": "portal-automacoes/agent/1|agt_gSe9ErtANuaCfhBzRXj7hXTK|agi_VTBmGeBWWFkCkvnb0lsZQJ4U|chl_ebb4429b2b06c0f4077002f1aab3edba|7bdxJq21_Mt2pwdfG5_UUJvplB67iO4l-o3TyzIdVL0"
+      },
+      {
+        "descricao": "Vetor 2.",
+        "agent_id": "agt_NR40ciPb9VgDm40jWCCENLqr",
+        "agent_instance_id": "agi_VySfSY2jUkm8EBSGaAZXetRw",
+        "challenge_id": "chl_7c49b20537716ece68172378e62fd556",
+        "nonce": "ysn_9cLBOsc4akY5X0flsti3SJ5SxDyxdW00w_UOP7c",
+        "mensagem": "portal-automacoes/agent/1|agt_NR40ciPb9VgDm40jWCCENLqr|agi_VySfSY2jUkm8EBSGaAZXetRw|chl_7c49b20537716ece68172378e62fd556|ysn_9cLBOsc4akY5X0flsti3SJ5SxDyxdW00w_UOP7c"
+      }
+    ]
+  },
+  "assinaturas": {
+    "formula": "ECDSA P-256 com SHA-256 sobre os bytes UTF-8 da mensagem; assinatura em DER (Rfc3279DerSequence no .NET), em base64",
+    "vetores": [
+      {
+        "descricao": "Assinatura DER da chave A sobre a mensagem do vetor 1: vale.",
+        "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIdxeik/jeeu9C8UeckI9SmY0X1KE\nCkJtGFLt9n5N6oDr6qYB1WG97Vha3m1r8xAZmmHFjS539dTQTJovwPzLtw==\n-----END PUBLIC KEY-----\n",
+        "mensagem": "portal-automacoes/agent/1|agt_gSe9ErtANuaCfhBzRXj7hXTK|agi_VTBmGeBWWFkCkvnb0lsZQJ4U|chl_ebb4429b2b06c0f4077002f1aab3edba|7bdxJq21_Mt2pwdfG5_UUJvplB67iO4l-o3TyzIdVL0",
+        "assinatura_base64": "MEUCIBiFIC6/K0oa0gZqhQ9PlbZ1s3Ao1dCqhCQV/7Kkq92QAiEAv/aZ1V2mgk5EwHkxLVPeC8Hq3N3dQtfBGG68wY2nJW4=",
+        "valida": true
+      },
+      {
+        "descricao": "Assinatura DER da chave B sobre a mensagem do vetor 2: vale.",
+        "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE9iWN6LfXMQKBi9j4pUjkFlVOPIIO\nGtiymWkdUJ82f+/GRh5PNpsxWdKV+jJJdEsaA7BnmnIExMCdivT5AjcR3g==\n-----END PUBLIC KEY-----\n",
+        "mensagem": "portal-automacoes/agent/1|agt_NR40ciPb9VgDm40jWCCENLqr|agi_VySfSY2jUkm8EBSGaAZXetRw|chl_7c49b20537716ece68172378e62fd556|ysn_9cLBOsc4akY5X0flsti3SJ5SxDyxdW00w_UOP7c",
+        "assinatura_base64": "MEUCIEudvdNWlh+a/CKK7OJGNuFgU49CJkXzXy6YGocmGiMYAiEAsuTCyDNspA5kaXUZ9BQbxnXEW1b5ucz4Ty9b5D6lkxs=",
+        "valida": true
+      },
+      {
+        "descricao": "A assinatura do vetor 1 conferida contra a mensagem do vetor 2: não vale.",
+        "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIdxeik/jeeu9C8UeckI9SmY0X1KE\nCkJtGFLt9n5N6oDr6qYB1WG97Vha3m1r8xAZmmHFjS539dTQTJovwPzLtw==\n-----END PUBLIC KEY-----\n",
+        "mensagem": "portal-automacoes/agent/1|agt_NR40ciPb9VgDm40jWCCENLqr|agi_VySfSY2jUkm8EBSGaAZXetRw|chl_7c49b20537716ece68172378e62fd556|ysn_9cLBOsc4akY5X0flsti3SJ5SxDyxdW00w_UOP7c",
+        "assinatura_base64": "MEUCIBiFIC6/K0oa0gZqhQ9PlbZ1s3Ao1dCqhCQV/7Kkq92QAiEAv/aZ1V2mgk5EwHkxLVPeC8Hq3N3dQtfBGG68wY2nJW4=",
+        "valida": false
+      },
+      {
+        "descricao": "Assinatura no formato IEEE P1363 (r||s, 64 bytes) da mensagem certa: não vale (só DER).",
+        "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIdxeik/jeeu9C8UeckI9SmY0X1KE\nCkJtGFLt9n5N6oDr6qYB1WG97Vha3m1r8xAZmmHFjS539dTQTJovwPzLtw==\n-----END PUBLIC KEY-----\n",
+        "mensagem": "portal-automacoes/agent/1|agt_gSe9ErtANuaCfhBzRXj7hXTK|agi_VTBmGeBWWFkCkvnb0lsZQJ4U|chl_ebb4429b2b06c0f4077002f1aab3edba|7bdxJq21_Mt2pwdfG5_UUJvplB67iO4l-o3TyzIdVL0",
+        "assinatura_base64": "wv7uJbiqhXOZXw8hhLou+9HJSiCW2ByzD17oCNweeQQgPfY9zp8s0CBzijc+mj0V4jVEjg6amOOjmjt7hEY4Jw==",
+        "valida": false
+      },
+      {
+        "descricao": "Assinatura DER da chave A sobre a mensagem do modo direto (prefixo portal-automacoes/direto/1): não vale como mensagem do Agent.",
+        "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIdxeik/jeeu9C8UeckI9SmY0X1KE\nCkJtGFLt9n5N6oDr6qYB1WG97Vha3m1r8xAZmmHFjS539dTQTJovwPzLtw==\n-----END PUBLIC KEY-----\n",
+        "mensagem": "portal-automacoes/agent/1|agt_gSe9ErtANuaCfhBzRXj7hXTK|agi_VTBmGeBWWFkCkvnb0lsZQJ4U|chl_ebb4429b2b06c0f4077002f1aab3edba|7bdxJq21_Mt2pwdfG5_UUJvplB67iO4l-o3TyzIdVL0",
+        "assinatura_base64": "MEYCIQDhKUIKpdgwg+r/0WAYeyGurFrRGjwpqJ9RWuVUa+g7hwIhAKenwjd0VS48WC9ipsc4F1ICOHy6jIwp7wgdFYbszNm0",
+        "valida": false
+      },
+      {
+        "descricao": "Assinatura DER da chave C conferida com a chave pública A: não vale.",
+        "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIdxeik/jeeu9C8UeckI9SmY0X1KE\nCkJtGFLt9n5N6oDr6qYB1WG97Vha3m1r8xAZmmHFjS539dTQTJovwPzLtw==\n-----END PUBLIC KEY-----\n",
+        "mensagem": "portal-automacoes/agent/1|agt_gSe9ErtANuaCfhBzRXj7hXTK|agi_VTBmGeBWWFkCkvnb0lsZQJ4U|chl_ebb4429b2b06c0f4077002f1aab3edba|7bdxJq21_Mt2pwdfG5_UUJvplB67iO4l-o3TyzIdVL0",
+        "assinatura_base64": "MEQCIASm+kwADcj7UZoQjGi/fm/+KXIoj3D3KPR0lwUlzsPPAiADCg1wPg3UhJNGoKBZTKwqSUu1fYTyGlRe9EmGZr669g==",
+        "valida": false
+      }
+    ]
+  }
+}

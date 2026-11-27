@@ -26,10 +26,17 @@ async function preparar(page: Page) {
   await page.routeWebSocket(/api\.teste\.invalid/, (ws) => ws.close());
   const agora = Date.now();
   const em = (s: number) => new Date(agora + s * 1000).toISOString();
+  // GET /maquinas: tipo, horário da pessoa, limite em segundo plano e o Agent ligado (cadastro com aprovação).
+  const capacidade = { interactive: 1, browser: 1, background: 2 };
+  const agentDe = (id: string, nome: string) => ({ id, nome, hostname: `${nome.toLowerCase()}.teste.invalid`, identidade: "aprovada",
+    forca: "forte", conectividade: "online", situacao: "enabled", versao: "0.1.0", ultimo_sinal: em(-30) });
   let maquinas = [
-    { id: "mch_agt_worker_1", nome: "Local Simulated Worker", status: "ativa" },
-    { id: "mch_10", nome: "MAQ10", status: "ativa" },
-    { id: "mch_194", nome: "MAQ194", status: "ativa" },
+    { id: "mch_agt_worker_1", nome: "Local Simulated Worker", status: "ativa", tipo: "dedicada", horario_da_pessoa: null,
+      simultaneas_segundo_plano: 2, capacidade, agent: null },
+    { id: "mch_10", nome: "MAQ10", status: "ativa", tipo: "dedicada", horario_da_pessoa: null, simultaneas_segundo_plano: 2, capacidade,
+      agent: agentDe("agt_10", "MAQ10") },
+    { id: "mch_194", nome: "MAQ194", status: "ativa", tipo: "pc_funcionario", horario_da_pessoa: { dias: [1, 2, 3, 4, 5], inicio: "07:00", fim: "19:00" },
+      simultaneas_segundo_plano: 1, capacidade: { ...capacidade, background: 1 }, agent: agentDe("agt_194", "MAQ194") },
   ];
   let membros = [{ id: 2, nome: "Ana de Teste", email: "ana@teste.invalid", ativo: true }];
   let categorias = [{ category_id: 1, categoria: "Folha", can_view: true, can_execute: false }];
@@ -51,14 +58,15 @@ async function preparar(page: Page) {
     if (vinc) {
       const m = maquinas.find((x) => x.id === vinc[1])!;
       if (m.id === "mch_194") return json({ maquina: { id: m.id, nome: m.nome }, automacoes: [
-        { instancia_id: "dri_1", automation_id: 7, automacao: "Integração Contábil · Folha", situacao: "aprovada" }], agents: [], fila: 2, rodando: 0 });
+        { instancia_id: "dri_1", automation_id: 7, automacao: "Integração Contábil · Folha", situacao: "aprovada" }],
+        agents: [{ id: "agt_194", nome: "MAQ194" }], fila: 2, rodando: 0 });
       if (m.id === "mch_10") return json({ maquina: { id: m.id, nome: m.nome }, automacoes: [], agents: [], fila: 0, rodando: 1 });
       return json({ maquina: { id: m.id, nome: m.nome }, automacoes: [], agents: [], fila: 0, rodando: 0 });
     }
     const apagar = caminho.match(/^\/maquinas\/(\w+)$/);
     if (apagar && req.method() === "DELETE") {
       maquinas = maquinas.filter((m) => m.id !== apagar[1]);
-      return json({ id: apagar[1], nome: "x", automacoes_sem_maquina: 0, agents_sem_maquina: 0, jobs_liberados: 0 });
+      return json({ id: apagar[1], nome: "x", automacoes_sem_maquina: 0, agents_revogados: 0, jobs_liberados: 0 });
     }
     if (caminho === "/automations") return json([
       { id: 7, name: "Integração Contábil · Folha", slug: "ic", category_id: 1, executor_type: "direto", default_priority: "normal", timeout_seconds: 300, max_retries: 0, is_active: true },
@@ -129,16 +137,21 @@ test("máquina: apagar avisa o que depende dela e pede confirmação; sem víncu
   await abrir(page, "/maquinas");
   await page.getByRole("button", { name: "Gerenciar" }).click();
   const lista = page.getByTestId("maquinas-cadastradas");
-  await expect(lista.getByRole("listitem")).toHaveCount(3);
+  await expect(lista.locator("tbody tr")).toHaveCount(3);
+  await expect(lista.locator("tr[data-maquina='MAQ194']")).toContainText("PC de funcionário");
+  await expect(lista.locator("tr[data-maquina='MAQ194']")).toContainText("Seg a Sex, 07:00–19:00");
+  await expect(lista.locator("tr[data-maquina='MAQ10']")).toContainText("TPM (declarado)");
+  await expect(lista.locator("tr[data-maquina='Local Simulated Worker']")).toContainText("Sem Agent");
 
   await lista.getByRole("button", { name: "Apagar MAQ194" }).click();
   const janela = page.getByTestId("apagar-maquina");
   await expect(janela.getByText("Integração Contábil · Folha")).toBeVisible();
   await expect(janela.getByText("2 pedido(s)", { exact: false })).toBeVisible();
-  await expect(janela.getByText("sem máquina", { exact: false })).toBeVisible();
+  await expect(janela).toContainText("Veja abaixo o que acontece com cada item ao apagar");
+  await expect(janela).toContainText("O Agent é revogado e a conexão dele cai na hora");
   await page.screenshot({ path: `${TELAS}/apagar-maquina-com-vinculos.png`, animations: "disabled" });
   await page.getByRole("button", { name: "Apagar mesmo assim" }).click();
-  await expect(lista.getByRole("listitem")).toHaveCount(2);
+  await expect(lista.locator("tbody tr")).toHaveCount(2);
   expect(pedidos.filter((p) => p.metodo === "DELETE").map((p) => p.caminho)).toEqual(["/maquinas/mch_194?confirmar=true"]);
 
   await lista.getByRole("button", { name: "Apagar MAQ10" }).click();
@@ -149,7 +162,7 @@ test("máquina: apagar avisa o que depende dela e pede confirmação; sem víncu
   await lista.getByRole("button", { name: "Apagar Local Simulated Worker" }).click();
   await expect(page.getByTestId("apagar-maquina").getByText("Nenhuma automação", { exact: false })).toBeVisible();
   await page.getByRole("button", { name: "Apagar", exact: true }).click();
-  await expect(lista.getByRole("listitem")).toHaveCount(1);
+  await expect(lista.locator("tbody tr")).toHaveCount(1);
   expect(pedidos.filter((p) => p.metodo === "DELETE").map((p) => p.caminho).at(-1)).toBe("/maquinas/mch_agt_worker_1");
   await expect(page.getByTestId("linha-do-tempo").getByText("Local Simulated Worker")).toHaveCount(0);  // some da linha do tempo
   await page.screenshot({ path: `${TELAS}/maquinas-depois.png`, animations: "disabled" });

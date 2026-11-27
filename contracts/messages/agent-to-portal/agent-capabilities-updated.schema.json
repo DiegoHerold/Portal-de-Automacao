@@ -2,14 +2,19 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://portal-automacoes.local/contracts/messages/agent-to-portal/agent-capabilities-updated.schema.json",
   "title": "agent.capabilities.updated payload",
+  "description": "Lista completa das capacidades da máquina (substitui a anterior). Mandada na conexão, quando muda e quando o Portal pede (agent.capabilities.request).",
   "type": "object",
-  "required": ["agent_id", "agent_instance_id", "capabilities"],
+  "required": ["capabilities"],
   "additionalProperties": false,
   "properties": {
-    "agent_id": { "type": "string" },
-    "agent_instance_id": { "type": "string" },
+    "revision": {
+      "description": "Cresce a cada mudança da lista.",
+      "type": "integer",
+      "minimum": 1
+    },
     "capabilities": {
       "type": "array",
+      "maxItems": 200,
       "items": { "$ref": "../../capabilities/capability.schema.json" }
     }
   }

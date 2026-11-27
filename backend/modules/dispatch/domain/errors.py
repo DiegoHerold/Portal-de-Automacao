@@ -23,3 +23,15 @@ class OfferSecurityError(DispatchError):
 
 class OfferExpired(DispatchError):
     """Raised when an offer response arrives after expiration."""
+
+
+class ExecutionAttemptNotFound(DispatchError):
+    """Raised when an ExecutionAttempt cannot be found (or belongs to another Agent)."""
+
+
+class ExecutionLeaseNotFound(DispatchError):
+    """Raised when an ExecutionLease cannot be found for the attempt."""
+
+
+class TaskNotDispatchable(DispatchError):
+    """Raised when the TaskExecution already ended or is being cancelled: nothing more to commit."""

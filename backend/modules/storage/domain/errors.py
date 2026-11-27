@@ -15,3 +15,7 @@ class ArtifactValidationError(StorageError):
 
 class ArtifactSecurityError(StorageError):
     """Raised when an Agent or user cannot access an Artifact."""
+
+
+class ArtifactConflict(StorageError):
+    """Raised when the upload would overwrite an available Artifact or the UploadSession already ended."""

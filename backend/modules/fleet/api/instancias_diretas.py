@@ -17,6 +17,7 @@ from modules.access.infrastructure.adapters import build_access_adapters
 from modules.fleet.application.remover_maquina import MaquinaNaoEncontrada, MaquinaOcupada, PrecisaConfirmar, RemoverMaquina
 from modules.fleet.application.use_cases.instancias_diretas import DecidirInstancia, GerarCodigoDeInscricao
 from modules.fleet.domain.instancia_direta import TransicaoInvalida
+from modules.fleet.domain.maquina import CAMPOS, CampoDaMaquinaInvalido, campos_da_maquina
 from modules.fleet.infrastructure.repositories.sqlalchemy_direct_instances import (
     SqlAlchemyDirectInstanceStore,
     SqlAlchemyMachineStore,
@@ -89,30 +90,82 @@ def listar_maquinas(db: Session = Depends(get_db), user: Any = Depends(get_curre
     return {"maquinas": SqlAlchemyMachineStore(db).listar()}
 
 
-@router.post("/maquinas", status_code=201)
-def cadastrar_maquina(corpo: dict[str, Any] = Body(...), db: Session = Depends(get_db),
-                      user: Any = Depends(get_current_user)) -> dict[str, Any]:
-    """Máquina sem Agent (ADR-019): o administrador cadastra e depois aprova instâncias nela."""
-    por = _gestor(db, user)
+def _campos(corpo: dict[str, Any], tipo_atual: str | None = None) -> dict[str, Any]:
+    try:
+        return campos_da_maquina({k: corpo[k] for k in CAMPOS if k in corpo}, tipo_atual=tipo_atual)
+    except CampoDaMaquinaInvalido as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+def _nome(corpo: dict[str, Any]) -> str:
     nome = str(corpo.get("nome") or "").strip()
     if not 2 <= len(nome) <= 120:
         raise HTTPException(status_code=422, detail="Informe o nome da máquina (2 a 120 caracteres).")
+    return nome
+
+
+@router.post("/maquinas", status_code=201)
+def cadastrar_maquina(corpo: dict[str, Any] = Body(...), db: Session = Depends(get_db),
+                      user: Any = Depends(get_current_user)) -> dict[str, Any]:
+    """Máquina sem Agent (ADR-019): o administrador cadastra e depois aprova instâncias nela.
+    ``tipo`` (padrão ``dedicada``), ``horario_da_pessoa`` e ``simultaneas_segundo_plano`` opcionais."""
+    por = _gestor(db, user)
+    nome = _nome(corpo)
+    campos = _campos(corpo, tipo_atual="dedicada")
     maquinas = SqlAlchemyMachineStore(db)
     if maquinas.nome_em_uso(nome):
         raise HTTPException(status_code=409, detail="Já existe uma máquina com esse nome.")
     machine_id = f"mch_{uuid4().hex[:12]}"
-    maquinas.adicionar(machine_id=machine_id, nome=nome)
+    maquina = maquinas.adicionar(machine_id=machine_id, nome=nome, campos=campos)
     build_governance_adapters(db).audit.append(AuditEvent(
         id=f"aud_{uuid4().hex}", actor_type="user", actor_id=por, action="maquina.cadastrada", resource_type="machine",
-        resource_id=machine_id, after={"nome": nome}, occurred_at=datetime.now(UTC)))
+        resource_id=machine_id, after={"nome": nome, "tipo": maquina.tipo}, occurred_at=datetime.now(UTC)))
     db.commit()
-    return {"id": machine_id, "nome": nome}
+    return SqlAlchemyMachineStore.descrever(maquina)
+
+
+@router.patch("/maquinas/{machine_id}")
+def alterar_maquina(machine_id: str, corpo: dict[str, Any] = Body(...), db: Session = Depends(get_db),
+                    user: Any = Depends(get_current_user)) -> dict[str, Any]:
+    """``{nome?, tipo?, horario_da_pessoa?, simultaneas_segundo_plano?}``. Só o que vier muda."""
+    por = _gestor(db, user)
+    maquinas = SqlAlchemyMachineStore(db)
+    maquina = maquinas.obter(machine_id)
+    if maquina is None:
+        raise HTTPException(status_code=404, detail="Máquina não encontrada.")
+    campos = _campos(corpo, tipo_atual=maquina.tipo)
+    if "nome" in corpo:
+        nome = _nome(corpo)
+        if nome != maquina.name and maquinas.nome_em_uso(nome):
+            raise HTTPException(status_code=409, detail="Já existe uma máquina com esse nome.")
+        campos["nome"] = nome
+    antes = SqlAlchemyMachineStore.descrever(maquina)
+    maquinas.ajustar(maquina, campos)
+    depois = SqlAlchemyMachineStore.descrever(maquina)
+    build_governance_adapters(db).audit.append(AuditEvent(
+        id=f"aud_{uuid4().hex}", actor_type="user", actor_id=por, action="maquina.alterada", resource_type="machine",
+        resource_id=machine_id, before={k: antes[k] for k in ("nome", "tipo", "horario_da_pessoa", "simultaneas_segundo_plano")},
+        after={k: depois[k] for k in ("nome", "tipo", "horario_da_pessoa", "simultaneas_segundo_plano")},
+        occurred_at=datetime.now(UTC)))
+    db.commit()
+    return depois
 
 
 def _remover(db: Session) -> RemoverMaquina:
+    from modules.fleet.application.use_cases.cadastro_agent import revogar_pela_maquina_apagada
+    from modules.fleet.infrastructure.adapters import build_fleet_adapters
+    from modules.fleet.infrastructure.repositories.sqlalchemy_agent_cadastro import SqlAlchemyAgentCadastroStore
     from modules.orchestration.infrastructure.repositories.uso_da_maquina import SqlAlchemyUsoDaMaquina
+    from modules.telemetry.infrastructure.realtime.postgres import CANAL_AGENT, notificar
 
-    return RemoverMaquina(SqlAlchemyMachineStore(db), SqlAlchemyUsoDaMaquina(db), build_governance_adapters(db).audit, db)
+    audit = build_governance_adapters(db).audit
+    store, commands = SqlAlchemyAgentCadastroStore(db), build_fleet_adapters(db).commands
+
+    def revogar(agent_id: str, por: str | None, agora: datetime) -> None:
+        revogar_pela_maquina_apagada(store, commands, audit, agent_id, por=por, agora=agora)
+
+    return RemoverMaquina(SqlAlchemyMachineStore(db), SqlAlchemyUsoDaMaquina(db), audit, db,
+                          revogar_agent=revogar, avisar_agent=lambda agent_id: notificar(CANAL_AGENT, agent_id))
 
 
 @router.get("/maquinas/{machine_id}/vinculos")

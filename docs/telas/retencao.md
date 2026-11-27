@@ -51,7 +51,8 @@ Por quanto tempo o Portal guarda cada coisa. A tela tem duas partes: a **limpeza
 | `maquinas.diagnosticos` | Máquinas | Diagnósticos das máquinas | 30 dias | 7 a 3650 | Diagnósticos concluídos. |
 | `acesso.sessoes_diretas` | Acesso e segurança | Sessões vencidas do modo direto | 7 dias | 1 a 365 | Sessões e desafios de login das automações em modo direto, vencidos ou revogados. |
 | `acesso.tokens_de_job` | Acesso e segurança | Tokens de job vencidos | 7 dias | 1 a 365 | Tokens de job vencidos ou revogados. |
-| `acesso.codigos_vencidos` | Acesso e segurança | Códigos de cadastro não usados | 30 dias | 1 a 3650 | Códigos de cadastro de Agents e automações diretas que venceram sem uso. Os usados ficam. |
+| `acesso.codigos_vencidos` | Acesso e segurança | Códigos e pedidos de cadastro não usados | 30 dias | 1 a 3650 | Códigos de inscrição de automações diretas que venceram sem uso e pedidos de cadastro de Agents vencidos ou recusados há mais tempo que o prazo. Os usados e os aprovados ficam. |
+| `acesso.sessoes_agents` | Acesso e segurança | Sessões vencidas dos Agents | 7 dias | 1 a 365 | Sessões (token de 10 minutos) e desafios de login dos Agents vencidos, usados ou revogados há mais tempo que o prazo. |
 | `interno.mensagens` | Comunicação interna | Mensagens internas processadas | 30 dias | 7 a 3650 | Mensagens já processadas ou publicadas. Pendentes e com erro ficam. |
 | `interno.idempotencia` | Comunicação interna | Proteção contra pedido repetido | 7 dias | 1 a 365 | Registros vencidos. |
 | `execucoes.decisoes` | Execuções | Decisões de despacho | 90 dias | 30 a 3650 | Por que cada job foi para uma máquina. |

@@ -2,14 +2,16 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://portal-automacoes.local/contracts/messages/portal-to-agent/execution-commit.schema.json",
   "title": "execution.commit payload",
+  "description": "O Portal confirma a oferta aceita. Só depois disto o Agent prepara e inicia; renova o lease antes de vencer (execution.lease.renew).",
   "type": "object",
-  "required": ["execution_offer_id", "execution_attempt_id", "lease_id", "lease_expires_at"],
+  "required": ["execution_offer_id", "execution_id", "execution_attempt_id", "task_execution_id", "lease_id", "lease_expires_at"],
   "additionalProperties": false,
   "properties": {
-    "execution_offer_id": { "type": "string" },
-    "execution_attempt_id": { "type": "string" },
-    "lease_id": { "type": "string" },
-    "lease_expires_at": { "type": "string", "format": "date-time" },
-    "command_sequence": { "type": "integer", "minimum": 1 }
+    "execution_offer_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "execution_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "execution_attempt_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "task_execution_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "lease_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "lease_expires_at": { "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time" }
   }
 }

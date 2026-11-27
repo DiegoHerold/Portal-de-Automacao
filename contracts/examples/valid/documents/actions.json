@@ -1,0 +1,7 @@
+{
+  "descricao": "Ação sem argumento.",
+  "schema": "actions/v1/actions.schema.json",
+  "documento": {
+    "action": "reiniciar_nucleo"
+  }
+}

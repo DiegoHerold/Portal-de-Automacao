@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/messages/agent-to-portal/agent-diagnostic-result.schema.json",
+  "title": "agent.diagnostic.result payload",
+  "description": "Resposta a um agent.diagnostic.request. Sem segredos e sem prints. Logs grandes vão como artefato (artifact_id), nunca no WebSocket.",
+  "type": "object",
+  "required": ["command_id", "status"],
+  "additionalProperties": false,
+  "properties": {
+    "command_id": {
+      "description": "command_id do agent.diagnostic.request respondido.",
+      "$ref": "../../protocol/v1/common.schema.json#/$defs/id"
+    },
+    "status": { "enum": ["completed", "failed"] },
+    "summary": { "$ref": "../../protocol/v1/common.schema.json#/$defs/short_text" },
+    "details": { "type": "object", "maxProperties": 50 },
+    "artifact_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "error": { "$ref": "../../protocol/v1/common.schema.json#/$defs/error" }
+  },
+  "if": { "required": ["status"], "properties": { "status": { "const": "failed" } } },
+  "then": { "required": ["error"] }
+}

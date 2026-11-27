@@ -1,0 +1,9 @@
+{
+  "descricao": "Desafio de 60 segundos (vetor 1).",
+  "schema": "enrollment/v1/challenge.schema.json",
+  "documento": {
+    "challenge_id": "chl_ebb4429b2b06c0f4077002f1aab3edba",
+    "nonce": "7bdxJq21_Mt2pwdfG5_UUJvplB67iO4l-o3TyzIdVL0",
+    "expires_at": "2026-11-27T13:01:00Z"
+  }
+}

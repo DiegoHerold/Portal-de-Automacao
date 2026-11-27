@@ -1,0 +1,11 @@
+{
+  "descricao": "Falta agent_instance_id.",
+  "schema": "enrollment/v1/challenge-request.schema.json",
+  "documento": {
+    "agent_id": "agt_gSe9ErtANuaCfhBzRXj7hXTK"
+  },
+  "erro_esperado": {
+    "codigo": "DOCUMENT_INVALID",
+    "caminho": "/agent_instance_id"
+  }
+}

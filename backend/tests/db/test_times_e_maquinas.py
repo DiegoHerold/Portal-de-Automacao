@@ -128,7 +128,7 @@ def test_apagar_maquina_avisa_os_vinculos_e_so_apaga_confirmando(cliente, sessao
     assert mch in [m["id"] for m in cliente.get("/api/v1/maquinas").json()["maquinas"]]  # nada mudou
 
     apagada = cliente.delete(f"/api/v1/maquinas/{mch}", params={"confirmar": "true"})
-    assert apagada.json() == {"id": mch, "nome": nome, "automacoes_sem_maquina": 1, "agents_sem_maquina": 0, "jobs_liberados": 1}
+    assert apagada.json() == {"id": mch, "nome": nome, "automacoes_sem_maquina": 1, "agents_revogados": 0, "jobs_liberados": 1}
     sessao.expire_all()
     assert sessao.execute(text("SELECT machine_id, status FROM direct_instances WHERE id = :i"), {"i": instancia}).one() == (None, "pendente")
     assert sessao.execute(text("SELECT required_machine_id FROM task_executions WHERE id = :j"), {"j": job}).scalar_one() is None

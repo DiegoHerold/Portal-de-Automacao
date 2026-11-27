@@ -1,0 +1,8 @@
+{
+  "descricao": "Pede desafio.",
+  "schema": "enrollment/v1/challenge-request.schema.json",
+  "documento": {
+    "agent_id": "agt_gSe9ErtANuaCfhBzRXj7hXTK",
+    "agent_instance_id": "agi_VTBmGeBWWFkCkvnb0lsZQJ4U"
+  }
+}

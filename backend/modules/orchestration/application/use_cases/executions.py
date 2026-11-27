@@ -1,24 +1,18 @@
 from __future__ import annotations
 
-import hashlib
-import secrets
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
-from modules.dispatch.domain.offer import ExecutionOffer, RejectionCode
-from modules.dispatch.domain.reservation import ResourceReservation
-from modules.dispatch.domain.states import ExecutionOfferStatus
 from modules.orchestration.application.dto import (
     AgentSelectionRequestDTO,
+    AutomationVersionSnapshotDTO,
     CreateAutomationExecutionCommand,
     ExecutionAttemptDTO,
     ExecutionDTO,
     ExecutionDetailsDTO,
-    ExecutionOfferDTO,
     ExecutionSummaryDTO,
-    ResourceReservationDTO,
     TaskExecutionDTO,
 )
 from modules.orchestration.application.ports import (
@@ -42,7 +36,7 @@ from modules.orchestration.domain.errors import (
 from modules.orchestration.domain.execution import Execution
 from modules.orchestration.domain.execution_attempt import ExecutionAttempt
 from modules.orchestration.domain.policies import calculate_execution_status, calculate_task_execution_status
-from modules.orchestration.domain.states import ExecutionAttemptStatus, ExecutionOrigin, ExecutionStatus, ExecutionType, TaskExecutionStatus
+from modules.orchestration.domain.states import ExecutionAttemptStatus, ExecutionOrigin, ExecutionStatus, TaskExecutionStatus
 from modules.orchestration.domain.task_execution import TaskExecution
 from modules.shared.application.idempotency import IdempotencyRecord, IdempotencyReplayStatus
 from modules.governance.domain.audit import AuditEvent
@@ -347,207 +341,6 @@ class ListExecutionAttempts:
         return self.attempts.list_for_execution(execution_id)
 
 
-class CreateExecutionOffer:
-    def __init__(self, offers: ExecutionOfferRepository) -> None:
-        self.offers = offers
-
-    def execute(self, offer: ExecutionOfferDTO) -> ExecutionOfferDTO:
-        return self.offers.add(offer)
-
-
-class AcceptExecutionOffer:
-    def __init__(
-        self,
-        attempts: ExecutionAttemptRepository,
-        offers: ExecutionOfferRepository,
-        reservations: OfferReservationPort,
-        outbox: OutboxPort,
-        transaction: TransactionManager,
-    ) -> None:
-        self.attempts = attempts
-        self.offers = offers
-        self.reservations = reservations
-        self.outbox = outbox
-        self.transaction = transaction
-
-    def execute(self, *, offer_id: str, attempt_id: str, agent_id: str, agent_instance_id: str) -> ExecutionOfferDTO:
-        offer_dto = _require_offer(self.offers, offer_id)
-        attempt_dto = _require_attempt(self.attempts, attempt_id)
-        if offer_dto.execution_attempt_id != attempt_id:
-            self.transaction.rollback()
-            raise ExecutionSecurityError("Offer and attempt do not match.")
-        if offer_dto.status in {ExecutionOfferStatus.ACCEPTED.value, ExecutionOfferStatus.COMMITTED.value}:
-            self.transaction.commit()
-            return offer_dto
-        now = utcnow()
-        offer = _offer_from_dto(offer_dto).accept(agent_id=agent_id, agent_instance_id=agent_instance_id, now=now)
-        attempt = _attempt_from_dto(attempt_dto).mark_accepted(now)
-        saved_offer = self.offers.save(_offer_to_dto(offer))
-        self.attempts.save(_attempt_to_dto(attempt))
-        for pool_type in saved_offer.requirements_snapshot.get("required_pools") or []:
-            self.reservations.reserve(
-                _reservation_to_dto(
-                    ResourceReservation.create(
-                        id=new_id("res"),
-                        task_execution_id=attempt.task_execution_id,
-                        execution_offer_id=saved_offer.id,
-                        execution_attempt_id=attempt.id,
-                        agent_id=agent_id,
-                        agent_instance_id=agent_instance_id,
-                        pool_type=pool_type,
-                        quantity=1,
-                        expires_at=saved_offer.expires_at,
-                        now=now,
-                    )
-                )
-            )
-        self.outbox.append_event("execution_offer.accepted", "execution_offer", saved_offer.id, {"execution_offer_id": saved_offer.id})
-        self.transaction.commit()
-        return saved_offer
-
-
-class RejectExecutionOffer:
-    def __init__(
-        self,
-        attempts: ExecutionAttemptRepository,
-        offers: ExecutionOfferRepository,
-        reservations: OfferReservationPort,
-        outbox: OutboxPort,
-        transaction: TransactionManager,
-    ) -> None:
-        self.attempts = attempts
-        self.offers = offers
-        self.reservations = reservations
-        self.outbox = outbox
-        self.transaction = transaction
-
-    def execute(
-        self,
-        *,
-        offer_id: str,
-        attempt_id: str,
-        agent_id: str,
-        agent_instance_id: str,
-        rejection_code: str,
-        rejection_details: dict[str, Any] | None,
-    ) -> ExecutionOfferDTO:
-        offer_dto = _require_offer(self.offers, offer_id)
-        attempt_dto = _require_attempt(self.attempts, attempt_id)
-        if offer_dto.execution_attempt_id != attempt_id:
-            self.transaction.rollback()
-            raise ExecutionSecurityError("Offer and attempt do not match.")
-        if offer_dto.status == ExecutionOfferStatus.REJECTED.value:
-            self.transaction.commit()
-            return offer_dto
-        now = utcnow()
-        code = RejectionCode(rejection_code)
-        offer = _offer_from_dto(offer_dto).reject(
-            agent_id=agent_id,
-            agent_instance_id=agent_instance_id,
-            code=code,
-            details=rejection_details,
-            now=now,
-        )
-        attempt = _attempt_from_dto(attempt_dto).mark_rejected(code.value, str(rejection_details or ""), now)
-        saved_offer = self.offers.save(_offer_to_dto(offer))
-        self.attempts.save(_attempt_to_dto(attempt))
-        self.reservations.release_for_offer(saved_offer.id, now)
-        self.outbox.append_event("execution_offer.rejected", "execution_offer", saved_offer.id, {"execution_offer_id": saved_offer.id, "rejection_code": code.value})
-        self.transaction.commit()
-        return saved_offer
-
-
-class ExpireExecutionOffer:
-    def __init__(
-        self,
-        attempts: ExecutionAttemptRepository,
-        offers: ExecutionOfferRepository,
-        reservations: OfferReservationPort,
-        outbox: OutboxPort,
-        transaction: TransactionManager,
-    ) -> None:
-        self.attempts = attempts
-        self.offers = offers
-        self.reservations = reservations
-        self.outbox = outbox
-        self.transaction = transaction
-
-    def execute_due(self, limit: int = 100) -> dict[str, int]:
-        now = utcnow()
-        count = 0
-        for offer_dto in self.offers.due_for_expiration(now, limit=limit):
-            self._expire_one(offer_dto, now)
-            count += 1
-        self.transaction.commit()
-        return {"expired": count}
-
-    def execute(self, offer_id: str) -> ExecutionOfferDTO:
-        now = utcnow()
-        offer = self._expire_one(_require_offer(self.offers, offer_id), now)
-        self.transaction.commit()
-        return offer
-
-    def _expire_one(self, offer_dto: ExecutionOfferDTO, now: datetime) -> ExecutionOfferDTO:
-        attempt_dto = _require_attempt(self.attempts, offer_dto.execution_attempt_id)
-        if offer_dto.status == ExecutionOfferStatus.EXPIRED.value:
-            return offer_dto
-        offer = _offer_from_dto(offer_dto).expire(now)
-        attempt = _attempt_from_dto(attempt_dto).mark_expired(now)
-        saved_offer = self.offers.save(_offer_to_dto(offer))
-        self.attempts.save(_attempt_to_dto(attempt))
-        self.reservations.release_for_offer(saved_offer.id, now)
-        self.outbox.append_event("execution_offer.expired", "execution_offer", saved_offer.id, {"execution_offer_id": saved_offer.id})
-        return saved_offer
-
-
-class CommitExecutionOffer:
-    def __init__(
-        self,
-        attempts: ExecutionAttemptRepository,
-        offers: ExecutionOfferRepository,
-        commands: AgentCommandPort,
-        outbox: OutboxPort,
-        transaction: TransactionManager,
-    ) -> None:
-        self.attempts = attempts
-        self.offers = offers
-        self.commands = commands
-        self.outbox = outbox
-        self.transaction = transaction
-
-    def execute(self, *, offer_id: str, attempt_id: str, agent_id: str, agent_instance_id: str) -> dict[str, Any]:
-        offer_dto = _require_offer(self.offers, offer_id)
-        attempt_dto = _require_attempt(self.attempts, attempt_id)
-        if offer_dto.execution_attempt_id != attempt_id or offer_dto.agent_id != agent_id or offer_dto.agent_instance_id != agent_instance_id:
-            self.transaction.rollback()
-            raise ExecutionSecurityError("Offer, attempt, Agent and AgentInstance do not match.")
-        if offer_dto.status == ExecutionOfferStatus.COMMITTED.value:
-            self.transaction.commit()
-            return {"offer": offer_dto, "command_id": None, "idempotent": True}
-        now = utcnow()
-        commit_token = secrets.token_urlsafe(32)
-        token_hash = hashlib.sha256(commit_token.encode("utf-8")).hexdigest()
-        lease_expires_at = now + timedelta(minutes=10)
-        offer = _offer_from_dto(offer_dto).commit(token_hash=token_hash, token_expires_at=lease_expires_at, now=now)
-        attempt = _attempt_from_dto(attempt_dto).mark_committed(now)
-        saved_offer = self.offers.save(_offer_to_dto(offer), commit_token_hash=token_hash)
-        self.attempts.save(_attempt_to_dto(attempt))
-        command = self.commands.create(
-            agent_id,
-            "execution.commit",
-            {
-                "execution_offer_id": saved_offer.id,
-                "execution_attempt_id": attempt.id,
-                "lease_id": commit_token,
-                "lease_expires_at": lease_expires_at.isoformat(),
-            },
-            expires_at=lease_expires_at,
-        )
-        self.outbox.append_event("execution_offer.committed", "execution_offer", saved_offer.id, {"execution_offer_id": saved_offer.id, "command_id": command.id})
-        self.transaction.commit()
-        return {"offer": saved_offer, "command_id": command.id, "idempotent": False}
-
-
 class HandleExecutionStarted:
     def __init__(
         self,
@@ -568,6 +361,8 @@ class HandleExecutionStarted:
         self.transaction = transaction
 
     def execute(self, *, attempt_id: str, offer_id: str | None, agent_id: str, agent_instance_id: str, started_at: Any = None) -> ExecutionDetailsDTO:
+        """A automação começou no Agent. Job e execução mudam por ``replace`` (como no modo direto):
+        a execução da fila nasce ``queued`` e tem origens que o domínio antigo não conhece."""
         attempt_dto = _require_attempt(self.attempts, attempt_id)
         if attempt_dto.agent_id != agent_id or attempt_dto.agent_instance_id != agent_instance_id:
             self.transaction.rollback()
@@ -581,10 +376,12 @@ class HandleExecutionStarted:
         if attempt_dto.status != ExecutionAttemptStatus.RUNNING.value:
             attempt = _attempt_from_dto(attempt_dto).mark_running(now)
             attempt_dto = self.attempts.save(_attempt_to_dto(attempt))
-        if task_dto.status != TaskExecutionStatus.RUNNING.value:
-            task_dto = self.tasks.save(_task_to_dto(_task_from_dto(task_dto).mark_running(now)))
-        if execution_dto.status != ExecutionStatus.RUNNING.value:
-            execution_dto = self.executions.save(_execution_to_dto(_execution_from_dto(execution_dto).mark_running(now)))
+        if task_dto.status in TASK_WAITING_TO_RUN:
+            task_dto = self.tasks.save(replace(task_dto, status=TaskExecutionStatus.RUNNING.value,
+                                               started_at=task_dto.started_at or now))
+        if execution_dto.status in EXECUTION_WAITING_TO_RUN:
+            execution_dto = self.executions.save(replace(execution_dto, status=ExecutionStatus.RUNNING.value,
+                                                         started_at=execution_dto.started_at or now))
         if attempt_dto.offer_id:
             self.reservations.convert_for_offer(attempt_dto.offer_id, now)
         self.outbox.append_event("execution.started", "execution", execution_dto.id, {"execution_id": execution_dto.id, "execution_attempt_id": attempt_dto.id})
@@ -673,12 +470,21 @@ class HandleExecutionTimedOut:
 
 
 class _TerminalExecutionHandler:
-    TERMINAL_ATTEMPT_STATUS = {
-        "completed": ExecutionAttemptStatus.SUCCEEDED.value,
-        "failed": ExecutionAttemptStatus.FAILED.value,
-        "cancelled": ExecutionAttemptStatus.CANCELLED.value,
-        "timed_out": ExecutionAttemptStatus.TIMED_OUT.value,
-    }
+    """Fim da tentativa no Agent (``execution.completed|failed|cancelled|timed_out``).
+
+    O fim é o mesmo do modo direto (``conclusao.concluir_tentativa``): a situação que a automação
+    declarou em ``result.situacao`` vale mais que o tipo da mensagem (ok e atenção concluem, erro
+    falha, interrompida cancela); sem situação, vale o tipo. O job fecha e a execução só fecha quando
+    o último job terminou. Falha do Agent ou do processo (``failed``/``timed_out`` sem situação) pode
+    voltar para a fila pela política de repetição da versão. Travas, reservas e lease: quem chama
+    (gateway) solta com ``ReleaseAttemptDispatchResources``.
+    """
+
+    STATUS_DO_TIPO = {"completed": "succeeded", "failed": "failed", "cancelled": "cancelled", "timed_out": "timed_out"}
+    CODIGO_DO_TIPO = {"completed": None, "failed": "EXECUTION_FAILED", "cancelled": "EXECUTION_CANCELLED",
+                      "timed_out": "EXECUTION_TIMED_OUT"}
+    EVENTO_DO_STATUS = {"succeeded": "execution.completed", "failed": "execution.failed",
+                        "cancelled": "execution.cancelled", "timed_out": "execution.timed_out"}
 
     def __init__(
         self,
@@ -701,103 +507,79 @@ class _TerminalExecutionHandler:
         self.transaction = transaction
 
     def execute(self, terminal: str, *, attempt_id: str, agent_id: str, agent_instance_id: str, payload: dict[str, Any]) -> ExecutionDetailsDTO:
+        from modules.dispatch.domain.fila import requisitos_sem_destino
+        from modules.orchestration.application.use_cases.conclusao import SITUACAO_PARA_STATUS, concluir_tentativa
+
         attempt_dto = _require_attempt(self.attempts, attempt_id)
         if attempt_dto.agent_id != agent_id or attempt_dto.agent_instance_id != agent_instance_id:
             self.transaction.rollback()
             raise ExecutionSecurityError("ExecutionAttempt belongs to another Agent or AgentInstance.")
         task_dto = _require_task(self.tasks, attempt_dto.task_execution_id)
         execution_dto = _require_execution(self.executions, task_dto.execution_id)
-        target_status = self.TERMINAL_ATTEMPT_STATUS[terminal]
-        if attempt_dto.status == target_status:
-            self.transaction.commit()
-            return self._details(execution_dto, task_dto, attempt_dto)
-        if attempt_dto.status in set(self.TERMINAL_ATTEMPT_STATUS.values()):
+
+        result = dict(payload.get("result")) if isinstance(payload.get("result"), dict) else {}
+        situacao = result.get("situacao")
+        status = SITUACAO_PARA_STATUS.get(situacao) if situacao else self.STATUS_DO_TIPO[terminal]
+        status = status or "failed"
+        if attempt_dto.status in TERMINAL_ATTEMPT_STATUSES:
+            if attempt_dto.status == status or (attempt_dto.result or {}).get("terminal") == terminal:
+                self.transaction.commit()  # repetição do mesmo fim
+                return self._details(execution_dto, task_dto, attempt_dto)
             self.transaction.rollback()
             raise ExecutionSecurityError("ExecutionAttempt is already terminal with a different status.")
 
-        now = parse_datetime(payload.get(f"{terminal}_at") or payload.get("completed_at") or payload.get("occurred_at"), utcnow())
-        attempt = _attempt_from_dto(attempt_dto)
-        task = _task_from_dto(task_dto)
-        execution = _execution_from_dto(execution_dto)
-        output = payload.get("output") if isinstance(payload.get("output"), dict) else payload.get("result") if isinstance(payload.get("result"), dict) else {}
-        result = payload.get("result") if isinstance(payload.get("result"), dict) else {"output": output}
+        now = parse_datetime(payload.get("occurred_at"), utcnow())
+        error = payload.get("error") if isinstance(payload.get("error"), dict) else {}
+        output = payload.get("output") if isinstance(payload.get("output"), dict) else {}
         exit_code = _int_or_none(payload.get("exit_code"))
         resource_usage = payload.get("resource_usage") if isinstance(payload.get("resource_usage"), dict) else None
+        code = str(error.get("code")) if error.get("code") else self.CODIGO_DO_TIPO[terminal]
+        message = str(error.get("message")) if error.get("message") else (result.get("resumo") or None)
+        result = {**result, "terminal": terminal}
+        if error:
+            result["error"] = {"code": error.get("code"), "message": error.get("message"), "details": error.get("details") or {}}
 
-        if terminal == "completed":
+        if terminal == "completed" and status == "succeeded":
             validation = _validate_output(output, self.automation_versions.get_published_snapshot(task_dto.automation_version_id))
-            result = {**result, "output_validation": validation}
+            result["output_validation"] = validation
             if validation.get("valid") is False:
-                summary = validation.get("error") or "Output schema validation failed."
-                attempt_dto = self.attempts.save(
-                    _attempt_to_dto(
-                        attempt.mark_failed(
-                            code="OUTPUT_SCHEMA_INVALID",
-                            message=summary,
-                            result=result,
-                            exit_code=exit_code,
-                            resource_usage=resource_usage,
-                            now=now,
-                        )
-                    )
-                )
-                task_dto = self.tasks.save(_task_to_dto(task.mark_failed(summary=summary, result=result, now=now)))
-                execution_dto = self.executions.save(_execution_to_dto(execution.mark_failed(summary=summary, result=result, now=now)))
-                event_type = "execution.failed"
-            else:
-                attempt_dto = self.attempts.save(
-                    _attempt_to_dto(
-                        attempt.mark_succeeded(
-                            output=output,
-                            result=result,
-                            exit_code=exit_code,
-                            resource_usage=resource_usage,
-                            now=now,
-                        )
-                    )
-                )
-                task_dto = self.tasks.save(_task_to_dto(task.mark_succeeded(result=result, now=now)))
-                execution_dto = self.executions.save(_execution_to_dto(execution.mark_succeeded(result=result, now=now)))
-                event_type = "execution.completed"
-        elif terminal == "failed":
-            code = str(payload.get("error_code") or payload.get("code") or "EXECUTION_FAILED")
-            message = _failure_message(payload, "Execution failed.")
-            result = {**result, "error": {"code": code, "message": message, "details": payload.get("error_details") or payload.get("details") or {}}}
-            attempt_dto = self.attempts.save(_attempt_to_dto(attempt.mark_failed(code=code, message=message, result=result, exit_code=exit_code, resource_usage=resource_usage, now=now)))
-            retry = _terminal_retry_decision(task_dto, attempt_dto, reason="failed", error_code=code)
-            if retry.get("retry"):
-                available_at = now + timedelta(seconds=int(retry["delay_seconds"]))
-                task_dto = self.tasks.save(replace(task_dto, status=TaskExecutionStatus.READY.value, available_at=available_at, next_scheduling_attempt_at=available_at, last_scheduling_failure={"code": "RETRY_SCHEDULED", "source_attempt_id": attempt_dto.id, "error_code": code}))
-                execution_dto = self.executions.save(replace(execution_dto, status=ExecutionStatus.PENDING.value, failure_summary=None))
-                self.outbox.append_event("execution.retry_scheduled", "task_execution", task_dto.id, {"task_execution_id": task_dto.id, "source_attempt_id": attempt_dto.id, "available_at": available_at.isoformat()})
-            else:
-                task_dto = self.tasks.save(_task_to_dto(task.mark_failed(summary=message, result=result, now=now)))
-                execution_dto = self.executions.save(_execution_to_dto(execution.mark_failed(summary=message, result=result, now=now)))
-            event_type = "execution.failed"
-        elif terminal == "cancelled":
-            message = _failure_message(payload, "Execution cancelled.")
-            attempt_dto = self.attempts.save(_attempt_to_dto(attempt.mark_cancelled(code=str(payload.get("code") or "EXECUTION_CANCELLED"), message=message, now=now)))
-            task_dto = self.tasks.save(_task_to_dto(task.mark_cancelled(summary=message, now=now)))
-            execution_dto = self.executions.save(_execution_to_dto(execution.mark_cancelled(summary=message, now=now)))
-            event_type = "execution.cancelled"
-        else:
-            message = _failure_message(payload, "Execution timed out.")
-            code = str(payload.get("code") or "EXECUTION_TIMED_OUT")
-            attempt_dto = self.attempts.save(_attempt_to_dto(attempt.mark_timed_out(code=code, message=message, now=now)))
-            retry = _terminal_retry_decision(task_dto, attempt_dto, reason="timeout", error_code=code)
-            if retry.get("retry"):
-                available_at = now + timedelta(seconds=int(retry["delay_seconds"]))
-                task_dto = self.tasks.save(replace(task_dto, status=TaskExecutionStatus.READY.value, available_at=available_at, next_scheduling_attempt_at=available_at, last_scheduling_failure={"code": "RETRY_SCHEDULED", "source_attempt_id": attempt_dto.id, "error_code": code}))
-                execution_dto = self.executions.save(replace(execution_dto, status=ExecutionStatus.PENDING.value, failure_summary=None))
-                self.outbox.append_event("execution.retry_scheduled", "task_execution", task_dto.id, {"task_execution_id": task_dto.id, "source_attempt_id": attempt_dto.id, "available_at": available_at.isoformat()})
-            else:
-                task_dto = self.tasks.save(_task_to_dto(task.mark_timed_out(summary=message, now=now)))
-                execution_dto = self.executions.save(_execution_to_dto(execution.mark_timed_out(summary=message, now=now)))
-            event_type = "execution.timed_out"
+                status, code = "failed", "OUTPUT_SCHEMA_INVALID"
+                message = validation.get("error") or "Output schema validation failed."
 
+        attempt_fields = {"error_code": code if status != "succeeded" else None, "exit_code": exit_code,
+                          "output": output, "result": result, "resource_usage": resource_usage}
+        retry = (_terminal_retry_decision(task_dto, attempt_dto, reason="timeout" if terminal == "timed_out" else "failed",
+                                          error_code=code)
+                 if terminal in ("failed", "timed_out") and not situacao else {"retry": False})
+        if retry.get("retry"):
+            # Falha do Agent ou do processo: a tentativa fecha e o job volta para a fila depois da espera.
+            available_at = now + timedelta(seconds=int(retry["delay_seconds"]))
+            attempt_dto = self.attempts.save(replace(attempt_dto, status=status, completed_at=now, error_message=message,
+                                                     **attempt_fields))
+            failure = {"code": "RETRY_SCHEDULED", "source_attempt_id": attempt_dto.id, "error_code": code}
+            if task_dto.enqueue_batch_id:
+                task_dto = self.tasks.save(replace(task_dto, status=TaskExecutionStatus.QUEUED.value, available_at=available_at,
+                                                   next_scheduling_attempt_at=None, last_scheduling_failure=failure,
+                                                   requirements_snapshot=requisitos_sem_destino(task_dto.requirements_snapshot)))
+            else:
+                task_dto = self.tasks.save(replace(task_dto, status=TaskExecutionStatus.READY.value, available_at=available_at,
+                                                   next_scheduling_attempt_at=available_at, last_scheduling_failure=failure))
+                execution_dto = self.executions.save(replace(execution_dto, status=ExecutionStatus.PENDING.value, failure_summary=None))
+            self.outbox.append_event("execution.retry_scheduled", "task_execution", task_dto.id, {"task_execution_id": task_dto.id, "source_attempt_id": attempt_dto.id, "available_at": available_at.isoformat()})
+            self.transaction.commit()
+            return self._details(execution_dto, task_dto, attempt_dto)
+
+        task_dto = concluir_tentativa(self.executions, self.tasks, self.attempts, None, attempt_dto, status=status,
+                                      resumo=message, at=now, campos_da_tentativa=attempt_fields) or task_dto
+        attempt_dto = self.attempts.get(attempt_dto.id) or attempt_dto
+        execution_dto = self.executions.get(execution_dto.id) or execution_dto
+        if execution_dto.status in TERMINAL_EXECUTION_STATUSES and len(self.tasks.list_for_execution(execution_dto.id)) == 1:
+            # Execução de um job só (o pedido antigo, POST /executions): guarda o resultado e o motivo, como antes.
+            execution_dto = self.executions.save(replace(execution_dto, result=result,
+                                                         failure_summary=task_dto.failure_summary))
         if attempt_dto.offer_id:
             self.reservations.release_for_offer(attempt_dto.offer_id, now)
-        self.outbox.append_event(event_type, "execution", execution_dto.id, {"execution_id": execution_dto.id, "execution_attempt_id": attempt_dto.id}, execution_dto.correlation_id)
+        self.outbox.append_event(self.EVENTO_DO_STATUS.get(status, "execution.failed"), "execution", execution_dto.id, {"execution_id": execution_dto.id, "execution_attempt_id": attempt_dto.id}, execution_dto.correlation_id)
         self.transaction.commit()
         return self._details(execution_dto, task_dto, attempt_dto)
 
@@ -821,6 +603,13 @@ class CalculateExecutionStatus:
 class CalculateTaskExecutionStatus:
     def execute(self, attempt_running: bool, current_status: str) -> str:
         return calculate_task_execution_status(attempt_running, TaskExecutionStatus(current_status)).value
+
+
+# Estados de onde o job e a execução passam a "running" quando a automação começa no Agent.
+TASK_WAITING_TO_RUN = {"pending", "ready", "queued"}
+EXECUTION_WAITING_TO_RUN = {"created", "pending", "queued"}
+TERMINAL_ATTEMPT_STATUSES = {"succeeded", "failed", "cancelled", "timed_out", "lost", "rejected", "expired"}
+TERMINAL_EXECUTION_STATUSES = {"succeeded", "partially_succeeded", "failed", "cancelled", "timed_out"}
 
 
 class _IdempotencyReplay(Exception):
@@ -855,16 +644,6 @@ def _int_or_none(value: Any) -> int | None:
         return int(value)
     except (TypeError, ValueError):
         return None
-
-
-def _failure_message(payload: dict[str, Any], default: str) -> str:
-    for key in ("error_message", "message", "reason", "summary"):
-        if payload.get(key):
-            return str(payload[key])
-    error = payload.get("error")
-    if isinstance(error, dict) and error.get("message"):
-        return str(error["message"])
-    return default
 
 
 def _terminal_retry_decision(task: TaskExecutionDTO, attempt: ExecutionAttemptDTO, *, reason: str, error_code: str | None) -> dict[str, Any]:
@@ -967,7 +746,6 @@ def _requirements_snapshot(version: AutomationVersionSnapshotDTO, execution_id: 
         "runtime": {"id": version.runtime_id, "version": version.runtime_version},
         "package": {
             "id": version.package_id,
-            "download_url": version.package_download_url,
             "sha256": version.package_sha256,
             "size_bytes": version.package_size_bytes,
         },
@@ -1014,27 +792,6 @@ def _default_timeout_policy(timeout_seconds: int) -> dict[str, Any]:
     }
 
 
-def _execution_offer_payload(offer: ExecutionOfferDTO, task: TaskExecutionDTO, version, parameters: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "execution_offer_id": offer.id,
-        "execution_attempt_id": offer.execution_attempt_id,
-        "task_execution_id": task.id,
-        "automation_version_id": str(version.automation_version_id),
-        "runtime": {"id": version.runtime_id, "version": version.runtime_version},
-        "package": {
-            "id": version.package_id,
-            "download_url": version.package_download_url,
-            "sha256": version.package_sha256,
-            "size_bytes": version.package_size_bytes,
-        },
-        "input": {"parameters": parameters},
-        "required_capabilities": version.required_capabilities,
-        "required_pools": version.required_pools,
-        "resource_locks": version.exclusive_resources,
-        "expires_at": offer.expires_at.isoformat(),
-    }
-
-
 def _audit(audit_repo, actor, action: str, resource_type: str, resource_id: str, after: dict[str, Any] | None = None) -> None:
     if audit_repo is None:
         return
@@ -1076,13 +833,6 @@ def _require_attempt(attempts: ExecutionAttemptRepository, attempt_id: str) -> E
     return attempt
 
 
-def _require_offer(offers: ExecutionOfferRepository, offer_id: str) -> ExecutionOfferDTO:
-    offer = offers.get(offer_id)
-    if offer is None:
-        raise ExecutionNotFound("ExecutionOffer not found.")
-    return offer
-
-
 def _execution_to_dto(execution: Execution) -> ExecutionDTO:
     return ExecutionDTO(
         id=execution.id,
@@ -1099,25 +849,6 @@ def _execution_to_dto(execution: Execution) -> ExecutionDTO:
         started_at=execution.started_at,
         completed_at=execution.completed_at,
         failure_summary=execution.failure_summary,
-    )
-
-
-def _execution_from_dto(dto: ExecutionDTO) -> Execution:
-    return Execution(
-        id=dto.id,
-        type=ExecutionType(dto.type),
-        origin=ExecutionOrigin(dto.origin),
-        status=ExecutionStatus(dto.status),
-        requested_by=dto.requested_by,
-        organization_id=dto.organization_id,
-        input=dto.input,
-        result=dto.result,
-        correlation_id=dto.correlation_id,
-        idempotency_key=dto.idempotency_key,
-        created_at=dto.created_at,
-        started_at=dto.started_at,
-        completed_at=dto.completed_at,
-        failure_summary=dto.failure_summary,
     )
 
 
@@ -1201,6 +932,9 @@ def _attempt_to_dto(attempt: ExecutionAttempt) -> ExecutionAttemptDTO:
         output=attempt.output,
         result=attempt.result,
         resource_usage=attempt.resource_usage,
+        executor_type=attempt.executor_type,
+        executor_id=attempt.executor_id,
+        machine_id=attempt.machine_id,
     )
 
 
@@ -1228,68 +962,9 @@ def _attempt_from_dto(dto: ExecutionAttemptDTO) -> ExecutionAttempt:
         output=dto.output,
         result=dto.result,
         resource_usage=dto.resource_usage,
-    )
-
-
-def _offer_to_dto(offer: ExecutionOffer) -> ExecutionOfferDTO:
-    return ExecutionOfferDTO(
-        id=offer.id,
-        execution_attempt_id=offer.execution_attempt_id,
-        agent_id=offer.agent_id,
-        agent_instance_id=offer.agent_instance_id,
-        status=offer.status.value,
-        requirements_snapshot=offer.requirements_snapshot,
-        offered_at=offer.offered_at,
-        expires_at=offer.expires_at,
-        responded_at=offer.responded_at,
-        accepted_at=offer.accepted_at,
-        committed_at=offer.committed_at,
-        rejection_code=offer.rejection_code.value if offer.rejection_code else None,
-        rejection_details=offer.rejection_details,
-        correlation_id=offer.correlation_id,
-        commit_token_expires_at=offer.commit_token_expires_at,
-    )
-
-
-def _offer_from_dto(dto: ExecutionOfferDTO) -> ExecutionOffer:
-    return ExecutionOffer(
-        id=dto.id,
-        execution_attempt_id=dto.execution_attempt_id,
-        agent_id=dto.agent_id,
-        agent_instance_id=dto.agent_instance_id,
-        status=ExecutionOfferStatus(dto.status),
-        requirements_snapshot=dto.requirements_snapshot,
-        offered_at=dto.offered_at,
-        expires_at=dto.expires_at,
-        responded_at=dto.responded_at,
-        accepted_at=dto.accepted_at,
-        committed_at=dto.committed_at,
-        rejection_code=RejectionCode(dto.rejection_code) if dto.rejection_code else None,
-        rejection_details=dto.rejection_details,
-        correlation_id=dto.correlation_id,
-        commit_token_expires_at=dto.commit_token_expires_at,
-    )
-
-
-def _reservation_to_dto(reservation: ResourceReservation) -> ResourceReservationDTO:
-    return ResourceReservationDTO(
-        id=reservation.id,
-        execution_offer_id=reservation.execution_offer_id,
-        execution_attempt_id=reservation.execution_attempt_id,
-        agent_id=reservation.agent_id,
-        agent_instance_id=reservation.agent_instance_id,
-        pool_type=reservation.pool_type,
-        quantity=reservation.quantity,
-        status=reservation.status.value,
-        expires_at=reservation.expires_at,
-        created_at=reservation.created_at,
-        released_at=reservation.released_at,
-        converted_at=reservation.converted_at,
-        task_execution_id=reservation.task_execution_id,
-        units=reservation.units,
-        reserved_at=reservation.reserved_at,
-        activated_at=reservation.activated_at,
-        release_reason=reservation.release_reason,
+        executor_type=dto.executor_type,
+        executor_id=dto.executor_id,
+        machine_id=dto.machine_id,
     )
 
 

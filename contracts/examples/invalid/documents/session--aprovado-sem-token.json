@@ -1,0 +1,15 @@
+{
+  "descricao": "approved exige token.",
+  "schema": "enrollment/v1/session.schema.json",
+  "documento": {
+    "status": "approved",
+    "expires_at": "2026-11-27T13:10:00Z",
+    "agent_id": "agt_gSe9ErtANuaCfhBzRXj7hXTK",
+    "machine_id": "mch_194",
+    "identity": "strong"
+  },
+  "erro_esperado": {
+    "codigo": "DOCUMENT_INVALID",
+    "caminho": "/token"
+  }
+}

@@ -5,13 +5,15 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from modules.fleet.infrastructure.orm.models import (
+    AgentChallengeRecord,
     AgentDiagnosticRecord,
-    AgentRegistrationTokenRecord,
+    AgentEnrollmentRequestRecord,
     AgentResourceSnapshotRecord,
+    AgentSessionRecord,
     DirectChallengeRecord,
     DirectEnrollmentCodeRecord,
     DirectSessionRecord,
@@ -49,11 +51,25 @@ def sessoes_diretas(db: Session, corte: datetime, lote: int) -> int:
     return sessoes_vencidas + desafios
 
 
+def sessoes_dos_agents(db: Session, corte: datetime, lote: int) -> int:
+    """Sessões e desafios do Agent vencidos (ou revogados/usados) antes do corte."""
+    sessoes_vencidas = apagar_em_lote(
+        db, AgentSessionRecord.id,
+        or_(AgentSessionRecord.expires_at < corte, AgentSessionRecord.revoked_at < corte), lote=lote)
+    desafios = apagar_em_lote(
+        db, AgentChallengeRecord.id,
+        or_(AgentChallengeRecord.expires_at < corte, AgentChallengeRecord.consumed_at < corte), lote=lote)
+    return sessoes_vencidas + desafios
+
+
 def codigos_vencidos(db: Session, corte: datetime, lote: int) -> int:
-    """Códigos de cadastro que venceram sem uso. Os usados ficam (mostram quem cadastrou o quê)."""
+    """Códigos do modo direto que venceram sem uso e pedidos de cadastro de Agent vencidos ou
+    recusados. Os usados e os aprovados ficam (mostram quem cadastrou o quê)."""
     agents = apagar_em_lote(
-        db, AgentRegistrationTokenRecord.id,
-        AgentRegistrationTokenRecord.used_at.is_(None), AgentRegistrationTokenRecord.expires_at < corte, lote=lote)
+        db, AgentEnrollmentRequestRecord.id,
+        AgentEnrollmentRequestRecord.status != "aprovado",
+        func.coalesce(AgentEnrollmentRequestRecord.decided_at, AgentEnrollmentRequestRecord.expires_at) < corte,
+        lote=lote)
     diretas = apagar_em_lote(
         db, DirectEnrollmentCodeRecord.id,
         DirectEnrollmentCodeRecord.used_at.is_(None), DirectEnrollmentCodeRecord.expires_at < corte, lote=lote)

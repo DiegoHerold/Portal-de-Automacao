@@ -1,7 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://portal-automacoes.local/contracts/protocol/v1/envelope.schema.json",
-  "title": "Portal-Agent message envelope",
+  "title": "Envelope das mensagens Portal-Agent",
+  "description": "Toda mensagem do WebSocket, nos dois sentidos, vem neste envelope. O payload é validado pelo schema do tipo (messages/message-types.json). A identidade (agent_id, agent_instance_id) vai só aqui; o payload não a repete.",
   "type": "object",
   "required": [
     "protocol_version",
@@ -15,13 +16,50 @@
   "additionalProperties": false,
   "properties": {
     "protocol_version": { "const": "1.0" },
-    "message_id": { "type": "string", "minLength": 8 },
-    "correlation_id": { "type": "string" },
-    "causation_id": { "type": "string" },
-    "message_type": { "type": "string", "minLength": 3 },
-    "sent_at": { "type": "string", "format": "date-time" },
-    "agent_id": { "type": "string" },
-    "agent_instance_id": { "type": "string" },
+    "message_id": { "$ref": "common.schema.json#/$defs/message_id" },
+    "correlation_id": {
+      "description": "Liga a resposta ao pedido: no portal.ack e no portal.error é o message_id da mensagem respondida; num comando, o command_id.",
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "causation_id": {
+      "description": "Mensagem ou comando que causou esta. Opcional; quando não há, o campo não vai (nunca null).",
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "message_type": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z]+(\\.[a-z_]+)+$"
+    },
+    "sent_at": { "$ref": "common.schema.json#/$defs/date_time" },
+    "agent_id": { "$ref": "common.schema.json#/$defs/agent_id" },
+    "agent_instance_id": { "$ref": "common.schema.json#/$defs/agent_instance_id" },
+    "command": {
+      "description": "Obrigatório nos tipos de classe 'comando' e proibido nos outros. O Agent confirma cada comando com agent.command.ack e ignora o que já viu (mesmo command_id).",
+      "type": "object",
+      "required": ["command_id", "command_sequence", "attempt", "expires_at"],
+      "additionalProperties": false,
+      "properties": {
+        "command_id": { "$ref": "common.schema.json#/$defs/id" },
+        "command_sequence": {
+          "description": "Sequência crescente por Agent, dada pelo Portal.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "attempt": {
+          "description": "Número da entrega deste comando (1 na primeira; reenvio soma 1).",
+          "type": "integer",
+          "minimum": 1
+        },
+        "expires_at": {
+          "description": "Depois disto o Agent não executa: confirma com status rejected e reason_code EXPIRED.",
+          "$ref": "common.schema.json#/$defs/date_time"
+        },
+        "supersedes": {
+          "description": "command_id que este comando substitui (ex.: configuração nova no lugar da antiga ainda não aplicada).",
+          "$ref": "common.schema.json#/$defs/id"
+        }
+      }
+    },
     "payload": { "type": "object" }
   }
 }

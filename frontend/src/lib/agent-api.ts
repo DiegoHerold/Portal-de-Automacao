@@ -1,13 +1,5 @@
 import { apiRequest } from "@/lib/api";
-import type {
-  Agent,
-  AgentCommandAck,
-  AgentConfigurationPatch,
-  AgentConfigurationUpdateResult,
-  AgentCredential,
-  RegistrationToken,
-  RotateCredentialResult,
-} from "@/types/agent";
+import type { Agent, AgentCommandAck, AgentConfigurationPatch, AgentConfigurationUpdateResult } from "@/types/agent";
 
 // ---- Ações administrativas (POST /agents/{id}/*) ----
 
@@ -54,28 +46,4 @@ export function updateAgentConfiguration(token: string, agentId: string, patch: 
 
 export function renameAgent(token: string, agentId: string, name: string) {
   return apiRequest<Agent>(`/agents/${agentId}`, { method: "PATCH", token, body: JSON.stringify({ name }) });
-}
-
-// ---- Tokens de registro (globais, não por Agent) ----
-
-export function createRegistrationToken(token: string, body: { expires_in_seconds: number; metadata?: Record<string, unknown> }) {
-  return apiRequest<RegistrationToken>("/agents/registration-tokens", { method: "POST", token, body: JSON.stringify(body) });
-}
-
-export function revokeRegistrationToken(token: string, tokenId: string) {
-  return apiRequest<RegistrationToken>(`/agents/registration-tokens/${tokenId}/revoke`, { method: "POST", token });
-}
-
-// ---- Credenciais do Agent ----
-
-export function rotateAgentCredential(token: string, agentId: string) {
-  return apiRequest<RotateCredentialResult>(`/agents/${agentId}/credentials/rotate`, { method: "POST", token });
-}
-
-export function revokeAgentCredential(token: string, agentId: string, credentialId: string) {
-  return apiRequest<AgentCredential>(`/agents/${agentId}/credentials/revoke`, {
-    method: "POST",
-    token,
-    body: JSON.stringify({ credential_id: credentialId }),
-  });
 }

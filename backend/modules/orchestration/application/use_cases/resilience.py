@@ -165,18 +165,24 @@ class RequestExecutionCancellation:
         force = _positive_int(policy.get("force_cancel_seconds"), 120)
         graceful_until = now + timedelta(seconds=graceful)
         force_after = now + timedelta(seconds=force)
+        # contracts/messages/portal-to-agent/execution-cancel.schema.json: cancelar agora, com prazo e força.
+        payload = {
+            "execution_id": execution.id,
+            "task_execution_id": active_attempt.task_execution_id,
+            "execution_attempt_id": active_attempt.id,
+            "mode": "agora",
+            "reason": (reason or "cancel_requested")[:200],
+            "graceful_until": _utc_text(graceful_until),
+            "force_after": _utc_text(force_after),
+        }
+        if actor.actor_id:
+            payload["requested_by"] = str(actor.actor_id)[:128]
         command = self.commands.create(
             active_attempt.agent_id,
             "execution.cancel",
-            {
-                "execution_id": execution.id,
-                "task_execution_id": active_attempt.task_execution_id,
-                "execution_attempt_id": active_attempt.id,
-                "reason": reason or "cancel_requested",
-                "graceful_until": graceful_until.isoformat(),
-                "force_after": force_after.isoformat(),
-            },
+            payload,
             expires_at=force_after,
+            agent_instance_id=active_attempt.agent_instance_id,
         )
         self.executions.save(replace(execution, status="cancelling", started_at=execution.started_at or now))
         self.tasks.save(replace(task, status="cancelling", started_at=task.started_at or now))
@@ -359,6 +365,11 @@ def _positive_int(value: Any, default: int) -> int:
 
 def utcnow() -> datetime:
     return datetime.now(UTC)
+
+
+def _utc_text(value: datetime) -> str:
+    value = value.astimezone(UTC) if value.tzinfo is not None else value.replace(tzinfo=UTC)
+    return value.isoformat().replace("+00:00", "Z")
 
 
 def new_id(prefix: str) -> str:

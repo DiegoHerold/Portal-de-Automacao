@@ -6,6 +6,7 @@ from gateway.agent_gateway.errors import ProtocolNegotiationFailed
 
 
 SUPPORTED_PROTOCOL_VERSIONS = ("1.0",)
+MINIMUM_PROTOCOL_VERSION = SUPPORTED_PROTOCOL_VERSIONS[0]
 
 
 @dataclass(frozen=True)

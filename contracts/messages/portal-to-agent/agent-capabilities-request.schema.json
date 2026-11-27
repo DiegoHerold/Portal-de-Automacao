@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/messages/portal-to-agent/agent-capabilities-request.schema.json",
+  "title": "agent.capabilities.request payload",
+  "description": "Pede a lista de capacidades de novo; a resposta é agent.capabilities.updated. Payload vazio.",
+  "type": "object",
+  "additionalProperties": false,
+  "maxProperties": 0
+}

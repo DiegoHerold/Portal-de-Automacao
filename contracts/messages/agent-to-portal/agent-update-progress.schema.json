@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/messages/agent-to-portal/agent-update-progress.schema.json",
+  "title": "agent.update.progress payload",
+  "description": "PROVISÓRIO: a substituir na Fase 4 pelo andamento no estado desejado (agent.desired_state.status). Andamento de um agent.update.request.",
+  "type": "object",
+  "required": ["status"],
+  "additionalProperties": false,
+  "properties": {
+    "command_id": {
+      "description": "command_id do agent.update.request.",
+      "$ref": "../../protocol/v1/common.schema.json#/$defs/id"
+    },
+    "status": { "enum": ["started", "downloading", "verifying", "applying", "completed", "failed", "rolled_back"] },
+    "current_version": { "$ref": "../../protocol/v1/common.schema.json#/$defs/semver" },
+    "target_version": { "$ref": "../../protocol/v1/common.schema.json#/$defs/semver" },
+    "progress": {
+      "description": "Percentual do passo atual.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "error": { "$ref": "../../protocol/v1/common.schema.json#/$defs/error" }
+  },
+  "if": { "required": ["status"], "properties": { "status": { "enum": ["failed", "rolled_back"] } } },
+  "then": { "required": ["error"] }
+}

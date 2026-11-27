@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, Copy, Plus, PlugZap, Settings2, Trash2 } from "lucide-react";
+import { AlertTriangle, Copy, Pencil, Plus, PlugZap, Settings2, Trash2 } from "lucide-react";
 
 import { useApi } from "@/hooks/use-api";
 import { useAuth } from "@/hooks/use-auth";
@@ -10,11 +10,31 @@ import { useAvisos } from "@/hooks/use-avisos";
 import { apiRequest } from "@/lib/api";
 import { copiarTexto } from "@/lib/copiar";
 import { horario } from "@/lib/fila";
+import {
+  alterarMaquina,
+  cadastrarMaquina,
+  CAMINHO_DAS_MAQUINAS,
+  camposDe,
+  descreverHorario,
+  mudarIdentidadeDoAgent,
+  problemaNosCampos,
+  rotuloDoTipo,
+  type AcaoNaIdentidade,
+  type CamposDaMaquina,
+  type ListaDeMaquinas,
+  type Maquina,
+} from "@/lib/maquinas-api";
 import type { BlocoNaLinha, LinhaDoTempo } from "@/lib/painel";
 import { podeGerenciar } from "@/lib/permissions";
+import { agentAdministrativeStatusMeta, agentIdentidadeMeta, identidadeMeta, workerStatusMeta } from "@/lib/status";
+import { haQuanto } from "@/lib/tempo";
 import { cn } from "@/lib/utils";
+import { CamposDaMaquinaForm } from "@/components/maquinas/campos-da-maquina";
+import { PedidosDeCadastro } from "@/components/maquinas/pedidos-de-cadastro";
 import { ErrorState } from "@/components/shared/error-state";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input, Textarea } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
 import type { Automation } from "@/types/automation";
@@ -52,6 +72,13 @@ export function MaquinasView() {
   const caminho = `/painel/linha-do-tempo?horas_antes=${janela.antes}&horas_depois=${janela.depois}`;
   const linha = useApi<LinhaDoTempo>(caminho, { pollMs: 60000 });
   const aoVivo = useAvisos("/painel/avisos", () => void linha.refetch(), 1500);
+  // Cadastro das máquinas (com o Agent de cada uma): só quem gerencia lê.
+  const maquinas = useApi<ListaDeMaquinas>(gestor ? CAMINHO_DAS_MAQUINAS : null, { pollMs: 60000 });
+  const lista = maquinas.data?.maquinas ?? [];
+  const mudou = () => {
+    void linha.refetch();
+    void maquinas.refetch();
+  };
 
   return (
     <div className="space-y-8">
@@ -78,7 +105,9 @@ export function MaquinasView() {
         </div>
       </div>
 
-      {opcoes && gestor && <Gerenciar mudou={() => void linha.refetch()} />}
+      {gestor && <PedidosDeCadastro maquinas={lista} mudou={mudou} />}
+
+      {opcoes && gestor && <Gerenciar maquinas={lista} erro={maquinas.error} mudou={mudou} />}
 
       {linha.error && !linha.data ? (
         <ErrorState message={linha.error} onRetry={() => void linha.refetch()} />
@@ -88,7 +117,7 @@ export function MaquinasView() {
         <Gantt dados={linha.data} aoVivo={aoVivo} />
       )}
 
-      {gestor && <Instancias />}
+      {gestor && <Instancias maquinas={lista} />}
     </div>
   );
 }
@@ -207,28 +236,253 @@ type Vinculos = {
   rodando: number;
 };
 
-function Gerenciar({ mudou }: { mudou: () => void }) {
+function Gerenciar({ maquinas, erro, mudou }: { maquinas: Maquina[]; erro: string | null; mudou: () => void }) {
+  const [apagando, setApagando] = useState<Maquina | null>(null);
+  const [editando, setEditando] = useState<Maquina | "nova" | null>(null);
+  const [identidade, setIdentidade] = useState<{ maquina: Maquina; acao: AcaoNaIdentidade } | null>(null);
+
+  return (
+    <section className="space-y-8 rounded-xl border border-border bg-card p-5 shadow-sm">
+      <div className="space-y-3" data-testid="maquinas-cadastradas">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="titulo-condensado text-xl">Máquinas cadastradas</h2>
+            <p className="text-sm text-muted-foreground">O Agent entra pelos pedidos de cadastro. Máquina sem Agent também serve para automações diretas.</p>
+          </div>
+          <Button onClick={() => setEditando("nova")}>
+            <Plus className="h-4 w-4" /> Cadastrar máquina
+          </Button>
+        </div>
+        {erro && maquinas.length === 0 ? (
+          <p role="alert" className="text-sm text-destructive">Não deu para ler as máquinas: {erro}</p>
+        ) : maquinas.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Nenhuma máquina cadastrada.</p>
+        ) : (
+          <div className="overflow-x-auto rounded-lg border border-border">
+            <table className="w-full min-w-[760px] text-sm">
+              <thead className="border-b border-border bg-muted/30 text-left text-xs uppercase tracking-wider text-muted-foreground">
+                <tr><th className="px-4 py-3">Máquina</th><th className="px-4 py-3">Tipo</th><th className="px-4 py-3">Agent</th><th className="px-4 py-3" /></tr>
+              </thead>
+              <tbody>
+                {maquinas.map((m) => (
+                  <tr key={m.id} data-maquina={m.nome} className="border-b border-border align-top last:border-0">
+                    <td className="px-4 py-3">
+                      <p className="text-base font-semibold text-titulo">{m.nome}</p>
+                      {m.status && m.status !== "ativa" && <p className="text-sm text-muted-foreground">{m.status}</p>}
+                    </td>
+                    <td className="px-4 py-3">
+                      <p className="font-medium">{rotuloDoTipo(m.tipo)}</p>
+                      {m.tipo === "pc_funcionario" && <p className="text-muted-foreground">Pessoa: {descreverHorario(m.horario_da_pessoa)}</p>}
+                      {m.simultaneas_segundo_plano != null && <p className="text-muted-foreground">Até {m.simultaneas_segundo_plano} em segundo plano</p>}
+                    </td>
+                    <td className="px-4 py-3"><AgentNaMaquina maquina={m} acao={(acao) => setIdentidade({ maquina: m, acao })} /></td>
+                    <td className="px-4 py-3">
+                      <div className="flex justify-end gap-1">
+                        <button type="button" aria-label={`Editar ${m.nome}`} title="Editar" onClick={() => setEditando(m)}
+                          className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">
+                          <Pencil className="h-4 w-4" />
+                        </button>
+                        <button type="button" aria-label={`Apagar ${m.nome}`} title="Apagar" onClick={() => setApagando(m)}
+                          className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-destructive">
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <ConectarAutomacaoDireta maquinas={maquinas} />
+
+      {editando && (
+        <EditarMaquina maquina={editando === "nova" ? null : editando} fechar={() => setEditando(null)}
+          salva={() => { setEditando(null); mudou(); }} />
+      )}
+      {identidade && (
+        <MudarIdentidade maquina={identidade.maquina} acao={identidade.acao} fechar={() => setIdentidade(null)}
+          feito={() => { setIdentidade(null); mudou(); }} />
+      )}
+      {apagando && (
+        <ApagarMaquina maquina={apagando} fechar={() => setApagando(null)}
+          apagada={() => { setApagando(null); mudou(); }} />
+      )}
+    </section>
+  );
+}
+
+/** O Agent ligado à máquina: situação, identidade, último sinal e as ações sobre ele. */
+function AgentNaMaquina({ maquina, acao }: { maquina: Maquina; acao: (acao: AcaoNaIdentidade) => void }) {
+  const a = maquina.agent;
+  if (!a) return <p className="text-muted-foreground">Sem Agent</p>;
+  const situacao = agentIdentidadeMeta(a.identidade);
+  const forca = identidadeMeta(a.forca);
+  const conexao = workerStatusMeta(a.conectividade);
+  const administrativo = agentAdministrativeStatusMeta(a.situacao);
+  return (
+    <div className="space-y-1.5" data-testid="agent-da-maquina">
+      <div className="flex flex-wrap items-center gap-1.5">
+        {a.identidade === "aprovada" ? <Badge tone={conexao.tone}>{conexao.label}</Badge> : <Badge tone={situacao.tone}>{situacao.label}</Badge>}
+        {a.identidade === "aprovada" && a.situacao && a.situacao !== "enabled" && <Badge tone={administrativo.tone}>{administrativo.label}</Badge>}
+        {a.identidade !== "revogada" && <Badge tone={forca.tone} title={forca.description}><forca.icon className="h-3.5 w-3.5" /> {forca.label}</Badge>}
+      </div>
+      <p className="text-muted-foreground">
+        {[a.hostname ?? a.nome, a.versao && `Agent ${a.versao}`, a.ultimo_sinal ? `último sinal ${haQuanto(a.ultimo_sinal)}` : "ainda não conectou"]
+          .filter(Boolean).join(" · ")}
+      </p>
+      {a.identidade !== "revogada" && (
+        <div className="flex flex-wrap gap-1">
+          {a.identidade === "aprovada" && (
+            <Button size="sm" variant="outline" onClick={() => acao("quarentena")} aria-label={`Quarentena do Agent de ${maquina.nome}`}>Quarentena</Button>
+          )}
+          {a.identidade === "quarentena" && (
+            <Button size="sm" variant="outline" onClick={() => acao("reaprovar")} aria-label={`Aprovar de novo o Agent de ${maquina.nome}`}>Aprovar de novo</Button>
+          )}
+          <Button size="sm" variant="ghost" className="text-destructive" onClick={() => acao("revogar")} aria-label={`Revogar o Agent de ${maquina.nome}`}>Revogar</Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const EFEITOS: Record<AcaoNaIdentidade, { titulo: string; botao: string; itens: string[]; motivo: boolean }> = {
+  quarentena: {
+    titulo: "Pôr em quarentena o Agent de",
+    botao: "Pôr em quarentena",
+    motivo: true,
+    itens: [
+      "A conexão do Agent cai na hora e ele para de receber trabalho.",
+      "Se algo estiver rodando nele, a execução perde o contato e aparece como job perdido na Fila.",
+      "Para voltar, use Aprovar de novo: ele volta nesta mesma máquina, sem cadastro novo.",
+    ],
+  },
+  revogar: {
+    titulo: "Revogar o Agent de",
+    botao: "Revogar",
+    motivo: true,
+    itens: [
+      "A conexão do Agent cai na hora e esta identidade nunca mais entra: revogar é definitivo.",
+      "Se algo estiver rodando nele, a execução perde o contato e aparece como job perdido na Fila.",
+      "A máquina continua cadastrada, sem Agent. Para voltar, a máquina pede um cadastro novo e você aprova aqui.",
+    ],
+  },
+  reaprovar: {
+    titulo: "Aprovar de novo o Agent de",
+    botao: "Aprovar de novo",
+    motivo: false,
+    itens: [
+      "O Agent volta a conectar e a receber trabalho nesta máquina.",
+      "Se ele foi para a quarentena sozinho, o Portal viu duas máquinas com a mesma identidade (por exemplo, cópia de disco). Confira antes.",
+    ],
+  },
+};
+
+/** Quarentena, revogar e aprovar de novo: a janela diz o que acontece antes de chamar a API. */
+function MudarIdentidade({ maquina, acao, fechar, feito }: { maquina: Maquina; acao: AcaoNaIdentidade; fechar: () => void; feito: () => void }) {
+  const { token } = useAuth();
+  const { toast } = useToast();
+  const [motivo, setMotivo] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const efeito = EFEITOS[acao];
+
+  async function confirmar() {
+    if (!maquina.agent) return;
+    setEnviando(true);
+    setErro(null);
+    try {
+      await mudarIdentidadeDoAgent(token, maquina.agent.id, acao, motivo);
+      toast({ title: acao === "quarentena" ? `Agent de ${maquina.nome} em quarentena` : acao === "revogar" ? `Agent de ${maquina.nome} revogado`
+        : `Agent de ${maquina.nome} aprovado de novo`, kind: "success" });
+      feito();
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : "Erro na comunicação com o Portal.");
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  return (
+    <Modal open onClose={fechar} title={`${efeito.titulo} ${maquina.nome}?`}
+      footer={<>
+        <Button variant="ghost" onClick={fechar}>Cancelar</Button>
+        <Button variant={acao === "revogar" ? "destructive" : "primary"} onClick={() => void confirmar()} disabled={enviando}>
+          {enviando ? "Enviando…" : efeito.botao}
+        </Button>
+      </>}>
+      <div className="space-y-4" data-testid="mudar-identidade">
+        <ul className="list-disc space-y-1.5 pl-5 text-sm">{efeito.itens.map((t) => <li key={t}>{t}</li>)}</ul>
+        {efeito.motivo && (
+          <label className="block space-y-1.5">
+            <span className="text-sm font-medium">Motivo <span className="font-normal text-muted-foreground">(opcional, fica na auditoria)</span></span>
+            <Textarea rows={2} value={motivo} onChange={(e) => setMotivo(e.target.value)} aria-label="Motivo" maxLength={500} />
+          </label>
+        )}
+        {erro && <p role="alert" className="text-sm text-destructive">{erro}</p>}
+      </div>
+    </Modal>
+  );
+}
+
+/** Cadastrar (maquina = null) ou editar: nome, tipo, horário da pessoa e limite em segundo plano. */
+function EditarMaquina({ maquina, fechar, salva }: { maquina: Maquina | null; fechar: () => void; salva: () => void }) {
+  const { token } = useAuth();
+  const { toast } = useToast();
+  const [nome, setNome] = useState(maquina?.nome ?? "");
+  const [campos, setCampos] = useState<CamposDaMaquina>(camposDe(maquina));
+  const [enviando, setEnviando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const nomeLimpo = nome.trim();
+  const problema = problemaNosCampos(campos);
+
+  async function salvar() {
+    setEnviando(true);
+    setErro(null);
+    try {
+      if (maquina) await alterarMaquina(token, maquina.id, nomeLimpo, campos);
+      else await cadastrarMaquina(token, nomeLimpo, campos);
+      toast({ title: maquina ? `Máquina ${nomeLimpo} salva` : `Máquina ${nomeLimpo} cadastrada`, kind: "success" });
+      salva();
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : "Erro na comunicação com o Portal.");
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  return (
+    <Modal open onClose={fechar} className="max-w-2xl" title={maquina ? `Editar ${maquina.nome}` : "Cadastrar máquina"}
+      description={maquina ? "Vale para os próximos trabalhos; o que está rodando continua." : "Máquina sem Agent também entra aqui; depois você aprova nela as automações diretas."}
+      footer={<>
+        <Button variant="ghost" onClick={fechar}>Cancelar</Button>
+        <Button onClick={() => void salvar()} disabled={enviando || nomeLimpo.length < 2 || nomeLimpo.length > 120 || !!problema}>
+          {enviando ? "Salvando…" : maquina ? "Salvar" : "Cadastrar"}
+        </Button>
+      </>}>
+      <div className="space-y-5" data-testid="editar-maquina">
+        <label className="block space-y-1.5">
+          <span className="text-sm font-semibold text-titulo">Nome</span>
+          <Input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Nome, como MAQ194" aria-label="Nome da máquina" />
+        </label>
+        <CamposDaMaquinaForm valor={campos} onChange={setCampos} />
+        {problema && <p className="text-sm text-warning">{problema}</p>}
+        {erro && <p role="alert" className="text-sm text-destructive">{erro}</p>}
+      </div>
+    </Modal>
+  );
+}
+
+/** Código de uso único para uma automação em modo direto se inscrever pela máquina. */
+function ConectarAutomacaoDireta({ maquinas }: { maquinas: Maquina[] }) {
   const { token } = useAuth();
   const { toast } = useToast();
   const automacoes = useApi<Automation[]>("/automations");
-  const maquinas = useApi<{ maquinas: Array<{ id: string; nome: string; status: string }> }>("/maquinas");
-  const [apagando, setApagando] = useState<{ id: string; nome: string } | null>(null);
-  const [nome, setNome] = useState("");
   const [automacao, setAutomacao] = useState("");
   const [naMaquina, setNaMaquina] = useState("");
   const [codigo, setCodigo] = useState<{ codigo: string; expira_em: string; maquina_id?: string | null } | null>(null);
-
-  async function cadastrar() {
-    try {
-      await apiRequest("/maquinas", { method: "POST", token, body: JSON.stringify({ nome }) });
-      toast({ title: `Máquina ${nome} cadastrada`, kind: "success" });
-      setNome("");
-      await maquinas.refetch();
-      mudou();
-    } catch (err) {
-      toast({ title: "Não foi possível cadastrar", description: err instanceof Error ? err.message : undefined, kind: "error" });
-    }
-  }
 
   async function gerarCodigo() {
     try {
@@ -240,64 +494,29 @@ function Gerenciar({ mudou }: { mudou: () => void }) {
   }
 
   return (
-    <section className="grid gap-4 rounded-xl border border-border bg-card p-5 shadow-sm lg:grid-cols-2">
-      <div className="space-y-3">
-        <p className="font-semibold text-titulo">Cadastrar máquina</p>
-        <p className="text-sm text-muted-foreground">Máquina sem Agent também entra aqui; depois você aprova nela as automações diretas.</p>
-        <div className="flex gap-2">
-          <input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Nome, como MAQ194"
-            className="h-11 flex-1 rounded-md border border-input bg-background px-3" aria-label="Nome da máquina" />
-          <Button onClick={() => void cadastrar()} disabled={nome.trim().length < 2}>
-            <Plus className="h-4 w-4" /> Cadastrar
-          </Button>
-        </div>
+    <div className="space-y-3">
+      <p className="font-semibold text-titulo">Conectar uma automação direta</p>
+      <p className="text-sm text-muted-foreground">Gera um código de uso único, válido por 30 minutos, para a automação se
+        inscrever pela máquina. Escolhendo a máquina, a inscrição já entra aprovada nela.</p>
+      <div className="flex flex-wrap gap-2">
+        <select value={automacao} onChange={(e) => setAutomacao(e.target.value)}
+          className="h-11 min-w-[12rem] flex-1 rounded-md border border-input bg-background px-3" aria-label="Automação">
+          <option value="">Escolha a automação…</option>
+          {(automacoes.data ?? []).map((a) => (
+            <option key={a.id} value={a.id}>{a.name}</option>
+          ))}
+        </select>
+        <select value={naMaquina} onChange={(e) => setNaMaquina(e.target.value)}
+          className="h-11 min-w-[12rem] flex-1 rounded-md border border-input bg-background px-3" aria-label="Máquina do código">
+          <option value="">Aprovar depois</option>
+          {maquinas.filter((m) => m.status === "ativa").map((m) => (
+            <option key={m.id} value={m.id}>Já aprovar em {m.nome}</option>
+          ))}
+        </select>
+        <Button onClick={() => void gerarCodigo()} disabled={!automacao}>
+          <PlugZap className="h-4 w-4" /> Gerar código
+        </Button>
       </div>
-      <div className="space-y-3">
-        <p className="font-semibold text-titulo">Conectar uma automação direta</p>
-        <p className="text-sm text-muted-foreground">Gera um código de uso único, válido por 30 minutos, para a automação se
-          inscrever pela máquina. Escolhendo a máquina, a inscrição já entra aprovada nela.</p>
-        <div className="flex flex-wrap gap-2">
-          <select value={automacao} onChange={(e) => setAutomacao(e.target.value)}
-            className="h-11 min-w-[12rem] flex-1 rounded-md border border-input bg-background px-3" aria-label="Automação">
-            <option value="">Escolha a automação…</option>
-            {(automacoes.data ?? []).map((a) => (
-              <option key={a.id} value={a.id}>{a.name}</option>
-            ))}
-          </select>
-          <select value={naMaquina} onChange={(e) => setNaMaquina(e.target.value)}
-            className="h-11 min-w-[12rem] flex-1 rounded-md border border-input bg-background px-3" aria-label="Máquina do código">
-            <option value="">Aprovar depois</option>
-            {(maquinas.data?.maquinas ?? []).filter((m) => m.status === "ativa").map((m) => (
-              <option key={m.id} value={m.id}>Já aprovar em {m.nome}</option>
-            ))}
-          </select>
-          <Button onClick={() => void gerarCodigo()} disabled={!automacao}>
-            <PlugZap className="h-4 w-4" /> Gerar código
-          </Button>
-        </div>
-      </div>
-      <div className="space-y-3 lg:col-span-2" data-testid="maquinas-cadastradas">
-        <p className="font-semibold text-titulo">Máquinas cadastradas</p>
-        {(maquinas.data?.maquinas ?? []).length === 0 ? (
-          <p className="text-sm text-muted-foreground">Nenhuma máquina cadastrada.</p>
-        ) : (
-          <ul className="divide-y divide-border rounded-lg border border-border">
-            {(maquinas.data?.maquinas ?? []).map((m) => (
-              <li key={m.id} className="flex items-center gap-3 px-4 py-2.5">
-                <span className="min-w-0 flex-1 truncate font-medium">{m.nome}</span>
-                {m.status !== "ativa" && <span className="text-sm text-muted-foreground">{m.status}</span>}
-                <Button variant="ghost" size="sm" className="text-destructive" onClick={() => setApagando(m)} aria-label={`Apagar ${m.nome}`}>
-                  <Trash2 className="h-4 w-4" /> Apagar
-                </Button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-      {apagando && (
-        <ApagarMaquina maquina={apagando} fechar={() => setApagando(null)}
-          apagada={() => { setApagando(null); void maquinas.refetch(); mudou(); }} />
-      )}
       <Modal open={codigo !== null} onClose={() => setCodigo(null)} title="Código de inscrição"
         description="Aparece só agora. Use na máquina, no comando de inscrição do SDK.">
         {codigo && (
@@ -311,7 +530,7 @@ function Gerenciar({ mudou }: { mudou: () => void }) {
           </div>
         )}
       </Modal>
-    </section>
+    </div>
   );
 }
 
@@ -358,8 +577,8 @@ function ApagarMaquina({ maquina, fechar, apagada }: { maquina: { id: string; no
           <>
             <p role="alert" className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
-              <span>Isto depende desta máquina. Ao apagar, as automações ficam <strong>sem máquina</strong>: voltam a esperar
-                aprovação em Automações diretas, onde você escolhe outra máquina.</span>
+              <span>Isto depende desta máquina. Veja abaixo o que acontece com cada item ao apagar.
+                {v.automacoes.length > 0 && " As automações voltam a esperar aprovação em Automações diretas, onde você escolhe outra máquina."}</span>
             </p>
             {v.automacoes.length > 0 && (
               <div>
@@ -373,7 +592,8 @@ function ApagarMaquina({ maquina, fechar, apagada }: { maquina: { id: string; no
               <div>
                 <p className="text-sm font-medium">Agents ({v.agents.length})</p>
                 <ul className="mt-1 list-disc pl-5 text-sm">{v.agents.map((a) => <li key={a.id}>{a.nome}</li>)}</ul>
-                <p className="mt-1 text-xs text-muted-foreground">O Agent fica sem máquina e não recebe trabalho até ser ligado a outra.</p>
+                <p className="mt-1 text-sm text-muted-foreground">O Agent é <strong>revogado</strong> e a conexão dele cai na hora.
+                  Para usar aquele PC de novo, aprove o cadastro novo que a máquina pedir.</p>
               </div>
             )}
             {v.fila > 0 && (
@@ -394,11 +614,10 @@ const SITUACAO: Record<Instancia["status"], { texto: string; cor: string }> = {
   revogada: { texto: "Revogada", cor: "text-muted-foreground" },
 };
 
-function Instancias() {
+function Instancias({ maquinas }: { maquinas: Maquina[] }) {
   const { token } = useAuth();
   const { toast } = useToast();
   const lista = useApi<{ instancias: Instancia[] }>("/instancias-diretas");
-  const maquinas = useApi<{ maquinas: Array<{ id: string; nome: string }> }>("/maquinas");
   const [escolhida, setEscolhida] = useState<Record<string, string>>({});
   const instancias = lista.data?.instancias ?? [];
   if (instancias.length === 0) return null;
@@ -434,7 +653,7 @@ function Instancias() {
                     <select value={escolhida[i.id] ?? ""} onChange={(e) => setEscolhida((p) => ({ ...p, [i.id]: e.target.value }))}
                       className="h-10 rounded-md border border-input bg-background px-3" aria-label="Máquina da instância">
                       <option value="">Em qual máquina?</option>
-                      {(maquinas.data?.maquinas ?? []).map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
+                      {maquinas.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
                     </select>
                     <Button size="sm" onClick={() => void decidir(i, "aprovar")} disabled={!escolhida[i.id]}>Aprovar</Button>
                   </>

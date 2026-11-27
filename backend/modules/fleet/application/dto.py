@@ -41,6 +41,10 @@ class AgentDTO:
     local_identity: str | None = None
     machine_fingerprint: str | None = None
     worker_id: int | None = None
+    # Só leitura: gravados pelo cadastro do Agent (vincular máquina, aprovar, quarentena, revogar).
+    machine_id: str | None = None
+    identity_status: str | None = None
+    identity_strength: str | None = None
     cpu_percentage: float | None = None
     memory_percentage: float | None = None
     disk_free_mb: int | None = None
@@ -62,44 +66,6 @@ class AgentInstanceDTO:
     negotiated_protocol_version: str | None
     connection_id: str | None
     created_at: datetime | None
-
-
-@dataclass(frozen=True)
-class RegistrationTokenDTO:
-    id: str
-    status: str
-    expires_at: datetime
-    created_by: str | None
-    created_at: datetime
-    token: str | None = None
-    used_at: datetime | None = None
-    used_by_agent_id: str | None = None
-    revoked_at: datetime | None = None
-    metadata: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
-class AgentCredentialDTO:
-    id: str
-    agent_id: str
-    credential_type: str
-    public_identifier: str
-    status: str
-    issued_at: datetime
-    expires_at: datetime | None
-    last_used_at: datetime | None
-    rotated_at: datetime | None
-    revoked_at: datetime | None
-    secret: str | None = None
-
-
-@dataclass(frozen=True)
-class RegistrationResultDTO:
-    agent: AgentDTO
-    credential: AgentCredentialDTO
-    heartbeat_interval_seconds: int
-    stale_after_seconds: int
-    offline_after_seconds: int
 
 
 @dataclass(frozen=True)
@@ -184,6 +150,7 @@ class AgentConfigurationDTO:
     desired_version: str | None
     restrictions: dict[str, Any]
     updated_at: datetime | None
+    revision: int = 0
 
 
 @dataclass(frozen=True)
@@ -231,3 +198,4 @@ class AgentCommandDTO:
     expires_at: datetime | None = None
     attempts: int = 0
     last_error: str | None = None
+    supersedes: str | None = None

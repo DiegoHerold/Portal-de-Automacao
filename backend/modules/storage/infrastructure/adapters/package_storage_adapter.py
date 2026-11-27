@@ -51,9 +51,18 @@ class ApiTemporaryUrlProvider:
 
 
 class ApiArtifactTemporaryUrlProvider:
+    """Onde enviar os bytes do artefato, conforme quem abriu a sessão.
+
+    - Agent: a rota de upload do Agent, relativa ao Portal (``/api/v1/agent-gateway/uploads/{id}``), com a
+      sessão do Agent no cabeçalho. O Agent recusa URL de outra origem (``portal-ack.schema.json``).
+    - Pessoa: a rota do Storage, com o login de quem abriu.
+    """
+
     def __init__(self, backend_public_url: str, api_v1_prefix: str) -> None:
         self.backend_public_url = backend_public_url.rstrip("/")
         self.api_v1_prefix = api_v1_prefix.rstrip("/")
 
     def create_upload_url(self, upload_session, expires_in_seconds: int = 900) -> str:
+        if getattr(upload_session, "opened_by_type", "user") == "agent":
+            return f"{self.api_v1_prefix}/agent-gateway/uploads/{upload_session.id}"
         return f"{self.backend_public_url}{self.api_v1_prefix}/artifacts/uploads/{upload_session.id}/bytes"

@@ -3,16 +3,13 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
-from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from infrastructure.database import get_db
-from infrastructure.storage.factory import get_package_storage
 from modules.access.api.dependencies import get_current_user
 from modules.access.application.use_cases import PermissionChecker
 from modules.access.domain import AuthorizationDenied
 from modules.access.infrastructure.adapters import build_access_adapters
-from modules.access.infrastructure.authentication import JwtTokenIssuer
 from modules.catalog.api.schemas import AutomationImportConfirmRequest, AutomationImportPreview, AutomationVersionResponse
 from modules.catalog.application.dto import ActorDTO
 from modules.catalog.application.use_cases import ConfirmStagedAutomationImport
@@ -76,20 +73,6 @@ def discard_import(
 ) -> None:
     _ensure_admin_or_manager(db, user)
     delete_staging_entry(staging_id)
-
-
-@router.get("/artifacts/download")
-def download_artifact(token: str) -> FileResponse:
-    try:
-        payload = JwtTokenIssuer().decode_package_download_token(token)
-    except Exception as exc:
-        raise HTTPException(status_code=401, detail="Token de download invalido ou expirado.") from exc
-
-    storage = get_package_storage()
-    path = storage.open_local_path(payload["bucket"], payload["object_key"])
-    if not path.is_file():
-        raise HTTPException(status_code=404, detail="Pacote nao encontrado.")
-    return FileResponse(path, media_type="application/zip", filename="package.zip")
 
 
 def _actor(user: Any) -> ActorDTO:

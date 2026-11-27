@@ -2,15 +2,18 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://portal-automacoes.local/contracts/messages/agent-to-portal/execution-started.schema.json",
   "title": "execution.started payload",
+  "description": "A automação começou (depois do commit, da primeira renovação do lease e do preparo).",
   "type": "object",
-  "required": ["execution_attempt_id", "agent_id", "agent_instance_id", "started_at"],
+  "required": ["execution_attempt_id", "started_at"],
   "additionalProperties": false,
   "properties": {
-    "execution_offer_id": { "type": "string" },
-    "execution_attempt_id": { "type": "string" },
-    "agent_id": { "type": "string" },
-    "agent_instance_id": { "type": "string" },
-    "started_at": { "type": "string", "format": "date-time" },
-    "workspace_id": { "type": "string" }
+    "execution_offer_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "execution_attempt_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "started_at": { "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time" },
+    "workspace_id": {
+      "description": "Id local da pasta de trabalho (não é caminho).",
+      "type": "string",
+      "maxLength": 128
+    }
   }
 }

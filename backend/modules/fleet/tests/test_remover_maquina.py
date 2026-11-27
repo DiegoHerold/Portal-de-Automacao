@@ -75,11 +75,11 @@ def test_sem_vinculos_apaga_direto_e_audita() -> None:
     maquinas, uso = _Maquinas(), _Uso()
     caso, audit, tx = _caso(maquinas, uso)
     assert caso.execute("5", "mch_1", confirmar=False) == {
-        "id": "mch_1", "nome": "MAQ194", "automacoes_sem_maquina": 0, "agents_sem_maquina": 0, "jobs_liberados": 0}
+        "id": "mch_1", "nome": "MAQ194", "automacoes_sem_maquina": 0, "agents_revogados": 0, "jobs_liberados": 0}
     assert maquinas.chamadas == [("desvincular", "mch_1"), ("removida", "mch_1", AGORA)] and uso.liberadas == ["mch_1"]
     (e,) = audit
     assert (e.action, e.actor_id, e.resource_type, e.resource_id) == ("maquina.removida", "5", "machine", "mch_1")
-    assert e.before == {"nome": "MAQ194", "automacoes": [], "agents": []} and e.after == {"jobs_liberados": 0, "confirmado": False}
+    assert e.before == {"nome": "MAQ194", "automacoes": [], "agents": []} and e.after == {"jobs_liberados": 0, "agents_revogados": [], "confirmado": False}
     assert tx.vezes == 1
 
 
@@ -96,13 +96,19 @@ def test_com_vinculo_pede_confirmacao_e_nao_mexe_em_nada(maquinas, uso) -> None:
     assert maquinas.chamadas == [] and uso.liberadas == [] and audit == [] and tx.vezes == 0
 
 
-def test_confirmado_desvincula_libera_a_fila_e_conta() -> None:
+def test_confirmado_desvincula_libera_a_fila_revoga_o_agent_e_conta() -> None:
     maquinas, uso = _Maquinas(automacoes=[AUTOMACAO], agents=[{"id": "agt_1", "nome": "Local"}]), _Uso(fila=3)
-    caso, audit, _ = _caso(maquinas, uso)
+    audit, tx, passos = [], _Commit(), []
+    caso = RemoverMaquina(maquinas, uso, audit, tx, agora=lambda: AGORA,
+                          revogar_agent=lambda agent_id, por, agora: passos.append(("revogar", agent_id, por, agora, tx.vezes)),
+                          avisar_agent=lambda agent_id: passos.append(("avisar", agent_id, tx.vezes)))
     saida = caso.execute("5", "mch_1", confirmar=True)
-    assert saida == {"id": "mch_1", "nome": "MAQ194", "automacoes_sem_maquina": 1, "agents_sem_maquina": 1, "jobs_liberados": 3}
+    assert saida == {"id": "mch_1", "nome": "MAQ194", "automacoes_sem_maquina": 1, "agents_revogados": 1, "jobs_liberados": 3}
     assert audit[0].before["automacoes"] == [{"instancia_id": "dri_1", "automation_id": 1, "situacao": "aprovada"}]
-    assert audit[0].before["agents"] == ["agt_1"] and audit[0].after == {"jobs_liberados": 3, "confirmado": True}
+    assert audit[0].before["agents"] == ["agt_1"]
+    assert audit[0].after == {"jobs_liberados": 3, "agents_revogados": ["agt_1"], "confirmado": True}
+    # Não existe Agent aprovado sem máquina: revoga na mesma transação e avisa o gateway só depois do commit.
+    assert passos == [("revogar", "agt_1", "5", AGORA, 0), ("avisar", "agt_1", 1)]
 
 
 def test_rodando_nunca_apaga_nem_confirmando() -> None:

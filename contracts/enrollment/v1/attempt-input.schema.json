@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/enrollment/v1/attempt-input.schema.json",
+  "title": "Entrada da tentativa",
+  "description": "GET /api/v1/agent-gateway/attempts/{attempt_id}/input, com a sessão, depois do commit. Montada pela mesma função do modo direto: os itens são os mesmos que a automação recebe lá (contracts/automation-events/v1, seção Continuar uma execução cancelada).",
+  "type": "object",
+  "required": ["parametros", "itens"],
+  "additionalProperties": false,
+  "properties": {
+    "parametros": {
+      "description": "Parâmetros do gatilho, como a automação declarou.",
+      "type": "object"
+    },
+    "itens": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/item" }
+    }
+  },
+  "$defs": {
+    "item": {
+      "type": "object",
+      "required": ["chave", "rotulo", "grupo", "configuracao", "atributos"],
+      "additionalProperties": false,
+      "properties": {
+        "chave": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$" },
+        "rotulo": { "type": ["string", "null"], "maxLength": 255 },
+        "grupo": {
+          "description": "Chave do item que lidera o grupo (ex.: a matriz), ou null.",
+          "type": ["string", "null"],
+          "maxLength": 120
+        },
+        "configuracao": { "type": "object" },
+        "atributos": { "type": "object" },
+        "retomada": {
+          "description": "Só em execução continuada: o que já tinha sido feito.",
+          "type": "object",
+          "required": ["execucao_anterior", "situacao_anterior", "etapas_concluidas"],
+          "additionalProperties": false,
+          "properties": {
+            "execucao_anterior": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+            "situacao_anterior": { "type": "string", "maxLength": 40 },
+            "etapas_concluidas": {
+              "type": "array",
+              "items": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,120}$" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

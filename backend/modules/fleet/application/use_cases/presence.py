@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, timedelta
 from typing import Any
 
 from modules.fleet.application.dto import (
@@ -135,7 +135,12 @@ class RecordAgentConnected:
         self.outbox = outbox_repo
         self.transaction = transaction
 
-    def execute(self, agent_id: str, agent_instance_id: str, connection_id: str, protocol_version: str, agent_version: str | None, actor: ActorDTO | None = None) -> tuple[AgentInstanceDTO, dict[str, Any]]:
+    def execute(self, agent_id: str, agent_instance_id: str, connection_id: str, protocol_version: str, agent_version: str | None,
+                actor: ActorDTO | None = None, *, minimum_protocol_version: str | None = None,
+                limits: dict[str, Any] | None = None, process_started_at: Any = None) -> tuple[AgentInstanceDTO, dict[str, Any]]:
+        """Devolve a instância e o payload do ``agent.connected`` (``contracts/.../agent-connected``):
+        protocolo escolhido e o mínimo aceito, relógio do Portal em UTC, intervalos de presença,
+        versão desejada do Agent e os ``limits`` da conexão (o bloco ``websocket`` de ``limits.json``)."""
         agent = self.agents.get(agent_id)
         if agent is None:
             raise AgentNotFoundError("Agent not found.")
@@ -148,7 +153,7 @@ class RecordAgentConnected:
                 AgentInstanceDTO(
                     id=agent_instance_id,
                     agent_id=agent_id,
-                    process_started_at=now,
+                    process_started_at=parse_datetime(process_started_at, now),
                     connected_at=None,
                     last_seen_at=None,
                     disconnected_at=None,
@@ -182,11 +187,13 @@ class RecordAgentConnected:
         self.transaction.commit()
         return updated_instance, {
             "selected_protocol_version": protocol_version,
+            "minimum_supported_version": minimum_protocol_version or protocol_version,
+            "portal_time": now.astimezone(UTC).isoformat().replace("+00:00", "Z"),
             "heartbeat_interval_seconds": configuration.heartbeat_interval_seconds,
             "stale_after_seconds": configuration.stale_after_seconds,
             "offline_after_seconds": configuration.offline_after_seconds,
-            "portal_time": now.isoformat(),
             "desired_agent_version": configuration.desired_version,
+            "limits": dict(limits or {}),
         }
 
 
@@ -200,14 +207,17 @@ class RecordAgentDisconnected:
         self.transaction = transaction
 
     def execute(self, agent_id: str, agent_instance_id: str, connection_id: str | None, reason: str | None = None) -> None:
+        """Fecha esta conexão. Se outra conexão do mesmo Agent já entrou no lugar (substituída), a
+        instância e o Agent continuam como a nova deixou: a conexão velha não marca o Agent desconectado
+        depois de a nova marcá-lo online."""
         now = utcnow()
         agent = self.agents.get(agent_id)
         instance = self.instances.get(agent_instance_id)
         if connection_id:
             self.connections.close(connection_id, now, reason)
-        if instance is not None:
+        if instance is not None and instance.connection_id in (None, connection_id):
             self.instances.save(replace(instance, disconnected_at=now, shutdown_reason=reason, last_seen_at=now))
-        if agent is not None:
+        if agent is not None and not self.connections.has_open(agent_id):
             self.agents.save(apply_agent_update(agent, connectivity_status="disconnected", last_seen_at=now))
         audit(self.audit, ActorDTO("agent", agent_id), "agent.disconnected", "agent", agent_id, metadata={"agent_instance_id": agent_instance_id, "reason": reason})
         outbox(self.outbox, "agent.disconnected", agent_id, {"agent_id": agent_id, "agent_instance_id": agent_instance_id})

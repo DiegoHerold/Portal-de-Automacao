@@ -1,0 +1,20 @@
+{
+  "descricao": "Pede diagnóstico.",
+  "mensagem": {
+    "protocol_version": "1.0",
+    "message_id": "msg_cmd_2d7f9a1c4e6b4f0a8c3e5d7b9a1c3e5f",
+    "message_type": "agent.diagnostic.request",
+    "sent_at": "2026-11-27T13:00:00Z",
+    "agent_id": "agt_9f2Kq7LmP3xV8nR4tY6wZ1cB",
+    "agent_instance_id": "agi_4hT8mQ2vX7pL9kR3sW6yN1dF",
+    "command": {
+      "command_id": "cmd_2d7f9a1c4e6b4f0a8c3e5d7b9a1c3e5f",
+      "command_sequence": 12,
+      "attempt": 1,
+      "expires_at": "2026-11-27T14:00:00Z"
+    },
+    "payload": {
+      "reason": "suporte: fila parada"
+    }
+  }
+}

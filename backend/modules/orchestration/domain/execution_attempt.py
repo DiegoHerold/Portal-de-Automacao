@@ -48,7 +48,10 @@ class ExecutionAttempt:
         runtime_version_id: str | None,
         package_id: str | None,
         now: datetime,
+        machine_id: str | None = None,
     ) -> "ExecutionAttempt":
+        """Tentativa do modo agente. ``machine_id``: a máquina que a fila escolheu (fica gravada para a
+        fila, o painel e a trava de tela saberem onde o job está)."""
         if attempt_number <= 0:
             raise ValueError("ExecutionAttempt attempt_number must be positive.")
         if not agent_id or not agent_instance_id:
@@ -66,6 +69,7 @@ class ExecutionAttempt:
             created_at=now,
             executor_type="agent",
             executor_id=agent_id,
+            machine_id=machine_id,
         )
 
     @classmethod

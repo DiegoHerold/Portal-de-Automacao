@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/messages/agent-to-portal/execution-terminal.schema.json",
+  "title": "Base das mensagens de fim de tentativa",
+  "description": "Base de execution.completed, execution.failed, execution.cancelled e execution.timed_out (cada um tem o seu arquivo). A hora do fim é sempre occurred_at (sem completed_at, failed_at etc.). event_id e event_sequence continuam a numeração dos eventos da tentativa: o fim entra no histórico como evento.",
+  "$defs": {
+    "terminal": {
+      "type": "object",
+      "required": ["execution_attempt_id", "event_id", "event_sequence", "occurred_at"],
+      "additionalProperties": false,
+      "properties": {
+        "execution_attempt_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+        "event_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+        "event_sequence": { "type": "integer", "minimum": 1 },
+        "occurred_at": { "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time" },
+        "exit_code": { "type": "integer" },
+        "output": {
+          "description": "Saída declarada da automação (validada pelo output schema da versão).",
+          "type": "object"
+        },
+        "result": { "$ref": "#/$defs/result" },
+        "resource_usage": { "$ref": "#/$defs/resource_usage" },
+        "error": { "$ref": "../../protocol/v1/common.schema.json#/$defs/error" }
+      }
+    },
+    "result": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "situacao": {
+          "description": "Situação final que a automação declarou (execucao.concluida). Vale mais que o tipo da mensagem para fechar o job: ok e atencao concluem, erro falha, interrompida cancela.",
+          "enum": ["ok", "erro", "interrompida", "atencao"]
+        },
+        "resumo": { "$ref": "../../protocol/v1/common.schema.json#/$defs/short_text" }
+      }
+    },
+    "resource_usage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "duration_ms": { "type": "integer", "minimum": 0 },
+        "cpu_time_ms": { "type": "integer", "minimum": 0 },
+        "peak_memory_mb": { "type": "integer", "minimum": 0 },
+        "process_count": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

@@ -60,5 +60,12 @@
     "payload": {
       "type": "object"
     }
+  },
+  "if": {
+    "required": ["event_type"],
+    "properties": { "event_type": { "const": "automation.event" } }
+  },
+  "then": {
+    "properties": { "payload": { "$ref": "../automation-events/v1/automation-event.schema.json" } }
   }
 }

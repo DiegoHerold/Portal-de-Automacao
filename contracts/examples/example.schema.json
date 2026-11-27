@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/examples/example.schema.json",
+  "title": "Exemplo de contrato",
+  "description": "Formato dos arquivos de examples/. Mensagem do WebSocket: valid|invalid/<agent-to-portal|portal-to-agent>/<tipo>[--variante].json com 'mensagem'. Documento (HTTPS do Agent, estado desejado, ações): valid|invalid/documents/<nome do schema>[--variante].json com 'schema' e 'documento'. Os inválidos dizem o erro esperado.",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": ["descricao", "mensagem"],
+      "additionalProperties": false,
+      "properties": {
+        "descricao": { "type": "string", "minLength": 1 },
+        "mensagem": { "description": "A mensagem inteira (envelope e payload), como vai no quadro." },
+        "erro_esperado": { "$ref": "#/$defs/erro" }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["descricao", "schema", "documento"],
+      "additionalProperties": false,
+      "properties": {
+        "descricao": { "type": "string", "minLength": 1 },
+        "schema": {
+          "description": "Caminho do schema a partir de contracts/.",
+          "type": "string",
+          "pattern": "^[a-z0-9-]+(/[a-z0-9.-]+)*\\.schema\\.json$"
+        },
+        "documento": {},
+        "erro_esperado": { "$ref": "#/$defs/erro" }
+      }
+    }
+  ],
+  "$defs": {
+    "erro": {
+      "type": "object",
+      "required": ["codigo"],
+      "additionalProperties": false,
+      "properties": {
+        "codigo": {
+          "description": "Código que o validador devolve (DOCUMENT_INVALID para documento).",
+          "enum": ["ENVELOPE_INVALID", "PAYLOAD_INVALID", "MESSAGE_TYPE_NOT_SUPPORTED", "MESSAGE_TOO_LARGE", "DOCUMENT_INVALID"]
+        },
+        "caminho": {
+          "description": "JSON Pointer de um dos problemas apontados (ex.: /payload/package/sha256).",
+          "type": "string"
+        }
+      }
+    }
+  }
+}

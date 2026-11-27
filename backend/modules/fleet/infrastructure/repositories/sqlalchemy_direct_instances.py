@@ -8,6 +8,7 @@ from typing import Any, NamedTuple
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from modules.fleet.domain.maquina import DEDICADA, SIMULTANEAS_PADRAO, simultaneas_de
 from modules.fleet.infrastructure.orm.models import (
     DirectChallengeRecord,
     DirectEnrollmentCodeRecord,
@@ -127,19 +128,69 @@ class SqlAlchemyMachineStore:
         self.db = db
 
     def listar(self) -> list[dict[str, Any]]:
-        """As máquinas do cadastro. A apagada não aparece mais (fica só no histórico)."""
-        return [{"id": m.id, "nome": m.name, "status": m.status, "capacidade": m.pool_capacity}
-                for m in self.db.scalars(select(MachineRecord).where(MachineRecord.status != "removida")
-                                         .order_by(MachineRecord.name))]
+        """As máquinas do cadastro, com o tipo e o Agent ligado (aprovado ou em quarentena; o revogado
+        só aparece se não houver outro). A apagada não aparece mais (fica só no histórico)."""
+        maquinas = list(self.db.scalars(select(MachineRecord).where(MachineRecord.status != "removida")
+                                        .order_by(MachineRecord.name)))
+        agents = self._agents_das_maquinas([m.id for m in maquinas])
+        return [{"id": m.id, "nome": m.name, "status": m.status, "capacidade": m.pool_capacity, "tipo": m.tipo,
+                 "horario_da_pessoa": m.horario_da_pessoa, "simultaneas_segundo_plano": simultaneas_de(m.pool_capacity),
+                 "agent": agents.get(m.id)} for m in maquinas]
+
+    def _agents_das_maquinas(self, ids: list[str]) -> dict[str, dict[str, Any]]:
+        from modules.fleet.infrastructure.orm.models import AgentRecord
+
+        if not ids:
+            return {}
+        ordem = {"aprovada": 0, "quarentena": 1, "revogada": 2}
+        escolhido: dict[str, AgentRecord] = {}
+        for agente in self.db.scalars(select(AgentRecord).where(AgentRecord.machine_id.in_(ids))):
+            atual = escolhido.get(agente.machine_id)
+            chave = (ordem.get(agente.identity_status, 3), -(agente.approved_at or agente.created_at).timestamp())
+            if atual is None or chave < (ordem.get(atual.identity_status, 3), -(atual.approved_at or atual.created_at).timestamp()):
+                escolhido[agente.machine_id] = agente
+        return {machine_id: {"id": a.id, "nome": a.name, "hostname": a.hostname, "identidade": a.identity_status,
+                             "forca": a.identity_strength, "conectividade": a.connectivity_status,
+                             "situacao": a.administrative_status, "versao": a.current_version,
+                             "ultimo_sinal": _iso(a.last_seen_at)}
+                for machine_id, a in escolhido.items()}
 
     def nome_em_uso(self, nome: str) -> bool:
         """Inativa também segura o nome (o índice do banco só libera o das apagadas)."""
         return self.db.scalar(select(MachineRecord.id).where(MachineRecord.name == nome,
                                                               MachineRecord.status != "removida")) is not None
 
-    def adicionar(self, *, machine_id: str, nome: str) -> None:
-        self.db.add(MachineRecord(id=machine_id, name=nome))
+    def adicionar(self, *, machine_id: str, nome: str, campos: dict[str, Any] | None = None) -> MachineRecord:
+        maquina = MachineRecord(id=machine_id, name=nome, tipo=DEDICADA)
+        self.db.add(maquina)
+        self.ajustar(maquina, campos or {})
         self.db.flush()
+        return maquina
+
+    def ativa_para_alterar(self, machine_id: str) -> MachineRecord | None:
+        """Só máquina ativa recebe um Agent novo; trava a linha até o fim da aprovação."""
+        return self.db.scalar(select(MachineRecord).where(
+            MachineRecord.id == machine_id, MachineRecord.status == "ativa").with_for_update())
+
+    def ajustar(self, maquina: MachineRecord, campos: dict[str, Any]) -> None:
+        """Grava os campos já conferidos por ``domain.maquina.campos_da_maquina``."""
+        if "nome" in campos:
+            maquina.name = campos["nome"]
+        if "tipo" in campos:
+            maquina.tipo = campos["tipo"]
+        if "horario_da_pessoa" in campos:
+            maquina.horario_da_pessoa = campos["horario_da_pessoa"]
+        if "simultaneas_segundo_plano" in campos:
+            capacidade = dict(maquina.pool_capacity or {"interactive": 1, "browser": 1, "background": SIMULTANEAS_PADRAO})
+            capacidade["background"] = campos["simultaneas_segundo_plano"]
+            maquina.pool_capacity = capacidade
+        self.db.flush()
+
+    @staticmethod
+    def descrever(maquina: MachineRecord) -> dict[str, Any]:
+        return {"id": maquina.id, "nome": maquina.name, "status": maquina.status, "tipo": maquina.tipo,
+                "horario_da_pessoa": maquina.horario_da_pessoa,
+                "simultaneas_segundo_plano": simultaneas_de(maquina.pool_capacity), "capacidade": maquina.pool_capacity}
 
     # -- apagar uma máquina do cadastro ---------------------------------------------------------
     def obter(self, machine_id: str) -> MachineRecord | None:
@@ -161,7 +212,8 @@ class SqlAlchemyMachineStore:
         from modules.fleet.infrastructure.orm.models import AgentRecord
 
         return [{"id": a.id, "nome": a.name}
-                for a in self.db.scalars(select(AgentRecord).where(AgentRecord.machine_id == machine_id))]
+                for a in self.db.scalars(select(AgentRecord).where(AgentRecord.machine_id == machine_id,
+                                                                   AgentRecord.identity_status != "revogada"))]
 
     def desvincular(self, machine_id: str) -> None:
         """Instância aprovada ou em quarentena volta a pendente (sem máquina); a revogada só perde a

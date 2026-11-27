@@ -1,0 +1,22 @@
+{
+  "descricao": "Recusa porque o Agent espera a máquina ficar livre para trocar de versão.",
+  "mensagem": {
+    "protocol_version": "1.0",
+    "message_id": "msg_a_rejected_0001",
+    "message_type": "execution.rejected",
+    "sent_at": "2026-11-27T13:00:00Z",
+    "agent_id": "agt_9f2Kq7LmP3xV8nR4tY6wZ1cB",
+    "agent_instance_id": "agi_4hT8mQ2vX7pL9kR3sW6yN1dF",
+    "payload": {
+      "execution_offer_id": "off_7b9d1f3a5c7e4b9d1f3a5c7e9b1d3f5a",
+      "execution_attempt_id": "att_5c1e0f3a9b7d4e21a6f08c3d2b1e9f70",
+      "task_execution_id": "tsk_2e4a6c8e0b2d4f6a8c0e2b4d6f8a0c2e",
+      "rejection_code": "AGENT_UPDATING",
+      "rejection_details": {
+        "versao_atual": "0.1.0",
+        "versao_nova": "0.2.0"
+      },
+      "rejected_at": "2026-11-27T13:00:01Z"
+    }
+  }
+}

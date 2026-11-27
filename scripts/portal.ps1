@@ -296,7 +296,8 @@ function Invoke-Setup {
 
 function Get-ProcessDefinitions {
     $schedule = Join-Path $runDir 'celerybeat-schedule'
-    $apiArguments = "-m uvicorn main:app --host 0.0.0.0 --port $apiPort"
+    # --ws-max-size: quadro do WebSocket do Agent ate 1 MiB (contracts/protocol/v1/limits.json); acima, 1009.
+    $apiArguments = "-m uvicorn main:app --host 0.0.0.0 --port $apiPort --ws-max-size 1048576"
     $tls = Get-TlsSettings
     # O padrao do uvicorn (--ssl-ciphers TLSv1) so oferece cifras CBC com SHA-1: um cliente
     # TLS 1.2 moderno nao negocia. Aqui so AEAD com troca de chave efemera.

@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/messages/portal-to-agent/agent-update-request.schema.json",
+  "title": "agent.update.request payload",
+  "description": "PROVISÓRIO: a substituir na Fase 4 pela versão do Agent no estado desejado (agent.desired_state). Pede a troca para desired_version; o andamento vem em agent.update.progress. A versão só é instalada se tiver assinatura válida.",
+  "type": "object",
+  "required": ["desired_version"],
+  "additionalProperties": false,
+  "properties": {
+    "desired_version": { "$ref": "../../protocol/v1/common.schema.json#/$defs/semver" }
+  }
+}

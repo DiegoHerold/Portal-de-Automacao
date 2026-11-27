@@ -1,0 +1,66 @@
+{
+  "descricao": "Oferta sem parâmetros, itens nem URL: a entrada e o pacote vêm por HTTPS depois do commit.",
+  "mensagem": {
+    "protocol_version": "1.0",
+    "message_id": "msg_cmd_1a3c5e7b9d0f4a2c6e8b0d2f4a6c8e0b",
+    "message_type": "execution.offer",
+    "sent_at": "2026-11-27T13:00:00Z",
+    "agent_id": "agt_9f2Kq7LmP3xV8nR4tY6wZ1cB",
+    "agent_instance_id": "agi_4hT8mQ2vX7pL9kR3sW6yN1dF",
+    "correlation_id": "cmd_1a3c5e7b9d0f4a2c6e8b0d2f4a6c8e0b",
+    "command": {
+      "command_id": "cmd_1a3c5e7b9d0f4a2c6e8b0d2f4a6c8e0b",
+      "command_sequence": 17,
+      "attempt": 1,
+      "expires_at": "2026-11-27T13:01:00Z"
+    },
+    "payload": {
+      "execution_offer_id": "off_7b9d1f3a5c7e4b9d1f3a5c7e9b1d3f5a",
+      "execution_attempt_id": "att_5c1e0f3a9b7d4e21a6f08c3d2b1e9f70",
+      "task_execution_id": "tsk_2e4a6c8e0b2d4f6a8c0e2b4d6f8a0c2e",
+      "execution_id": "exe_3b5d7f9a1c3e4b6d8f0a2c4e6b8d0f1a",
+      "automation": {
+        "id": "17",
+        "key": "portal-nfse.baixar-notas",
+        "name": "Portal NFS-e: baixar notas",
+        "version": "1.4.0",
+        "version_id": "58"
+      },
+      "execution_mode": "browser",
+      "runtime": {
+        "id": "python",
+        "version": "3.13"
+      },
+      "package": {
+        "id": "pkg_9c1e3b5d7f9a4c2e",
+        "sha256": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+        "size_bytes": 1843200
+      },
+      "input_summary": {
+        "itens": 2
+      },
+      "required_capabilities": [
+        {
+          "key": "browser.playwright"
+        }
+      ],
+      "resource_locks": [
+        {
+          "key": "portal-nfse:5066",
+          "scope": "global"
+        }
+      ],
+      "resources": {
+        "cpu_units": 1,
+        "memory_mb": 1024,
+        "disk_mb": 200
+      },
+      "timeouts": {
+        "lease_duration_seconds": 600,
+        "graceful_cancel_seconds": 30,
+        "max_duration_seconds": 7200
+      },
+      "expires_at": "2026-11-27T13:01:00Z"
+    }
+  }
+}

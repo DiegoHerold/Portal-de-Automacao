@@ -1,0 +1,57 @@
+{
+  "descricao": "PC de funcionário com horário da pessoa.",
+  "schema": "desired-state/v1/desired-state.schema.json",
+  "documento": {
+    "machine_id": "mch_194",
+    "revision": 42,
+    "issued_at": "2026-11-27T12:00:00Z",
+    "machine_type": "pc_funcionario",
+    "ring": "estavel",
+    "agent": {
+      "version": "0.2.0",
+      "minimum_version": "0.1.0"
+    },
+    "runtimes": [
+      {
+        "key": "python",
+        "version": "3.13.9"
+      },
+      {
+        "key": "uv",
+        "version": "0.9.7"
+      }
+    ],
+    "browsers": [
+      {
+        "key": "chromium",
+        "version": "1.55.0"
+      }
+    ],
+    "automations": [
+      {
+        "key": "integracao-contabil",
+        "version": "2.3.0",
+        "kind": "B",
+        "direct_mode_active": true
+      },
+      {
+        "key": "conferencia-fiscal",
+        "version": "1.1.0",
+        "kind": "A",
+        "direct_mode_active": false
+      }
+    ],
+    "person_hours": {
+      "days": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "start": "07:00",
+      "end": "19:00"
+    },
+    "background_concurrency": 2
+  }
+}

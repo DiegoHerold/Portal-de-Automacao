@@ -26,10 +26,10 @@ from modules.storage.application.ports import (
     TemporaryUrlProvider,
     UploadSessionRepository,
 )
-from modules.storage.domain.errors import ArtifactNotFound, ArtifactSecurityError, ArtifactValidationError
+from modules.storage.domain.errors import ArtifactConflict, ArtifactNotFound, ArtifactSecurityError, ArtifactValidationError
 from modules.storage.domain.states import ArtifactStatus
 from modules.storage.domain.stored_object import StoredObject, StoredObjectStatus
-from modules.storage.domain.upload_session import UploadSession, UploadSessionStatus
+from modules.storage.domain.upload_session import OPENED_BY_AGENT, OPENED_BY_USER, UploadSession, UploadSessionStatus
 
 
 ARTIFACT_BUCKET = "execution-artifacts"
@@ -83,6 +83,7 @@ class InitiateArtifactUpload:
                             created_by=command.created_by or command.agent_id,
                             created_at=now,
                             expires_at=now + timedelta(minutes=15),
+                            **_dono(command),
                         )
                         upload_url = self.temporary_urls.create_upload_url(refreshed_session)
                         refreshed_session = self.upload_sessions.add(replace(refreshed_session, upload_url=upload_url))
@@ -145,6 +146,7 @@ class InitiateArtifactUpload:
                 created_by=command.created_by or command.agent_id,
                 created_at=now,
                 expires_at=now + timedelta(minutes=15),
+                **_dono(command),
             )
             upload_url = self.temporary_urls.create_upload_url(upload_session)
             upload_session = self.upload_sessions.add(replace(upload_session, upload_url=upload_url))
@@ -201,15 +203,24 @@ class StoreUploadedArtifactBytes:
         self.transaction = transaction
 
     def execute(self, command: StoreUploadedArtifactBytesCommand) -> ArtifactDTO:
+        """Guarda os bytes. Só quem abriu a sessão envia (Agent e instância, ou a mesma pessoa); sessão
+        vencida é recusada; artefato já disponível ou sessão encerrada não são sobrescritos."""
         try:
             upload_session = _require_upload_session(self.upload_sessions, command.upload_session_id)
+            if not upload_session.belongs_to(agent_id=command.agent_id, agent_instance_id=command.agent_instance_id,
+                                             user_id=command.user_id):
+                raise ArtifactSecurityError("UploadSession belongs to someone else.")
+            artifact = self.artifacts.get_by_upload_session(upload_session.id)
+            if artifact is None:
+                raise ArtifactNotFound("Artifact not found for upload session.")
+            if artifact.status == ArtifactStatus.AVAILABLE.value:
+                raise ArtifactConflict("Artifact is already available and cannot be overwritten.")
+            if upload_session.status not in (UploadSessionStatus.INITIATED, UploadSessionStatus.UPLOADING):
+                raise ArtifactConflict(f"UploadSession is {upload_session.status}.")
             if upload_session.expires_at and _naive(upload_session.expires_at) < utcnow():
                 self.upload_sessions.update(replace(upload_session, status=UploadSessionStatus.EXPIRED))
                 self.transaction.commit()
                 raise ArtifactValidationError("UploadSession expired.")
-            artifact = self.artifacts.get_by_upload_session(upload_session.id)
-            if artifact is None:
-                raise ArtifactNotFound("Artifact not found for upload session.")
             stored_object = _require_stored_object(self.stored_objects, upload_session.stored_object_id)
             sha256, size_bytes = _hash_file(command.file_path)
             uploaded = self.object_storage.put_file(
@@ -396,6 +407,14 @@ class ListArtifacts:
             limit=limit,
             offset=offset,
         )
+
+
+def _dono(command: InitiateArtifactUploadCommand) -> dict[str, str | None]:
+    """Quem abre a sessão: o Agent (com a instância) que mandou o artifact.created, ou a pessoa."""
+    if command.agent_id:
+        return {"opened_by_type": OPENED_BY_AGENT, "agent_id": command.agent_id,
+                "agent_instance_id": command.agent_instance_id}
+    return {"opened_by_type": OPENED_BY_USER}
 
 
 def _require_context(attempts: ExecutionAttemptContextReader, execution_attempt_id: str):

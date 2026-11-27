@@ -1,0 +1,39 @@
+{
+  "descricao": "Falta hostname.",
+  "mensagem": {
+    "protocol_version": "1.0",
+    "message_id": "msg_a_profile_0002",
+    "message_type": "agent.profile.updated",
+    "sent_at": "2026-11-27T13:00:00Z",
+    "agent_id": "agt_9f2Kq7LmP3xV8nR4tY6wZ1cB",
+    "agent_instance_id": "agi_4hT8mQ2vX7pL9kR3sW6yN1dF",
+    "payload": {
+      "observed_at": "2026-11-27T13:00:00Z",
+      "revision": 1,
+      "operating_system": "Windows 11 Pro",
+      "operating_system_version": "10.0.26100",
+      "operating_system_build": "26100.2314",
+      "architecture": "x64",
+      "cpu_model": "Intel(R) Core(TM) i5-12400",
+      "physical_cores": 6,
+      "logical_processors": 12,
+      "total_memory_mb": 16384,
+      "disk_volumes": [
+        {
+          "name": "C:",
+          "file_system": "NTFS",
+          "total_mb": 488000,
+          "free_mb": 120000
+        }
+      ],
+      "network_summary": {
+        "domain": "biason.local"
+      },
+      "interactive_session_supported": true
+    }
+  },
+  "erro_esperado": {
+    "codigo": "PAYLOAD_INVALID",
+    "caminho": "/payload/hostname"
+  }
+}

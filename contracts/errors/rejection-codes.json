@@ -1,5 +1,10 @@
 {
-  "rejection_codes": [
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/errors/rejection-codes.json",
+  "title": "Código de recusa de oferta",
+  "description": "Por que o Agent recusou uma oferta (execution.rejected). Recusa não é falha da automação: o job volta para a fila. Fonte única; o RejectionCode do Portal é conferido contra esta lista.",
+  "type": "string",
+  "enum": [
     "INSUFFICIENT_MEMORY",
     "INSUFFICIENT_DISK",
     "INSUFFICIENT_CPU_CAPACITY",
@@ -10,10 +15,29 @@
     "AGENT_DRAINING",
     "AGENT_DISABLED",
     "AGENT_OVERLOADED",
+    "AGENT_UPDATING",
     "RUNTIME_UNAVAILABLE",
     "PACKAGE_UNAVAILABLE",
     "RUNTIME_PREPARATION_FAILED",
     "PACKAGE_PREPARATION_FAILED",
     "PROTOCOL_INCOMPATIBLE"
-  ]
+  ],
+  "x-descricao": {
+    "INSUFFICIENT_MEMORY": "Memória livre abaixo do que a automação pede.",
+    "INSUFFICIENT_DISK": "Disco livre abaixo do que a automação pede.",
+    "INSUFFICIENT_CPU_CAPACITY": "Processador ocupado demais para mais uma execução.",
+    "INTERACTIVE_SESSION_UNAVAILABLE": "Não há sessão de tela para uma automação de tela.",
+    "INTERACTIVE_SESSION_LOCKED": "A sessão de tela está bloqueada.",
+    "CAPABILITY_UNAVAILABLE": "Falta uma capacidade pedida (ex.: navegador).",
+    "RESOURCE_LOCKED": "Um recurso exclusivo pedido já está em uso na máquina.",
+    "AGENT_DRAINING": "O Agent está drenando: não aceita trabalho novo.",
+    "AGENT_DISABLED": "O Agent está desabilitado.",
+    "AGENT_OVERLOADED": "O pool pedido está cheio.",
+    "AGENT_UPDATING": "O Agent está esperando a máquina ficar livre para trocar de versão (rótulo na tela: atualizando).",
+    "RUNTIME_UNAVAILABLE": "O runtime pedido não está instalado.",
+    "PACKAGE_UNAVAILABLE": "O pacote da automação não pôde ser obtido.",
+    "RUNTIME_PREPARATION_FAILED": "Falhou ao preparar o runtime.",
+    "PACKAGE_PREPARATION_FAILED": "Falhou ao preparar o pacote (download, assinatura, hash ou venv).",
+    "PROTOCOL_INCOMPATIBLE": "A oferta usa algo que esta versão do Agent não entende."
+  }
 }

@@ -7,8 +7,19 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from modules.dispatch.application.use_cases.job_tokens import StoredJobToken
+from modules.dispatch.domain.entrega import entrada_do_job
 from modules.dispatch.infrastructure.orm.models import DirectCommandRecord, JobTokenRecord
 from modules.fleet.infrastructure.orm.models import DirectInstanceRecord
+
+
+def itens_registrados(db: Session, task_execution_id: str) -> list[tuple[str, str | None]]:
+    """Os itens gravados do job, ``(chave, rótulo)`` em ordem de chave (entrada nos dois modos)."""
+    from modules.orchestration.infrastructure.orm.models import ExecutionItemRecord
+
+    return [(chave, rotulo) for chave, rotulo in db.execute(
+        select(ExecutionItemRecord.item_key, ExecutionItemRecord.label)
+        .where(ExecutionItemRecord.task_execution_id == task_execution_id).order_by(ExecutionItemRecord.item_key)
+    ).all()]
 
 
 class SqlAlchemyJobTokenStore:
@@ -89,11 +100,7 @@ class SqlAlchemyDirectDeliveryReader:
         self.db = db
 
     def tentativa_pendente(self, instancia_id: str) -> dict[str, Any] | None:
-        from modules.orchestration.infrastructure.orm.models import (
-            ExecutionAttemptRecord,
-            ExecutionItemRecord,
-            TaskExecutionRecord,
-        )
+        from modules.orchestration.infrastructure.orm.models import ExecutionAttemptRecord, TaskExecutionRecord
         from modules.telemetry.infrastructure.orm.models import ExecutionEventRecord
 
         sem_evento = ~select(ExecutionEventRecord.id).where(
@@ -108,25 +115,11 @@ class SqlAlchemyDirectDeliveryReader:
         if linha is None:
             return None
         tentativa, tarefa = linha
-        itens = self.db.execute(
-            select(ExecutionItemRecord.item_key, ExecutionItemRecord.label)
-            .where(ExecutionItemRecord.task_execution_id == tarefa.id).order_by(ExecutionItemRecord.item_key)
-        ).all()
-        entrada = tarefa.input or {}
-        da_entrada = {str(i.get("chave")): i for i in (entrada.get("dados_dos_itens") or entrada.get("itens") or [])
-                      if isinstance(i, dict)}
-        def item(k: str, r: str | None) -> dict[str, Any]:
-            dado = da_entrada.get(k) or {}
-            saida = {"chave": k, "rotulo": r, "grupo": dado.get("grupo"), "configuracao": dado.get("configuracao") or {},
-                     "atributos": dado.get("atributos") or {}}
-            if dado.get("retomada"):
-                saida["retomada"] = dado["retomada"]  # execução continuada: o que já tinha sido feito
-            return saida
-
+        # A mesma montagem da entrada do modo agente (GET /agent-gateway/attempts/{id}/input).
+        entrada = entrada_do_job(tarefa.parameters, tarefa.input, itens_registrados(self.db, tarefa.id))
         return {
             "attempt_id": tentativa.id, "attempt_number": tentativa.attempt_number, "job_id": tarefa.id,
-            "execution_id": tarefa.execution_id, "parametros": dict(tarefa.parameters or {}),
-            "itens": [item(k, r) for k, r in itens] or list(da_entrada.values()),
+            "execution_id": tarefa.execution_id, "parametros": entrada["parametros"], "itens": entrada["itens"],
         }
 
     def revogar_tokens(self, attempt_id: str, agora: datetime) -> None:

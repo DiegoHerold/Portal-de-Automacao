@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from fastapi import WebSocket
@@ -12,6 +13,9 @@ class GatewayConnection:
     agent_instance_id: str
     connection_id: str
     websocket: WebSocket
+    # Como derrubar esta conexão quando outra do mesmo Agent entra no lugar (portal.disconnect
+    # replaced_by_new_connection e 4000), pela própria conexão (que serializa os envios).
+    replaced: Callable[[], Awaitable[None]] | None = None
 
 
 class AgentConnectionManager:

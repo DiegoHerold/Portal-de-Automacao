@@ -13,7 +13,6 @@ from modules.fleet.domain.diagnostic import AgentDiagnostic
 from modules.fleet.domain.interactive_session import InteractiveSessionSnapshot
 from modules.fleet.domain.machine_profile import AgentMachineProfile
 from modules.fleet.domain.pool import AgentPool
-from modules.fleet.domain.registration import AgentCredential, AgentRegistrationToken
 from modules.fleet.domain.resource_snapshot import AgentResourceSnapshot
 
 __all__ = [
@@ -23,14 +22,12 @@ __all__ = [
     "AgentCapability",
     "AgentConfiguration",
     "AgentConnectivityStatus",
-    "AgentCredential",
     "AgentDiagnostic",
     "AgentHealthStatus",
     "AgentInstance",
     "AgentMachineProfile",
     "AgentOccupancyStatus",
     "AgentPool",
-    "AgentRegistrationToken",
     "AgentResourceSnapshot",
     "CapabilityRequirement",
     "CapabilityStatus",

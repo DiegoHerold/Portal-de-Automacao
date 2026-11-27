@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/messages/agent-to-portal/artifact-created.schema.json",
+  "title": "artifact.created payload",
+  "description": "O Agent tem um arquivo da tentativa para subir (print, log, saída). O portal.ack traz onde subir: PUT na rota de upload do Agent, com a sessão, nunca pelo WebSocket. Imagem de passo: name passos/<imagem_id>.jpg.",
+  "type": "object",
+  "required": ["execution_attempt_id", "name", "content_type"],
+  "additionalProperties": false,
+  "properties": {
+    "artifact_id": {
+      "description": "Id escolhido pelo Agent para repetir o pedido sem duplicar (opcional).",
+      "$ref": "../../protocol/v1/common.schema.json#/$defs/id"
+    },
+    "execution_attempt_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "name": { "$ref": "#/$defs/artifact_name" },
+    "content_type": {
+      "type": "string",
+      "maxLength": 100,
+      "pattern": "^[a-z0-9.+-]+/[a-z0-9.+-]+$"
+    },
+    "size_bytes": { "type": "integer", "minimum": 0 },
+    "sha256": { "$ref": "../../protocol/v1/common.schema.json#/$defs/sha256" },
+    "metadata": { "type": "object", "maxProperties": 20 }
+  },
+  "$defs": {
+    "artifact_name": {
+      "description": "Caminho relativo dentro da tentativa. Cada parte começa por letra, número, _ ou - (sem '..', sem caminho absoluto).",
+      "type": "string",
+      "maxLength": 255,
+      "pattern": "^[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*$"
+    }
+  }
+}

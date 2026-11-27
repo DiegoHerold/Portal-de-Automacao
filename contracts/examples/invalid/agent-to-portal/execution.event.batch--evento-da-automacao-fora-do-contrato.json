@@ -1,0 +1,82 @@
+{
+  "descricao": "automation.event é validado pelo contrato automation-events/v1.",
+  "mensagem": {
+    "protocol_version": "1.0",
+    "message_id": "msg_a_batch_0002",
+    "message_type": "execution.event.batch",
+    "sent_at": "2026-11-27T13:00:00Z",
+    "agent_id": "agt_9f2Kq7LmP3xV8nR4tY6wZ1cB",
+    "agent_instance_id": "agi_4hT8mQ2vX7pL9kR3sW6yN1dF",
+    "payload": {
+      "execution_attempt_id": "att_5c1e0f3a9b7d4e21a6f08c3d2b1e9f70",
+      "events": [
+        {
+          "event_id": "evt_0001",
+          "event_sequence": 1,
+          "event_type": "automation.event",
+          "occurred_at": "2026-11-27T13:00:11Z",
+          "payload": {
+            "protocol_version": "automation-events/1",
+            "event_id": "0b6f6a52-3f0e-4b8e-9b55-7c1c7d1f0b01",
+            "sequence": 1,
+            "type": "execucao.iniciada",
+            "occurred_at": "2026-11-27T13:00:11Z",
+            "payload": {
+              "versao_automacao": "2.3.0",
+              "sdk": "portal-automacoes-sdk 0.6.0"
+            }
+          }
+        },
+        {
+          "event_id": "evt_0002",
+          "event_sequence": 2,
+          "event_type": "automation.event",
+          "occurred_at": "2026-11-27T13:00:30Z",
+          "payload": {
+            "event_id": "0b6f6a52-3f0e-4b8e-9b55-7c1c7d1f0b02",
+            "sequence": 2,
+            "type": "item.iniciado",
+            "occurred_at": "2026-11-27T13:00:30Z",
+            "payload": {
+              "item": "5066",
+              "rotulo": "Planet Shoes"
+            }
+          }
+        },
+        {
+          "event_id": "evt_0003",
+          "event_sequence": 3,
+          "event_type": "automation.event",
+          "occurred_at": "2026-11-27T13:01:00Z",
+          "payload": {
+            "protocol_version": "automation-events/1",
+            "event_id": "0b6f6a52-3f0e-4b8e-9b55-7c1c7d1f0b03",
+            "sequence": 3,
+            "type": "passo",
+            "occurred_at": "2026-11-27T13:01:00Z",
+            "payload": {
+              "rotulo": "Abriu: Rubricas",
+              "tipo": "abriu",
+              "imagem_id": "img_8f2c1a",
+              "item": "5066"
+            }
+          }
+        },
+        {
+          "event_id": "evt_0004",
+          "event_sequence": 4,
+          "event_type": "log",
+          "level": "INFO",
+          "occurred_at": "2026-11-27T13:01:01Z",
+          "payload": {
+            "message": "Agent: imagem do passo registrada como artefato."
+          }
+        }
+      ]
+    }
+  },
+  "erro_esperado": {
+    "codigo": "PAYLOAD_INVALID",
+    "caminho": "/payload/events/1/payload/protocol_version"
+  }
+}

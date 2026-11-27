@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/enrollment/v1/session.schema.json",
+  "title": "Sessão do Agent",
+  "description": "200 com a situação do cadastro. Só approved traz token (10 minutos; renovar pelo desafio antes de vencer). pending: esperar a aprovação. refused, quarantined, revoked: sem token; o Agent para de tentar conectar e mostra a situação no status.json.",
+  "type": "object",
+  "required": ["status", "agent_id", "identity"],
+  "additionalProperties": false,
+  "properties": {
+    "status": { "enum": ["pending", "approved", "refused", "quarantined", "revoked"] },
+    "token": {
+      "description": "Vai em Authorization: Bearer no WebSocket e nas rotas HTTPS do Agent. O Portal guarda só o hash.",
+      "type": "string",
+      "pattern": "^ast_[A-Za-z0-9_-]{20,128}$"
+    },
+    "expires_at": { "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time" },
+    "agent_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/agent_id" },
+    "machine_id": {
+      "description": "Máquina a que o Agent foi ligado na aprovação.",
+      "$ref": "../../protocol/v1/common.schema.json#/$defs/id"
+    },
+    "identity": {
+      "description": "strong: chave no TPM (declarado). weak: chave em software (D7).",
+      "enum": ["strong", "weak"]
+    }
+  },
+  "if": { "required": ["status"], "properties": { "status": { "const": "approved" } } },
+  "then": { "required": ["token", "expires_at", "machine_id"] },
+  "else": { "not": { "anyOf": [{ "required": ["token"] }, { "required": ["expires_at"] }] } }
+}

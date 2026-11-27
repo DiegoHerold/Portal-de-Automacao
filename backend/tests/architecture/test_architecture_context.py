@@ -190,23 +190,29 @@ def test_frontend_shell_and_design_rules_exist() -> None:
 
 
 def test_contracts_include_official_message_and_rejection_vocabularies() -> None:
+    # message-types.json: tipo -> {direcao, classe, schema}; rejection-codes.json é um schema (enum).
+    # O catálogo inteiro é conferido em tests/contracts/test_catalogo.py.
     message_types = json.loads(read(CONTRACTS / "messages" / "message-types.json"))
     rejection_codes = json.loads(read(CONTRACTS / "errors" / "rejection-codes.json"))
 
-    for message_type in ["execution.offer", "execution.commit", "execution.rejected", "agent.capacity.updated"]:
-        assert (
-            message_type in message_types["portal_to_agent"]
-            or message_type in message_types["agent_to_portal"]
-        )
+    for message_type, direction in [
+        ("execution.offer", "portal_to_agent"),
+        ("execution.commit", "portal_to_agent"),
+        ("execution.rejected", "agent_to_portal"),
+        ("agent.capacity.updated", "agent_to_portal"),
+    ]:
+        assert message_types[message_type]["direcao"] == direction
+        assert (CONTRACTS / message_types[message_type]["schema"]).exists()
 
     for code in [
         "INSUFFICIENT_CPU_CAPACITY",
         "AGENT_DISABLED",
+        "AGENT_UPDATING",
         "RUNTIME_UNAVAILABLE",
         "PACKAGE_UNAVAILABLE",
         "PROTOCOL_INCOMPATIBLE",
     ]:
-        assert code in rejection_codes["rejection_codes"]
+        assert code in rejection_codes["enum"]
 
 
 def test_new_backend_domain_and_application_ports_are_importable() -> None:
@@ -310,6 +316,13 @@ def test_gateway_endpoint_does_not_access_orm_directly() -> None:
         source = read(path)
         assert "from modules.fleet.infrastructure.orm" not in source, path.name
         assert "from modules.dispatch.infrastructure.orm" not in source, path.name
+
+
+def test_um_so_commit_de_oferta() -> None:
+    """Só o Dispatch faz o commit da oferta; o Orchestration não tem cópia (Pacote D da Fase 1)."""
+    achados = sorted(path.relative_to(ROOT).as_posix() for path in (ROOT / "backend" / "modules").rglob("*.py")
+                     if "class CommitExecutionOffer" in read(path))
+    assert achados == ["backend/modules/dispatch/application/use_cases/offers.py"]
 
 
 def test_agent_context_file_exists() -> None:

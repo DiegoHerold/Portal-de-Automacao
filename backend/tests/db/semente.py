@@ -107,11 +107,28 @@ class Agente:
     machine_id: str
 
 
+def chave_de_maquina() -> tuple[Any, str]:
+    """Par de chaves ECDSA P-256 como o do Agent: (privada, PEM da pública)."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    privada = ec.generate_private_key(ec.SECP256R1())
+    pem = privada.public_key().public_bytes(serialization.Encoding.PEM,
+                                            serialization.PublicFormat.SubjectPublicKeyInfo).decode("ascii")
+    return privada, pem
+
+
 def agente(db: Session, machine_id: str) -> Agente:
+    """Agent já aprovado nesta máquina (como sai do cadastro): identidade aprovada, chave e máquina."""
+    from modules.fleet.infrastructure.assinatura import sha256_da_chave
+
     agent_id, instance_id = novo("agt"), novo("agi")
+    _, pem = chave_de_maquina()
     db.execute(text("INSERT INTO agents (id, name, hostname, connectivity_status, administrative_status, health_status,"
-                    " occupancy_status, machine_id) VALUES (:i, :i, 'dp01', 'online', 'enabled', 'healthy', 'idle', :m)"),
-               {"i": agent_id, "m": machine_id})
+                    " occupancy_status, machine_id, public_key, key_sha256, identity_status, identity_strength,"
+                    " approved_at) VALUES (:i, :i, 'dp01', 'online', 'enabled', 'healthy', 'idle', :m, :pk, :ks,"
+                    " 'aprovada', 'forte', now())"),
+               {"i": agent_id, "m": machine_id, "pk": pem, "ks": sha256_da_chave(pem)})
     db.execute(text("INSERT INTO agent_instances (id, agent_id, process_started_at) VALUES (:i, :a, now())"),
                {"i": instance_id, "a": agent_id})
     db.commit()
@@ -228,3 +245,15 @@ def instancia_com_sinal(db: Session, instance_id: str, quando: datetime | None =
     db.execute(text("UPDATE direct_instances SET last_seen_at = :q WHERE id = :i"),
                {"q": quando or datetime.now(UTC), "i": instance_id})
     db.commit()
+
+
+def ofertar_agora(db: Session, limite: int = 200) -> Any:
+    """A oferta aos Agents como o Celery faz (``workers/tasks/dispatch_tasks.schedule_ready_tasks``), no
+    banco de teste e sem o Celery: os jobs ``ready`` viram oferta para o Agent escolhido."""
+    from modules.dispatch.application.use_cases import ScheduleReadyTasks, ScheduleTaskExecution
+    from modules.dispatch.infrastructure.adapters import build_dispatch_adapters
+
+    a = build_dispatch_adapters(db)
+    agendador = ScheduleTaskExecution(a.ready_tasks, a.attempts, a.offers, a.automation_versions, a.candidates, a.decisions,
+                                      a.reservations, a.locks, a.commands, a.outbox, a.transaction)
+    return ScheduleReadyTasks(a.ready_tasks, agendador, a.transaction).execute(limit=limite)

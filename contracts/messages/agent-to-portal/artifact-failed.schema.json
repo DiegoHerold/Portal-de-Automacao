@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/messages/agent-to-portal/artifact-failed.schema.json",
+  "title": "artifact.failed payload",
+  "description": "O Agent desistiu de subir o artefato (arquivo sumiu, prazo local venceu).",
+  "type": "object",
+  "required": ["artifact_id", "reason"],
+  "additionalProperties": false,
+  "properties": {
+    "artifact_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "execution_attempt_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "upload_session_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "reason": { "$ref": "../../protocol/v1/common.schema.json#/$defs/short_text" }
+  }
+}

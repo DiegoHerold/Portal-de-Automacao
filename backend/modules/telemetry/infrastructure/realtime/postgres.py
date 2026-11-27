@@ -24,7 +24,9 @@ logger = logging.getLogger(__name__)
 
 CANAL_EXECUCAO = "portal_execucao"
 CANAL_FILA = "portal_fila"
-CANAIS = (CANAL_EXECUCAO, CANAL_FILA)
+# Identidade do Agent mudou (quarentena, revogado, desligado): a conexão dele relê e cai na hora.
+CANAL_AGENT = "portal_agent"
+CANAIS = (CANAL_EXECUCAO, CANAL_FILA, CANAL_AGENT)
 
 
 _motor: Any = None

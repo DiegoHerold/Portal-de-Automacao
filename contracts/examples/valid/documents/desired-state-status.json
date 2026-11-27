@@ -1,0 +1,33 @@
+{
+  "descricao": "Andamento.",
+  "schema": "desired-state/v1/desired-state-status.schema.json",
+  "documento": {
+    "revision_applied": 41,
+    "revision_target": 42,
+    "observed_at": "2026-11-27T13:00:00Z",
+    "items": [
+      {
+        "kind": "agent",
+        "key": "agent",
+        "version": "0.2.0",
+        "state": "aguardando_maquina_livre",
+        "since": "2026-11-27T12:40:00Z"
+      },
+      {
+        "kind": "automation",
+        "key": "integracao-contabil",
+        "version": "2.3.0",
+        "state": "ok",
+        "since": "2026-11-20T09:00:00Z"
+      },
+      {
+        "kind": "runtime",
+        "key": "python",
+        "version": "3.13.9",
+        "state": "falhou",
+        "since": "2026-11-27T12:55:00Z",
+        "error_code": "SIGNATURE_INVALID"
+      }
+    ]
+  }
+}

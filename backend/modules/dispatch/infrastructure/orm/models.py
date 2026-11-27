@@ -29,6 +29,8 @@ class AgentCommandRecord(Base):
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     last_error: Mapped[str | None] = mapped_column(Text)
+    # command_id que este comando substitui (configuração nova no lugar da pendente).
+    supersedes: Mapped[str | None] = mapped_column(String(36))
 
 
 class ExecutionOfferRecord(Base):

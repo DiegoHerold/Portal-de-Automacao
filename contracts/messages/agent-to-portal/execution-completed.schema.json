@@ -1,0 +1,8 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/messages/agent-to-portal/execution-completed.schema.json",
+  "title": "execution.completed payload",
+  "description": "O processo da automação terminou sem erro do Agent. A situação do job vem de result.situacao (ok, atencao, erro, interrompida). Sem error.",
+  "$ref": "execution-terminal.schema.json#/$defs/terminal",
+  "not": { "required": ["error"] }
+}

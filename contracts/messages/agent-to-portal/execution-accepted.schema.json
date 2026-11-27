@@ -2,19 +2,29 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://portal-automacoes.local/contracts/messages/agent-to-portal/execution-accepted.schema.json",
   "title": "execution.accepted payload",
+  "description": "O Agent passou na validação final de admissão e reservou o que a oferta pede. Ainda não inicia: espera o execution.commit.",
   "type": "object",
-  "required": ["execution_offer_id", "execution_attempt_id", "agent_id", "agent_instance_id", "accepted_at"],
+  "required": ["execution_offer_id", "execution_attempt_id", "accepted_at"],
   "additionalProperties": false,
   "properties": {
-    "execution_offer_id": { "type": "string" },
-    "execution_attempt_id": { "type": "string" },
-    "agent_id": { "type": "string" },
-    "agent_instance_id": { "type": "string" },
-    "accepted_at": { "type": "string", "format": "date-time" },
-    "reserved_pools": { "type": "object" },
+    "execution_offer_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "execution_attempt_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "accepted_at": { "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time" },
+    "reserved_pools": {
+      "description": "Quanto reservou em cada pool.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "interactive": { "type": "integer", "minimum": 0 },
+        "browser": { "type": "integer", "minimum": 0 },
+        "background": { "type": "integer", "minimum": 0 }
+      }
+    },
     "resource_reservations": {
+      "description": "Chaves dos recursos exclusivos que reservou (resource_locks da oferta).",
       "type": "array",
-      "items": { "type": "string" }
+      "maxItems": 20,
+      "items": { "type": "string", "maxLength": 200 }
     }
   }
 }

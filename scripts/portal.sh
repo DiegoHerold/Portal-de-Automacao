@@ -732,7 +732,8 @@ cmd_run_api() {
     local cert key public_url
     cert="$(env_value PORTAL_TLS_CERT)"; key="$(env_value PORTAL_TLS_KEY)"
     public_url="$(env_value BACKEND_PUBLIC_URL)"
-    local args=(-m uvicorn main:app --host 0.0.0.0 --port "$API_PORT")
+    # --ws-max-size: quadro do WebSocket do Agent ate 1 MiB (contracts/protocol/v1/limits.json); acima, 1009.
+    local args=(-m uvicorn main:app --host 0.0.0.0 --port "$API_PORT" --ws-max-size 1048576)
     if [ -n "$cert" ] || [ -n "$key" ]; then
         [ -n "$cert" ] && [ -n "$key" ] || die 'defina PORTAL_TLS_CERT e PORTAL_TLS_KEY juntos no backend/.env.'
         [ -r "$cert" ] && [ -r "$key" ] || die "certificado ou chave TLS nao encontrado ou sem leitura para $(id -un): $cert, $key"

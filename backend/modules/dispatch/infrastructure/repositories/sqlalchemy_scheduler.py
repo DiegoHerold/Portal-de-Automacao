@@ -99,7 +99,8 @@ class SqlAlchemyDispatchCandidateReader:
         self.db = db
 
     def list_candidates(self, preferred_agent_id: str | None = None) -> list[AgentDispatchSnapshotDTO]:
-        query = select(AgentRecord).order_by(AgentRecord.id)
+        # Só Agent com identidade aprovada recebe oferta (em quarentena, revogado ou sem cadastro, nunca).
+        query = select(AgentRecord).where(AgentRecord.identity_status == "aprovada").order_by(AgentRecord.id)
         if preferred_agent_id:
             query = query.where(or_(AgentRecord.id == preferred_agent_id, AgentRecord.id != preferred_agent_id)).order_by((AgentRecord.id != preferred_agent_id).asc(), AgentRecord.id.asc())
         rows = self.db.scalars(query).all()
@@ -440,6 +441,15 @@ def _task_to_dto(row: TaskExecutionRecord) -> TaskExecutionDTO:
         last_scheduling_attempt_at=row.last_scheduling_attempt_at,
         next_scheduling_attempt_at=row.next_scheduling_attempt_at,
         last_scheduling_failure=row.last_scheduling_failure,
+        # Campos da fila: sem eles, salvar o job depois da oferta apagaria lote, pool e máquina obrigatória.
+        group_key=row.group_key,
+        dedup_key=row.dedup_key,
+        manual_position=row.manual_position,
+        enqueue_batch_id=row.enqueue_batch_id,
+        enqueued_at=row.enqueued_at,
+        pool=row.pool,
+        required_machine_id=row.required_machine_id,
+        lost_at=row.lost_at,
     )
 
 

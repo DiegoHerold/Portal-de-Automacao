@@ -6,7 +6,6 @@ from typing import Any, Protocol
 from modules.fleet.application.dto import (
     AgentCommandDTO,
     AgentConfigurationDTO,
-    AgentCredentialDTO,
     AgentDTO,
     AgentDiagnosticDTO,
     AgentInstanceDTO,
@@ -14,7 +13,6 @@ from modules.fleet.application.dto import (
     CapabilityDTO,
     InteractiveSessionDTO,
     MachineProfileDTO,
-    RegistrationTokenDTO,
     ResourceSnapshotDTO,
 )
 
@@ -54,12 +52,6 @@ class AgentRepository(Protocol):
     def get_by_worker_id(self, worker_id: int) -> AgentDTO | None:
         raise NotImplementedError
 
-    def get_by_device_token(self, device_token: str) -> AgentDTO | None:
-        """Legacy compatibility lookup: resolves an Agent via the old
-        Worker.device_token column, for HTTP agents that predate the
-        public_identifier:secret credential format."""
-        raise NotImplementedError
-
     def list(self) -> list[AgentDTO]:
         raise NotImplementedError
 
@@ -81,37 +73,6 @@ class AgentInstanceRepository(Protocol):
         raise NotImplementedError
 
     def disconnect_active_for_agent(self, agent_id: str, now: datetime, reason: str) -> None:
-        raise NotImplementedError
-
-
-class AgentRegistrationTokenRepository(Protocol):
-    def add(self, token: RegistrationTokenDTO, token_hash: str) -> RegistrationTokenDTO:
-        raise NotImplementedError
-
-    def get(self, token_id: str) -> RegistrationTokenDTO | None:
-        raise NotImplementedError
-
-    def get_by_hash(self, token_hash: str) -> RegistrationTokenDTO | None:
-        raise NotImplementedError
-
-    def save(self, token: RegistrationTokenDTO) -> RegistrationTokenDTO:
-        raise NotImplementedError
-
-
-class AgentCredentialRepository(Protocol):
-    def add(self, credential: AgentCredentialDTO, secret_hash: str) -> AgentCredentialDTO:
-        raise NotImplementedError
-
-    def get(self, credential_id: str) -> AgentCredentialDTO | None:
-        raise NotImplementedError
-
-    def get_by_public_identifier(self, public_identifier: str) -> tuple[AgentCredentialDTO, str] | None:
-        raise NotImplementedError
-
-    def save(self, credential: AgentCredentialDTO) -> AgentCredentialDTO:
-        raise NotImplementedError
-
-    def active_for_agent(self, agent_id: str) -> list[AgentCredentialDTO]:
         raise NotImplementedError
 
 
@@ -173,6 +134,9 @@ class AgentConnectionRepository(Protocol):
     def close_active_for_agent(self, agent_id: str, disconnected_at: datetime, reason: str) -> None:
         raise NotImplementedError
 
+    def has_open(self, agent_id: str) -> bool:
+        raise NotImplementedError
+
 
 class AgentDiagnosticRepository(Protocol):
     def add(self, diagnostic: AgentDiagnosticDTO) -> AgentDiagnosticDTO:
@@ -181,19 +145,31 @@ class AgentDiagnosticRepository(Protocol):
     def save_result(self, diagnostic: AgentDiagnosticDTO) -> AgentDiagnosticDTO:
         raise NotImplementedError
 
+    def get_for_command(self, agent_id: str, command_id: str) -> AgentDiagnosticDTO | None:
+        raise NotImplementedError
+
     def list_for_agent(self, agent_id: str) -> list[AgentDiagnosticDTO]:
         raise NotImplementedError
 
 
 class AgentCommandRepository(Protocol):
-    def create(self, agent_id: str, message_type: str, payload: dict[str, Any], expires_at: datetime | None = None) -> AgentCommandDTO:
+    def create(self, agent_id: str, message_type: str, payload: dict[str, Any], expires_at: datetime | None = None,
+               agent_instance_id: str | None = None, *, supersede_pending: bool = False) -> AgentCommandDTO:
+        """Sem ``expires_at``, vale a validade padrão do tipo (``message-types.json``)."""
         raise NotImplementedError
 
-    def pending_for_agent(self, agent_id: str, limit: int) -> list[AgentCommandDTO]:
+    def claim_for_delivery(self, agent_id: str, agent_instance_id: str, limit: int, now: datetime) -> list[AgentCommandDTO]:
         raise NotImplementedError
 
-    def mark_sent(self, command_id: str, agent_instance_id: str, sent_at: datetime) -> AgentCommandDTO | None:
+    def next_due_at(self, agent_id: str, agent_instance_id: str, now: datetime) -> datetime | None:
         raise NotImplementedError
 
-    def acknowledge(self, agent_id: str, command_id: str, command_sequence: int | None, status: str, acknowledged_at: datetime) -> AgentCommandDTO | None:
+    def expire_overdue(self, now: datetime, agent_id: str | None = None) -> int:
+        raise NotImplementedError
+
+    def mark_failed(self, command_id: str, reason: str) -> AgentCommandDTO | None:
+        raise NotImplementedError
+
+    def acknowledge(self, agent_id: str, command_id: str, command_sequence: int | None, status: str, acknowledged_at: datetime,
+                    reason_code: str | None = None, detail: str | None = None) -> AgentCommandDTO | None:
         raise NotImplementedError

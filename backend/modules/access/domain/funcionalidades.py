@@ -65,7 +65,7 @@ FUNCIONALIDADES: tuple[Funcionalidade, ...] = (
                    o_que_gerenciar="Reordenar, cancelar na fila e decidir jobs perdidos",
                    ver_se=("execution.read", "automation.read"), gerenciar_se=("execution.cancel",)),
     Funcionalidade("maquinas", "Máquinas", "Monitorar", "/maquinas", gerenciar_da=(),
-                   o_que_gerenciar="Cadastrar e apagar máquinas, aprovar automações diretas",
+                   o_que_gerenciar="Cadastrar, editar e apagar máquinas; aprovar, pôr em quarentena e revogar Agents e automações diretas",
                    ver_se=("execution.read", "agent.read"), do_gestor=True),
     Funcionalidade("historico", "Histórico", "Monitorar", "/historico", ver_se=("execution.read", "flow.read")),
     # Operação

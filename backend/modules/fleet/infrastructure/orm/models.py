@@ -69,6 +69,16 @@ class AgentRecord(Base):
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     disabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     machine_id: Mapped[str | None] = mapped_column(ForeignKey("machines.id"), nullable=True, index=True)
+    # Identidade (seção 6 do plano do Agent). Só o cadastro escreve; sem cadastro, revogada (falha fechada).
+    public_key: Mapped[str | None] = mapped_column(Text)
+    key_sha256: Mapped[str | None] = mapped_column(String(64), unique=True)
+    identity_status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="revogada")
+    identity_strength: Mapped[str | None] = mapped_column(String(10))  # forte | fraca (TPM declarado)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    approved_by: Mapped[str | None] = mapped_column(String(120))
+    quarantined_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    identity_reason: Mapped[str | None] = mapped_column(Text)
 
 
 class AgentInstanceRecord(Base):
@@ -87,35 +97,58 @@ class AgentInstanceRecord(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
-class AgentRegistrationTokenRecord(Base):
-    __tablename__ = "agent_registration_tokens"
+class AgentEnrollmentRequestRecord(Base):
+    """Pedido de cadastro de um Agent: chave pública e código de conferência, até a decisão."""
+
+    __tablename__ = "agent_enrollment_requests"
 
     id: Mapped[str] = mapped_column(String(80), primary_key=True)
-    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
-    status: Mapped[str] = mapped_column(String(30), nullable=False, index=True)
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
-    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    used_by_agent_id: Mapped[str | None] = mapped_column(ForeignKey("agents.id", ondelete="SET NULL"), index=True)
-    created_by: Mapped[str | None] = mapped_column(String(255))
+    agent_id: Mapped[str] = mapped_column(String(80), nullable=False, unique=True)
+    public_key: Mapped[str] = mapped_column(Text, nullable=False)
+    key_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    codigo_conferencia: Mapped[str] = mapped_column(String(11), nullable=False)
+    machine_name: Mapped[str] = mapped_column(String(180), nullable=False)
+    hostname: Mapped[str] = mapped_column(String(180), nullable=False)
+    agent_version: Mapped[str] = mapped_column(String(80), nullable=False)
+    has_tpm: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    installation_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    ip: Mapped[str | None] = mapped_column(String(64))
+    user_agent: Mapped[str | None] = mapped_column(String(255))
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pendente")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    metadata_json: Mapped[dict] = mapped_column("metadata", JSONB, nullable=False, default=dict)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decided_by: Mapped[str | None] = mapped_column(String(120))
+    motivo: Mapped[str | None] = mapped_column(Text)
 
 
-class AgentCredentialRecord(Base):
-    __tablename__ = "agent_credentials"
+class AgentChallengeRecord(Base):
+    """Desafio de uso único (60 s). Sem FK: o Agent pendente ainda não está em ``agents``."""
+
+    __tablename__ = "agent_challenges"
+
+    id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    agent_id: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
+    agent_instance_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    nonce: Mapped[str] = mapped_column(String(100), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AgentSessionRecord(Base):
+    """Sessão de 10 minutos de um Agent aprovado, presa à instância (só o hash do token)."""
+
+    __tablename__ = "agent_sessions"
 
     id: Mapped[str] = mapped_column(String(80), primary_key=True)
     agent_id: Mapped[str] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"), nullable=False, index=True)
-    credential_type: Mapped[str] = mapped_column(String(50), nullable=False)
-    public_identifier: Mapped[str] = mapped_column(String(120), nullable=False, unique=True, index=True)
-    secret_hash: Mapped[str] = mapped_column(String(64), nullable=False)
-    status: Mapped[str] = mapped_column(String(30), nullable=False, index=True)
-    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
-    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    rotated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    agent_instance_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    motivo: Mapped[str | None] = mapped_column(Text)
 
 
 class AgentMachineProfileRecord(Base):
@@ -191,6 +224,8 @@ class AgentConfigurationRecord(Base):
     desired_version: Mapped[str | None] = mapped_column(String(80))
     restrictions: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    # Revisão da configuração mandada ao Agent (agent.configuration.update); cresce a cada mudança.
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
 
 
 class AgentPoolRecord(Base):
@@ -269,6 +304,9 @@ class MachineRecord(Base):
     notes: Mapped[str | None] = mapped_column(Text)
     pool_capacity: Mapped[dict] = mapped_column(JSONB, nullable=False,
                                                 default=lambda: {"interactive": 1, "browser": 1, "background": 2})
+    tipo: Mapped[str] = mapped_column(String(20), nullable=False, server_default="dedicada")  # dedicada | pc_funcionario
+    # PC de funcionário: quando a pessoa usa a máquina {dias: [1..7], inicio: "HH:MM", fim: "HH:MM"}.
+    horario_da_pessoa: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 

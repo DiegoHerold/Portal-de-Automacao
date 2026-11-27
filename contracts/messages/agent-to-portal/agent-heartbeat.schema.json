@@ -2,18 +2,62 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://portal-automacoes.local/contracts/messages/agent-to-portal/agent-heartbeat.schema.json",
   "title": "agent.heartbeat payload",
+  "description": "Sinal de vida a cada heartbeat_interval_seconds, com o retrato da máquina. Só observação local: o Portal decide a partir disso.",
   "type": "object",
-  "required": ["agent_id", "agent_instance_id", "observed_at"],
+  "required": ["observed_at"],
   "additionalProperties": false,
   "properties": {
-    "agent_id": { "type": "string" },
-    "agent_instance_id": { "type": "string" },
-    "observed_at": { "type": "string", "format": "date-time" },
-    "connectivity": { "enum": ["connecting", "online", "stale", "disconnected", "offline"] },
+    "observed_at": { "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time" },
+    "agent_version": { "$ref": "../../protocol/v1/common.schema.json#/$defs/semver" },
+    "uptime_seconds": {
+      "description": "Tempo desde a partida do núcleo.",
+      "type": "integer",
+      "minimum": 0
+    },
     "health": { "enum": ["healthy", "degraded", "error"] },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cpu_usage_percentage": { "type": "number", "minimum": 0, "maximum": 100 },
+        "memory_total_mb": { "type": "integer", "minimum": 0 },
+        "memory_available_mb": { "type": "integer", "minimum": 0 },
+        "memory_usage_percentage": { "type": "number", "minimum": 0, "maximum": 100 },
+        "disk_free_mb": { "type": "integer", "minimum": 0 },
+        "disk_usage_percentage": { "type": "number", "minimum": 0, "maximum": 100 },
+        "process_count": { "type": "integer", "minimum": 0 },
+        "uptime_seconds": {
+          "description": "Tempo desde que o Windows ligou.",
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "interactive_session": {
+      "description": "Sessão de tela onde as automações de tela rodam.",
+      "type": "object",
+      "required": ["available"],
+      "additionalProperties": false,
+      "properties": {
+        "available": { "type": "boolean" },
+        "locked": { "type": "boolean" },
+        "user": { "type": "string", "maxLength": 256 },
+        "session_id": { "type": "string", "maxLength": 64 },
+        "session_type": { "enum": ["console", "rdp", "none"] }
+      }
+    },
+    "pools": { "$ref": "agent-capacity-updated.schema.json#/$defs/pools" },
     "running_attempts": {
+      "description": "Tentativas rodando agora na máquina.",
       "type": "array",
-      "items": { "type": "string" }
+      "maxItems": 50,
+      "uniqueItems": true,
+      "items": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" }
+    },
+    "desired_state_revision_applied": {
+      "description": "Última revisão do estado desejado já aplicada (0 se nenhuma).",
+      "type": "integer",
+      "minimum": 0
     }
   }
 }

@@ -1,0 +1,15 @@
+{
+  "descricao": "Falta pools.",
+  "schema": "capacity/capacity-snapshot.schema.json",
+  "documento": {
+    "agent_id": "agt_123",
+    "agent_instance_id": "agi_456",
+    "observed_at": "2026-07-27T10:00:00Z",
+    "revision": 7,
+    "ttl_seconds": 60
+  },
+  "erro_esperado": {
+    "codigo": "DOCUMENT_INVALID",
+    "caminho": "/pools"
+  }
+}

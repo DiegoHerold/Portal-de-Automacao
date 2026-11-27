@@ -1,0 +1,33 @@
+{
+  "descricao": "Sem apelidos: a hora do fim é occurred_at.",
+  "mensagem": {
+    "protocol_version": "1.0",
+    "message_id": "msg_a_completed_0002",
+    "message_type": "execution.completed",
+    "sent_at": "2026-11-27T13:00:00Z",
+    "agent_id": "agt_9f2Kq7LmP3xV8nR4tY6wZ1cB",
+    "agent_instance_id": "agi_4hT8mQ2vX7pL9kR3sW6yN1dF",
+    "payload": {
+      "execution_attempt_id": "att_5c1e0f3a9b7d4e21a6f08c3d2b1e9f70",
+      "event_id": "evt_0040",
+      "event_sequence": 40,
+      "occurred_at": "2026-11-27T13:30:00Z",
+      "exit_code": 0,
+      "result": {
+        "situacao": "atencao",
+        "resumo": "1 empresa aguardando parametrização"
+      },
+      "resource_usage": {
+        "duration_ms": 1790000,
+        "cpu_time_ms": 210000,
+        "peak_memory_mb": 640,
+        "process_count": 3
+      },
+      "completed_at": "2026-11-27T13:30:00Z"
+    }
+  },
+  "erro_esperado": {
+    "codigo": "PAYLOAD_INVALID",
+    "caminho": "/payload"
+  }
+}

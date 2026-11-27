@@ -1,0 +1,7 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/messages/agent-to-portal/agent-desired-state-status.schema.json",
+  "title": "agent.desired_state.status payload",
+  "description": "Andamento da máquina rumo ao estado desejado. Mandado quando um item muda de estado. Formato em desired-state/v1.",
+  "$ref": "../../desired-state/v1/desired-state-status.schema.json"
+}

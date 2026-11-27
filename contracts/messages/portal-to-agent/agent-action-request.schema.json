@@ -1,0 +1,7 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/messages/portal-to-agent/agent-action-request.schema.json",
+  "title": "agent.action.request payload",
+  "description": "Uma ação do catálogo fechado (actions/v1). O Portal manda só a chave e os argumentos declarados; o que a ação faz está no Agent. Resposta: agent.command.ack (completed com result, ou rejected com UNKNOWN_ACTION, MIN_INTERVAL, EXPIRED ou INVALID).",
+  "$ref": "../../actions/v1/actions.schema.json"
+}

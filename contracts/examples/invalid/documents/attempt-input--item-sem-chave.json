@@ -1,0 +1,40 @@
+{
+  "descricao": "Item sem chave.",
+  "schema": "enrollment/v1/attempt-input.schema.json",
+  "documento": {
+    "parametros": {
+      "competencia": "11/2026",
+      "exportar": true
+    },
+    "itens": [
+      {
+        "rotulo": "Planet Shoes",
+        "grupo": "5066",
+        "configuracao": {
+          "separar_por_custo": true
+        },
+        "atributos": {
+          "cnpj": "00000000000100"
+        }
+      },
+      {
+        "chave": "5076",
+        "rotulo": "Filial A",
+        "grupo": "5066",
+        "configuracao": {},
+        "atributos": {},
+        "retomada": {
+          "execucao_anterior": "exe_9d1f3b5d7f9a4c2e6b8d0f2a4c6e8b0d",
+          "situacao_anterior": "cancelado",
+          "etapas_concluidas": [
+            "exportar"
+          ]
+        }
+      }
+    ]
+  },
+  "erro_esperado": {
+    "codigo": "DOCUMENT_INVALID",
+    "caminho": "/itens/0/chave"
+  }
+}

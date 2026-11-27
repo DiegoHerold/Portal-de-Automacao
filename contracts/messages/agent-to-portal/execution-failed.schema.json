@@ -1,0 +1,8 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/messages/agent-to-portal/execution-failed.schema.json",
+  "title": "execution.failed payload",
+  "description": "A tentativa falhou (processo terminou com erro, preparo falhou depois do commit, automação quebrou). error é obrigatório.",
+  "$ref": "execution-terminal.schema.json#/$defs/terminal",
+  "required": ["error"]
+}

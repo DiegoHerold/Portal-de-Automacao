@@ -28,7 +28,6 @@ class AutomationVersionSnapshotDTO:
     package_id: str | None
     package_sha256: str | None
     package_size_bytes: int | None
-    package_download_url: str | None
     manifest: dict[str, Any]
     execution_mode: str
     timeout_seconds: int

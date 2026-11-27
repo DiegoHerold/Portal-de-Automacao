@@ -1,0 +1,7 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/messages/agent-to-portal/execution-timed-out.schema.json",
+  "title": "execution.timed_out payload",
+  "description": "A tentativa passou do tempo máximo e o Agent matou a árvore de processos.",
+  "$ref": "execution-terminal.schema.json#/$defs/terminal"
+}

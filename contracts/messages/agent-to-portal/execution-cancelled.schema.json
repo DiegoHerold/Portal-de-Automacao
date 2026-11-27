@@ -1,0 +1,7 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/messages/agent-to-portal/execution-cancelled.schema.json",
+  "title": "execution.cancelled payload",
+  "description": "A tentativa parou por um execution.cancel (agora ou depois do item) ou porque a pessoa chegou ao PC. error, se vier, diz o motivo.",
+  "$ref": "execution-terminal.schema.json#/$defs/terminal"
+}

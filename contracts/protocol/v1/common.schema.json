@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/protocol/v1/common.schema.json",
+  "title": "Definições comuns do protocolo Portal-Agent",
+  "description": "Formatos reaproveitados pelos outros schemas (ids, datas, hashes, versões). Só tem $defs; não valida documento sozinho.",
+  "$defs": {
+    "id": {
+      "description": "Id gerado pelo Portal (prefixo_hex ou UUID). Sem '|' nem espaço, para não confundir a mensagem assinada.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+    },
+    "message_id": {
+      "description": "Id único da mensagem, gerado por quem envia. Repetir o mesmo id com o mesmo conteúdo é reenvio; com outro conteúdo é conflito.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{7,127}$"
+    },
+    "agent_id": {
+      "description": "Id do Agent, dado pelo Portal no cadastro.",
+      "type": "string",
+      "pattern": "^agt_[A-Za-z0-9_-]{1,64}$"
+    },
+    "agent_instance_id": {
+      "description": "Id da instância do processo do Agent. Gerado pelo Agent a cada partida do núcleo; vai na mensagem assinada da sessão.",
+      "type": "string",
+      "pattern": "^agi_[A-Za-z0-9_-]{1,64}$"
+    },
+    "date_time": {
+      "description": "Data e hora RFC 3339 com fuso (Z ou ±HH:MM).",
+      "type": "string",
+      "format": "date-time",
+      "maxLength": 40
+    },
+    "sha256": {
+      "description": "SHA-256 em hexadecimal minúsculo.",
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "semver": {
+      "description": "Versão SemVer (1.2.0, 1.2.0-beta.1).",
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"
+    },
+    "version": {
+      "description": "Versão livre (runtimes e navegadores: 3.13, 3.13.9, 1.55.0).",
+      "type": "string",
+      "pattern": "^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$"
+    },
+    "automation_key": {
+      "description": "Chave estável da automação (dominio.importar_documentos).",
+      "type": "string",
+      "maxLength": 100,
+      "pattern": "^[a-z][a-z0-9]*([._-][a-z0-9]+)*$"
+    },
+    "error_code": {
+      "description": "Código de erro fixo, em maiúsculas.",
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{1,63}$"
+    },
+    "short_text": {
+      "description": "Texto curto para pessoas (até 500 caracteres).",
+      "type": "string",
+      "maxLength": 500
+    },
+    "pool": {
+      "description": "Pool de execução: tela (interactive), navegador (browser) ou segundo plano (background).",
+      "enum": ["interactive", "browser", "background"]
+    },
+    "error": {
+      "description": "Erro de uma execução ou de um passo do Agent.",
+      "type": "object",
+      "required": ["code", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "code": { "$ref": "#/$defs/error_code" },
+        "message": { "$ref": "#/$defs/short_text" },
+        "details": { "type": "object", "maxProperties": 50 }
+      }
+    }
+  }
+}

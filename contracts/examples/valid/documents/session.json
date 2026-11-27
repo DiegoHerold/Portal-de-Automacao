@@ -1,0 +1,12 @@
+{
+  "descricao": "Aprovado: token de 10 minutos.",
+  "schema": "enrollment/v1/session.schema.json",
+  "documento": {
+    "status": "approved",
+    "token": "ast_Q2x7Vb9Kp3Lm8Nz4Rt6Yw1Cd5Fh0Jg",
+    "expires_at": "2026-11-27T13:10:00Z",
+    "agent_id": "agt_gSe9ErtANuaCfhBzRXj7hXTK",
+    "machine_id": "mch_194",
+    "identity": "strong"
+  }
+}

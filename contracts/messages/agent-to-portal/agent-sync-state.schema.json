@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/messages/agent-to-portal/agent-sync-state.schema.json",
+  "title": "agent.sync_state payload",
+  "description": "Retrato local depois de conectar (ou reconectar): o que o Agent tem rodando, terminado sem confirmação, leases, reservas e artefatos pendentes. O Portal reconcilia com o estado oficial dele.",
+  "type": "object",
+  "required": ["observed_at", "running_executions"],
+  "additionalProperties": false,
+  "properties": {
+    "observed_at": { "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time" },
+    "reason": {
+      "description": "Por que mandou (connected, periodic, requested).",
+      "enum": ["connected", "periodic", "requested"]
+    },
+    "running_executions": {
+      "description": "Tentativas que o Agent conhece e o Portal pode não saber o fim.",
+      "type": "array",
+      "maxItems": 50,
+      "items": { "$ref": "#/$defs/execution" }
+    },
+    "leases": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "required": ["lease_id", "execution_attempt_id", "state"],
+        "additionalProperties": false,
+        "properties": {
+          "lease_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+          "execution_attempt_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+          "state": { "enum": ["active", "expired", "released"] }
+        }
+      }
+    },
+    "reservations": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "required": ["reservation_id", "execution_attempt_id", "status"],
+        "additionalProperties": false,
+        "properties": {
+          "reservation_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+          "execution_attempt_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+          "status": { "enum": ["reserved", "active", "released"] }
+        }
+      }
+    },
+    "pending_artifacts": {
+      "description": "Artefatos gravados na máquina que ainda não subiram.",
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+        "type": "object",
+        "required": ["execution_attempt_id", "name"],
+        "additionalProperties": false,
+        "properties": {
+          "artifact_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+          "execution_attempt_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+          "name": { "$ref": "artifact-created.schema.json#/$defs/artifact_name" },
+          "size_bytes": { "type": "integer", "minimum": 0 }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "execution": {
+      "type": "object",
+      "required": ["execution_attempt_id", "state"],
+      "additionalProperties": false,
+      "properties": {
+        "execution_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+        "execution_attempt_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+        "state": {
+          "description": "Estado local. Ativos: reserved, committed, preparing, starting, running, finalizing, cancel_requested, cancelling. Terminais: succeeded, failed, cancelled, timed_out, lost, rejected.",
+          "enum": [
+            "reserved",
+            "committed",
+            "preparing",
+            "starting",
+            "running",
+            "finalizing",
+            "cancel_requested",
+            "cancelling",
+            "succeeded",
+            "failed",
+            "cancelled",
+            "timed_out",
+            "lost",
+            "rejected"
+          ]
+        },
+        "started_at": { "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time" },
+        "occurred_at": {
+          "description": "Quando chegou ao estado terminal (só nos terminais).",
+          "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time"
+        },
+        "exit_code": { "type": "integer" },
+        "output": { "type": "object" },
+        "result": { "$ref": "execution-terminal.schema.json#/$defs/result" },
+        "resource_usage": { "$ref": "execution-terminal.schema.json#/$defs/resource_usage" },
+        "error": { "$ref": "../../protocol/v1/common.schema.json#/$defs/error" }
+      }
+    }
+  }
+}

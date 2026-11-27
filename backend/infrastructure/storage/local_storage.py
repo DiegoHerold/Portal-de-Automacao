@@ -5,13 +5,11 @@ from pathlib import Path
 
 from infrastructure.config import get_settings
 from infrastructure.storage.base import PackageStorage, StoredObject
-from modules.access.infrastructure.authentication import JwtTokenIssuer
 
 
 class LocalPackageStorage(PackageStorage):
     def __init__(self) -> None:
         self.settings = get_settings()
-        self.tokens = JwtTokenIssuer()
         self.root = Path(self.settings.local_storage_path)
 
     def _path_for(self, bucket: str, object_key: str) -> Path:
@@ -24,9 +22,10 @@ class LocalPackageStorage(PackageStorage):
         return StoredObject(bucket=bucket, object_key=object_key, size=target.stat().st_size, content_type=content_type)
 
     def get_download_url(self, bucket: str, object_key: str, expires_in_seconds: int = 300) -> str:
-        token = self.tokens.create_package_download_token(bucket, object_key, expires_in_seconds)
-        base = self.settings.backend_public_url.rstrip("/")
-        return f"{base}{self.settings.api_v1_prefix}/automations/artifacts/download?token={token}"
+        """Armazenamento local não tem URL própria: o Portal serve o arquivo pela rota autenticada de
+        quem pede (o pacote, em ``/agent-gateway/attempts/{id}/package``; o artefato, em
+        ``/artifacts/{id}/download``). Nenhum token vai na URL."""
+        raise NotImplementedError("armazenamento local: o Portal serve o arquivo pela rota autenticada")
 
     def exists(self, bucket: str, object_key: str) -> bool:
         return self._path_for(bucket, object_key).is_file()

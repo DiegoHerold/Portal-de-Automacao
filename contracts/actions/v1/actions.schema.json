@@ -1,0 +1,166 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/actions/v1/actions.schema.json",
+  "title": "Ação do catálogo fechado",
+  "description": "Ações que o Portal pode pedir ao Agent (regra S3, plano seção 10). O Portal manda só a chave e os argumentos declarados aqui; o que cada ação faz está compilado no Agent. Ação desconhecida: ack rejected UNKNOWN_ACTION. Metadados: x-validade-s (validade padrão do comando), x-intervalo-minimo-s (o Agent recusa com MIN_INTERVAL se repetida antes; 0 = sem mínimo), x-confirmacao (a tela pede confirmação), x-desligada-por-padrao (só roda se ligada na máquina). cancelar_execucao e parar_apos_item não estão aqui: vão como execution.cancel com mode agora ou apos_item.",
+  "type": "object",
+  "oneOf": [
+    {
+      "title": "verificar_agora",
+      "description": "Antecipa a conferência do estado desejado.",
+      "type": "object",
+      "required": ["action"],
+      "additionalProperties": false,
+      "properties": {
+        "action": { "const": "verificar_agora" },
+        "args": { "$ref": "#/$defs/no_args" }
+      },
+      "x-validade-s": 900,
+      "x-intervalo-minimo-s": 30,
+      "x-confirmacao": false,
+      "x-desligada-por-padrao": false
+    },
+    {
+      "title": "drenar",
+      "description": "Para de aceitar ofertas (recusa com AGENT_DRAINING); o que está rodando termina.",
+      "type": "object",
+      "required": ["action"],
+      "additionalProperties": false,
+      "properties": {
+        "action": { "const": "drenar" },
+        "args": { "$ref": "#/$defs/no_args" }
+      },
+      "x-validade-s": 900,
+      "x-intervalo-minimo-s": 0,
+      "x-confirmacao": false,
+      "x-desligada-por-padrao": false
+    },
+    {
+      "title": "retomar",
+      "description": "Volta a aceitar ofertas depois de drenar.",
+      "type": "object",
+      "required": ["action"],
+      "additionalProperties": false,
+      "properties": {
+        "action": { "const": "retomar" },
+        "args": { "$ref": "#/$defs/no_args" }
+      },
+      "x-validade-s": 900,
+      "x-intervalo-minimo-s": 0,
+      "x-confirmacao": false,
+      "x-desligada-por-padrao": false
+    },
+    {
+      "title": "reiniciar_nucleo",
+      "description": "O vigia reinicia o núcleo (o serviço não para).",
+      "type": "object",
+      "required": ["action"],
+      "additionalProperties": false,
+      "properties": {
+        "action": { "const": "reiniciar_nucleo" },
+        "args": { "$ref": "#/$defs/no_args" }
+      },
+      "x-validade-s": 300,
+      "x-intervalo-minimo-s": 600,
+      "x-confirmacao": false,
+      "x-desligada-por-padrao": false
+    },
+    {
+      "title": "limpar_versoes_antigas",
+      "description": "Apaga versões sem uso, mantendo a atual e a anterior.",
+      "type": "object",
+      "required": ["action"],
+      "additionalProperties": false,
+      "properties": {
+        "action": { "const": "limpar_versoes_antigas" },
+        "args": { "$ref": "#/$defs/no_args" }
+      },
+      "x-validade-s": 900,
+      "x-intervalo-minimo-s": 3600,
+      "x-confirmacao": false,
+      "x-desligada-por-padrao": false
+    },
+    {
+      "title": "enviar_diagnostico",
+      "description": "Manda logs do Agent (sem segredos e sem prints) e o estado local, como artefato.",
+      "type": "object",
+      "required": ["action", "args"],
+      "additionalProperties": false,
+      "properties": {
+        "action": { "const": "enviar_diagnostico" },
+        "args": {
+          "type": "object",
+          "required": ["horas_de_log"],
+          "additionalProperties": false,
+          "properties": {
+            "horas_de_log": { "type": "integer", "minimum": 1, "maximum": 72 }
+          }
+        }
+      },
+      "x-validade-s": 900,
+      "x-intervalo-minimo-s": 300,
+      "x-confirmacao": false,
+      "x-desligada-por-padrao": false
+    },
+    {
+      "title": "ligar_modo_direto",
+      "description": "Plano B: liga o cadastro direto pronto da automação nesta máquina (D20).",
+      "type": "object",
+      "required": ["action", "args"],
+      "additionalProperties": false,
+      "properties": {
+        "action": { "const": "ligar_modo_direto" },
+        "args": { "$ref": "#/$defs/automation_args" }
+      },
+      "x-validade-s": 900,
+      "x-intervalo-minimo-s": 0,
+      "x-confirmacao": false,
+      "x-desligada-por-padrao": false
+    },
+    {
+      "title": "voltar_ao_agent",
+      "description": "Desfaz o plano B: a automação volta a ser executada pelo Agent.",
+      "type": "object",
+      "required": ["action", "args"],
+      "additionalProperties": false,
+      "properties": {
+        "action": { "const": "voltar_ao_agent" },
+        "args": { "$ref": "#/$defs/automation_args" }
+      },
+      "x-validade-s": 900,
+      "x-intervalo-minimo-s": 0,
+      "x-confirmacao": false,
+      "x-desligada-por-padrao": false
+    },
+    {
+      "title": "reiniciar_sessao_robo",
+      "description": "Sai e entra de novo com o robô. Desligada por padrão e com confirmação na tela.",
+      "type": "object",
+      "required": ["action"],
+      "additionalProperties": false,
+      "properties": {
+        "action": { "const": "reiniciar_sessao_robo" },
+        "args": { "$ref": "#/$defs/no_args" }
+      },
+      "x-validade-s": 900,
+      "x-intervalo-minimo-s": 1800,
+      "x-confirmacao": true,
+      "x-desligada-por-padrao": true
+    }
+  ],
+  "$defs": {
+    "no_args": {
+      "type": "object",
+      "additionalProperties": false,
+      "maxProperties": 0
+    },
+    "automation_args": {
+      "type": "object",
+      "required": ["automation_key"],
+      "additionalProperties": false,
+      "properties": {
+        "automation_key": { "$ref": "../../protocol/v1/common.schema.json#/$defs/automation_key" }
+      }
+    }
+  }
+}

@@ -1,32 +1,36 @@
 # Agents
 
-O Agent é o programa que roda em cada máquina executora e recebe trabalho do Portal. Esta tela lista os Agents registrados, mostra o estado e a capacidade de cada um e permite pausar, desligar, diagnosticar, configurar e trocar a credencial deles.
+O Agent é o programa que roda em cada máquina executora e recebe trabalho do Portal. Esta tela lista os Agents, mostra a conexão, a identidade e a capacidade de cada um e permite pausar, desabilitar, diagnosticar, configurar e pedir atualização. A entrada de um Agent novo (pedido de cadastro, código de conferência, aprovação) e a quarentena e a revogação ficam na tela [Máquinas](maquinas.md).
 
 ## O que aparece
 
 Lista (`/workers`), atualizada a cada 5 s:
 
-- **Configuração do instalador**: `central_api_url` e `central_websocket_url` do Portal, com o botão **Copiar JSON** (modelo de configuração do instalador do Agent) e o botão **Tokens de registro**.
-- **Filtros**: busca por nome, hostname ou id; conectividade (`online`, `connecting`, `stale`, `disconnected`, `offline`); status administrativo (`enabled`, `draining`, `maintenance`, `updating`, `disabled`, `pending_registration`). Os filtros ficam no endereço da página.
-- **Um cartão por Agent**: nome, hostname e id (clicar abre o detalhe); selos de conectividade e status administrativo; saúde (só quando não está **Saudável**) e ocupação (só quando não está **Ocioso**); barra de uso por pool (**Interativo**, **Segundo plano**, **Navegador**: em uso + reservado / total efetivo, vermelha quando cheia); "Visto há ..."; versão do Agent e, se diferente, a versão desejada (`1.2.0 → 1.3.0`).
-- Sem nenhum Agent: aviso com o botão **Gerar token de registro**.
+- **Endereço do Portal para instalar o Agent**, com o botão **Copiar endereço**. É só isso que o instalador precisa: não há token nem credencial para levar à máquina. O texto lembra que o pedido de cadastro aparece em Máquinas.
+- **Busca** por nome, hostname ou id. Atrás de **Filtros**: conexão (Online, Conectando, Atrasado, Desconectado, Offline), situação (Habilitado, Drenando, Manutenção, Atualizando, Desabilitado) e identidade (Aprovado, Em quarentena, Revogado). A busca e os filtros ficam no endereço da página.
+- **Um cartão por Agent** (aprovados primeiro, depois em quarentena, depois revogados; dentro de cada grupo, por nome): nome e hostname (clicar abre o detalhe); para o aprovado, selos de conexão e situação, saúde (só quando não está **Saudável**) e ocupação (só quando não está **Ocioso**); **Em quarentena** ou **Revogado** quando a identidade não está aprovada; o selo **TPM (declarado)** ou **Identidade fraca**; o aviso "Sem máquina: não recebe trabalho" para um aprovado cuja máquina foi apagada; barra de uso por pool (**Interativo**, **Segundo plano**, **Navegador**: em uso + reservado / total efetivo, vermelha quando cheia); "Visto há ..."; versão do Agent e, se diferente, a versão desejada (`1.2.0 → 1.3.0`). O revogado aparece apagado. Os Agents do registro antigo aparecem como **Revogado**.
+- Sem nenhum Agent: "Nenhum Agent ainda", com o caminho (instalar com o endereço do Portal, aprovar em Máquinas) e o botão **Ir para Máquinas**.
 
 Detalhe (`/workers/[id]`), atualizado a cada 5 s:
 
-- **Barra de estado e ações** no topo (selos e botões, ver abaixo).
-- **Visão geral**: hostname, Agent ID, identidade local, fingerprint da máquina, versão atual e desejada, protocolo, último heartbeat, criado e atualizado em; sessão interativa (estado, disponível, bloqueada, usuário), quando o Agent informa; recursos (CPU, memória, disco livre); dados brutos em JSON.
+- **Barra de estado e ações** no topo: selos (conexão, situação, saúde, ocupação e identidade) e os botões que o papel da pessoa permite (ver "Quem pode"). Sem nenhum botão: "Só leitura: o seu papel não altera Agents." Em quarentena ou revogado, os botões somem e a barra diz por quê.
+- **Visão geral**: hostname, Agent ID, versão atual e desejada, protocolo, último heartbeat, criado e atualizado em; sessão interativa (estado, disponível, bloqueada, usuário), quando o Agent informa; dados brutos em JSON. Ao lado:
+  - **Identidade**: situação (Aprovado, Em quarentena, Revogado), a chave da máquina (**TPM (declarado)**: a chave não sai da máquina; **Identidade fraca**: chave em software, pode ser copiada) e a máquina ligada (ou "Sem máquina: não recebe trabalho"). Lembra que aprovar, pôr em quarentena e revogar ficam em Máquinas.
+  - **Recursos**: CPU, memória, disco livre.
 - **Capacidade**: por pool, uso, livres, total recomendado pelo Agent, teto do administrador e quando foi observado; último retrato de recursos (CPU, memória disponível, disco livre, processos).
 - **Capacidades**: o que o Agent informou que tem (ex.: `browser.chrome`), com status (`available`, `degraded`, `unavailable`) e versão.
 - **Histórico**: instâncias do processo do Agent (ativa ou encerrada, versão, início, motivo do encerramento) e diagnósticos pedidos (status, resumo, erro).
-- **Configuração** e **Credenciais** (ver abaixo).
-- **Solicitar atualização de versão**: versão atual e desejada, com campo para a nova versão.
+- **Configuração** (só para quem altera Agents, ver abaixo).
+- **Solicitar atualização de versão** (só com a permissão de atualizar): versão atual e desejada, com campo para a nova versão.
 
 Estados que aparecem nos selos:
 
 | Dimensão | Valores |
 |---|---|
-| Conectividade | online, connecting, stale (instável), disconnected, offline |
-| Administrativo | Habilitado, Drenando, Manutenção, Atualizando, Desabilitado, Aguardando registro |
+| Identidade | Aprovado, Em quarentena, Revogado |
+| Chave da máquina | TPM (declarado), Identidade fraca |
+| Conexão | Online, Conectando, Atrasado, Desconectado, Offline |
+| Situação | Habilitado, Drenando, Manutenção, Atualizando, Desabilitado |
 | Saúde | Saudável, Degradado, Erro |
 | Ocupação | Ocioso, Ocupado, Saturado |
 
@@ -34,16 +38,15 @@ Estados que aparecem nos selos:
 
 Na lista:
 
-- **Copiar JSON**: copia o modelo de configuração do instalador com os endereços deste Portal (nome do Agent em branco, heartbeat 30 s, 1 vaga interativa, 2 em segundo plano, canal `stable`).
-- **Tokens de registro** (painel lateral): gerar um token com validade de 1 hora, 1 dia, 7 dias ou 30 dias e uma nota opcional. O token aparece uma única vez, com botão de copiar. A lista do painel mostra só os tokens criados nesta sessão do navegador; não há consulta dos tokens antigos. **Revogar** um token ativo da lista ou, para outro, colar o id (`art_...`) em "Revogar por ID". Token já usado não pode ser revogado.
+- **Copiar endereço**: copia o endereço do Portal, que vai no instalador do Agent.
 
 No detalhe (cada ação pede confirmação quando indicado e gera um evento na auditoria):
 
-- **Desabilitar** (confirmação e motivo opcional): o Agent para de receber trabalho, fica `offline` e o Portal passa a recusar a credencial dele. Para voltar, **Habilitar**.
+- **Desabilitar** (confirmação e motivo opcional): o Agent para de receber trabalho e a conexão dele **cai na hora**; ele fica `offline`. Para voltar, **Habilitar**.
 - **Drenar** (só quando Habilitado; confirmação): para de receber trabalho novo, mas termina o que está em andamento.
 - **Manutenção** / **Sair da manutenção** (confirmação): para de receber trabalho até sair. Não vale para Agent desabilitado.
 - **Retomar** (quando Drenando ou em Manutenção): volta a Habilitado.
-- **Diagnóstico**: manda o comando de diagnóstico ao Agent (expira em 1 h). O resultado aparece na aba Histórico.
+- **Diagnóstico**: manda o comando de diagnóstico ao Agent (expira em 1 h), só com um motivo opcional (até 200 caracteres); o Portal não manda instruções livres ao Agent. O resultado aparece na aba Histórico.
 - **Recarregar capacidades**: pede ao Agent que informe de novo as capacidades (expira em 1 h).
 - **Solicitar atualização** (confirmação): grava a versão desejada, põe o Agent em **Atualizando** e manda o comando (expira em 6 h). O Agent aplica quando processar; ao concluir, volta a Habilitado.
 - **Configuração** > **Salvar configuração**: só as seções marcadas como "Será alterado" são enviadas; o Agent recebe a nova configuração por comando.
@@ -51,48 +54,59 @@ No detalhe (cada ação pede confirmação quando indicado e gera um evento na a
   - Pools habilitados e teto do administrador por pool (em branco = sem teto).
   - Restrições: capacidades permitidas (allowlist, separadas por vírgula) e restrições adicionais em JSON.
   - A tela não lê a configuração atual (não há rota de leitura): os campos começam com os valores padrão (30/90/180 s, todos os pools). Campo enviado vazio mantém o valor já salvo, então não dá para limpar uma allowlist pela tela.
-- **Credenciais**:
-  - **Rotacionar credencial** (confirmação): invalida todas as credenciais ativas do Agent e emite uma nova, mostrada uma única vez (`acp_...:segredo`). O Agent precisa ser configurado com ela para reconectar.
-  - **Revogar credencial por ID** (`acr_...`, confirmação). Não há lista das credenciais existentes.
 
-O Portal só oferece execuções a Agents **Habilitados**; Drenando, Manutenção, Atualizando e Desabilitado ficam de fora da seleção.
+Aprovar um pedido de cadastro, recusar, pôr em quarentena, aprovar de novo e revogar ficam na tela [Máquinas](maquinas.md).
+
+O Portal só oferece execuções a Agents com identidade **Aprovada**, **Habilitados** e ligados a uma máquina; Drenando, Manutenção, Atualizando, Desabilitado, em quarentena, revogado ou sem máquina ficam de fora da seleção.
 
 ## Como um Agent se liga ao Portal
 
-1. **Token de registro**: alguém gera o token nesta tela e coloca na configuração do instalador.
-2. **Registro**: o Agent chama `POST /api/v1/agents/register` com o token, a identidade local e o hostname (e, se tiver, fingerprint, versão, sistema e capacidades). O Portal confere se o token está ativo e no prazo, cria o Agent (ou reaproveita o que já tem a mesma identidade local), marca o token como usado e devolve a credencial (`acp_...:segredo`) e os timers. Fingerprint já usado por outro Agent é recusado. Agent novo respeita o limite "Agents cadastrados" de Governança > Limites.
-3. **Conexão**: o Agent abre um WebSocket de saída para `central_websocket_url` (`/api/v1/agent-gateway/connect`) com `Authorization: Bearer <credencial>` e manda o handshake com `agent_id`, `agent_instance_id` e as versões de protocolo que entende. O Portal confere a credencial, negocia o protocolo, registra a instância e responde `agent.connected`. Toda mensagem tem o envelope com `protocol_version`, `message_id`, `message_type`, `sent_at`, `agent_id`, `agent_instance_id` e `payload`. Os comandos pendentes (configuração, diagnóstico, atualização, ofertas de execução) descem pelo mesmo canal.
-4. **Heartbeat**: o Agent manda `agent.heartbeat` no intervalo configurado, com recursos e capacidade. Cada heartbeat deixa o Agent `online` e atualiza saúde, ocupação e pools. Uma tarefa interna do Portal roda a cada 60 s e marca `stale` ou `offline` quem passou dos timers sem heartbeat.
+1. **Instalação**: o instalador recebe só o endereço do Portal. Na primeira partida, o Agent gera um par de chaves ECDSA P-256 (no TPM, quando a máquina tem; sem TPM, em software, e o Portal marca **identidade fraca**) e calcula o **código de conferência** a partir da chave pública: 10 letras e números (A–Z, 2–7) no formato `XXXXX-XXXXX`, que ele mostra na tela da máquina.
+2. **Pedido de cadastro**: o Agent chama `POST /api/v1/agent-gateway/enrollment` com o nome da máquina, hostname, chave pública, versão, se tem TPM, o id da instalação e o código. O Portal recalcula o código pela chave (diferente: 422) e guarda um **pedido pendente**, que vence em 7 dias. A mesma chave com pedido pendente recebe o mesmo pedido de volta. Chave de Agent já cadastrado, mesmo revogado, é recusada. Há limites: 5 pedidos novos por IP por hora e no máximo `agent.max_pending` pedidos esperando (Governança > Limites); acima disso, 429. O pedido não dá acesso a nada.
+3. **Aprovação em Máquinas**: quem gerencia máquinas vê o pedido com o código, **digita o código que lê na máquina** (o Portal confere; errado: 422), escolhe uma máquina sem Agent ou cria uma nova, diz se é dedicada ou PC de funcionário e aprova. Aqui o Agent fica ligado à máquina (`agents.machine_id`) e conta no limite "Agents cadastrados" (`agent.max_registered`). Também é possível recusar.
+4. **Desafio e sessão curta**: a cada conexão o Agent pede um desafio (`POST /api/v1/agent-gateway/session/challenge`, vale 60 s e só uma vez), assina com a chave da máquina e troca por uma sessão em `POST /api/v1/agent-gateway/session`. Enquanto o pedido espera, a resposta é `pending` sem token; aprovado, vem um token de sessão `ast_…` que vale **10 minutos** (o Agent renova antes de vencer pelo mesmo caminho); recusado, em quarentena ou revogado, a resposta diz o estado e não traz token. Assinatura errada ou desafio repetido: 401. Não existe credencial que nunca vence.
+5. **Conexão**: o Agent abre um WebSocket de saída para `/api/v1/agent-gateway/connect` com `Authorization: Bearer ast_…`; o Portal confere a sessão **antes** de aceitar. O handshake (`agent.connect`) tem de trazer o mesmo Agent e a mesma instância da sessão. O Portal negocia o protocolo, registra a instância e responde `agent.connected`. Toda mensagem tem o envelope com `protocol_version`, `message_id`, `message_type`, `sent_at`, `agent_id`, `agent_instance_id` e `payload`. Os comandos pendentes (configuração, diagnóstico, atualização, ofertas de execução) descem pelo mesmo canal.
+6. **Heartbeat**: o Agent manda `agent.heartbeat` no intervalo configurado, com recursos e capacidade. Cada heartbeat deixa o Agent `online` e atualiza saúde, ocupação e pools. Uma tarefa interna do Portal roda a cada 60 s e marca `stale` ou `offline` quem passou dos timers sem heartbeat.
+7. **Corte na hora**: quarentena, revogação e desabilitar avisam a conexão aberta, que também relê a identidade a cada 5 s; o Portal manda `portal.disconnect` e fecha. Sessão vencida sem uma nova da mesma instância também fecha (`session_expired`). Se o Portal vê a mesma identidade alternando entre duas instâncias (A, B e A de novo em 30 minutos, típico de disco copiado), põe o Agent em quarentena sozinho e registra na auditoria.
 
-Também existem rotas HTTP de compatibilidade para Agents antigos (`POST /api/v1/agents:register`, `/agents/{id}/heartbeat`, `/agents/{id}/events:batch` e o WebSocket `/agents/ws`).
+O registro antigo saiu: tokens de registro (`reg_`), credencial permanente (`acp_`), `POST /agents/register`, as rotas HTTP de compatibilidade (`/agents:register`, heartbeat e `events:batch` por HTTP, WebSocket `/agents/ws`), a aba Credenciais e a criação de Agent por `POST/PUT /workers`. Os Agents antigos ficaram como histórico, revogados.
 
 **Modo agente x modo direto**: no modo agente, a automação fala só com o Agent local (por um named pipe aberto pelo Agent para aquela tentativa) e o Agent leva tudo ao Portal. No modo direto, não há Agent: a própria automação se inscreve no Portal com um código de uso único, fica pendente até alguém aprovar e escolher a máquina (na tela Máquinas) e busca seus jobs em `/api/v1/direto/...`. Nos dois modos só a máquina abre conexão, nunca recebe; e os eventos da automação seguem o mesmo contrato. Automações diretas não aparecem nesta tela.
 
 ## Quem pode
 
 - A tela abre para quem tem a funcionalidade **agents** em ver ou gerenciar (admin sempre).
-- **Ver** (`agents.ver`) também dá `agent.read`; **gerenciar** (`agents.gerenciar`) dá `agent.manage`, `agent.update`, `agent.disable` e `agent.diagnose`.
-- Hoje a tela não diferencia ver de gerenciar: todos os botões aparecem para quem abre a tela, e as rotas `/agents/...` usadas por ela exigem só login. Quem abre a tela consegue executar as ações.
+- **Ver** (`agents.ver`) dá `agent.read`: lista, detalhe e as abas de leitura, sem botões de ação.
+- **Gerenciar** (`agents.gerenciar`) dá `agent.manage`, `agent.update`, `agent.disable` e `agent.diagnose`. Cada botão só aparece com a permissão dele, e o backend confere de novo em cada rota:
+  - `agent.manage`: Habilitar, Drenar, Retomar, Manutenção e a aba Configuração;
+  - `agent.disable`: Desabilitar;
+  - `agent.diagnose`: Diagnóstico e Recarregar capacidades;
+  - `agent.update`: Solicitar atualização.
+- A lista (`GET /agents`) também abre com `runtime.read`, para a tela Runtimes.
+- Aprovar, recusar, quarentena, aprovar de novo e revogar exigem `maquinas.gerenciar` e ficam em Máquinas.
 
 ## Por dentro
 
-- Tela: `frontend/src/app/(dashboard)/workers/page.tsx`, `frontend/src/app/(dashboard)/workers/[id]/page.tsx`, `frontend/src/components/agents/agents-manager.tsx`, `agent-detail.tsx`, `registration-tokens-sheet.tsx`, `agent-configuration-panel.tsx`, `agent-credentials-panel.tsx`, `agent-status-badges.tsx`; `frontend/src/lib/agent-api.ts`, `frontend/src/lib/agent-policies.ts`
+- Tela: `frontend/src/app/(dashboard)/workers/page.tsx`, `frontend/src/app/(dashboard)/workers/[id]/page.tsx`, `frontend/src/components/agents/agents-manager.tsx` (lista, endereço do Portal, filtros), `agent-detail.tsx` (barra de ações por permissão, bloco Identidade), `agent-configuration-panel.tsx`, `agent-status-badges.tsx` (`IdentidadeBadges`); `frontend/src/lib/agent-api.ts`, `frontend/src/lib/agent-policies.ts`, `frontend/src/lib/status.ts` (`agentIdentidadeMeta`, `identidadeMeta`), `frontend/src/types/agent.ts`.
 - API:
-  - `GET /workers/installer-config` — endereços para o instalador.
-  - `GET /agents` — lista. `GET /agents/{id}` — um Agent.
-  - `GET /agents/{id}/capacity`, `GET /agents/{id}/capabilities`, `GET /agents/{id}/history` — abas do detalhe.
-  - `POST /agents/{id}/enable`, `/disable`, `/drain`, `/resume`, `/maintenance` — estado administrativo.
-  - `POST /agents/{id}/diagnostics`, `/capabilities/refresh`, `/update` — comandos ao Agent.
-  - `PATCH /agents/{id}` — configuração (`configuration`).
-  - `POST /agents/registration-tokens`, `POST /agents/registration-tokens/{id}/revoke` — tokens de registro.
-  - `POST /agents/{id}/credentials/rotate`, `POST /agents/{id}/credentials/revoke` — credenciais.
+  - `GET /workers/installer-config` — endereço do Portal (a tela mostra `central_api_url` sem o `/api` do fim).
+  - `GET /agents` — lista (`agent.read` ou `runtime.read`). `GET /agents/{id}` — um Agent, com `machine_id`, `identity_status` e `identity_strength`.
+  - `GET /agents/{id}/capacity`, `GET /agents/{id}/capabilities`, `GET /agents/{id}/history` — abas do detalhe (`agent.read`).
+  - `POST /agents/{id}/enable`, `/drain`, `/resume`, `/maintenance` (`agent.manage`); `/disable` (`agent.disable`, derruba a conexão) — estado administrativo.
+  - `POST /agents/{id}/diagnostics`, `/capabilities/refresh` (`agent.diagnose`), `/update` (`agent.update`) — comandos ao Agent.
+  - `PATCH /agents/{id}` — configuração (`configuration`; `agent.manage`). Configuração fora do contrato (`contracts/messages/portal-to-agent/agent-configuration-update.schema.json`) ou versão que não seja SemVer em `/update` voltam 422.
+  - Do lado do Agent (sem login de pessoa): `POST /api/v1/agent-gateway/enrollment`, `POST /api/v1/agent-gateway/session/challenge`, `POST /api/v1/agent-gateway/session` e o WebSocket `/api/v1/agent-gateway/connect`.
+  - Cadastro e identidade (tela Máquinas): ver [maquinas.md](maquinas.md).
 - Regras no backend:
-  - `backend/modules/fleet/api/routes.py` (rotas)
+  - `backend/modules/fleet/api/routes.py` (rotas e permissões por papel)
+  - `backend/modules/fleet/api/cadastro_agents.py` e `backend/modules/fleet/application/use_cases/cadastro_agent.py` (pedido, aprovação, desafio, sessão, quarentena, revogar)
+  - `backend/modules/fleet/domain/identidade.py` (código de conferência, mensagem assinada, validades, transições)
   - `backend/modules/fleet/application/use_cases/administration.py` (habilitar, drenar, manutenção, configuração)
-  - `backend/modules/fleet/application/use_cases/registration.py` (tokens, registro, credenciais)
   - `backend/modules/fleet/application/use_cases/commands.py` (diagnóstico, capacidades, atualização)
   - `backend/modules/fleet/application/use_cases/presence.py` (heartbeat e detecção de `stale`/`offline`)
   - `backend/modules/fleet/domain/configuration.py`, `backend/modules/fleet/domain/states.py`
-  - `backend/gateway/agent_gateway/` (WebSocket, autenticação, envelope, entrega de comandos)
+  - `backend/gateway/agent_gateway/` (`cadastro.py`: pedido, desafio e sessão; `authentication.py`: sessão do Agent; WebSocket, envelope, entrega de comandos)
+  - `contracts/enrollment/v1/` (contratos do cadastro e da sessão)
   - `backend/workers/tasks/housekeeping_tasks.py` e `backend/workers/celery_app.py` (tarefa de presença a cada 60 s)
-  - `backend/modules/dispatch/application/use_cases/scheduler.py` (só Agent Habilitado recebe oferta)
+  - `backend/modules/dispatch/application/use_cases/scheduler.py` (só Agent aprovado e Habilitado recebe oferta)
+- Teste de tela: `frontend/e2e/agents-cadastro.spec.ts` (tela Agents sem o registro antigo; botões por permissão).

@@ -1,18 +1,18 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from modules.dispatch.infrastructure.orm.models import AgentCommandRecord
 from modules.fleet.application.dto import (
     AgentCommandDTO,
     AgentConfigurationDTO,
-    AgentCredentialDTO,
     AgentDTO,
     AgentDiagnosticDTO,
     AgentInstanceDTO,
@@ -20,24 +20,23 @@ from modules.fleet.application.dto import (
     CapabilityDTO,
     InteractiveSessionDTO,
     MachineProfileDTO,
-    RegistrationTokenDTO,
     ResourceSnapshotDTO,
 )
+from modules.fleet.domain import comandos
 from modules.fleet.infrastructure.orm.models import (
     AgentCapabilityRecord,
     AgentConfigurationRecord,
     AgentConnectionRecord,
-    AgentCredentialRecord,
     AgentDiagnosticRecord,
     AgentInstanceRecord,
     AgentMachineProfileRecord,
     AgentPoolRecord,
     AgentRecord,
-    AgentRegistrationTokenRecord,
     AgentResourceSnapshotRecord,
     FleetWorkerRecord as Worker,
     InteractiveSessionSnapshotRecord,
 )
+from modules.shared.infrastructure.contracts import message_types
 from modules.telemetry.infrastructure.orm.models import OutboxMessageRecord
 
 
@@ -147,12 +146,6 @@ class SqlAlchemyAgentRepository:
         row = self.db.scalar(select(AgentRecord).where(AgentRecord.worker_id == worker_id))
         return self._to_dto(row) if row else None
 
-    def get_by_device_token(self, device_token: str) -> AgentDTO | None:
-        worker = self.db.scalar(select(Worker).where(Worker.device_token == device_token))
-        if worker is None or not worker.agent_id:
-            return None
-        return self.get(worker.agent_id)
-
     def list(self) -> list[AgentDTO]:
         return [self._to_dto(row) for row in self.db.scalars(select(AgentRecord).order_by(AgentRecord.name)).all()]
 
@@ -179,6 +172,9 @@ class SqlAlchemyAgentRepository:
             local_identity=row.local_identity,
             machine_fingerprint=row.machine_fingerprint,
             worker_id=row.worker_id,
+            machine_id=row.machine_id,
+            identity_status=row.identity_status,
+            identity_strength=row.identity_strength,
             cpu_percentage=snapshot.cpu_usage_percentage if snapshot else None,
             memory_percentage=snapshot.memory_usage_percentage if snapshot else None,
             disk_free_mb=snapshot.disk_free_mb if snapshot else None,
@@ -257,96 +253,6 @@ class SqlAlchemyAgentInstanceRepository:
             row.shutdown_reason = reason
             self.db.add(row)
         self.db.flush()
-
-
-class SqlAlchemyAgentRegistrationTokenRepository:
-    def __init__(self, db: Session) -> None:
-        self.db = db
-
-    def add(self, token: RegistrationTokenDTO, token_hash: str) -> RegistrationTokenDTO:
-        row = AgentRegistrationTokenRecord(
-            id=token.id,
-            token_hash=token_hash,
-            status=token.status,
-            expires_at=token.expires_at,
-            used_at=token.used_at,
-            used_by_agent_id=token.used_by_agent_id,
-            created_by=token.created_by,
-            created_at=token.created_at,
-            revoked_at=token.revoked_at,
-            metadata_json=token.metadata,
-        )
-        self.db.add(row)
-        self.db.flush()
-        return _token_to_dto(row)
-
-    def get(self, token_id: str) -> RegistrationTokenDTO | None:
-        row = self.db.get(AgentRegistrationTokenRecord, token_id)
-        return _token_to_dto(row) if row else None
-
-    def get_by_hash(self, token_hash: str) -> RegistrationTokenDTO | None:
-        row = self.db.scalar(select(AgentRegistrationTokenRecord).where(AgentRegistrationTokenRecord.token_hash == token_hash).with_for_update())
-        return _token_to_dto(row) if row else None
-
-    def save(self, token: RegistrationTokenDTO) -> RegistrationTokenDTO:
-        row = self.db.get(AgentRegistrationTokenRecord, token.id)
-        if row is None:
-            raise ValueError("Registration token not found.")
-        row.status = token.status
-        row.used_at = token.used_at
-        row.used_by_agent_id = token.used_by_agent_id
-        row.revoked_at = token.revoked_at
-        row.metadata_json = token.metadata
-        self.db.add(row)
-        self.db.flush()
-        return _token_to_dto(row)
-
-
-class SqlAlchemyAgentCredentialRepository:
-    def __init__(self, db: Session) -> None:
-        self.db = db
-
-    def add(self, credential: AgentCredentialDTO, secret_hash: str) -> AgentCredentialDTO:
-        row = AgentCredentialRecord(
-            id=credential.id,
-            agent_id=credential.agent_id,
-            credential_type=credential.credential_type,
-            public_identifier=credential.public_identifier,
-            secret_hash=secret_hash,
-            status=credential.status,
-            issued_at=credential.issued_at,
-            expires_at=credential.expires_at,
-            last_used_at=credential.last_used_at,
-            rotated_at=credential.rotated_at,
-            revoked_at=credential.revoked_at,
-        )
-        self.db.add(row)
-        self.db.flush()
-        return _credential_to_dto(row, secret=credential.secret)
-
-    def get(self, credential_id: str) -> AgentCredentialDTO | None:
-        row = self.db.get(AgentCredentialRecord, credential_id)
-        return _credential_to_dto(row) if row else None
-
-    def get_by_public_identifier(self, public_identifier: str) -> tuple[AgentCredentialDTO, str] | None:
-        row = self.db.scalar(select(AgentCredentialRecord).where(AgentCredentialRecord.public_identifier == public_identifier).with_for_update())
-        return (_credential_to_dto(row), row.secret_hash) if row else None
-
-    def save(self, credential: AgentCredentialDTO) -> AgentCredentialDTO:
-        row = self.db.get(AgentCredentialRecord, credential.id)
-        if row is None:
-            raise ValueError("Agent credential not found.")
-        row.status = credential.status
-        row.last_used_at = credential.last_used_at
-        row.rotated_at = credential.rotated_at
-        row.revoked_at = credential.revoked_at
-        row.expires_at = credential.expires_at
-        self.db.add(row)
-        self.db.flush()
-        return _credential_to_dto(row)
-
-    def active_for_agent(self, agent_id: str) -> list[AgentCredentialDTO]:
-        return [_credential_to_dto(row) for row in self.db.scalars(select(AgentCredentialRecord).where(AgentCredentialRecord.agent_id == agent_id, AgentCredentialRecord.status == "active")).all()]
 
 
 class SqlAlchemyAgentMachineProfileRepository:
@@ -452,6 +358,7 @@ class SqlAlchemyAgentConfigurationRepository:
         row.desired_version = configuration.desired_version
         row.restrictions = configuration.restrictions
         row.updated_at = configuration.updated_at or datetime.now(UTC)
+        row.revision = configuration.revision
         self.db.add(row)
         self.db.flush()
         return _configuration_to_dto(row)
@@ -551,6 +458,11 @@ class SqlAlchemyAgentConnectionRepository:
             self.db.add(row)
         self.db.flush()
 
+    def has_open(self, agent_id: str) -> bool:
+        """Há outra conexão aberta deste Agent (a nova fecha as antigas ao abrir)."""
+        return self.db.scalar(select(func.count(AgentConnectionRecord.id)).where(
+            AgentConnectionRecord.agent_id == agent_id, AgentConnectionRecord.status == "open")) > 0
+
 
 class SqlAlchemyAgentDiagnosticRepository:
     def __init__(self, db: Session) -> None:
@@ -572,18 +484,45 @@ class SqlAlchemyAgentDiagnosticRepository:
         self.db.flush()
         return _diagnostic_to_dto(row)
 
+    def get_for_command(self, agent_id: str, command_id: str) -> AgentDiagnosticDTO | None:
+        row = self.db.scalar(select(AgentDiagnosticRecord).where(
+            AgentDiagnosticRecord.agent_id == agent_id, AgentDiagnosticRecord.request_command_id == command_id).limit(1))
+        return _diagnostic_to_dto(row) if row else None
+
     def list_for_agent(self, agent_id: str) -> list[AgentDiagnosticDTO]:
         return [_diagnostic_to_dto(row) for row in self.db.scalars(select(AgentDiagnosticRecord).where(AgentDiagnosticRecord.agent_id == agent_id).order_by(AgentDiagnosticRecord.requested_at.desc())).all()]
 
 
 class SqlAlchemyAgentCommandRepository:
+    """Fila de comandos do Portal para cada Agent (tabela ``agent_commands``).
+
+    Regras em ``modules/fleet/domain/comandos.py``: validade sempre (padrão do tipo em
+    ``message-types.json``), oferta/commit/cancelamento presos à instância, reenvio com espera
+    crescente e confirmação que não reabre comando encerrado."""
+
     def __init__(self, db: Session) -> None:
         self.db = db
 
-    def create(self, agent_id: str, message_type: str, payload: dict[str, Any], expires_at: datetime | None = None, agent_instance_id: str | None = None) -> AgentCommandDTO:
+    def create(self, agent_id: str, message_type: str, payload: dict[str, Any], expires_at: datetime | None = None,
+               agent_instance_id: str | None = None, *, supersede_pending: bool = False) -> AgentCommandDTO:
+        """``supersede_pending``: os pendentes do mesmo tipo viram ``cancelled`` (``superseded``) e o novo
+        leva ``supersedes`` com o mais recente deles (configuração nova no lugar da antiga)."""
+        if comandos.preso_a_instancia(message_type) and not agent_instance_id:
+            raise ValueError(f"{message_type} precisa da instância do Agent que vai receber.")
+        now = datetime.now(UTC)
+        if expires_at is None:
+            expires_at = now + timedelta(seconds=_default_validity_seconds(message_type))
         self.db.scalar(select(AgentRecord).where(AgentRecord.id == agent_id).with_for_update())
         current_sequence = self.db.scalar(select(func.max(AgentCommandRecord.command_sequence)).where(AgentCommandRecord.agent_id == agent_id)) or 0
-        now = datetime.now(UTC)
+        substituidos: list[AgentCommandRecord] = []
+        if supersede_pending:
+            substituidos = list(self.db.scalars(
+                select(AgentCommandRecord)
+                .where(AgentCommandRecord.agent_id == agent_id, AgentCommandRecord.message_type == message_type,
+                       AgentCommandRecord.status.in_(comandos.EM_ANDAMENTO))
+                .order_by(AgentCommandRecord.command_sequence)
+                .with_for_update()
+            ).all())
         row = AgentCommandRecord(
             id=f"cmd_{uuid4().hex}",
             agent_id=agent_id,
@@ -591,44 +530,92 @@ class SqlAlchemyAgentCommandRepository:
             command_sequence=current_sequence + 1,
             message_type=message_type,
             payload=payload,
-            status="pending",
+            status=comandos.PENDENTE,
             created_at=now,
             available_at=now,
             expires_at=expires_at,
             attempts=0,
+            supersedes=substituidos[-1].id if substituidos else None,
         )
         self.db.add(row)
+        for antigo in substituidos:
+            antigo.status = comandos.CANCELADO
+            antigo.last_error = f"{comandos.SUBSTITUIDO}:{row.id}"
+            self.db.add(antigo)
         self.db.flush()
         return _command_to_dto(row)
 
-    def pending_for_agent(self, agent_id: str, limit: int) -> list[AgentCommandDTO]:
-        now = datetime.now(UTC)
+    def claim_for_delivery(self, agent_id: str, agent_instance_id: str, limit: int, now: datetime,
+                           retry_delay: Callable[[int], float] | None = None) -> list[AgentCommandDTO]:
+        """Os comandos que estão na vez de sair para esta instância, já marcados ``sent`` com a próxima
+        tentativa adiada. Quem chama faz o commit ANTES de enviar (nenhuma trava durante o envio)."""
         rows = self.db.scalars(
             select(AgentCommandRecord)
             .where(
                 AgentCommandRecord.agent_id == agent_id,
-                AgentCommandRecord.status.in_(["pending", "sent"]),
+                AgentCommandRecord.status.in_(comandos.EM_ANDAMENTO),
                 AgentCommandRecord.available_at <= now,
+                or_(AgentCommandRecord.expires_at.is_(None), AgentCommandRecord.expires_at > now),
+                _para_a_instancia(agent_instance_id),
             )
             .order_by(AgentCommandRecord.command_sequence)
             .limit(limit)
             .with_for_update(skip_locked=True)
         ).all()
-        return [_command_to_dto(row) for row in rows if row.expires_at is None or _naive(row.expires_at) > now]
+        espera = retry_delay or comandos.espera_de_reenvio
+        for row in rows:
+            row.agent_instance_id = agent_instance_id
+            row.status = comandos.ENVIADO
+            row.sent_at = now
+            row.attempts += 1
+            row.available_at = now + timedelta(seconds=espera(row.attempts))
+            self.db.add(row)
+        self.db.flush()
+        return [_command_to_dto(row) for row in rows]
 
-    def mark_sent(self, command_id: str, agent_instance_id: str, sent_at: datetime) -> AgentCommandDTO | None:
-        row = self.db.get(AgentCommandRecord, command_id)
+    def next_due_at(self, agent_id: str, agent_instance_id: str, now: datetime) -> datetime | None:
+        """Quando o próximo comando desta instância fica pronto para sair (reenvio ou novo)."""
+        return self.db.scalar(
+            select(func.min(AgentCommandRecord.available_at)).where(
+                AgentCommandRecord.agent_id == agent_id,
+                AgentCommandRecord.status.in_(comandos.EM_ANDAMENTO),
+                or_(AgentCommandRecord.expires_at.is_(None), AgentCommandRecord.expires_at > now),
+                _para_a_instancia(agent_instance_id),
+            )
+        )
+
+    def expire_overdue(self, now: datetime, agent_id: str | None = None) -> int:
+        """Varredor: pendente ou enviado que passou da validade vira ``expired`` e não sai mais."""
+        query = update(AgentCommandRecord).where(
+            AgentCommandRecord.status.in_(comandos.EM_ANDAMENTO),
+            AgentCommandRecord.expires_at.is_not(None),
+            AgentCommandRecord.expires_at <= now,
+        )
+        if agent_id is not None:
+            query = query.where(AgentCommandRecord.agent_id == agent_id)
+        result = self.db.execute(
+            query.values(status=comandos.VENCIDO, last_error="EXPIRED").execution_options(synchronize_session=False))
+        self.db.flush()
+        return int(result.rowcount or 0)
+
+    def mark_failed(self, command_id: str, reason: str) -> AgentCommandDTO | None:
+        row = self.db.get(AgentCommandRecord, command_id, with_for_update=True)
         if row is None:
             return None
-        row.agent_instance_id = agent_instance_id
-        row.status = "sent"
-        row.sent_at = sent_at
-        row.attempts += 1
+        row.status = comandos.FALHOU
+        row.last_error = reason[:2000]
         self.db.add(row)
         self.db.flush()
         return _command_to_dto(row)
 
-    def acknowledge(self, agent_id: str, command_id: str, command_sequence: int | None, status: str, acknowledged_at: datetime) -> AgentCommandDTO | None:
+    def get(self, command_id: str) -> AgentCommandDTO | None:
+        row = self.db.get(AgentCommandRecord, command_id)
+        return _command_to_dto(row) if row else None
+
+    def acknowledge(self, agent_id: str, command_id: str, command_sequence: int | None, status: str,
+                    acknowledged_at: datetime, reason_code: str | None = None,
+                    detail: str | None = None) -> AgentCommandDTO | None:
+        """``agent.command.ack``. ``None``: o comando não existe para este Agent (ou a sequência não bate)."""
         query = select(AgentCommandRecord).where(AgentCommandRecord.agent_id == agent_id)
         if command_id:
             query = query.where(AgentCommandRecord.id == command_id)
@@ -637,14 +624,26 @@ class SqlAlchemyAgentCommandRepository:
         else:
             return None
         row = self.db.scalar(query.with_for_update())
-        if row is None:
+        if row is None or (command_sequence is not None and row.command_sequence != command_sequence):
             return None
-        row.status = "acknowledged" if status in {"received", "accepted", "completed"} else "failed"
-        row.acknowledged_at = acknowledged_at
-        row.last_error = None if row.status == "acknowledged" else status
-        self.db.add(row)
-        self.db.flush()
+        novo = comandos.estado_depois_da_confirmacao(row.status, status)
+        if novo is not None:
+            row.status = novo
+            row.acknowledged_at = acknowledged_at
+            row.last_error = None if novo == comandos.CONFIRMADO else _motivo_da_recusa(status, reason_code, detail)
+            self.db.add(row)
+            self.db.flush()
         return _command_to_dto(row)
+
+    def expire_pending_for_agent(self, agent_id: str, reason: str) -> int:
+        """Agent em quarentena ou revogado: nada do que estava na fila de comandos sai mais."""
+        result = self.db.execute(
+            update(AgentCommandRecord)
+            .where(AgentCommandRecord.agent_id == agent_id, AgentCommandRecord.status.in_(["pending", "sent"]))
+            .values(status="expired", last_error=reason)
+        )
+        self.db.flush()
+        return int(result.rowcount or 0)
 
     def acknowledge_by_payload(self, agent_id: str, message_type: str, payload_key: str, payload_value: str, status: str, acknowledged_at: datetime) -> AgentCommandDTO | None:
         row = self.db.scalar(
@@ -667,6 +666,26 @@ class SqlAlchemyAgentCommandRepository:
         self.db.add(row)
         self.db.flush()
         return _command_to_dto(row)
+
+
+def _para_a_instancia(agent_instance_id: str):
+    """Comando preso à instância só sai para ela; os outros saem para a instância conectada."""
+    return or_(
+        AgentCommandRecord.message_type.not_in(sorted(comandos.COMANDOS_PRESOS_A_INSTANCIA)),
+        AgentCommandRecord.agent_instance_id == agent_instance_id,
+    )
+
+
+def _default_validity_seconds(message_type: str) -> int:
+    tipo = message_types().get(message_type)
+    if tipo is None or tipo.kind != "comando" or not tipo.default_validity_seconds:
+        raise ValueError(f"{message_type} não é um comando do contrato (messages/message-types.json).")
+    return int(tipo.default_validity_seconds)
+
+
+def _motivo_da_recusa(status: str, reason_code: str | None, detail: str | None) -> str:
+    motivo = f"{status}:{reason_code}" if reason_code else status
+    return f"{motivo} {detail}"[:2000] if detail else motivo
 
 
 def _copy_agent(agent: AgentDTO, row: AgentRecord) -> None:
@@ -746,14 +765,6 @@ def _instance_to_dto(row: AgentInstanceRecord) -> AgentInstanceDTO:
     return AgentInstanceDTO(**{key: getattr(row, key) for key in _instance_dict(AgentInstanceDTO("", "", datetime.now(UTC), None, None, None, None, None, None, None, None)).keys()})
 
 
-def _token_to_dto(row: AgentRegistrationTokenRecord) -> RegistrationTokenDTO:
-    return RegistrationTokenDTO(id=row.id, token=None, status=row.status, expires_at=row.expires_at, used_at=row.used_at, used_by_agent_id=row.used_by_agent_id, created_by=row.created_by, created_at=row.created_at, revoked_at=row.revoked_at, metadata=row.metadata_json or {})
-
-
-def _credential_to_dto(row: AgentCredentialRecord, secret: str | None = None) -> AgentCredentialDTO:
-    return AgentCredentialDTO(id=row.id, agent_id=row.agent_id, credential_type=row.credential_type, public_identifier=row.public_identifier, status=row.status, issued_at=row.issued_at, expires_at=row.expires_at, last_used_at=row.last_used_at, rotated_at=row.rotated_at, revoked_at=row.revoked_at, secret=secret)
-
-
 def _profile_to_dto(row: AgentMachineProfileRecord) -> MachineProfileDTO:
     return MachineProfileDTO(id=row.id, agent_id=row.agent_id, agent_instance_id=row.agent_instance_id, hostname=row.hostname, operating_system=row.operating_system, operating_system_version=row.operating_system_version, operating_system_build=row.operating_system_build, architecture=row.architecture, cpu_model=row.cpu_model, physical_cores=row.physical_cores, logical_processors=row.logical_processors, total_memory_mb=row.total_memory_mb, disk_volumes=row.disk_volumes or [], network_summary=row.network_summary or {}, interactive_session_supported=row.interactive_session_supported, observed_at=row.observed_at, revision=row.revision, expires_at=row.expires_at)
 
@@ -767,7 +778,7 @@ def _capability_to_dto(row: AgentCapabilityRecord) -> CapabilityDTO:
 
 
 def _configuration_to_dto(row: AgentConfigurationRecord) -> AgentConfigurationDTO:
-    return AgentConfigurationDTO(agent_id=row.agent_id, heartbeat_interval_seconds=row.heartbeat_interval_seconds, stale_after_seconds=row.stale_after_seconds, offline_after_seconds=row.offline_after_seconds, administrator_pool_limits=row.administrator_pool_limits or {}, enabled_pools=row.enabled_pools or [], allowlist_capabilities=row.allowlist_capabilities or [], maintenance=row.maintenance, desired_version=row.desired_version, restrictions=row.restrictions or {}, updated_at=row.updated_at)
+    return AgentConfigurationDTO(agent_id=row.agent_id, heartbeat_interval_seconds=row.heartbeat_interval_seconds, stale_after_seconds=row.stale_after_seconds, offline_after_seconds=row.offline_after_seconds, administrator_pool_limits=row.administrator_pool_limits or {}, enabled_pools=row.enabled_pools or [], allowlist_capabilities=row.allowlist_capabilities or [], maintenance=row.maintenance, desired_version=row.desired_version, restrictions=row.restrictions or {}, updated_at=row.updated_at, revision=row.revision or 0)
 
 
 def _pool_to_dto(row: AgentPoolRecord) -> AgentPoolDTO:
@@ -783,7 +794,7 @@ def _diagnostic_to_dto(row: AgentDiagnosticRecord) -> AgentDiagnosticDTO:
 
 
 def _command_to_dto(row: AgentCommandRecord) -> AgentCommandDTO:
-    return AgentCommandDTO(id=row.id, agent_id=row.agent_id, agent_instance_id=row.agent_instance_id, command_sequence=row.command_sequence, message_type=row.message_type, payload=row.payload, status=row.status, created_at=row.created_at, available_at=row.available_at, sent_at=row.sent_at, acknowledged_at=row.acknowledged_at, expires_at=row.expires_at, attempts=row.attempts, last_error=row.last_error)
+    return AgentCommandDTO(id=row.id, agent_id=row.agent_id, agent_instance_id=row.agent_instance_id, command_sequence=row.command_sequence, message_type=row.message_type, payload=row.payload, status=row.status, created_at=row.created_at, available_at=row.available_at, sent_at=row.sent_at, acknowledged_at=row.acknowledged_at, expires_at=row.expires_at, attempts=row.attempts, last_error=row.last_error, supersedes=row.supersedes)
 
 
 def _naive(value: datetime) -> datetime:

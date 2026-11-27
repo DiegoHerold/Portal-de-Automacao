@@ -1,3 +1,3 @@
-from modules.fleet.application.dto import AgentDTO, AgentInstanceDTO, RegistrationResultDTO
+from modules.fleet.application.dto import AgentDTO, AgentInstanceDTO
 
-__all__ = ["AgentDTO", "AgentInstanceDTO", "RegistrationResultDTO"]
+__all__ = ["AgentDTO", "AgentInstanceDTO"]
