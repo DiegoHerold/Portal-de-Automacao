@@ -12,7 +12,6 @@ plane: roda nas máquinas, aceita ou recusa ofertas, prepara pacote e runtime, e
 - [docs/design-system.md](docs/design-system.md): regras visuais das telas.
 - `contracts/`: contratos versionados (protocolo, eventos, manifestos, fluxos).
 - `sdk/python/README.md`: como escrever uma automação com o SDK.
-- `automation-agent/docs/`: o Agent e a ferramenta de certificação.
 
 ## Primeiro uso
 

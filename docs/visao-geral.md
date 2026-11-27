@@ -64,8 +64,7 @@ O código ainda usa os nomes `Worker` e `Job` em alguns pontos, como adaptadores
 | `frontend/` | telas (`src/app/(dashboard)/<rota>`), componentes (`src/components`), clientes da API (`src/lib`), testes de tela (`e2e/`) |
 | `contracts/` | contratos versionados: protocolo Portal-Agent, mensagens, eventos da automação, manifestos, fluxos, erros |
 | `sdk/python/` | SDK `portal_automacoes` para escrever automações (modo agente e modo direto) |
-| `automation-agent/` | o Agent atual (.NET) e a ferramenta de certificação (documentação própria em `automation-agent/docs/`) |
-| `scripts/` | `portal.ps1` (Windows) e `portal.sh` (Linux, systemd) para instalar, subir e parar; `certification.ps1` |
+| `scripts/` | `portal.ps1` (Windows) e `portal.sh` (Linux, systemd) para instalar, subir e parar |
 | `infra/monitoring/` | configuração do Prometheus |
 | `docs/` | esta documentação |
 

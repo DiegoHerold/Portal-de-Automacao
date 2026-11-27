@@ -52,5 +52,5 @@ arquivos e as rotas da API que ela usa. Mudou uma tela? Atualize o documento del
 
 - Contratos (protocolo Portal-Agent, eventos da automação, manifesto, fluxos): `contracts/`.
 - SDK para escrever automações: `sdk/python/README.md`.
-- O Automation Agent e a ferramenta de certificação: `automation-agent/docs/`.
-- Plano da nova versão do Agent em .NET: [agent-refundacao/PROMPT.md](agent-refundacao/PROMPT.md).
+- Ligar uma automação numa máquina Linux (usuário, pasta, serviço do systemd, portas): [automacao-no-linux.md](automacao-no-linux.md).
+- Agent novo (desenho, segurança, atualização automática e fases): [agent/plano.md](agent/plano.md).

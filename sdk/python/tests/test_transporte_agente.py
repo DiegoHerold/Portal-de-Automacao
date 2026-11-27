@@ -1,8 +1,4 @@
-"""Modo agente contra um ExecutionHost de mentira que responde errado ou fica mudo.
-
-O caminho feliz com o ExecutionHost.exe real está em
-backend/tests/integration/test_automacao_dois_modos.py.
-"""
+"""Modo agente contra um ExecutionHost de mentira que responde errado ou fica mudo."""
 
 from __future__ import annotations
 

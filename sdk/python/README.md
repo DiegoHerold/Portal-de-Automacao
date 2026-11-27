@@ -243,11 +243,11 @@ receber jobs. Com ela, o Portal fica sabendo, sem cadastro manual:
 
 ## Simuladores e testes
 
-`simuladores/` tem o Agent Service simulado (que roda o **ExecutionHost.exe real**), o
-Portal simulado do modo direto (HTTPS com CA própria) e uma automação de exemplo que roda
-igual nos dois modos.
+`simuladores/` tem o Portal simulado do modo direto (HTTPS com CA própria) e uma automação
+de exemplo. O modo agente é testado contra um ExecutionHost de mentira
+(`tests/test_transporte_agente.py`).
 
 ```powershell
 ..\..\backend\.venv\Scripts\python.exe -m pytest -q tests
-cd ..\..\backend; .venv\Scripts\python.exe -m pytest -q tests\integration\test_automacao_dois_modos.py
+cd ..\..\backend; .venv\Scripts\python.exe -m pytest -q tests\integration\test_automacao_modo_direto.py
 ```
