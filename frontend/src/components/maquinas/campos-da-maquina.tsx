@@ -11,6 +11,7 @@ import {
   type TipoDeMaquina,
 } from "@/lib/maquinas-api";
 import { cn } from "@/lib/utils";
+import { ANEIS, type Anel } from "@/lib/versoes-do-agent";
 
 const TIPOS: Array<{ tipo: TipoDeMaquina; nome: string; explica: string }> = [
   { tipo: "dedicada", nome: "Dedicada", explica: "Só do robô: ele entra sozinho e usa a tela a qualquer hora." },
@@ -19,9 +20,15 @@ const TIPOS: Array<{ tipo: TipoDeMaquina; nome: string; explica: string }> = [
 
 /**
  * Tipo, horário da pessoa e limite em segundo plano. O mesmo bloco serve para cadastrar, editar
- * e aprovar o Agent de uma máquina. O horário só existe no PC de funcionário.
+ * e aprovar o Agent de uma máquina. O horário só existe no PC de funcionário. O anel de atualização
+ * só aparece quando vem ``anel`` (ao editar): ele é salvo à parte, em PUT /maquinas/{id}/anel.
  */
-export function CamposDaMaquinaForm({ valor, onChange }: { valor: CamposDaMaquina; onChange: (campos: CamposDaMaquina) => void }) {
+export function CamposDaMaquinaForm({ valor, onChange, anel, onAnel }: {
+  valor: CamposDaMaquina;
+  onChange: (campos: CamposDaMaquina) => void;
+  anel?: Anel;
+  onAnel?: (anel: Anel) => void;
+}) {
   const id = useId();
   const horario = valor.horario_da_pessoa;
 
@@ -97,6 +104,27 @@ export function CamposDaMaquinaForm({ valor, onChange }: { valor: CamposDaMaquin
         </div>
         <p className="text-sm text-muted-foreground">Padrão 2. Automação de tela é sempre uma por vez.</p>
       </div>
+
+      {anel && onAnel && (
+        <fieldset className="space-y-2" data-testid="anel-da-maquina">
+          <legend className="text-sm font-semibold text-titulo">Anel de atualização</legend>
+          <p className="text-sm text-muted-foreground">Quando o Portal Biason desta máquina recebe uma versão nova.</p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {ANEIS.map((a) => (
+              <label key={a.anel}
+                className={cn("flex cursor-pointer gap-3 rounded-lg border p-3 transition-colors",
+                  anel === a.anel ? "border-primary bg-primary/5 ring-1 ring-primary/30" : "border-border hover:bg-muted/40")}>
+                <input type="radio" name={`${id}-anel`} className="mt-1 h-4 w-4" checked={anel === a.anel}
+                  onChange={() => onAnel(a.anel)} aria-label={a.nome} />
+                <span>
+                  <span className="block font-semibold text-titulo">{a.nome}</span>
+                  <span className="block text-sm text-muted-foreground">{a.explica}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
     </div>
   );
 }

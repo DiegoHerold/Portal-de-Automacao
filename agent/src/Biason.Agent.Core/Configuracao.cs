@@ -50,6 +50,15 @@ public sealed partial record Configuracao
     /// <summary>Só para os testes simularem máquinas diferentes atrás do nginx (o limite de cadastro é por IP).</summary>
     public string? CabecalhoXForwardedFor { get; init; }
 
+    /// <summary>
+    /// A raiz de confiança pinada (<c>confianca\raiz.pem</c>, do instalador). Sem ela, nenhuma versão nova é aceita (S7):
+    /// a conferência recusa com <c>RAIZ_INVALIDA</c>.
+    /// </summary>
+    public string? ArquivoDaRaiz { get; init; }
+
+    /// <summary>Só nos testes: o passo da troca de versão em que o núcleo morre de repente, uma vez (<c>--falhar-em</c>).</summary>
+    public string? FalharEm { get; init; }
+
     public string PastaDoEstado => Path.Combine(PastaDeDados, "estado");
 
     public string PastaDoStatus => Path.Combine(PastaDeDados, "status");
@@ -148,6 +157,8 @@ public sealed partial record Configuracao
                 ? TimeSpan.FromMinutes(10)
                 : TimeSpan.FromSeconds(double.Parse(segundos, CultureInfo.InvariantCulture)),
             CabecalhoXForwardedFor = valores.GetValueOrDefault("--x-forwarded-for"),
+            ArquivoDaRaiz = valores.GetValueOrDefault("--raiz"),
+            FalharEm = valores.GetValueOrDefault("--falhar-em"),
         };
     }
 

@@ -2,7 +2,8 @@
 
 Status: **aprovado em 27/11/2026**. Fase 1 aprovada em 27/11/2026. Fase 2 aprovada em 30/11/2026 sem a publicação
 real, que espera uma assinatura do Azure ([manual](../microsoft-login-e-publicacao.md)); o login com Microsoft já
-funciona. Fase 3 entregue em 30/11/2026, com a instalação de aceite neste PC feita; aguardando a aprovação.
+funciona. Fase 3 aprovada em 30/11/2026. Fase 4 entregue em 30/11/2026 (aceite automatizado); aguardando a aprovação e a
+criação da raiz e da chave neste PC.
 
 Base: o Agent antigo foi apagado em 26/11/2026 a pedido do usuário. Este plano partiu de cinco levantamentos feitos
 no mesmo dia: o que o Portal já oferece ao Agent, o Biason Monitor (referência interna, só de ideias), e pesquisa de
@@ -655,6 +656,35 @@ Ainda não executa automação.
   - processo morto em cada passo da troca não quebra (falha injetada, sem cortar a energia deste PC);
   - versão sem assinatura e versão abaixo do piso são recusadas.
 - A partir daqui, cada versão do Agent chega às máquinas piloto sozinha.
+- **Entregue em 30/11/2026** (ADR-031):
+  - **Publicar, neste PC:** `tools/publicacao/publicacao.py` cria a chave `agent` (cifrada com senha, em
+    `%USERPROFILE%\Portal Biason - chaves`, nunca no repositório), monta o pedido de declaração para a raiz e assina
+    cada versão: ZIP do núcleo (sempre igual para os mesmos arquivos) e manifesto com cada arquivo. O
+    `agent\build\montar.ps1 -Publicar` faz isso e grava `agent/versoes/<versão>/`; o instalador passa a levar a raiz
+    (`confianca\raiz.pem`).
+  - **Portal (Fleet):** lê `agent/versoes/`, confere cada pasta pela cadeia inteira e mostra a recusada com o motivo;
+    anel por máquina (`piloto` ou `estavel`); versão nova válida entra no piloto; promoção sozinha em 24 h com pelo
+    menos uma máquina nela, ou pelo botão; pausa pelo botão ou na primeira volta para a anterior; estado desejado por
+    máquina (`agent.desired_state`) com revisão e reenvio na conexão; o andamento de cada máquina; rotas do Agent para
+    baixar o manifesto e o pacote com a sessão; tarefa de 5 em 5 min para o que muda sozinho (`git pull`, as 24 h).
+  - **Na máquina:** o núcleo baixa, confere com a raiz pinada, o piso e a sequência, extrai numa pasta parcial,
+    confere cada arquivo e pede a troca; recusa ofertas com `AGENT_UPDATING` enquanto troca; conta cada passo ao
+    Portal. O vigia confere a versão antes de cada partida, troca o ponteiro, observa (conectar em 5 min, 15 min de
+    pé) e volta para a anterior se a versão cair, travar ou não conectar. Nunca volta de versão por ordem do Portal.
+  - **Desvio do plano:** sem tarefa SYSTEM `AplicarVersao` nem cópia para Program Files; as versões ficam em
+    `ProgramData\Portal Biason\versoes\`, só o serviço escreve e o vigia só sobe o que confere. O auto-teste "eco" e
+    a espera pelas execuções (prazo de 72 h) ficam para a Fase 5, quando o Agent executar automações.
+  - **Aceite automatizado** (`backend/tests/db/test_agent_atualizacao.py`, vigia e núcleo de verdade contra um Portal
+    de verdade): de 0.8.0 para 0.9.1 sozinho em 18 s; a 0.9.2 quebrada caiu na observação, voltou para a 0.9.1 e o
+    Portal pausou a versão (o piloto voltou para a 0.9.1); a assinada pela chave de conteúdo ficou recusada no Portal e
+    não foi a máquina nenhuma; processo morto em cada passo da troca (baixado, extraído, movido, pedido e, no vigia,
+    ponteiro) e a máquina sempre chegou à 0.9.1, sem pasta parcial nem download sobrando. Recusa sem assinatura válida
+    e abaixo do piso no próprio Agent: testes de unidade (`agent/tests/Biason.Agent.Core.Tests/VersoesTests.cs`).
+- **Falta, com você:**
+  - criar a raiz (`tools/raiz/README.md`), a chave do Agent e a declaração (`tools/publicacao/README.md`), enviar a
+    declaração em Configurações > Publicação e fazer o commit de `contracts/release/v1/raiz/raiz.pem`;
+  - montar o instalador de novo com a raiz (`montar.ps1 -ParaOProjeto`) e instalar nas máquinas piloto;
+  - publicar a primeira versão (`montar.ps1 -Publicar`), fazer o commit e levar ao .81 (`git pull`).
 
 ### Fase 5 — Executar automações (tipo A) em máquina dedicada
 

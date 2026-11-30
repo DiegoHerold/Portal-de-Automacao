@@ -393,6 +393,11 @@ _SEMVER = re.compile(
 )
 
 
+def eh_versao(texto: Any) -> bool:
+    """Versão no SemVer 2.0 (o formato de ``versao`` no manifesto)."""
+    return isinstance(texto, str) and _SEMVER.fullmatch(texto) is not None
+
+
 def _partes_da_versao(versao: str) -> tuple[tuple[int, int, int], list[str]]:
     casou = _SEMVER.fullmatch(versao) if isinstance(versao, str) else None
     if casou is None:

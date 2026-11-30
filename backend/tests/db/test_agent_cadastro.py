@@ -744,6 +744,12 @@ def test_agents_de_antes_ficam_revogados(sessao) -> None:
 PERMISSOES_DAS_ROTAS = {
     ("GET", "/api/v1/agents"): ("agent.read", "runtime.read"),
     ("GET", "/api/v1/agents/cadastros"): ("maquinas.gerenciar",),
+    ("GET", "/api/v1/agents/instalador"): ("maquinas.gerenciar", "agent.read"),
+    ("GET", "/api/v1/agents/instalador/arquivo"): ("maquinas.gerenciar", "agent.read"),
+    ("GET", "/api/v1/agents/versoes"): ("maquinas.gerenciar", "agent.read"),
+    ("POST", "/api/v1/agents/versoes/{versao}/pausar"): ("maquinas.gerenciar",),
+    ("POST", "/api/v1/agents/versoes/{versao}/retomar"): ("maquinas.gerenciar",),
+    ("POST", "/api/v1/agents/versoes/{versao}/promover"): ("maquinas.gerenciar",),
     ("POST", "/api/v1/agents/cadastros/{pedido_id}/aprovar"): ("maquinas.gerenciar",),
     ("POST", "/api/v1/agents/cadastros/{pedido_id}/recusar"): ("maquinas.gerenciar",),
     ("POST", "/api/v1/agents/{agent_id}/quarentena"): ("maquinas.gerenciar",),
@@ -774,7 +780,8 @@ def _rotas_de_agents(app) -> set[tuple[str, str]]:
 def test_toda_rota_de_agents_esta_na_tabela_de_permissoes(cliente) -> None:
     assert _rotas_de_agents(cliente.app) == set(PERMISSOES_DAS_ROTAS)
     caminhos = [r.path for r in cliente.app.routes]
-    assert caminhos.index("/api/v1/agents/cadastros") < caminhos.index("/api/v1/agents/{agent_id}")
+    for fixa in ("/api/v1/agents/cadastros", "/api/v1/agents/instalador", "/api/v1/agents/versoes"):
+        assert caminhos.index(fixa) < caminhos.index("/api/v1/agents/{agent_id}"), fixa
 
 
 @pytest.mark.parametrize("rota", sorted(PERMISSOES_DAS_ROTAS))
@@ -789,7 +796,7 @@ def test_rotas_de_agents_recusam_quem_nao_tem_permissao(cliente, sessao, rota) -
                             "f": '{"historico": "ver"}'}).scalar_one()
     sessao.commit()
     _, email = _com_papel(sessao, papel)
-    url = caminho.replace("{agent_id}", "agt_qualquer").replace("{pedido_id}", "aer_qualquer")
+    url = caminho.replace("{agent_id}", "agt_qualquer").replace("{pedido_id}", "aer_qualquer").replace("{versao}", "0.0.1")
     with com_login(cliente, email) as cab:
         r = cliente.request(metodo, url, headers=cab, json={})
     assert r.status_code == 403, (rota, r.status_code, r.text)
@@ -812,6 +819,8 @@ def test_rotas_com_a_permissao_certa_passam(cliente, sessao) -> None:
         assert cliente.get("/api/v1/agents/agt_x", headers=cab).status_code == 403
     with com_login(cliente, ve_agents) as cab:
         assert cliente.get("/api/v1/agents", headers=cab).status_code == 200
+        assert cliente.get("/api/v1/agents/versoes", headers=cab).status_code == 200  # vê as versões, não muda
+        assert cliente.post("/api/v1/agents/versoes/0.0.1/promover", headers=cab).status_code == 403
         assert cliente.get("/api/v1/agents/agt_nao_existe", headers=cab).status_code == 404
         assert cliente.post("/api/v1/agents/agt_x/enable", headers=cab).status_code == 403
         assert cliente.get("/api/v1/agents/cadastros", headers=cab).status_code == 403

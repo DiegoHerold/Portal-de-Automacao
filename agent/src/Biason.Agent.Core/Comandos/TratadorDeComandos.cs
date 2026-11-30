@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Biason.Agent.Comum;
 using Biason.Agent.Core.Fila;
+using Biason.Agent.Core.Versoes;
 using P = Biason.Agent.Core.Protocolo.Protocolo;
 
 namespace Biason.Agent.Core.Comandos;
@@ -14,19 +15,21 @@ public sealed record ResultadoDoComando(AckGuardado? Ack, bool Repetido, IReadOn
 /// se esta versão não faz aquilo. Comando repetido (mesmo <c>command_id</c>) recebe o mesmo ack e não roda de novo.
 /// </summary>
 /// <remarks>
-/// Nesta versão (Fase 3) o Agent ainda não executa automação: a oferta é recusada com <c>CAPABILITY_UNAVAILABLE</c>,
-/// que não é falha da automação (o job volta para a fila). As ações, a atualização e o diagnóstico chegam nas
-/// próximas fases; até lá, <c>UNKNOWN_ACTION</c>.
+/// O Agent ainda não executa automação (Fase 5): a oferta é recusada com <c>CAPABILITY_UNAVAILABLE</c>, ou com
+/// <c>AGENT_UPDATING</c> enquanto troca de versão; nenhuma das duas é falha da automação (o job volta para a fila).
+/// O estado desejado (Fase 4) vai para o <see cref="Atualizador"/>. As ações e o diagnóstico chegam nas próximas
+/// fases; até lá, <c>UNKNOWN_ACTION</c> (também o <c>agent.update.request</c> provisório, que o estado desejado substituiu).
 /// </remarks>
 public sealed class TratadorDeComandos
 {
-    public const string MotivoDaRecusaDaOferta = "o Agent desta máquina ainda não executa automações (Fase 3)";
+    public const string MotivoDaRecusaDaOferta = "o Agent desta máquina ainda não executa automações";
+
+    public const string MotivoDaRecusaAtualizando = "o Agent desta máquina está trocando de versão";
 
     private static readonly HashSet<string> SoRecebe = new(StringComparer.Ordinal)
     {
         // Chega, é confirmado e fica para as próximas fases: nada a aplicar nesta versão.
         "agent.configuration.update",
-        "agent.desired_state",
         "execution.commit",
         "execution.cancel",
     };
@@ -41,12 +44,14 @@ public sealed class TratadorDeComandos
     private readonly FilaLocal _fila;
     private readonly Func<DateTimeOffset> _agoraNoPortal;
     private readonly Func<JsonObject> _capacidades;
+    private readonly Atualizador? _atualizador;
 
-    public TratadorDeComandos(FilaLocal fila, Func<DateTimeOffset> agoraNoPortal, Func<JsonObject> capacidades)
+    public TratadorDeComandos(FilaLocal fila, Func<DateTimeOffset> agoraNoPortal, Func<JsonObject> capacidades, Atualizador? atualizador = null)
     {
         _fila = fila;
         _agoraNoPortal = agoraNoPortal;
         _capacidades = capacidades;
+        _atualizador = atualizador;
     }
 
     public ResultadoDoComando Tratar(JsonObject envelope)
@@ -106,6 +111,14 @@ public sealed class TratadorDeComandos
             return Recebido();
         }
 
+        if (tipo == "agent.desired_state")
+        {
+            // Fase 4: guardado aqui; a atualização roda fora do tratamento do comando e conta o andamento.
+            return _atualizador is not null && _atualizador.Receber(payload) is null
+                ? Recusado("INVALID", "estado desejado fora do formato")
+                : Recebido();
+        }
+
         if (tipo == "agent.capabilities.request")
         {
             paraAFila.Add(("agent.capabilities.updated", _capacidades()));
@@ -117,6 +130,7 @@ public sealed class TratadorDeComandos
 
     private JsonObject? RecusaDaOferta(JsonObject? oferta)
     {
+        bool atualizando = _atualizador?.Atualizando == true;
         string? ofertaId = P.Texto(oferta, "execution_offer_id");
         string? tentativa = P.Texto(oferta, "execution_attempt_id");
         if (ofertaId is null || tentativa is null)
@@ -128,8 +142,8 @@ public sealed class TratadorDeComandos
         {
             ["execution_offer_id"] = ofertaId,
             ["execution_attempt_id"] = tentativa,
-            ["rejection_code"] = "CAPABILITY_UNAVAILABLE",
-            ["rejection_details"] = new JsonObject { ["motivo"] = MotivoDaRecusaDaOferta },
+            ["rejection_code"] = atualizando ? "AGENT_UPDATING" : "CAPABILITY_UNAVAILABLE",
+            ["rejection_details"] = new JsonObject { ["motivo"] = atualizando ? MotivoDaRecusaAtualizando : MotivoDaRecusaDaOferta },
             ["rejected_at"] = Tempo.Formatar(_agoraNoPortal()),
         };
         if (P.Texto(oferta, "task_execution_id") is { } tarefa)

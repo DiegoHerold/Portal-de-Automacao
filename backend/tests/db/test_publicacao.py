@@ -198,7 +198,13 @@ def _auditoria(sessao, acao: str) -> list[dict]:
 # --------------------------------------------------------------------------------------------- desligada
 
 
-def test_desligada_por_padrao_o_portal_funciona_igual(cliente, sessao) -> None:
+def test_desligada_por_padrao_o_portal_funciona_igual(cliente, sessao, monkeypatch, request) -> None:
+    from infrastructure.config import get_settings
+
+    # Sem depender do .env de quem roda (o de um Portal com o login Microsoft já traz a data do segredo).
+    monkeypatch.setenv("MICROSOFT_PUBLICACAO_SEGREDO_VENCE_EM", "")
+    get_settings.cache_clear()
+    request.addfinalizer(get_settings.cache_clear)
     automation_id, version_id = automacao(sessao)
     situacao = cliente.get(f"{API}/situacao")
     assert situacao.status_code == 200, situacao.text

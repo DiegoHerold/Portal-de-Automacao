@@ -20,6 +20,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Biason.Agent.Core\Biason.Agent.Core.csproj" />
     <ProjectReference Include="..\..\src\Biason.Agent.Comum\Biason.Agent.Comum.csproj" />
+    <!-- Fase 4: a troca de versão pelo lado do vigia. -->
+    <ProjectReference Include="..\..\src\Biason.Agent.Service\Biason.Agent.Service.csproj" />
   </ItemGroup>
 
 </Project>

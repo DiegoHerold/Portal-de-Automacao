@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Activity, Ban, Pause, Play, RefreshCw, Stethoscope, Wrench } from "lucide-react";
+import { Ban, Pause, Play, RefreshCw, Stethoscope, Wrench } from "lucide-react";
 
 import { AgentConfigurationPanel } from "@/components/agents/agent-configuration-panel";
 import { AdministrativeStatusBadge, ConnectivityBadge, HealthStatusBadge, IdentidadeBadges, OccupancyStatusBadge } from "@/components/agents/agent-status-badges";
@@ -12,7 +12,6 @@ import { ErrorState } from "@/components/shared/error-state";
 import { SectionCard } from "@/components/shared/section-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs } from "@/components/ui/tabs";
@@ -25,7 +24,6 @@ import {
   enableAgent,
   requestAgentCapabilitiesRefresh,
   requestAgentDiagnostics,
-  requestAgentUpdate,
   resumeAgent,
   setAgentMaintenance,
 } from "@/lib/agent-api";
@@ -43,7 +41,7 @@ const TABS = [
 ];
 const TAB_CONFIGURACAO = { value: "config", label: "Configuração" };
 
-type ActionKey = "enable" | "disable" | "drain" | "resume" | "maintenance" | "diagnostics" | "capabilities_refresh" | "update";
+type ActionKey = "enable" | "disable" | "drain" | "resume" | "maintenance" | "diagnostics" | "capabilities_refresh";
 
 export function AgentDetail({ id }: { id: string }) {
   const { token, user } = useAuth();
@@ -51,11 +49,10 @@ export function AgentDetail({ id }: { id: string }) {
   const podeLigar = hasPermission(user, "agent.manage");
   const podeDesligar = hasPermission(user, "agent.disable");
   const podeDiagnosticar = hasPermission(user, "agent.diagnose");
-  const podeAtualizar = hasPermission(user, "agent.update");
+  const gerenciaMaquinas = podeGerenciar(user, "maquinas");
   const { toast } = useToast();
   const [tab, setTab] = useState("overview");
   const [busy, setBusy] = useState<ActionKey | null>(null);
-  const [desiredVersion, setDesiredVersion] = useState("");
 
   const agent = useApi<Agent>(`/agents/${id}`, { pollMs: 5000 });
   const capacity = useApi<AgentCapacity>(`/agents/${id}/capacity`, { pollMs: tab === "capacity" ? 5000 : undefined, enabled: tab === "capacity" || tab === "overview" });
@@ -114,14 +111,6 @@ export function AgentDetail({ id }: { id: string }) {
       : `Tirar "${a.name}" de manutenção e voltar a habilitado?`;
     if (!window.confirm(msg)) return;
     await run("maintenance", () => setAgentMaintenance(t, id, enable), enable ? "Agent em manutenção" : "Manutenção encerrada");
-  }
-
-  async function handleUpdate() {
-    const t = requireToken();
-    if (!t || !desiredVersion.trim()) return;
-    if (!window.confirm(`Pedir para "${a.name}" atualizar para a versão ${desiredVersion.trim()}? A atualização é um comando assíncrono — o Agent aplica quando processar.`)) return;
-    await run("update", () => requestAgentUpdate(t, id, desiredVersion.trim()), "Atualização solicitada");
-    setDesiredVersion("");
   }
 
   return (
@@ -216,17 +205,15 @@ export function AgentDetail({ id }: { id: string }) {
 
       {tab === "config" && podeLigar && <SectionCard title="Configuração"><AgentConfigurationPanel agentId={id} onSaved={agent.refetch} /></SectionCard>}
 
-      {podeAtualizar && identidadeValida && (
-      <SectionCard
-        title="Solicitar atualização de versão"
-        description={`Versão atual: ${a.current_version ?? "desconhecida"}${a.desired_version ? ` · desejada: ${a.desired_version}` : ""}`}
-      >
-        <div className="flex gap-2">
-          <Input value={desiredVersion} onChange={(e) => setDesiredVersion(e.target.value)} placeholder="ex.: 1.4.2" className="tabular max-w-xs" />
-          <Button variant="outline" disabled={!desiredVersion.trim() || !!busy} onClick={handleUpdate}>
-            {busy === "update" ? <Spinner /> : <Activity className="h-3.5 w-3.5" />} Solicitar atualização
-          </Button>
-        </div>
+      {/* Fase 4 do Agent novo: a versão vem do anel da máquina; não há mais pedido de versão por Agent. */}
+      {identidadeValida && (
+      <SectionCard title="Versão do Portal Biason" description={`Versão atual: ${a.current_version ?? "desconhecida"}`}>
+        <p className="text-sm text-muted-foreground" data-testid="nota-da-versao">
+          A versão vem do anel da máquina (Piloto ou Todas), escolhido em{" "}
+          {gerenciaMaquinas ? <Link href="/maquinas" className="font-medium text-primary hover:underline">Máquinas</Link> : "Máquinas"},
+          ao editar a máquina. As versões e os anéis ficam em{" "}
+          <Link href="/workers#versoes-do-portal-biason" className="font-medium text-primary hover:underline">Agents › Versões do Portal Biason</Link>.
+        </p>
       </SectionCard>
       )}
     </div>

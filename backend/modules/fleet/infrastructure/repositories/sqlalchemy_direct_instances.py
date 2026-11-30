@@ -135,7 +135,7 @@ class SqlAlchemyMachineStore:
         agents = self._agents_das_maquinas([m.id for m in maquinas])
         return [{"id": m.id, "nome": m.name, "status": m.status, "capacidade": m.pool_capacity, "tipo": m.tipo,
                  "horario_da_pessoa": m.horario_da_pessoa, "simultaneas_segundo_plano": simultaneas_de(m.pool_capacity),
-                 "agent": agents.get(m.id)} for m in maquinas]
+                 "anel": m.anel, "agent": agents.get(m.id)} for m in maquinas]
 
     def _agents_das_maquinas(self, ids: list[str]) -> dict[str, dict[str, Any]]:
         from modules.fleet.infrastructure.orm.models import AgentRecord
@@ -161,7 +161,7 @@ class SqlAlchemyMachineStore:
                                                               MachineRecord.status != "removida")) is not None
 
     def adicionar(self, *, machine_id: str, nome: str, campos: dict[str, Any] | None = None) -> MachineRecord:
-        maquina = MachineRecord(id=machine_id, name=nome, tipo=DEDICADA)
+        maquina = MachineRecord(id=machine_id, name=nome, tipo=DEDICADA, anel="estavel")
         self.db.add(maquina)
         self.ajustar(maquina, campos or {})
         self.db.flush()
@@ -190,7 +190,8 @@ class SqlAlchemyMachineStore:
     def descrever(maquina: MachineRecord) -> dict[str, Any]:
         return {"id": maquina.id, "nome": maquina.name, "status": maquina.status, "tipo": maquina.tipo,
                 "horario_da_pessoa": maquina.horario_da_pessoa,
-                "simultaneas_segundo_plano": simultaneas_de(maquina.pool_capacity), "capacidade": maquina.pool_capacity}
+                "simultaneas_segundo_plano": simultaneas_de(maquina.pool_capacity), "capacidade": maquina.pool_capacity,
+                "anel": maquina.anel}
 
     # -- apagar uma máquina do cadastro ---------------------------------------------------------
     def obter(self, machine_id: str) -> MachineRecord | None:

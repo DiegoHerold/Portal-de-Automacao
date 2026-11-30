@@ -265,6 +265,9 @@ class AgentConnection:
                 limits=self.limits.websocket_block(),
                 process_started_at=payload.get("started_at"),
             )
+            desejada = _estado_desejado_na_conexao(db, self.agent_id, payload.get("desired_state_revision_applied"))
+            if desejada is not None:
+                connected_payload["desired_agent_version"] = desejada
         return connected_payload
 
     def _record_disconnected(self) -> None:
@@ -473,6 +476,21 @@ async def _recusar_antes_de_abrir(websocket: WebSocket, status_code: int, code: 
         await websocket.send_denial_response(JSONResponse(status_code=status_code, content=corpo, headers=cabecalhos))
     except RuntimeError:  # servidor sem a extensão de resposta HTTP no WebSocket
         await _safe_close(websocket, code=1008 if status_code == 401 else 1011)
+
+
+def _estado_desejado_na_conexao(db: Any, agent_id: str, revisao_aplicada: Any) -> str | None:
+    """Fase 4: o estado desejado da máquina em dia (e reenviado se o Agent ainda não aplicou). Falha aqui não impede
+    a conexão: o Agent só fica sem a versão nova até a próxima."""
+    from modules.fleet.infrastructure.versoes_do_agent import montar_estado_desejado
+
+    try:
+        desejada = montar_estado_desejado(db).na_conexao(agent_id, revisao_aplicada)
+        db.commit()
+        return desejada
+    except Exception:  # noqa: BLE001 - a conexão vale mesmo sem o estado desejado
+        db.rollback()
+        logger.exception("estado desejado do Agent %s não saiu na conexão", agent_id)
+        return None
 
 
 def _registrar_hostname(agent_id: str, hostname: Any) -> None:

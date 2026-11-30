@@ -62,12 +62,20 @@ def raiz_de_teste(tmp_path_factory):
     from modules.shared.infrastructure import confianca
     from tests.db.confianca_de_teste import RAIZ_PEM
 
+    from infrastructure.config import get_settings
+
     arquivo = tmp_path_factory.mktemp("raiz_de_teste") / "raiz.pem"
     arquivo.write_text(RAIZ_PEM, encoding="ascii")
+    # As versões do Portal Biason (Fase 4) de uma pasta vazia da suíte, nunca as de agent/versoes do repositório
+    # (assinadas pela chave de verdade, que a raiz de teste não reconhece).
+    versoes = tmp_path_factory.mktemp("versoes_do_agent")
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(confianca, "CAMINHO_RAIZ", arquivo)
         mp.setenv("PORTAL_TESTES_RAIZ", str(arquivo))
+        mp.setenv("AGENT_VERSOES_DIR", str(versoes))
+        get_settings.cache_clear()
         yield arquivo
+    get_settings.cache_clear()
 
 
 @pytest.fixture(scope="session")

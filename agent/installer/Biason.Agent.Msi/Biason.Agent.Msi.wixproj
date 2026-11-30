@@ -9,7 +9,9 @@
     <Platform>x64</Platform>
     <InstallerPlatform>x64</InstallerPlatform>
     <Publicado Condition="'$(Publicado)' == ''">$(MSBuildThisFileDirectory)..\..\artefatos\$(Version)\publicado</Publicado>
-    <DefineConstants>Versao=$(Version);Publicado=$(Publicado)</DefineConstants>
+    <!-- TemRaiz=1: o montar.ps1 achou a raiz de confiança e a pôs em $(Publicado)\raiz.pem (Fase 4). -->
+    <TemRaiz Condition="'$(TemRaiz)' == ''">0</TemRaiz>
+    <DefineConstants>Versao=$(Version);Publicado=$(Publicado);TemRaiz=$(TemRaiz)</DefineConstants>
     <SuppressValidation>false</SuppressValidation>
     <!--
       ICE60: o e_sqlite3.dll (SQLite nativo do Microsoft.Data.Sqlite) tem versão e não tem idioma. Inventar um idioma

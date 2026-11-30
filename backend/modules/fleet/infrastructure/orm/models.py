@@ -307,8 +307,41 @@ class MachineRecord(Base):
     tipo: Mapped[str] = mapped_column(String(20), nullable=False, server_default="dedicada")  # dedicada | pc_funcionario
     # PC de funcionário: quando a pessoa usa a máquina {dias: [1..7], inicio: "HH:MM", fim: "HH:MM"}.
     horario_da_pessoa: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    # Anel de atualização do Portal Biason (Fase 4): piloto recebe a versão nova primeiro.
+    anel: Mapped[str] = mapped_column(String(20), nullable=False, server_default="estavel")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class AgentVersaoRecord(Base):
+    """Andamento de cada versão do Portal Biason nos anéis (Fase 4). A versão em si fica no projeto
+    (``agent/versoes/<versao>/``); aqui só o que o Portal decide: piloto, promoção e pausa."""
+
+    __tablename__ = "agent_versoes"
+
+    versao: Mapped[str] = mapped_column(String(64), primary_key=True)
+    vista_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    piloto_desde: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    promovida_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    promovida_por: Mapped[str | None] = mapped_column(String(120))
+    pausada_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    pausada_por: Mapped[str | None] = mapped_column(String(120))
+    motivo_da_pausa: Mapped[str | None] = mapped_column(Text)
+
+
+class EstadoDesejadoRecord(Base):
+    """Estado desejado de cada máquina (``contracts/desired-state/v1``) e o último andamento que ela contou.
+    ``documento`` vai sem ``revision`` e ``issued_at``: é o que se compara para saber se mudou."""
+
+    __tablename__ = "estados_desejados"
+
+    machine_id: Mapped[str] = mapped_column(ForeignKey("machines.id", ondelete="CASCADE"), primary_key=True)
+    revisao: Mapped[int] = mapped_column(Integer, nullable=False)
+    documento: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    emitido_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revisao_aplicada: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    andamento: Mapped[dict | None] = mapped_column(JSONB)
+    andamento_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class DirectInstanceRecord(Base):

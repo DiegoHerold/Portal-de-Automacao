@@ -5,8 +5,10 @@ from fastapi import APIRouter
 from gateway.agent_gateway.cadastro import router as agent_cadastro_router
 from gateway.agent_gateway.endpoint import router as agent_gateway_router
 from gateway.agent_gateway.tentativas import router as agent_tentativas_router
+from gateway.agent_gateway.versoes_do_agent import router as agent_versoes_router
 
 router = APIRouter()
 router.include_router(agent_cadastro_router)
 router.include_router(agent_tentativas_router)
+router.include_router(agent_versoes_router)
 router.include_router(agent_gateway_router, tags=["agent-gateway"])

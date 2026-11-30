@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, Copy, Pencil, Plus, PlugZap, Settings2, Trash2 } from "lucide-react";
 
@@ -26,9 +26,21 @@ import {
 } from "@/lib/maquinas-api";
 import type { BlocoNaLinha, LinhaDoTempo } from "@/lib/painel";
 import { podeGerenciar } from "@/lib/permissions";
-import { agentAdministrativeStatusMeta, agentIdentidadeMeta, identidadeMeta, workerStatusMeta } from "@/lib/status";
+import { agentAdministrativeStatusMeta, agentIdentidadeMeta, identidadeMeta, trocaDeVersaoMeta, workerStatusMeta } from "@/lib/status";
 import { haQuanto } from "@/lib/tempo";
 import { cn } from "@/lib/utils";
+import {
+  ANEL_PADRAO,
+  CAMINHO_DAS_VERSOES,
+  descreverAndamento,
+  lerVersoes,
+  mudarAnelDaMaquina,
+  rotuloDoAnel,
+  versoesDaMaquina,
+  type Anel,
+  type VersaoNaMaquina,
+  type VersoesDoAgent,
+} from "@/lib/versoes-do-agent";
 import { CamposDaMaquinaForm } from "@/components/maquinas/campos-da-maquina";
 import { PedidosDeCadastro } from "@/components/maquinas/pedidos-de-cadastro";
 import { InstalarAgentNumaMaquina } from "@/components/agents/instalador-do-agent";
@@ -76,9 +88,14 @@ export function MaquinasView() {
   // Cadastro das máquinas (com o Agent de cada uma): só quem gerencia lê.
   const maquinas = useApi<ListaDeMaquinas>(gestor ? CAMINHO_DAS_MAQUINAS : null, { pollMs: 60000 });
   const lista = maquinas.data?.maquinas ?? [];
+  // Versão do Portal Biason em cada máquina (Fase 4). Se a leitura falhar, a tabela só não mostra a versão.
+  const versoes = useApi<VersoesDoAgent>(gestor ? CAMINHO_DAS_VERSOES : null, { pollMs: 60000 });
+  const versaoPorMaquina = useMemo(
+    () => new Map(lerVersoes(versoes.data).maquinas.map((v) => [v.maquina_id, v])), [versoes.data]);
   const mudou = () => {
     void linha.refetch();
     void maquinas.refetch();
+    void versoes.refetch();
   };
 
   return (
@@ -109,7 +126,7 @@ export function MaquinasView() {
       {gestor && <InstalarAgentNumaMaquina />}
       {gestor && <PedidosDeCadastro maquinas={lista} mudou={mudou} />}
 
-      {opcoes && gestor && <Gerenciar maquinas={lista} erro={maquinas.error} mudou={mudou} />}
+      {opcoes && gestor && <Gerenciar maquinas={lista} versoes={versaoPorMaquina} erro={maquinas.error} mudou={mudou} />}
 
       {linha.error && !linha.data ? (
         <ErrorState message={linha.error} onRetry={() => void linha.refetch()} />
@@ -238,7 +255,9 @@ type Vinculos = {
   rodando: number;
 };
 
-function Gerenciar({ maquinas, erro, mudou }: { maquinas: Maquina[]; erro: string | null; mudou: () => void }) {
+function Gerenciar({ maquinas, versoes, erro, mudou }: {
+  maquinas: Maquina[]; versoes: Map<string, VersaoNaMaquina>; erro: string | null; mudou: () => void;
+}) {
   const [apagando, setApagando] = useState<Maquina | null>(null);
   const [editando, setEditando] = useState<Maquina | "nova" | null>(null);
   const [identidade, setIdentidade] = useState<{ maquina: Maquina; acao: AcaoNaIdentidade } | null>(null);
@@ -276,8 +295,13 @@ function Gerenciar({ maquinas, erro, mudou }: { maquinas: Maquina[]; erro: strin
                       <p className="font-medium">{rotuloDoTipo(m.tipo)}</p>
                       {m.tipo === "pc_funcionario" && <p className="text-muted-foreground">Pessoa: {descreverHorario(m.horario_da_pessoa)}</p>}
                       {m.simultaneas_segundo_plano != null && <p className="text-muted-foreground">Até {m.simultaneas_segundo_plano} em segundo plano</p>}
+                      {(m.anel ?? versoes.get(m.id)?.anel) && (
+                        <p className="text-muted-foreground" title="Anel de atualização do Portal Biason">Anel: {rotuloDoAnel(m.anel ?? versoes.get(m.id)?.anel)}</p>
+                      )}
                     </td>
-                    <td className="px-4 py-3"><AgentNaMaquina maquina={m} acao={(acao) => setIdentidade({ maquina: m, acao })} /></td>
+                    <td className="px-4 py-3">
+                      <AgentNaMaquina maquina={m} versao={versoes.get(m.id)} acao={(acao) => setIdentidade({ maquina: m, acao })} />
+                    </td>
                     <td className="px-4 py-3">
                       <div className="flex justify-end gap-1">
                         <button type="button" aria-label={`Editar ${m.nome}`} title="Editar" onClick={() => setEditando(m)}
@@ -302,6 +326,7 @@ function Gerenciar({ maquinas, erro, mudou }: { maquinas: Maquina[]; erro: strin
 
       {editando && (
         <EditarMaquina maquina={editando === "nova" ? null : editando} fechar={() => setEditando(null)}
+          anelAtual={editando === "nova" ? undefined : editando.anel ?? versoes.get(editando.id)?.anel}
           salva={() => { setEditando(null); mudou(); }} />
       )}
       {identidade && (
@@ -316,14 +341,39 @@ function Gerenciar({ maquinas, erro, mudou }: { maquinas: Maquina[]; erro: strin
   );
 }
 
-/** O Agent ligado à máquina: situação, identidade, último sinal e as ações sobre ele. */
-function AgentNaMaquina({ maquina, acao }: { maquina: Maquina; acao: (acao: AcaoNaIdentidade) => void }) {
+const COR_DO_TOM: Record<string, string> = {
+  success: "text-success",
+  info: "text-info",
+  warning: "text-warning",
+  destructive: "text-destructive",
+};
+
+/** "Portal Biason 0.2.0 → 0.3.0 · Baixando": a versão que a máquina tem, a que vai receber e o andamento da troca. */
+function VersaoNaMaquinaLinha({ versao }: { versao: VersaoNaMaquina }) {
+  const versoes = versoesDaMaquina(versao);
+  const andamento = versao.andamento;
+  const meta = trocaDeVersaoMeta(andamento?.state);
+  const texto = descreverAndamento(andamento, meta.label);
+  if (!versoes && !texto) return null;
+  return (
+    <p data-testid="versao-na-maquina">
+      <span className="text-muted-foreground">Portal Biason</span>
+      {versoes && <> <span className="tabular font-medium text-foreground">{versoes}</span></>}
+      {texto && <span className={COR_DO_TOM[meta.tone] ?? "text-muted-foreground"}> · {texto}</span>}
+    </p>
+  );
+}
+
+/** O Agent ligado à máquina: situação, identidade, versão, último sinal e as ações sobre ele. */
+function AgentNaMaquina({ maquina, versao, acao }: { maquina: Maquina; versao?: VersaoNaMaquina; acao: (acao: AcaoNaIdentidade) => void }) {
   const a = maquina.agent;
   if (!a) return <p className="text-muted-foreground">Sem Agent</p>;
   const situacao = agentIdentidadeMeta(a.identidade);
   const forca = identidadeMeta(a.forca);
   const conexao = workerStatusMeta(a.conectividade);
   const administrativo = agentAdministrativeStatusMeta(a.situacao);
+  // Com a versão do Portal Biason à vista, a linha de baixo não repete "Agent x.y.z".
+  const comVersao = !!versao?.tem_agent && a.identidade !== "revogada";
   return (
     <div className="space-y-1.5" data-testid="agent-da-maquina">
       <div className="flex flex-wrap items-center gap-1.5">
@@ -332,9 +382,10 @@ function AgentNaMaquina({ maquina, acao }: { maquina: Maquina; acao: (acao: Acao
         {a.identidade !== "revogada" && <Badge tone={forca.tone} title={forca.description}><forca.icon className="h-3.5 w-3.5" /> {forca.label}</Badge>}
       </div>
       <p className="text-muted-foreground">
-        {[a.hostname ?? a.nome, a.versao && `Agent ${a.versao}`, a.ultimo_sinal ? `último sinal ${haQuanto(a.ultimo_sinal)}` : "ainda não conectou"]
+        {[a.hostname ?? a.nome, !comVersao && a.versao && `Agent ${a.versao}`, a.ultimo_sinal ? `último sinal ${haQuanto(a.ultimo_sinal)}` : "ainda não conectou"]
           .filter(Boolean).join(" · ")}
       </p>
+      {comVersao && versao && <VersaoNaMaquinaLinha versao={versao} />}
       {a.identidade !== "revogada" && (
         <div className="flex flex-wrap gap-1">
           {a.identidade === "aprovada" && (
@@ -429,12 +480,18 @@ function MudarIdentidade({ maquina, acao, fechar, feito }: { maquina: Maquina; a
   );
 }
 
-/** Cadastrar (maquina = null) ou editar: nome, tipo, horário da pessoa e limite em segundo plano. */
-function EditarMaquina({ maquina, fechar, salva }: { maquina: Maquina | null; fechar: () => void; salva: () => void }) {
+/**
+ * Cadastrar (maquina = null) ou editar: nome, tipo, horário da pessoa e limite em segundo plano. Ao editar, também
+ * o anel de atualização, salvo à parte (PUT /maquinas/{id}/anel) e só quando muda.
+ */
+function EditarMaquina({ maquina, anelAtual, fechar, salva }: {
+  maquina: Maquina | null; anelAtual?: Anel; fechar: () => void; salva: () => void;
+}) {
   const { token } = useAuth();
   const { toast } = useToast();
   const [nome, setNome] = useState(maquina?.nome ?? "");
   const [campos, setCampos] = useState<CamposDaMaquina>(camposDe(maquina));
+  const [anel, setAnel] = useState<Anel>(anelAtual ?? ANEL_PADRAO);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const nomeLimpo = nome.trim();
@@ -444,8 +501,10 @@ function EditarMaquina({ maquina, fechar, salva }: { maquina: Maquina | null; fe
     setEnviando(true);
     setErro(null);
     try {
-      if (maquina) await alterarMaquina(token, maquina.id, nomeLimpo, campos);
-      else await cadastrarMaquina(token, nomeLimpo, campos);
+      if (maquina) {
+        await alterarMaquina(token, maquina.id, nomeLimpo, campos);
+        if (anel !== (anelAtual ?? ANEL_PADRAO)) await mudarAnelDaMaquina(token, maquina.id, anel);
+      } else await cadastrarMaquina(token, nomeLimpo, campos);
       toast({ title: maquina ? `Máquina ${nomeLimpo} salva` : `Máquina ${nomeLimpo} cadastrada`, kind: "success" });
       salva();
     } catch (err) {
@@ -469,7 +528,7 @@ function EditarMaquina({ maquina, fechar, salva }: { maquina: Maquina | null; fe
           <span className="text-sm font-semibold text-titulo">Nome</span>
           <Input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Nome, como MAQ194" aria-label="Nome da máquina" />
         </label>
-        <CamposDaMaquinaForm valor={campos} onChange={setCampos} />
+        <CamposDaMaquinaForm valor={campos} onChange={setCampos} {...(maquina ? { anel, onAnel: setAnel } : {})} />
         {problema && <p className="text-sm text-warning">{problema}</p>}
         {erro && <p role="alert" className="text-sm text-destructive">{erro}</p>}
       </div>

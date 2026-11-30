@@ -35,11 +35,15 @@ cadastram, editam e apagam máquinas e onde se aprovam as automações em modo d
   - **Máquinas cadastradas**, em tabela:
     - **Máquina**: nome (e a situação quando não está "ativa");
     - **Tipo**: Dedicada ou PC de funcionário; no PC de funcionário, o horário da pessoa
-      ("Seg a Sex, 07:00–19:00"); e "Até N em segundo plano";
+      ("Seg a Sex, 07:00–19:00"); "Até N em segundo plano"; e o anel de atualização ("Anel: Piloto" ou
+      "Anel: Todas");
     - **Agent**: "Sem Agent", ou a conexão (Online, Offline...) e a situação quando não está
       habilitado; "Em quarentena" ou "Revogado"; o selo da identidade; hostname, versão e "último
-      sinal há…" ("ainda não conectou" antes da primeira conexão); e os botões Quarentena (ou
-      Aprovar de novo) e Revogar;
+      sinal há…" ("ainda não conectou" antes da primeira conexão); a versão do Portal Biason ("Portal Biason
+      0.2.0 → 0.3.0" quando ainda vai trocar) com o andamento da troca (Em dia, Baixando, Conferindo a
+      assinatura, Preparando, Esperando a máquina ficar livre, Trocando de versão, Em observação, Voltou para a
+      anterior, Falhou; com o motivo quando há, ex.: "Voltou para a anterior: a versão nova caiu ao subir"); e os
+      botões Quarentena (ou Aprovar de novo) e Revogar. Sem a leitura das versões, aparece só "Agent x.y.z";
     - Editar e Apagar (ícones);
   - **Cadastrar máquina**;
   - **Conectar uma automação direta** (código de uso único).
@@ -47,7 +51,7 @@ cadastram, editam e apagam máquinas e onde se aprovam as automações em modo d
   nome informado), situação (Aguardando aprovação, Aprovada, Em quarentena, Revogada) e o último
   sinal. A seção some quando não há nenhuma.
 
-A tela relê a linha do tempo e a lista de máquinas a cada 60 s, a linha do tempo também quando
+A tela relê a linha do tempo, a lista de máquinas e as versões do Portal Biason a cada 60 s, a linha do tempo também quando
 chega aviso de mudança (com 1,5 s de espera para juntar avisos), e os pedidos de cadastro a cada
 15 s.
 
@@ -80,6 +84,10 @@ chega aviso de mudança (com 1,5 s de espera para juntar avisos), e os pedidos d
     sex, 07:00 às 19:00. Nesse horário o robô não usa a tela; em segundo plano roda a qualquer hora.
     Voltar para Dedicada apaga o horário;
   - **em segundo plano ao mesmo tempo**: 1 a 20, padrão 2. Automação de tela é sempre uma por vez.
+  - **anel de atualização** (só ao editar): **Piloto (recebe primeiro)** recebe a versão nova do Portal Biason assim
+    que ela sai; **Todas (estável)**, o padrão, recebe depois que ela passou pelo piloto. É salvo à parte, depois do
+    resto e só quando muda; erro aparece no topo da janela, sem fechar. As versões e os anéis ficam em
+    [Agents](agent.md) (Versões do Portal Biason).
   - Máquina sem Agent também entra aqui; depois se aprovam nela as automações diretas. Editar vale
     para os próximos trabalhos; o que está rodando continua.
 - **Quarentena** (Agent aprovado): a janela explica antes de chamar — a conexão cai na hora e o
@@ -109,8 +117,8 @@ chega aviso de mudança (com 1,5 s de espera para juntar avisos), e os pedidos d
   - a máquina sai das telas e do despacho; o histórico das execuções continua com o nome dela.
 
 Aprovar e recusar pedidos (e código errado na aprovação), quarentena, revogar, aprovar de novo,
-cadastrar, alterar e apagar máquinas, gerar código e decidir instâncias ficam registrados na
-auditoria.
+cadastrar, alterar e apagar máquinas, mudar o anel, gerar código e decidir instâncias ficam registrados
+na auditoria.
 
 ## Quem pode
 
@@ -118,8 +126,8 @@ auditoria.
   automações em que a pessoa pode ver execuções. Não vê pedidos de cadastro, nem o botão
   Gerenciar, nem Automações diretas; a tela nem pede `/agents/cadastros` ou `/maquinas`.
 - `maquinas.gerenciar`: baixar o instalador do Agent, pedidos de cadastro (aprovar, recusar), Gerenciar (cadastrar, editar e
-  apagar máquinas; quarentena, aprovar de novo e revogar Agents; gerar código) e Automações diretas
-  (aprovar, quarentena, revogar).
+  apagar máquinas; escolher o anel de atualização; ver a versão do Portal Biason de cada máquina; quarentena, aprovar
+  de novo e revogar Agents; gerar código) e Automações diretas (aprovar, quarentena, revogar).
 - Admin pode tudo.
 
 ## Por dentro
@@ -132,8 +140,9 @@ auditoria.
   `frontend/src/lib/instalador-do-agent.ts` (baixar com a sessão),
   `frontend/src/components/maquinas/aprovar-agent.tsx` (aprovação),
   `frontend/src/components/maquinas/campos-da-maquina.tsx` (tipo, horário da pessoa e segundo plano,
-  usado em cadastrar, editar e aprovar), `frontend/src/lib/maquinas-api.ts` (tipos, chamadas,
-  código de conferência), `frontend/src/lib/status.ts` (`agentIdentidadeMeta`, `identidadeMeta`).
+  usado em cadastrar, editar e aprovar; o anel só ao editar), `frontend/src/lib/maquinas-api.ts` (tipos, chamadas,
+  código de conferência), `frontend/src/lib/versoes-do-agent.ts` (anéis, versão e andamento por máquina, `PUT` do
+  anel), `frontend/src/lib/status.ts` (`agentIdentidadeMeta`, `identidadeMeta`, `trocaDeVersaoMeta`).
 - API:
   - `GET /painel/linha-do-tempo?horas_antes=&horas_depois=` — blocos por máquina (1 a 48 h).
   - `GET /painel/avisos` — SSE de mudança.
@@ -141,8 +150,12 @@ auditoria.
   - `GET /agents/instalador/arquivo` — o `PortalBiasonSetup.exe` (mesmas permissões; confere o SHA-256; auditado
     como `agent.instalador.baixado`).
   - `GET /maquinas` — cada máquina com `tipo`, `horario_da_pessoa`, `simultaneas_segundo_plano`,
-    `capacidade` e `agent` (`{id, nome, hostname, identidade, forca, conectividade, situacao,
-    versao, ultimo_sinal}` ou `null`).
+    `capacidade`, `anel` (`piloto` ou `estavel`) e `agent` (`{id, nome, hostname, identidade, forca, conectividade,
+    situacao, versao, ultimo_sinal}` ou `null`).
+  - `PUT /maquinas/{id}/anel` — `{anel: "piloto" | "estavel"}`; 422 outro valor; 404 máquina que não existe. Manda o
+    estado desejado novo à máquina; auditado como `maquina.anel_alterado`.
+  - `GET /agents/versoes` — em `maquinas`, por `maquina_id`: anel, `atual`, `desejada` e `andamento` (`state` e
+    `error_code`). A tela só lê com `maquinas.gerenciar`; se falhar, a tabela só não mostra a versão.
   - `POST /maquinas` (`{nome, tipo?, horario_da_pessoa?, simultaneas_segundo_plano?}`, tipo padrão
     `dedicada`) e `PATCH /maquinas/{id}` (só o que vier muda) — 422 campo inválido (horário em
     máquina dedicada, dias fora de 1–7, hora fora de HH:MM, início igual ao fim, limite fora de
@@ -167,10 +180,12 @@ auditoria.
   `backend/modules/dispatch/domain/linha_do_tempo.py`,
   `backend/modules/fleet/api/instancias_diretas.py` (máquinas e instâncias diretas),
   `backend/modules/fleet/api/cadastro_agents.py` (pedidos, aprovar, recusar, quarentena, revogar),
+  `backend/modules/fleet/api/versoes_do_agent.py` (anel da máquina e versões),
   `backend/modules/fleet/application/use_cases/cadastro_agent.py`,
   `backend/modules/fleet/domain/maquina.py` (tipo, horário da pessoa, limite em segundo plano),
   `backend/modules/fleet/domain/identidade.py` (código de conferência, situações e transições),
   `backend/modules/fleet/application/remover_maquina.py`,
   `backend/modules/fleet/domain/instancia_direta.py`.
 - Testes de tela: `frontend/e2e/agents-cadastro.spec.ts` (pedidos, aprovar, recusar, quarentena,
-  revogar, editar, papel que só vê) e `frontend/e2e/times-e-maquinas.spec.ts` (apagar máquina).
+  revogar, editar, papel que só vê), `frontend/e2e/times-e-maquinas.spec.ts` (apagar máquina) e
+  `frontend/e2e/versoes-do-agent.spec.ts` (anel da máquina e versão do Portal Biason com o andamento).

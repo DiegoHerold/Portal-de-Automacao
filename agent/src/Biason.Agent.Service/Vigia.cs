@@ -9,6 +9,11 @@ namespace Biason.Agent.Service;
 /// crescente (1, 5, 15 e 60 s). Se o próprio serviço cair, a recuperação do Windows (configurada pelo instalador)
 /// sobe de novo em 5, 15 e 60 s. Para parar o núcleo, fecha a entrada padrão dele e espera; se não sair, mata.
 /// </summary>
+/// <remarks>
+/// Fase 4: antes de cada partida, <see cref="VersoesDoVigia"/> escolhe o núcleo (a versão apontada, conferida, ou o do
+/// instalador). O núcleo que sai com <see cref="CodigosDeSaida.TrocarDeVersao"/> sobe de novo na hora, já na versão
+/// nova. Versão em observação que cai, trava ou não conecta volta para a anterior, também na hora.
+/// </remarks>
 public sealed class Vigia
 {
     public static readonly TimeSpan[] Esperas =
@@ -27,12 +32,14 @@ public sealed class Vigia
     private readonly ConfiguracaoDoVigia _config;
     private readonly Registro _registro;
     private readonly TimeProvider _relogio;
+    private readonly VersoesDoVigia _versoes;
 
     public Vigia(ConfiguracaoDoVigia config, Registro registro, TimeProvider relogio)
     {
         _config = config;
         _registro = registro;
         _relogio = relogio;
+        _versoes = new VersoesDoVigia(config, registro, relogio);
     }
 
     public async Task ExecutarAsync(CancellationToken parar)
@@ -42,11 +49,25 @@ public sealed class Vigia
         int falhasSeguidas = 0;
         while (!parar.IsCancellationRequested)
         {
+            NucleoEscolhido escolhido = _versoes.Escolher();
             DateTimeOffset subiuEm = _relogio.GetUtcNow();
-            int? saida = await RodarUmaVezAsync(trabalho, parar);
+            Rodada rodada = await RodarUmaVezAsync(trabalho, escolhido, parar);
             if (parar.IsCancellationRequested)
             {
                 break;
+            }
+
+            if (rodada.Saida == CodigosDeSaida.TrocarDeVersao || rodada.Voltou)
+            {
+                // Troca de versão pedida pelo núcleo, ou volta para a anterior: sobe já, sem espera.
+                falhasSeguidas = 0;
+                continue;
+            }
+
+            if (_versoes.VoltarSeEmObservacao(escolhido, rodada.Travou ? VersoesDoVigia.NucleoTravou : VersoesDoVigia.NucleoCaiu))
+            {
+                falhasSeguidas = 0;
+                continue;
             }
 
             bool ficouDePe = _relogio.GetUtcNow() - subiuEm >= SaudavelDepoisDe;
@@ -56,8 +77,8 @@ public sealed class Vigia
                 Nivel.Aviso,
                 2001,
                 "vigia.nucleo_caiu",
-                $"O núcleo do Portal Biason parou (saída {saida?.ToString() ?? "?"}); subindo de novo em {espera.TotalSeconds:0} s",
-                new { saida, falhas_seguidas = falhasSeguidas });
+                $"O núcleo do Portal Biason parou (saída {rodada.Saida?.ToString() ?? "?"}); subindo de novo em {espera.TotalSeconds:0} s",
+                new { saida = rodada.Saida, falhas_seguidas = falhasSeguidas, versao = escolhido.Versao });
             try
             {
                 await Task.Delay(espera, _relogio, parar);
@@ -71,16 +92,21 @@ public sealed class Vigia
         _registro.Importante(Nivel.Info, 2002, "vigia.parado", "Serviço Portal Biason parado");
     }
 
-    /// <summary>Sobe o núcleo e espera ele sair, travar ou o serviço parar. Devolve o código de saída.</summary>
-    private async Task<int?> RodarUmaVezAsync(TrabalhoDoNucleo trabalho, CancellationToken parar)
+    /// <summary>Como terminou uma partida do núcleo.</summary>
+    private readonly record struct Rodada(int? Saida, bool Travou, bool Voltou);
+
+    /// <summary>Sobe o núcleo e espera ele sair, travar, a observação decidir ou o serviço parar.</summary>
+    private async Task<Rodada> RodarUmaVezAsync(TrabalhoDoNucleo trabalho, NucleoEscolhido escolhido, CancellationToken parar)
     {
-        using Process? nucleo = Subir(trabalho);
+        using Process? nucleo = Subir(trabalho, escolhido);
         if (nucleo is null)
         {
-            return null;
+            bool voltou = _versoes.VoltarSeEmObservacao(escolhido, VersoesDoVigia.NucleoCaiu);
+            return new Rodada(null, false, voltou);
         }
 
         DateTimeOffset subiuEm = _relogio.GetUtcNow();
+        bool travou = false;
         using var conferencia = new PeriodicTimer(TimeSpan.FromSeconds(5), _relogio);
         Task saiu = nucleo.WaitForExitAsync(CancellationToken.None);
         while (!saiu.IsCompleted)
@@ -90,28 +116,43 @@ public sealed class Vigia
             if (parar.IsCancellationRequested)
             {
                 await PararAsync(nucleo);
-                return nucleo.HasExited ? nucleo.ExitCode : null;
+                return new Rodada(nucleo.HasExited ? nucleo.ExitCode : null, false, false);
             }
 
-            if (!saiu.IsCompleted && Travado(subiuEm))
+            if (saiu.IsCompleted)
+            {
+                break;
+            }
+
+            if (_versoes.Observar(escolhido) == DecisaoDaObservacao.VoltarNaoConectou)
+            {
+                _registro.Aviso("vigia.nao_conectou", "a versão nova não conectou ao Portal no prazo; voltando para a anterior",
+                    new { versao = escolhido.Versao, prazo_s = _versoes.ConectarEm.TotalSeconds });
+                await PararAsync(nucleo);
+                _versoes.VoltarSeEmObservacao(escolhido, VersoesDoVigia.NucleoNaoConectou);
+                return new Rodada(nucleo.HasExited ? nucleo.ExitCode : null, false, true);
+            }
+
+            if (Travado(subiuEm))
             {
                 _registro.Importante(Nivel.Aviso, 2003, "vigia.nucleo_travado", "O núcleo parou de marcar que está vivo; reiniciando");
+                travou = true;
                 Matar(nucleo);
             }
         }
 
         await saiu;
-        return nucleo.ExitCode;
+        return new Rodada(nucleo.ExitCode, travou, false);
     }
 
-    private Process? Subir(TrabalhoDoNucleo trabalho)
+    private Process? Subir(TrabalhoDoNucleo trabalho, NucleoEscolhido escolhido)
     {
-        var inicio = new ProcessStartInfo(_config.Nucleo)
+        var inicio = new ProcessStartInfo(escolhido.Executavel)
         {
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardInput = true,
-            WorkingDirectory = Path.GetDirectoryName(_config.Nucleo) ?? AppContext.BaseDirectory,
+            WorkingDirectory = Path.GetDirectoryName(escolhido.Executavel) ?? AppContext.BaseDirectory,
         };
         foreach (string argumento in _config.ArgumentosDoNucleo)
         {
@@ -131,7 +172,7 @@ public sealed class Vigia
                 _registro.Aviso("vigia.sem_job", "não deu para pôr o núcleo no Job Object", new { erro = ex.NativeErrorCode });
             }
 
-            _registro.Info("vigia.nucleo_subiu", "núcleo iniciado", new { pid = processo.Id });
+            _registro.Info("vigia.nucleo_subiu", "núcleo iniciado", new { pid = processo.Id, versao = escolhido.Versao ?? "instalador" });
             return processo;
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or FileNotFoundException)

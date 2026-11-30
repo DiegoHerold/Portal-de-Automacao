@@ -2,6 +2,7 @@ import {
   AlarmClockOff,
   CircleDashed,
   Clock,
+  FlaskConical,
   Hourglass,
   Loader,
   CheckCircle2,
@@ -12,6 +13,7 @@ import {
   SkipForward,
   ShieldAlert,
   ShieldCheck,
+  Undo2,
   type LucideIcon,
 } from "lucide-react";
 
@@ -256,6 +258,38 @@ export const IDENTIDADE_DA_MAQUINA: Record<string, StatusMeta> = {
 
 export function identidadeMeta(forca?: string | null): StatusMeta {
   return (forca && IDENTIDADE_DA_MAQUINA[forca]) || { label: "Identidade desconhecida", tone: "neutral", icon: Circle, dot: "bg-muted-foreground" };
+}
+
+/**
+ * Situação de uma versão do Portal Biason (GET /agents/versoes). "estavel" é o anel "Todas" na tela; a recusada
+ * não passou na conferência e não vai a nenhuma máquina.
+ */
+export const VERSAO_DO_AGENT: Record<string, StatusMeta> = {
+  piloto: { label: "No piloto", tone: "info", icon: FlaskConical, dot: "bg-info" },
+  estavel: { label: "Em todas", tone: "success", icon: CheckCircle2, dot: "bg-success" },
+  pausada: { label: "Pausada", tone: "warning", icon: PauseCircle, dot: "bg-warning" },
+  recusada: { label: "Recusada", tone: "destructive", icon: XCircle, dot: "bg-destructive" },
+};
+
+export function versaoDoAgentMeta(situacao?: string | null): StatusMeta {
+  return (situacao && VERSAO_DO_AGENT[situacao]) || { label: situacao || "—", tone: "neutral", icon: Circle, dot: "bg-muted-foreground" };
+}
+
+/** Andamento da troca de versão que a máquina conta (``andamento.state`` do item ``agent``). */
+export const TROCA_DE_VERSAO: Record<string, StatusMeta> = {
+  ok: { label: "Em dia", tone: "success", icon: CheckCircle2, dot: "bg-success" },
+  baixando: { label: "Baixando", tone: "info", icon: Loader, dot: "bg-info" },
+  verificando: { label: "Conferindo a assinatura", tone: "info", icon: Loader, dot: "bg-info" },
+  preparando: { label: "Preparando", tone: "info", icon: Loader, dot: "bg-info" },
+  aguardando_maquina_livre: { label: "Esperando a máquina ficar livre", tone: "neutral", icon: Hourglass, dot: "bg-muted-foreground" },
+  aplicando: { label: "Trocando de versão", tone: "info", icon: Loader, dot: "bg-info" },
+  em_observacao: { label: "Em observação", tone: "info", icon: Clock, dot: "bg-info" },
+  voltou_para_anterior: { label: "Voltou para a anterior", tone: "warning", icon: Undo2, dot: "bg-warning" },
+  falhou: { label: "Falhou", tone: "destructive", icon: XCircle, dot: "bg-destructive" },
+};
+
+export function trocaDeVersaoMeta(estado?: string | null): StatusMeta {
+  return (estado && TROCA_DE_VERSAO[estado]) || { label: estado || "—", tone: "neutral", icon: Circle, dot: "bg-muted-foreground" };
 }
 
 /** Incoming webhook lifecycle/status labels. */

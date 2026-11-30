@@ -107,6 +107,9 @@ class Settings(BaseSettings):
     # 30/11/2026: o instalador do Agent vem no projeto (agent/instalador/, montado por agent/build/montar.ps1
     # -ParaOProjeto); o Portal só oferece para baixar. Vazio: a pasta do repositório.
     agent_instalador_dir: str = ""
+    # Fase 4: as versões do Portal Biason assinadas no PC de quem monta (agent/versoes/<versao>/, montadas por
+    # agent/build/montar.ps1 -Publicar); o Portal confere e distribui pelos anéis. Vazio: a pasta do repositório.
+    agent_versoes_dir: str = ""
 
     max_upload_size_mb: int = 200
     import_staging_ttl_seconds: int = 1800
@@ -191,6 +194,12 @@ class Settings(BaseSettings):
         if self.agent_instalador_dir.strip():
             return self.agent_instalador_dir.strip()
         return str(Path(__file__).resolve().parents[2] / "agent" / "instalador")
+
+    @property
+    def pasta_das_versoes_do_agent(self) -> str:
+        if self.agent_versoes_dir.strip():
+            return self.agent_versoes_dir.strip()
+        return str(Path(__file__).resolve().parents[2] / "agent" / "versoes")
 
     @property
     def origins_list(self) -> list[str]:

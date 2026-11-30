@@ -25,6 +25,7 @@ from workers.tasks import dispatch_tasks  # noqa: E402,F401
 from workers.tasks import notificacoes_tasks  # noqa: E402,F401
 from workers.tasks import correio_tasks  # noqa: E402,F401
 from workers.tasks import pendencias_tasks  # noqa: E402,F401
+from workers.tasks import versoes_do_agent_tasks  # noqa: E402,F401
 
 celery_app.conf.beat_schedule = {
     "sync-schedules-every-minute": {
@@ -89,6 +90,11 @@ celery_app.conf.beat_schedule = {
     "reenviar-emails-every-15-seconds": {
         "task": "workers.tasks.correio_tasks.enviar_pendentes",
         "schedule": 15.0,
+    },
+    # Fase 4 do Agent: versões do Portal Biason pelos anéis (piloto, promoção em 24 h, estado desejado)
+    "distribuir-versoes-do-agent-every-5-minutes": {
+        "task": "workers.tasks.versoes_do_agent_tasks.distribuir",
+        "schedule": 300.0,
     },
     "aplicar-limpeza-do-sistema-every-30-minutes": {
         "task": "workers.tasks.housekeeping_tasks.aplicar_limpeza_do_sistema",

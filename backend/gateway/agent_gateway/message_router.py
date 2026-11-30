@@ -273,14 +273,20 @@ def _handle_update_progress(db: Session, envelope: dict[str, Any]) -> dict[str, 
 
 
 def _handle_desired_state_status(db: Session, envelope: dict[str, Any]) -> dict[str, Any]:
-    """O Portal ainda não produz estado desejado (Fase 7): o andamento só fica registrado."""
+    """Andamento do estado desejado (Fase 4: a versão do Portal Biason). Guarda o que a máquina contou; se ela voltou
+    para a versão anterior, pausa aquela versão e o anel volta para a anterior em todas as máquinas."""
+    from modules.fleet.infrastructure.versoes_do_agent import avisar, montar_estado_desejado
+
     agent_id, instance_id, payload = _agent(envelope)
     a = build_fleet_adapters(db)
     a.outbox.append_event("agent.desired_state.status", agent_id, {
         "agent_id": agent_id, "agent_instance_id": instance_id,
         "revision_applied": payload.get("revision_applied"), "revision_target": payload.get("revision_target")})
+    estado = montar_estado_desejado(db)
+    resultado = estado.receber_andamento(agent_id, payload)
     a.transaction.commit()
-    return {"revision_applied": payload.get("revision_applied")}
+    avisar(estado.agents_avisar)
+    return {"revision_applied": payload.get("revision_applied"), "pausou_versao": resultado.get("pausou", False)}
 
 
 def _handle_sync_state(db: Session, envelope: dict[str, Any]) -> Any:

@@ -43,7 +43,7 @@ dono altera a sua entidade; os outros usam casos de uso ou contratos.
 |---|---|---|
 | Access | pessoas, papéis, times, organizações, login, contas de serviço, acesso por automação | Usuários, Times, Papéis, Organizações, Contas de serviço, Login |
 | Catalog | automações, versões, pacotes, manifestos, itens, campos, categorias, runtimes, integração GitHub, publicação assinada (pedidos de assinatura, envelopes, declarações de chaves) | Automações, Categorias, Runtimes, Configurações › Publicação |
-| Fleet | máquinas, Agents, instâncias diretas, capacidade, gateway do Agent | Máquinas, Agents |
+| Fleet | máquinas, Agents, instâncias diretas, capacidade, gateway do Agent, versões do Portal Biason (lidas de `agent/versoes/`), anéis e estado desejado de cada máquina | Máquinas, Agents |
 | Orchestration | execuções, fila (pedido), agendamentos, fluxos, pendências | Execuções, Agendamentos, Fluxos, Pendências |
 | Dispatch | escolha da máquina, ofertas, travas, parar e continuar | Fila |
 | Telemetry | eventos, logs, imagens ao vivo, notificações, e-mail central | Histórico, Painel, E-mails, sino de avisos |
@@ -196,12 +196,14 @@ acessa. Aberto sem porta, o frontend chama a API no mesmo endereço; aberto por 
   (`release/v1`: manifesto, declaração de chaves, vetores de teste). O guia está em `contracts/README.md`.
 - A conferência das assinaturas fica em `backend/modules/shared/infrastructure/confianca.py` (Python) e em
   `agent/src/Biason.Agent.Confianca` (C#, testes com `dotnet test agent`); as duas passam nos mesmos vetores.
-  A chave raiz é criada com `tools/raiz/` e a configuração da Microsoft está em
-  [microsoft-login-e-publicacao.md](microsoft-login-e-publicacao.md).
+  A chave raiz é criada com `tools/raiz/`; a chave que assina as versões do Portal Biason fica no PC de quem monta
+  (`tools/publicacao/`, `agent\build\montar.ps1 -Publicar`, versões em `agent/versoes/`); a configuração da
+  Microsoft está em [microsoft-login-e-publicacao.md](microsoft-login-e-publicacao.md).
 - O gateway valida contra os contratos toda mensagem que entra e toda que sai
   (`backend/modules/shared/infrastructure/contracts.py`); fora do contrato não passa. Os exemplos de
   `contracts/examples/` são testados em `backend/tests/contracts/` e nos testes do Agent .NET
   (`agent/tests/`). O Agent .NET de verdade também roda contra um Portal de verdade em
-  `backend/tests/db/test_agent_dotnet.py` (precisa do SDK do .NET 10).
+  `backend/tests/db/test_agent_dotnet.py` e se atualiza sozinho em `backend/tests/db/test_agent_atualizacao.py`
+  (precisam do SDK do .NET 10).
 - O SDK Python (`sdk/python/`, pacote `portal_automacoes`) implementa esses eventos nos dois modos, segredos,
   arquivos, itens e partes do trabalho (`job.parte`). Documentação de uso: `sdk/python/README.md`.

@@ -7,6 +7,7 @@ import { AlertTriangle, Copy, Cpu, Search, Server } from "lucide-react";
 
 import { AgentStatusRow, IdentidadeBadges } from "@/components/agents/agent-status-badges";
 import { InstaladorNoPortal } from "@/components/agents/instalador-do-agent";
+import { VersoesDoPortalBiason } from "@/components/agents/versoes-do-agent";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
 import { FiltrosEscondidos } from "@/components/shared/filtros-escondidos";
@@ -80,6 +81,7 @@ export function AgentsManager() {
     <div className="space-y-6">
       <EnderecoDoPortal endereco={enderecoDoPortal(installer.data)} carregando={installer.loading} />
       <InstaladorNoPortal />
+      <VersoesDoPortalBiason />
 
       <FiltrosEscondidos ativos={[connectivity, adminStatus, identidade].filter(Boolean).length} className="sm:grid-cols-3">
         <div className="relative">

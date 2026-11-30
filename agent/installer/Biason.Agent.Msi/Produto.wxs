@@ -2,9 +2,11 @@
 <!--
   Portal Biason (o Agent do Portal de Automações): o que o MSI faz (plano, seções 4 e 6).
 
-  - Program Files\Portal Biason\                o vigia (serviço), o ícone, o ponteiro da versão e a CA do Portal
+  - Program Files\Portal Biason\                o vigia (serviço), o ícone, o ponteiro da versão, a CA do Portal e a raiz
+                                                de confiança (confianca\raiz.pem, que confere as versões novas)
   - Program Files\Portal Biason\versions\<v>\   o núcleo desta versão
-  - ProgramData\Portal Biason\{estado,recebidos,logs,status}\  com permissão explícita e sem herança
+  - ProgramData\Portal Biason\{estado,recebidos,versoes,logs,status}\  com permissão explícita e sem herança; em
+                                                versoes\ ficam as versões que o Agent baixou sozinho (Fase 4)
   - serviço "PortalBiason" como LocalService com SID próprio, partida automática atrasada e recuperação 5/15/60 s
   - HKLM\SOFTWARE\Portal Biason\PortalUrl: o endereço do Portal vem da propriedade PORTAL_URL (não está no MSI)
   - origem "Portal Biason" no log Aplicativo do Windows; o ícone sobe para quem entrar no Windows
@@ -83,6 +85,7 @@
       <Directory Id="DADOS" Name="Portal Biason">
         <Directory Id="DadosEstado" Name="estado" />
         <Directory Id="DadosRecebidos" Name="recebidos" />
+        <Directory Id="DadosVersoes" Name="versoes" />
         <Directory Id="DadosLogs" Name="logs" />
         <Directory Id="DadosStatus" Name="status" />
       </Directory>
@@ -97,6 +100,9 @@
       <ComponentGroupRef Id="PastasDeDados" />
       <ComponentRef Id="Ponteiro" />
       <ComponentRef Id="CaDoPortal" />
+      <?if $(TemRaiz) = 1 ?>
+      <ComponentRef Id="RaizDeConfianca" />
+      <?endif?>
       <ComponentRef Id="Registro" />
       <ComponentRef Id="RegistroIdentidade" />
       <ComponentRef Id="OrigemNoWindows" />
@@ -153,6 +159,16 @@
       <File Id="PortalCa" Source="$(Publicado)\portal-ca.pem" KeyPath="yes" />
     </Component>
 
+    <!--
+      A raiz de confiança (contracts/release/v1/raiz/raiz.pem): o núcleo e o vigia conferem cada versão nova com ela
+      (Fase 4). Sem ela (instalador montado antes de a raiz existir), o Agent não aceita versão nova nenhuma (S7).
+    -->
+    <?if $(TemRaiz) = 1 ?>
+    <Component Id="RaizDeConfianca" Directory="PastaDaConfianca">
+      <File Id="RaizPem" Source="$(Publicado)\raiz.pem" KeyPath="yes" />
+    </Component>
+    <?endif?>
+
     <Component Id="Registro" Directory="INSTALLFOLDER">
       <RegistryValue Root="HKLM" Key="SOFTWARE\Portal Biason" Name="PortalUrl" Type="string" Value="[PORTAL_URL]" KeyPath="yes" />
     </Component>
@@ -181,6 +197,12 @@
         </CreateFolder>
       </Component>
       <Component Id="PastaRecebidos" Directory="DadosRecebidos" Guid="9A4F3C16-2D7E-4B85-A1C9-6E0B3D8F2A47">
+        <CreateFolder>
+          <PermissionEx Sddl="$(SoDoServico)" />
+        </CreateFolder>
+      </Component>
+      <!-- As versões que o Agent baixou (Fase 4): só o serviço escreve; o vigia confere cada uma antes de subir. -->
+      <Component Id="PastaVersoes" Directory="DadosVersoes" Guid="5B1E7C93-4A2D-4E68-9F07-C3D8A6B2E519">
         <CreateFolder>
           <PermissionEx Sddl="$(SoDoServico)" />
         </CreateFolder>

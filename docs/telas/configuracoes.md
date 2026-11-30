@@ -56,7 +56,7 @@ Enxuta: mostra o que vence e quando renovar.
   - **Declaração das chaves**: até quando vale a declaração assinada pela raiz do pendrive, "Nenhuma enviada", ou o código quando não vale (vencida, de outra raiz).
 - **Como renovar um segredo no Entra** (fechado): novo segredo de 24 meses, trocar segredo e data no `.env`, reiniciar, testar e só então apagar o antigo.
 - **Como renovar a declaração das chaves** (abre sozinho quando falta, venceu ou faltam 30 dias):
-  1. **Preparar declaração**: leva ao login Microsoft da conta de publicação (pede a senha de novo); o Portal lê as duas chaves públicas do Key Vault e monta o pedido. Na volta, aparece "Pedido pronto" com **Baixar pedido-de-declaracao.json**. Desligado enquanto o `.env` estiver incompleto.
+  1. **Preparar declaração**: leva ao login Microsoft da conta de publicação (pede a senha de novo); o Portal lê as duas chaves públicas do Key Vault e monta o pedido. Na volta, aparece "Pedido pronto" com **Baixar pedido-de-declaracao.json**. Desligado enquanto o `.env` estiver incompleto. Sem o Key Vault, a tela mostra o comando que gera o pedido no PC de quem monta o Portal Biason, com a chave guardada lá e a sequência seguinte (`python tools/publicacao/publicacao.py pedido --sequencia N`).
   2. **Assinar no pendrive**: o comando da ferramenta da raiz (`tools/raiz`), que mostra cada chave (papel e key_id) e pede confirmação e a senha.
   3. **Enviar declaração assinada**: escolhe o `declaracao.json`; o Portal confere com a raiz do repositório antes de valer. Aceita: "Declaração nº N valendo"; a mesma de novo: "já estava valendo"; recusada: o motivo (não é uma declaração, outra raiz, vencida, sequência não maior que a vigente).
 

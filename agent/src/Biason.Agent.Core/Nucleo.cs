@@ -11,6 +11,7 @@ using Biason.Agent.Core.Identidade;
 using Biason.Agent.Core.Portal;
 using Biason.Agent.Core.Protocolo;
 using Biason.Agent.Core.Status;
+using Biason.Agent.Core.Versoes;
 using P = Biason.Agent.Core.Protocolo.Protocolo;
 
 namespace Biason.Agent.Core;
@@ -41,7 +42,10 @@ public sealed class Nucleo
     private readonly DateTimeOffset _iniciadoEm;
     private readonly EsperaCrescente _esperaDeRede = new(TimeSpan.FromSeconds(2), TimeSpan.FromMinutes(5));
     private readonly EsperaCrescente _esperaDaAprovacao = new(TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(1));
+    private readonly Atualizador _atualizador;
     private TimeSpan _diferencaDoRelogio = TimeSpan.Zero;
+    private CancellationTokenSource? _encerrar;
+    private int _codigoDeSaida;
 
     public Nucleo(Configuracao config, TimeProvider relogio, Registro registro)
     {
@@ -50,14 +54,20 @@ public sealed class Nucleo
         _registro = registro;
         _iniciadoEm = relogio.GetUtcNow();
         _status = new StatusPublico(config.PastaDoStatus, relogio, Versao, config.Portal);
+        _atualizador = new Atualizador(config, registro, relogio, Versao);
     }
 
     public string Instancia => _instancia;
 
     private DateTimeOffset AgoraNoPortal() => _relogio.GetUtcNow() + _diferencaDoRelogio;
 
-    public async Task<int> ExecutarAsync(CancellationToken parar)
+    /// <summary>0 quando o serviço pede para parar; <see cref="CodigosDeSaida.TrocarDeVersao"/> quando há versão nova pronta.</summary>
+    public async Task<int> ExecutarAsync(CancellationToken pararDeFora)
     {
+        // A troca de versão também encerra o laço: o núcleo sai e o vigia sobe a versão nova.
+        using var encerrar = CancellationTokenSource.CreateLinkedTokenSource(pararDeFora);
+        _encerrar = encerrar;
+        CancellationToken parar = encerrar.Token;
         _registro.Importante(Nivel.Info, 1000, "nucleo.iniciado", $"Portal Biason {Versao} iniciado", new { instancia = _instancia });
         _status.Mudar(Situacao.Iniciando, "Iniciando", d =>
         {
@@ -104,8 +114,16 @@ public sealed class Nucleo
                 await EsperarAsync(espera, parar);
             }
 
-            _status.Mudar(Situacao.Parado, "Parado: o serviço pediu para o núcleo encerrar", d => d.ConectadoDesde = null);
-            return 0;
+            if (_codigoDeSaida == CodigosDeSaida.TrocarDeVersao)
+            {
+                _status.Mudar(Situacao.Atualizando, $"Atualizando para a versão {_atualizador.VersaoEmPreparo}", d => d.ConectadoDesde = null);
+            }
+            else
+            {
+                _status.Mudar(Situacao.Parado, "Parado: o serviço pediu para o núcleo encerrar", d => d.ConectadoDesde = null);
+            }
+
+            return _codigoDeSaida;
         }
         finally
         {
@@ -218,8 +236,8 @@ public sealed class Nucleo
         await using (conexao)
         {
             using var fim = CancellationTokenSource.CreateLinkedTokenSource(parar);
-            var contexto = new ContextoDaConexao(conexao, agentId, fila, fim.Token);
-            var tratador = new TratadorDeComandos(fila, AgoraNoPortal, () => Presenca.Capacidades(AgoraNoPortal(), Versao, identidade.Chave.NoTpm));
+            var contexto = new ContextoDaConexao(conexao, agentId, fila, fim.Token) { Token = sessao.Token };
+            var tratador = new TratadorDeComandos(fila, AgoraNoPortal, () => Presenca.Capacidades(AgoraNoPortal(), Versao, identidade.Chave.NoTpm), _atualizador);
             Task leitura = LerAsync(contexto, tratador);
 
             JsonObject? conectado = await ApresentarAsync(contexto);
@@ -248,16 +266,18 @@ public sealed class Nucleo
                 d.AgentId = agentId;
             });
             _registro.Importante(Nivel.Info, 1002, "conexao.conectado", "Conectado ao Portal", new { agent_id = agentId, instancia = _instancia, intervalo });
+            MarcarConectou(conectadoEm);
 
             fila.Enfileirar("agent.capabilities.updated", Presenca.Capacidades(AgoraNoPortal(), Versao, identidade.Chave.NoTpm));
             contexto.Avisar();
 
             Task batidas = BaterAsync(contexto, TimeSpan.FromSeconds(intervalo));
             Task envio = EsvaziarFilaAsync(contexto);
-            Task renovacao = RenovarSessaoAsync(identidade, rotas, agentId, sessao, fim.Token);
-            await Task.WhenAny(leitura, batidas, envio, renovacao);
+            Task renovacao = RenovarSessaoAsync(identidade, rotas, agentId, sessao, contexto);
+            Task atualizacao = AtualizarAsync(contexto, portal);
+            await Task.WhenAny(leitura, batidas, envio, renovacao, atualizacao);
             fim.Cancel();
-            await Silenciar(leitura, batidas, envio, renovacao);
+            await Silenciar(leitura, batidas, envio, renovacao, atualizacao);
 
             if (_relogio.GetUtcNow() - conectadoEm > TimeSpan.FromMinutes(1))
             {
@@ -279,7 +299,7 @@ public sealed class Nucleo
             ["started_at"] = Tempo.Formatar(_iniciadoEm),
             ["machine_name"] = _config.NomeDaMaquina,
             ["hostname"] = _config.Hostname,
-            ["desired_state_revision_applied"] = 0,
+            ["desired_state_revision_applied"] = _atualizador.RevisaoAplicada,
         };
         try
         {
@@ -475,8 +495,9 @@ public sealed class Nucleo
     }
 
     /// <summary>Abre outra sessão (mesma instância) antes de esta vencer: o WebSocket aberto continua.</summary>
-    private async Task RenovarSessaoAsync(IdentidadeLocal identidade, RotasDoCadastro rotas, string agentId, Sessao sessao, CancellationToken fim)
+    private async Task RenovarSessaoAsync(IdentidadeLocal identidade, RotasDoCadastro rotas, string agentId, Sessao sessao, ContextoDaConexao contexto)
     {
+        CancellationToken fim = contexto.Fim;
         DateTimeOffset validaAte = sessao.ValidaAte ?? _relogio.GetUtcNow().AddMinutes(10);
         while (!fim.IsCancellationRequested)
         {
@@ -488,6 +509,7 @@ public sealed class Nucleo
                 if (nova.Situacao == SituacaoDaSessao.Aprovada && nova.ValidaAte is { } fimDaNova)
                 {
                     validaAte = fimDaNova;
+                    contexto.Token = nova.Token ?? contexto.Token;
                     _registro.Info("sessao.renovada", "sessão renovada");
                 }
                 else
@@ -544,6 +566,60 @@ public sealed class Nucleo
         TimeSpan volta = reconectarDepois ?? _esperaDeRede.Proxima();
         Falha(Situacao.SemConexao, "conexao.caiu", $"A conexão com o Portal caiu; nova tentativa em {Segundos(volta)} s", $"{codigo} {motivo}");
         return volta;
+    }
+
+    /// <summary>
+    /// Fase 4: enquanto conectado, leva a máquina ao estado desejado (a versão do Portal Biason). Na conexão conta o
+    /// andamento de novo; depois acorda com um estado desejado novo, ou a cada 30 min (5 min depois de uma falha, 10 s
+    /// enquanto esta versão está em observação).
+    /// Versão nova pronta: encerra o núcleo com <see cref="CodigosDeSaida.TrocarDeVersao"/>.
+    /// </summary>
+    private async Task AtualizarAsync(ContextoDaConexao contexto, PortalHttps portal)
+    {
+        bool contarDeNovo = true;
+        while (!contexto.Fim.IsCancellationRequested)
+        {
+            DesfechoDaAtualizacao desfecho = await _atualizador.ConvergirAsync(
+                portal,
+                () => contexto.Token,
+                andamento =>
+                {
+                    contexto.Fila.Enfileirar("agent.desired_state.status", andamento);
+                    contexto.Avisar();
+                },
+                contarDeNovo,
+                contexto.Fim);
+            contarDeNovo = false;
+            if (desfecho == DesfechoDaAtualizacao.TrocarDeVersao)
+            {
+                // Dá um instante para o andamento sair; o que não sair fica na fila e o núcleo novo reenvia.
+                await EsperarAsync(TimeSpan.FromSeconds(2), contexto.Fim);
+                _codigoDeSaida = CodigosDeSaida.TrocarDeVersao;
+                _encerrar?.Cancel();
+                return;
+            }
+
+            TimeSpan espera = desfecho switch
+            {
+                DesfechoDaAtualizacao.EmObservacao => TimeSpan.FromSeconds(10),
+                DesfechoDaAtualizacao.TentarDepois => TimeSpan.FromMinutes(5),
+                _ => TimeSpan.FromMinutes(30),
+            };
+            await _atualizador.EsperarAsync(espera, contexto.Fim);
+        }
+    }
+
+    /// <summary>A versão nova em observação só é confirmada pelo vigia depois de conectar ao Portal.</summary>
+    private void MarcarConectou(DateTimeOffset quando)
+    {
+        try
+        {
+            VersoesNoDisco.MarcarConectou(_config.PastaDeDados, Versao, quando);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _registro.Aviso("versao.marca_conectou", "não deu para marcar a conexão para o vigia", new { erro = ex.Message });
+        }
     }
 
     /// <summary>Marca o arquivo <c>estado\vivo</c>: o vigia reinicia o núcleo que parar de marcar (travado).</summary>
@@ -660,6 +736,9 @@ public sealed class Nucleo
         public CancellationToken Fim { get; }
 
         public string IdDoConnect { get; } = P.NovoMessageId();
+
+        /// <summary>A sessão vigente (a renovação troca): as rotas HTTPS do Agent (downloads) usam.</summary>
+        public string? Token { get; set; }
 
         public TaskCompletionSource<JsonObject> Handshake { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 

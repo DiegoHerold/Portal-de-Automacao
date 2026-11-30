@@ -20,6 +20,9 @@ public enum Situacao
     ProtocoloIncompativel,
     Erro,
     Parado,
+
+    /// <summary>Fase 4: o núcleo preparou uma versão nova e saiu para o vigia trocar.</summary>
+    Atualizando,
 }
 
 /// <summary>
@@ -85,6 +88,7 @@ public sealed class StatusPublico
         Situacao.Substituido => "substituido",
         Situacao.ProtocoloIncompativel => "protocolo_incompativel",
         Situacao.Parado => "parado",
+        Situacao.Atualizando => "atualizando",
         _ => "erro",
     };
 

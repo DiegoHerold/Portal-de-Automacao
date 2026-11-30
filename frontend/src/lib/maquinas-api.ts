@@ -1,4 +1,5 @@
 import { apiRequest } from "@/lib/api";
+import type { Anel } from "@/lib/versoes-do-agent";
 
 /*
  * Máquinas e cadastro de Agents (tela Máquinas). Rotas do administrador, todas com
@@ -40,6 +41,8 @@ export type Maquina = {
   simultaneas_segundo_plano?: number;
   capacidade?: Record<string, number>;
   agent?: AgentDaMaquina | null;
+  /** Anel de atualização do Portal Biason (Fase 4): "piloto" recebe primeiro; "estavel" é "Todas". */
+  anel?: Anel;
 };
 
 export type ListaDeMaquinas = { maquinas: Maquina[] };

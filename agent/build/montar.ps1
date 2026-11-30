@@ -15,18 +15,33 @@
                   Authenticode (servem para teste; o Sophos e o SmartScreen podem barrar).
   -ParaOProjeto   também copia o PortalBiasonSetup.exe para agent\instalador\, com o instalador.json (versão,
                   SHA-256, tamanho, Portal). É dali que o Portal oferece o download, em Máquinas e em Agents.
-                  Recusa montagem de teste (Portal em localhost).
+                  Recusa montagem de teste (Portal em localhost) e instalador sem a raiz de confiança.
+  -Raiz           a raiz de confiança pública (padrão: contracts\release\v1\raiz\raiz.pem). Vai no instalador
+                  (confianca\raiz.pem): o Agent confere cada versão nova com ela. Sem ela, o Agent instalado não
+                  aceita versão nova nenhuma.
+  -Publicar       Fase 4: também assina o núcleo desta versão com a chave do Agent deste PC (pede a senha) e grava
+                  agent\versoes\<versão>\ (nucleo.zip + manifesto-assinado.json). Faça o commit dessa pasta: o Portal
+                  confere e manda primeiro às máquinas do anel piloto e, 24 h depois, a todas. Versão já publicada não
+                  muda: suba a versão em Directory.Build.props.
+  -VersaoMinima   o piso que vai no manifesto (padrão 0.0.0): nenhuma máquina aceita versão abaixo dele depois de
+                  aceitar esta.
+  -Chave          a chave privada cifrada do Agent (padrão: %USERPROFILE%\Portal Biason - chaves\chave-agent-privada.pem).
 
 .EXAMPLE
   .\agent\build\montar.ps1 -ParaOProjeto
-  .\agent\build\montar.ps1 -Certificado 0123ABCD... -ParaOProjeto
+  .\agent\build\montar.ps1 -Publicar                       (versão nova para as máquinas se atualizarem sozinhas)
+  .\agent\build\montar.ps1 -Certificado 0123ABCD... -ParaOProjeto -Publicar
   .\agent\build\montar.ps1 -PortalCa C:\teste\ca.pem -PortalUrl https://localhost:8443     (montagem de teste)
 #>
 param(
     [string]$PortalCa = (Join-Path (Split-Path -Parent $PSScriptRoot) 'installer\confianca\portal-ca.pem'),
     [string]$PortalUrl = 'https://portaldeautomacoes.intranet.biason.net',
     [string]$Certificado = '',
-    [switch]$ParaOProjeto
+    [switch]$ParaOProjeto,
+    [string]$Raiz = (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'contracts\release\v1\raiz\raiz.pem'),
+    [switch]$Publicar,
+    [string]$VersaoMinima = '0.0.0',
+    [string]$Chave = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -63,6 +78,20 @@ if ($PortalUrl -notmatch '^https://') { throw 'PortalUrl precisa ser https://' }
 if ($ParaOProjeto -and ([uri]$PortalUrl).Host -in @('localhost', '127.0.0.1', '::1')) {
     throw 'montagem de teste (Portal em localhost) não vai para o projeto: tire o -ParaOProjeto'
 }
+$temRaiz = Test-Path $Raiz
+if ($temRaiz -and (Get-Content -Raw $Raiz) -notmatch '-----BEGIN PUBLIC KEY-----') { throw "$Raiz não é uma chave pública PEM" }
+if (-not $temRaiz -and $ParaOProjeto) {
+    throw "sem a raiz de confiança ($Raiz) o Agent não se atualiza: crie a raiz (tools\raiz\README.md) antes de pôr o instalador no projeto"
+}
+$repositorio = Split-Path -Parent $agent
+if ($Publicar) {
+    $destinoDaVersao = Join-Path $agent "versoes\$versao"
+    if (Test-Path (Join-Path $destinoDaVersao 'manifesto-assinado.json')) {
+        throw "a versão $versao já foi publicada em agent\versoes\$versao (versão publicada não muda): suba a versão em Directory.Build.props"
+    }
+    $python = Join-Path $repositorio 'backend\.venv\Scripts\python.exe'
+    if (-not (Test-Path $python)) { $python = 'python' }
+}
 
 $saida = Join-Path $agent "artefatos\$versao"
 $publicado = Join-Path $saida 'publicado'
@@ -82,10 +111,26 @@ foreach ($exe in 'nucleo\PortalBiason.Nucleo.exe', 'vigia\PortalBiason.Servico.e
 }
 Set-Content -Path (Join-Path $publicado 'versao-atual.txt') -Value $versao -NoNewline -Encoding ascii
 Copy-Item $PortalCa (Join-Path $publicado 'portal-ca.pem')
+if ($temRaiz) {
+    Copy-Item $Raiz (Join-Path $publicado 'raiz.pem')
+} else {
+    Write-Warning "Sem a raiz de confiança ($Raiz): este instalador não aceita versão nova nenhuma (só para teste)."
+}
 Set-Assinatura $cert (Get-ChildItem -Recurse -Include *.exe, *.dll (Join-Path $publicado '*') | ForEach-Object FullName)
 
+if ($Publicar) {
+    # Fase 4: o núcleo assinado com a chave do Agent deste PC (a senha é pedida aqui; nada vai para o Portal sem assinatura).
+    $commit = (& git -C $repositorio rev-parse HEAD).Trim()
+    $argumentos = @((Join-Path $repositorio 'tools\publicacao\publicacao.py'), 'assinar-versao', '--pasta', (Join-Path $publicado 'nucleo'),
+        '--versao', $versao, '--versao-minima', $VersaoMinima, '--saida', $destinoDaVersao)
+    if ($commit -match '^[0-9a-f]{40}$') { $argumentos += @('--commit', $commit) }
+    if ($Chave) { $argumentos += @('--chave', $Chave) }
+    Invoke-Comando $python $argumentos
+    Write-Host "Publicada: agent\versoes\$versao (faça o commit; o Portal manda primeiro ao anel piloto)"
+}
+
 Invoke-Comando dotnet @('build', (Join-Path $agent 'installer\Biason.Agent.Msi\Biason.Agent.Msi.wixproj'), '-c', 'Release', '-nologo',
-    "-p:Publicado=$publicado", '-o', $saida)
+    "-p:Publicado=$publicado", "-p:TemRaiz=$(if ($temRaiz) { '1' } else { '0' })", '-o', $saida)
 $msi = Join-Path $saida 'PortalBiason.msi'
 Set-Assinatura $cert @($msi)
 

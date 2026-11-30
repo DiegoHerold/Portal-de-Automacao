@@ -114,6 +114,7 @@ public sealed record StatusDoAgent
             "substituido" => "Outra máquina com esta identidade",
             "protocolo_incompativel" => "Versão incompatível com o Portal",
             "parado" => "Agent parado",
+            "atualizando" => "Atualizando o Portal Biason",
             _ => "Com erro",
         };
     }

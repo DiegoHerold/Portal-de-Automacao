@@ -177,6 +177,12 @@ export function PublicacaoConfig() {
             <Button onClick={() => void preparar()} disabled={!s.configurada || indo} data-testid="preparar-declaracao">
               {indo ? <Spinner /> : <KeyRound className="h-4 w-4" />} Preparar declaração
             </Button>
+            <p className="text-sm text-muted-foreground" data-testid="pedido-neste-pc">
+              Sem o Key Vault, o pedido sai do PC de quem monta o Portal Biason, com a chave guardada lá:
+            </p>
+            <code className="tabular block break-all rounded bg-muted px-3 py-2 text-sm">
+              python tools\publicacao\publicacao.py pedido --sequencia {(d?.sequencia ?? 0) + 1}
+            </code>
             {pedidoPronto && (
               <p className="flex flex-wrap items-center gap-3 rounded-lg border border-success/30 bg-success/5 p-3" data-testid="pedido-pronto">
                 <span>Pedido pronto.</span>

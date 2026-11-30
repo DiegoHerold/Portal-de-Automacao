@@ -73,6 +73,79 @@ public sealed class PortalHttps : IDisposable
         return await EnviarAsync(pedido, cancelamento);
     }
 
+    /// <summary>
+    /// <c>GET</c> com a sessão: o corpo inteiro, até <paramref name="limite"/> bytes (mais que isso é recusado sem ler o
+    /// resto). <c>null</c> se o Portal respondeu outra coisa que não 200.
+    /// </summary>
+    public async Task<byte[]?> ObterAsync(string rota, string token, int limite, CancellationToken cancelamento)
+    {
+        using var memoria = new MemoryStream();
+        bool ok = await BaixarAsync(rota, token, memoria, limite, cancelamento);
+        return ok ? memoria.ToArray() : null;
+    }
+
+    /// <summary>
+    /// <c>GET</c> com a sessão, gravando em <paramref name="destino"/> até <paramref name="limite"/> bytes. <c>false</c> se
+    /// o Portal respondeu outra coisa que não 200 (o destino fica como estava). Sem redirecionamento: só a origem do Portal.
+    /// </summary>
+    public async Task<bool> BaixarAsync(string rota, string token, Stream destino, long limite, CancellationToken cancelamento)
+    {
+        using var pedido = new HttpRequestMessage(HttpMethod.Get, Rota(rota));
+        pedido.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var prazo = CancellationTokenSource.CreateLinkedTokenSource(cancelamento);
+        prazo.CancelAfter(TimeSpan.FromMinutes(10));
+        HttpResponseMessage resposta;
+        try
+        {
+            resposta = await _cliente.SendAsync(pedido, HttpCompletionOption.ResponseHeadersRead, prazo.Token);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new PortalInalcancavel($"sem resposta do Portal: {ex.HttpRequestError}", ex);
+        }
+        catch (TaskCanceledException ex) when (!cancelamento.IsCancellationRequested)
+        {
+            throw new PortalInalcancavel("o Portal não respondeu a tempo", ex);
+        }
+
+        using (resposta)
+        {
+            if (resposta.StatusCode != HttpStatusCode.OK)
+            {
+                return false;
+            }
+
+            if (resposta.Content.Headers.ContentLength is long declarado && declarado > limite)
+            {
+                throw new PortalInalcancavel($"resposta de {declarado} bytes, acima do limite de {limite}");
+            }
+
+            try
+            {
+                await using Stream corpo = await resposta.Content.ReadAsStreamAsync(prazo.Token);
+                byte[] bloco = new byte[81920];
+                long total = 0;
+                int lidos;
+                while ((lidos = await corpo.ReadAsync(bloco, prazo.Token)) > 0)
+                {
+                    total += lidos;
+                    if (total > limite)
+                    {
+                        throw new PortalInalcancavel($"resposta acima do limite de {limite} bytes");
+                    }
+
+                    await destino.WriteAsync(bloco.AsMemory(0, lidos), prazo.Token);
+                }
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException || (ex is OperationCanceledException && !cancelamento.IsCancellationRequested))
+            {
+                throw new PortalInalcancavel("o download foi cortado", ex);
+            }
+
+            return true;
+        }
+    }
+
     private Uri Rota(string rota)
     {
         var destino = new Uri(Origem, rota);

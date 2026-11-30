@@ -504,6 +504,11 @@ class PublicacaoAssinada:
         vigente = self.repo.declaracao_vigente()
         return vigente.documento if vigente else None
 
+    def declaracao_e_sequencia(self) -> tuple[str | None, int]:
+        """O texto da declaração vigente e a sequência dela (o Fleet confere as versões do Portal Biason com ela)."""
+        vigente = self.repo.declaracao_vigente()
+        return (vigente.documento, vigente.sequencia) if vigente else (None, 0)
+
     # -- apoio ----------------------------------------------------------------------------------------
     def _auditar(self, acao: str, user_id: int | None, version_id: int | None, ip: str | None, user_agent: str | None,
                  dados: dict[str, Any]) -> None:

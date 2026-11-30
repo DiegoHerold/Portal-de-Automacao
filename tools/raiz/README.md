@@ -30,8 +30,9 @@ A ferramenta nunca sobrescreve uma raiz que já existe na pasta.
 
 ## Assinar a declaração de chaves (na montagem e uma vez por ano)
 
-1. No Portal, em Configurações → Publicação, clique em "Preparar declaração" e baixe
-   `pedido-de-declaracao.json`.
+1. O pedido com as chaves públicas. Chaves no PC de quem monta (como hoje, sem o Key Vault):
+   `python tools\publicacao\publicacao.py pedido --sequencia N` (ver `tools/publicacao/README.md`). Com o Key
+   Vault: no Portal, em Configurações → Publicação, "Preparar declaração" e baixar `pedido-de-declaracao.json`.
 2. Rode:
 
    ```

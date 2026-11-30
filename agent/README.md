@@ -3,8 +3,11 @@
 O Execution Plane do Portal de Automações, para Windows 11. Na máquina ele se chama **Portal Biason** (serviço,
 ícone, pastas e instalador); não tem relação com o Biason Monitor. Plano e fases: `docs/agent/plano.md`.
 
-Nesta versão (Fase 3) ele instala, se cadastra, é aprovado e fica conectado. **Ainda não executa automação**: a
-oferta de trabalho é recusada com `CAPABILITY_UNAVAILABLE`, que não é falha da automação.
+Ele instala, se cadastra, é aprovado, fica conectado e **se atualiza sozinho** (Fase 4): a versão nova, assinada no
+PC de quem monta (`tools/publicacao`), chega às máquinas pelo anel (piloto primeiro, todas 24 h depois), é conferida
+com a raiz que veio no instalador e, se cair ou não conectar, volta sozinha para a anterior. **Ainda não executa
+automação**: a oferta de trabalho é recusada com `CAPABILITY_UNAVAILABLE` (ou `AGENT_UPDATING` durante a troca), que
+não é falha da automação.
 
 **Leve:** as peças usam o **.NET 10 instalado no Windows** (Desktop Runtime) e ocupam cerca de 5 MB; o
 `PortalBiasonSetup.exe` tem cerca de 3,5 MB e instala o .NET 10 sozinho quando a máquina não tem (baixa da Microsoft,
@@ -13,14 +16,15 @@ Setup).
 
 | Projeto | Executável | O quê |
 |---|---|---|
-| `src/Biason.Agent.Service` | `PortalBiason.Servico.exe` | O **vigia**: o serviço `PortalBiason` (LocalService com SID próprio). Sobe o núcleo da versão apontada por `versao-atual.txt` num Job Object (se o vigia morrer, o núcleo morre junto) e o reinicia em 1, 5, 15 e 60 s se cair, ou se parar de marcar `estado\vivo` por 90 s. Comando 200 (`sc control PortalBiason 200`): apaga a chave do TPM (desinstalação). |
-| `src/Biason.Agent.Core` | `PortalBiason.Nucleo.exe` | O **núcleo**: identidade, cadastro, sessão por desafio assinado, WebSocket com o Portal, sinal de vida, capacidades, comandos e a fila local (SQLite). |
+| `src/Biason.Agent.Service` | `PortalBiason.Servico.exe` | O **vigia**: o serviço `PortalBiason` (LocalService com SID próprio). Sobe o núcleo num Job Object (se o vigia morrer, o núcleo morre junto) e o reinicia em 1, 5, 15 e 60 s se cair, ou se parar de marcar `estado\vivo` por 90 s. Qual núcleo: o do instalador (`versao-atual.txt`) ou a versão baixada que o ponteiro (`estado\versao.json`) aponta, **conferida antes de cada partida** (assinatura e cada arquivo); versão nova fica em observação (conectar ao Portal em 5 min, 15 min de pé) e volta para a anterior se cair, travar ou não conectar. Comando 200 (`sc control PortalBiason 200`): apaga a chave do TPM (desinstalação). |
+| `src/Biason.Agent.Core` | `PortalBiason.Nucleo.exe` | O **núcleo**: identidade, cadastro, sessão por desafio assinado, WebSocket com o Portal, sinal de vida, capacidades, comandos, a fila local (SQLite) e a atualização: guarda o estado desejado (`agent.desired_state`), baixa a versão pedida, confere com a raiz pinada, o piso e a sequência, prepara em `versoes\` e pede a troca ao vigia (sai com o código 3), contando cada passo ao Portal. |
 | `src/Biason.Agent.Bandeja` | `PortalBiason.Icone.exe` | O **ícone** perto do relógio, para quem entrou no Windows (sem admin). A cor diz a situação (verde conectado, âmbar esperando ou sem conexão, vermelho revogado ou em quarentena, cinza parado); um clique abre a janela com a situação, o **código de conferência** (com Copiar), a máquina, a identidade, o último sinal e **Abrir o Portal**. Avisa quando a máquina fica pendente, é aprovada, revogada ou vai para quarentena. Só lê o `status.json`: não controla o serviço. |
 | `src/Biason.Agent.Comum` | | O que as peças usam igual: registro (JSONL com tamanho e prazo, e o log "Portal Biason" do Windows) e gravação atômica de arquivo. |
 | `src/Biason.Agent.Confianca` | | Conferência das publicações assinadas (`contracts/release/v1`) e o código de conferência e a mensagem assinada do cadastro (`contracts/enrollment/v1`). Sem dependência de terceiros. |
 | `installer/Biason.Agent.Msi` | `PortalBiason.msi` | O MSI (WiX 5.0.2). Exige o .NET 10 Desktop Runtime. |
 | `installer/Biason.Agent.Setup` | `PortalBiasonSetup.exe` | Instala o .NET 10 se faltar, depois o MSI, e passa o endereço do Portal. |
 | `installer/confianca/portal-ca.pem` | | A Biason Intranet Root CA (a que assina o certificado do Portal no .81): a única em que o Agent confia para falar com o Portal. |
+| `versoes/<versão>/` | | As versões publicadas (`nucleo.zip` + `manifesto-assinado.json`), gravadas por `montar.ps1 -Publicar`. O Portal lê daqui. |
 | `tests/` | | xUnit contra os vetores e exemplos de `contracts/` (lidos do repositório, sem cópia). |
 
 A versão do produto e as regras de compilação (nullable, avisos como erro) ficam só em `Directory.Build.props`.
@@ -29,8 +33,9 @@ A versão do produto e as regras de compilação (nullable, avisos como erro) fi
 
 | Onde | O quê |
 |---|---|
-| `C:\Program Files\Portal Biason\` | `PortalBiason.Servico.exe`, `PortalBiason.Icone.exe` (e as bibliotecas deles), `versao-atual.txt`, `confianca\portal-ca.pem` e `versions\<v>\PortalBiason.Nucleo.exe` |
-| `C:\ProgramData\Portal Biason\estado\` | `identidade.json` (onde está a chave e o cadastro; sem segredo), `fila.db`, `vivo` e, só na identidade fraca, `chave-software.bin` (cifrada pela DPAPI da máquina). Só o serviço, SYSTEM e Administradores. |
+| `C:\Program Files\Portal Biason\` | `PortalBiason.Servico.exe`, `PortalBiason.Icone.exe` (e as bibliotecas deles), `versao-atual.txt`, `confianca\portal-ca.pem`, `confianca\raiz.pem` (a raiz que confere as versões novas) e `versions\<v>\PortalBiason.Nucleo.exe` (o núcleo do instalador) |
+| `C:\ProgramData\Portal Biason\estado\` | `identidade.json` (onde está a chave e o cadastro; sem segredo), `fila.db`, `vivo`, `versao.json` (o ponteiro: atual, anterior, observação e as versões que voltaram), `estado-desejado.json`, `atualizacao.json` (revisão aplicada, piso, sequência vista) e, só na identidade fraca, `chave-software.bin` (cifrada pela DPAPI da máquina). Só o serviço, SYSTEM e Administradores. |
+| `C:\ProgramData\Portal Biason\versoes\<v>\` | As versões que o Agent baixou: `nucleo\`, o envelope assinado e a declaração com que foi aceita. Fica a atual e a anterior. Mesma permissão de `estado\`. |
 | `C:\ProgramData\Portal Biason\status\status.json` | Situação, código de conferência, `agent_id`, máquina, instância, último sinal. Qualquer usuário lê. |
 | `C:\ProgramData\Portal Biason\logs\` | `nucleo-AAAAMMDD.jsonl` e `vigia-AAAAMMDD.jsonl` (até 10 MB por arquivo, 100 MB e 14 dias no total) |
 | `HKLM\SOFTWARE\Portal Biason` | `PortalUrl` e, se instalado assim, `Identidade=software` |
@@ -38,7 +43,7 @@ A versão do produto e as regras de compilação (nullable, avisos como erro) fi
 | Log do Windows "Aplicativo", origem "Portal Biason" | partida, cadastro pendente com o código, conectado, revogado, quarentena, quedas do núcleo |
 
 Situações do `status.json`: `iniciando`, `cadastrando`, `pendente`, `conectando`, `conectado`, `sem_conexao`,
-`recusado`, `quarentena`, `revogado`, `substituido`, `protocolo_incompativel`, `erro`, `parado`.
+`recusado`, `quarentena`, `revogado`, `substituido`, `protocolo_incompativel`, `erro`, `parado`, `atualizando`.
 
 ## Instalar
 
@@ -61,8 +66,13 @@ chave do TPM e a pasta de dados; a atualização mantém as duas.
 
 ```
 .\agent\build\montar.ps1 -ParaOProjeto [-Certificado <thumbprint>]
+.\agent\build\montar.ps1 -Publicar [-VersaoMinima 0.3.0]                                 (versão nova para as máquinas)
 .\agent\build\montar.ps1 -PortalCa C:\teste\ca.pem -PortalUrl https://localhost:8443      (montagem de teste)
 ```
+
+O instalador leva a raiz de confiança (`contracts/release/v1/raiz/raiz.pem`, ou `-Raiz`); sem ela, o Agent não
+aceita versão nova nenhuma, e o `-ParaOProjeto` recusa. O `-Publicar` assina o núcleo com a chave do Agent deste PC
+(pede a senha; `tools/publicacao/README.md`) e grava `agent\versoes\<versão>\`: faça o commit e o Portal distribui.
 
 Sai em `agent\artefatos\<versão>\` (fora do Git): `PortalBiason.msi` e `PortalBiasonSetup.exe`. Com `-ParaOProjeto`, o
 Setup também vai para `agent\instalador\` com o `instalador.json`: é o que o Portal oferece para baixar (montagem com
@@ -79,13 +89,18 @@ dotnet test agent
 O núcleo e o vigia também rodam em primeiro plano, sem instalar (é como os testes de ponta a ponta usam):
 
 ```
-PortalBiason.Nucleo.exe --portal https://portal --ca ca.pem --dados C:\pasta [--identidade software] [--nome MAQUINA] [--console]
-PortalBiason.Servico.exe --console --nucleo C:\...\PortalBiason.Nucleo.exe --dados C:\pasta --portal https://portal --ca ca.pem
+PortalBiason.Nucleo.exe --portal https://portal --ca ca.pem --dados C:\pasta [--raiz raiz.pem] [--identidade software] [--nome MAQUINA] [--console]
+PortalBiason.Servico.exe --console --nucleo C:\...\PortalBiason.Nucleo.exe --dados C:\pasta --portal https://portal --ca ca.pem [--raiz raiz.pem]
+                         [--conectar-em 300] [--observar-por 900]
 PortalBiason.Nucleo.exe --apagar-identidade --dados C:\pasta      (o que a desinstalação faz)
 ```
 
-Os dois param quando a entrada padrão fecha (é assim que o vigia pede para o núcleo parar) ou com Ctrl+C.
+Os dois param quando a entrada padrão fecha (é assim que o vigia pede para o núcleo parar) ou com Ctrl+C. Só nos
+testes: `--falhar-em <passo>` mata o processo de repente naquele passo da troca, uma vez (núcleo: `baixado`,
+`extraido`, `movido`, `pedido`; vigia: `ponteiro`).
 
-O teste de ponta a ponta (`backend/tests/db/test_agent_dotnet.py`) compila o núcleo e o vigia e os roda contra um
-Portal de verdade (HTTPS com CA de teste, banco descartável): cadastro e aprovação, reinício com a mesma identidade,
-revogação, clone em quarentena, identidade no TPM e o vigia subindo o núcleo morto.
+Os testes de ponta a ponta compilam o núcleo e o vigia e os rodam contra um Portal de verdade (HTTPS com CA de teste,
+banco descartável): `backend/tests/db/test_agent_dotnet.py` (cadastro e aprovação, reinício com a mesma identidade,
+revogação, clone em quarentena, identidade no TPM e o vigia subindo o núcleo morto) e
+`backend/tests/db/test_agent_atualizacao.py` (a atualização sozinha, a versão quebrada que volta e pausa o anel, a
+versão mal assinada recusada e o processo morto em cada passo da troca).

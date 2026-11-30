@@ -21,6 +21,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Biason.Agent.Comum\Biason.Agent.Comum.csproj" />
+    <!-- Fase 4: confere cada versão do núcleo (assinatura e arquivos) antes de subir. -->
+    <ProjectReference Include="..\Biason.Agent.Confianca\Biason.Agent.Confianca.csproj" />
   </ItemGroup>
 
 </Project>
