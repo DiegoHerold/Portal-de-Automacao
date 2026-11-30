@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
-import { Archive, Ban, FileArchive, Package, Plus, Rocket, ShieldCheck, Upload } from "lucide-react";
+import { Archive, Ban, FileArchive, KeyRound, Package, Plus, Rocket, ShieldCheck, Upload } from "lucide-react";
+
+import { AssinarVersao, SeloDaAssinatura } from "@/components/automations/assinar-versao";
 
 import { EmptyState } from "@/components/shared/empty-state";
 import { SectionCard } from "@/components/shared/section-card";
@@ -30,6 +32,7 @@ import {
 } from "@/lib/catalog-api";
 import { defaultAutomationManifest, formatBytes, normalizeValidationErrors, sha256File } from "@/lib/catalog-utils";
 import { createIdempotencyKey } from "@/lib/idempotency";
+import { MOTIVOS, resultadoNoEndereco, type PublicacaoDaAutomacao } from "@/lib/publicacao";
 import { formatDateTime } from "@/lib/utils";
 import type { Automation } from "@/types/automation";
 import type { AutomationVersionResponse, PackageResponse, PackageUploadResponse } from "@/types/catalog";
@@ -53,6 +56,22 @@ export function AutomationVersionsPanel({ automation }: { automation: Automation
   const [uploadTarget, setUploadTarget] = useState<AutomationVersionResponse | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [busyVersionId, setBusyVersionId] = useState<number | null>(null);
+  // Publicação assinada (27/11/2026): estado da assinatura de cada versão e o botão "Assinar e publicar".
+  const publicacao = useApi<PublicacaoDaAutomacao>(`/publicacao/automacoes/${automation.id}`);
+  const [assinando, setAssinando] = useState<AutomationVersionResponse | null>(null);
+  const [recusa, setRecusa] = useState<string | null>(null);
+
+  // A volta da Microsoft: #tecnico&assinatura=assinada|recusada&motivo=...&versao=... (tira do endereço).
+  useEffect(() => {
+    const volta = resultadoNoEndereco("tecnico");
+    if (!volta?.assinatura) return;
+    if (volta.assinatura === "assinada") {
+      toast({ title: "Versão assinada e publicada", description: "O Key Vault assinou e o Portal conferiu a assinatura.", kind: "success" });
+    } else {
+      const texto = MOTIVOS[volta.motivo ?? ""] ?? "A assinatura foi recusada.";
+      setRecusa(volta.codigo ? `${texto} (${volta.codigo})` : texto);
+    }
+  }, [toast]);
 
   useEffect(() => {
     if (!versions.data) return;
@@ -62,7 +81,7 @@ export function AutomationVersionsPanel({ automation }: { automation: Automation
   const selected = (versions.data ?? []).find((version) => version.id === selectedId) ?? null;
 
   async function refetch() {
-    await versions.refetch();
+    await Promise.all([versions.refetch(), publicacao.refetch()]);
   }
 
   async function runAction(
@@ -123,6 +142,18 @@ export function AutomationVersionsPanel({ automation }: { automation: Automation
           </Button>
         }
       >
+        {recusa && (
+          <div role="alert" data-testid="assinatura-recusada"
+            className="mx-5 mt-4 flex flex-wrap items-start justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-destructive">
+            <span><b>Assinatura recusada.</b> {recusa}</span>
+            <Button size="sm" variant="ghost" onClick={() => setRecusa(null)}>Fechar</Button>
+          </div>
+        )}
+        {publicacao.data?.configurada && !publicacao.data.raiz_criada && (
+          <p className="mx-5 mt-4 rounded-lg border border-warning/30 bg-warning/5 p-3 text-sm text-warning">
+            A raiz de confiança ainda não foi criada: nenhuma versão pode ser assinada.
+          </p>
+        )}
         {versions.loading ? (
           <div className="p-5">
             <Skeleton className="h-24 rounded-lg" />
@@ -140,6 +171,7 @@ export function AutomationVersionsPanel({ automation }: { automation: Automation
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="tabular text-sm font-medium">v{version.version}</span>
                       <AutomationVersionStatusBadge status={version.status} />
+                      <SeloDaAssinatura assinatura={publicacao.data?.versoes?.[String(version.id)]} />
                       <Badge tone="outline">{version.runtime_id}{version.runtime_version ? `@${version.runtime_version}` : ""}</Badge>
                     </div>
                     <p className="tabular mt-1 truncate text-xs text-muted-foreground">
@@ -148,6 +180,9 @@ export function AutomationVersionsPanel({ automation }: { automation: Automation
                   </button>
                   <VersionActions
                     version={version}
+                    assinatura={publicacao.data?.configurada && publicacao.data.pode_publicar
+                      ? publicacao.data.versoes?.[String(version.id)] : undefined}
+                    onSign={() => setAssinando(version)}
                     busy={busyVersionId === version.id}
                     onUpload={() => setUploadTarget(version)}
                     onValidate={() => handleValidate(version)}
@@ -172,6 +207,11 @@ export function AutomationVersionsPanel({ automation }: { automation: Automation
           await refetch();
         }}
       />
+
+      {assinando && (
+        <AssinarVersao versaoId={assinando.id} versao={assinando.version} aberto={Boolean(assinando)}
+          onFechar={() => { setAssinando(null); void refetch(); }} />
+      )}
 
       {uploadTarget && (
         <AutomationPackageUploadModal
@@ -200,6 +240,8 @@ export function AutomationVersionsPanel({ automation }: { automation: Automation
 
 function VersionActions({
   version,
+  assinatura,
+  onSign,
   busy,
   onUpload,
   onValidate,
@@ -208,6 +250,9 @@ function VersionActions({
   onBlock,
 }: {
   version: AutomationVersionResponse;
+  /** Só com a publicação assinada configurada e para quem publica versões desta automação. */
+  assinatura?: { estado: string; pode_assinar: boolean };
+  onSign: () => void;
   busy: boolean;
   onUpload: () => void;
   onValidate: () => void;
@@ -227,7 +272,11 @@ function VersionActions({
           <ShieldCheck className="h-3.5 w-3.5" /> Validar
         </Button>
       )}
-      {AUTOMATION_VERSION_ACTIONS.canPublish(version.status) && (
+      {assinatura?.pode_assinar ? (
+        <Button size="sm" disabled={busy || !version.package_id} onClick={onSign} data-testid="assinar-e-publicar">
+          <KeyRound className="h-3.5 w-3.5" /> {version.status === "published" ? "Assinar" : "Assinar e publicar"}
+        </Button>
+      ) : AUTOMATION_VERSION_ACTIONS.canPublish(version.status) && (
         <Button size="sm" disabled={busy || !version.package_id} onClick={onPublish}>
           <Rocket className="h-3.5 w-3.5" /> Publicar
         </Button>

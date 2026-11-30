@@ -1,12 +1,14 @@
 # Configurações
 
-As preferências de cada pessoa: o menu, os avisos que recebe, a senha e os navegadores confiáveis, a aparência. Também leva à integração com o GitHub, usada para importar automações.
+As preferências de cada pessoa: o menu, os avisos que recebe, a senha e os navegadores confiáveis, a aparência. Também leva à integração com o GitHub, usada para importar automações, e (só administrador) à publicação assinada.
 
 Fica sempre no rodapé do menu, fora das categorias.
 
 ## O que aparece
 
-Quatro abas à esquerda. A aba aberta fica no endereço (`/settings#menu`, `#notificacoes`, `#conta`, `#sistema`), então links e o sino levam direto a ela.
+Quatro abas à esquerda, e uma quinta, **Publicação**, só para administrador. A aba aberta fica no endereço (`/settings#menu`, `#notificacoes`, `#conta`, `#sistema`, `#publicacao`), então links e o sino levam direto a ela. A volta da Microsoft pode trazer mais coisa depois da aba (`#publicacao&pedido=...`): a tela lê e tira do endereço.
+
+Em tela larga, o título e as abas ficam parados: só o conteúdo da aba rola, e cada aba abre do topo. No celular, a página rola inteira e as abas ficam numa linha acima do conteúdo.
 
 ### Menu e atalhos
 
@@ -32,11 +34,33 @@ Quatro abas à esquerda. A aba aberta fica no endereço (`/settings#menu`, `#not
 - **Senha e acesso**:
   - **Trocar a senha**: senha atual, senha nova e repetir, com as regras mostradas enquanto se digita.
   - **Navegadores confiáveis**: onde a pessoa marcou "Confiar neste navegador", com desde quando e até quando vale, e o botão **Esquecer todos**.
+- **Conta Microsoft** (só com o login Microsoft ligado no Portal):
+  - não ligada: "Ligue a sua conta Microsoft da Biason para entrar no Portal com ela, sem senha nem código por e-mail." e o botão **Ligar conta Microsoft**;
+  - ligada: "Ligada desde 27/11/2026" e "No login, use Entrar com Microsoft. Para desligar, fale com quem gerencia os usuários.";
+  - na volta da Microsoft: o aviso "Conta Microsoft ligada" ou o motivo da recusa (conta já ligada a outra pessoa, conta já ligada a outra conta Microsoft, conta de outra organização, venceu, Microsoft fora do ar).
 - **Aparência**: Claro ou Escuro.
 
 ### Sistema
 
 - Endereço da API, o modo de autenticação (token JWT no cabeçalho) e o link **Gerenciar integração** do GitHub App (abre `/settings/integrations`).
+
+### Publicação (só administrador)
+
+A publicação assinada (Fase 2 do Agent novo): uma versão só vai para as máquinas com o manifesto assinado pelo Azure Key Vault, com uma chave que a raiz de confiança declarou (`contracts/release/v1`). Quem assina é a conta Microsoft de publicação, em Automações › Técnico › **Assinar e publicar** (ver [Automações](automacoes.md)).
+
+Enxuta: mostra o que vence e quando renovar.
+
+- **Aviso no topo**, só quando falta algo: o que falta no `.env` (só os nomes, nunca os valores) e "Raiz de confiança não criada" (enquanto `contracts/release/v1/raiz/raiz.pem` não existir, nada é publicado).
+- **O que vence**, uma linha cada, com a data e a situação ("Em dia: faltam N dias"; "Renovar: faltam N dias" em âmbar a 30 dias do fim; "Venceu há N dias" em vermelho):
+  - **Segredo do Login Microsoft** e **Segredo da Publicação**: os segredos dos dois registros no Entra. O Portal não lê a validade no Entra: a data vem do `.env` (`MICROSOFT_LOGIN_SEGREDO_VENCE_EM` e `MICROSOFT_PUBLICACAO_SEGREDO_VENCE_EM`, AAAA-MM-DD), posta junto com o segredo. Sem a data: "Data não informada"; fora do formato: o nome da variável; registro desligado: "Desligado".
+  - **Declaração das chaves**: até quando vale a declaração assinada pela raiz do pendrive, "Nenhuma enviada", ou o código quando não vale (vencida, de outra raiz).
+- **Como renovar um segredo no Entra** (fechado): novo segredo de 24 meses, trocar segredo e data no `.env`, reiniciar, testar e só então apagar o antigo.
+- **Como renovar a declaração das chaves** (abre sozinho quando falta, venceu ou faltam 30 dias):
+  1. **Preparar declaração**: leva ao login Microsoft da conta de publicação (pede a senha de novo); o Portal lê as duas chaves públicas do Key Vault e monta o pedido. Na volta, aparece "Pedido pronto" com **Baixar pedido-de-declaracao.json**. Desligado enquanto o `.env` estiver incompleto.
+  2. **Assinar no pendrive**: o comando da ferramenta da raiz (`tools/raiz`), que mostra cada chave (papel e key_id) e pede confirmação e a senha.
+  3. **Enviar declaração assinada**: escolhe o `declaracao.json`; o Portal confere com a raiz do repositório antes de valer. Aceita: "Declaração nº N valendo"; a mesma de novo: "já estava valendo"; recusada: o motivo (não é uma declaração, outra raiz, vencida, sequência não maior que a vigente).
+
+O estado de cada versão (aguardando, assinada, sem assinatura) fica na própria automação, em Técnico › Versões.
 
 ## O que dá para fazer
 
@@ -44,7 +68,15 @@ Quatro abas à esquerda. A aba aberta fica no endereço (`/settings#menu`, `#not
 - **Salvar notificações**: grava os tipos marcados e o tempo da fila parada. Nada vem ligado: cada pessoa escolhe. Erro, atenção e término chegam só das automações que a pessoa pode ver.
 - **Trocar a senha**: pede a senha atual. Regras da senha nova: 8 a 128 caracteres, não ser um caractere repetido, não conter o nome do e-mail, e ser diferente da atual. Ao trocar, os navegadores confiáveis e os links de senha pendentes deixam de valer, e chega um e-mail avisando da troca.
 - **Esquecer todos** os navegadores: no próximo login, todos pedem o código por e-mail.
+- **Ligar conta Microsoft**: leva à Microsoft, que pede para escolher a conta; na volta, o Portal grava a ligação e a pessoa passa a poder usar **Entrar com Microsoft** no login. Regras:
+  - só a própria pessoa liga, já logada (o login com senha e código é o canal verificado). Quem tem o mesmo e-mail no Portal e na Microsoft nem precisa: o primeiro **Entrar com Microsoft** liga sozinho (ver [Login](login.md));
+  - só conta da organização configurada no Portal;
+  - uma conta Microsoft liga a uma pessoa só; uma pessoa tem uma conta Microsoft só. Para trocar, quem gerencia os usuários desliga e a pessoa liga de novo;
+  - o pedido vale 10 minutos, uma vez, e só neste navegador;
+  - vai para a auditoria (`conta_microsoft.ligada`; recusa: `conta_microsoft.ligacao_recusada`, com o motivo).
 - **Aparência**: guarda o tema neste navegador.
+- **Preparar declaração** (Publicação): o pedido de login vale 10 minutos, uma vez e só neste navegador; só a conta Microsoft do publicador (`PUBLICACAO_OID_DO_PUBLICADOR`) é aceita (outra conta: "não é a conta de publicação"). O pedido vai para a auditoria (`publicacao.declaracao_preparada`; recusa: `publicacao.login_recusado` ou `publicacao.declaracao_recusada`). Nenhum token da Microsoft fica guardado.
+- **Enviar declaração assinada**: até 64 KB; vai para a auditoria (`publicacao.declaracao_recebida` ou `publicacao.declaracao_recusada` com o código).
 
 ## Integrações (GitHub)
 
@@ -81,27 +113,42 @@ Detalhes que o código confirma:
 ## Quem pode
 
 - **Configurações** não tem funcionalidade: qualquer pessoa logada abre e muda as próprias preferências, a senha e os navegadores.
+- **Conta Microsoft**: qualquer pessoa ativa liga a própria (usuário de conta de serviço não). Desligar é em Usuários, com `usuarios.gerenciar`.
 - **Menu e atalhos** mostra só as telas que o papel da pessoa abre.
 - Os avisos **Máquina offline** e **Fila parada** só aparecem para os papéis `admin` e `manager`.
 - **Integrações**: a página abre para qualquer pessoa logada, mas listar, conectar e desconectar exigem `automacoes.gerenciar` (sem ela, a lista mostra o erro do backend).
+- **Publicação**: só o papel `admin` vê a aba e usa as rotas (`403` para os outros). Preparar a declaração exige também a conta Microsoft do publicador.
 
 ## Por dentro
 
-- Tela: `frontend/src/app/(dashboard)/settings/page.tsx`, `frontend/src/components/settings/settings-panel.tsx`, `frontend/src/components/settings/areas-do-portal.tsx`, `frontend/src/components/settings/notificacoes.tsx`, `frontend/src/components/settings/senha-e-acesso.tsx`; integrações em `frontend/src/app/(dashboard)/settings/integrations/page.tsx` e `frontend/src/components/settings/github-integrations-panel.tsx`
+- Tela: `frontend/src/app/(dashboard)/settings/page.tsx`, `frontend/src/components/settings/settings-panel.tsx`, `frontend/src/components/settings/areas-do-portal.tsx`, `frontend/src/components/settings/notificacoes.tsx`, `frontend/src/components/settings/senha-e-acesso.tsx`, `frontend/src/components/settings/conta-microsoft.tsx`, `frontend/src/components/settings/publicacao.tsx` e `frontend/src/lib/publicacao.ts`; integrações em `frontend/src/app/(dashboard)/settings/integrations/page.tsx` e `frontend/src/components/settings/github-integrations-panel.tsx`
 - Preferências locais: `frontend/src/lib/menu.ts` (itens e ordem do menu), `frontend/src/components/theme/theme-provider.tsx` (tema), `frontend/src/lib/auth.ts` (navegador confiável)
 - API:
   - `GET /notificacoes/preferencias` e `PUT /notificacoes/preferencias` (`{"tipos": [...], "fila_minutos": 30}`).
   - `POST /auth/trocar-senha` (`{"atual", "nova"}`).
   - `GET /auth/navegadores` e `DELETE /auth/navegadores`.
+  - `GET /auth/opcoes` — `{"microsoft": true|false}`: mostra ou não a Conta Microsoft.
+  - `GET /auth/microsoft/conta` — `{"ligada", "desde"}` da pessoa logada.
+  - `POST /auth/microsoft/ligar` — devolve `{url}` (a Microsoft) e o cookie do pedido; já ligada: 409. A volta (`GET /auth/microsoft/retorno`) manda para `/settings?microsoft=ligada#conta` ou `?microsoft=<motivo>#conta`, e a tela tira o `?microsoft=` do endereço.
+  - Com o login Microsoft desligado, as rotas `/auth/microsoft/...` respondem 404.
   - `GET /integrations/github` — contas conectadas.
   - `POST /integrations/github/connect` — devolve o link de instalação.
   - `DELETE /integrations/github/{id}` — desconecta (só no Portal).
   - `GET /integrations/github/callback` — volta do GitHub depois de instalar (sem login; redireciona para `/settings/integrations`).
   - `POST /webhooks/github` — eventos do GitHub.
+  - `GET /publicacao/situacao` (admin) — `{segredos: {login, publicacao}, configurada, faltando, cofre, chaves_do_cofre, raiz, declaracao, declaracoes, pedidos_de_declaracao, assinaturas}`; cada segredo é `{ligado, vence_em, dias_restantes, data_invalida}` (dias negativos: já venceu). A tela usa `segredos`, `configurada`, `faltando`, `raiz` e `declaracao`.
+  - `POST /publicacao/declaracao/preparar` (admin) — devolve `{url}` (a Microsoft, com `prompt=login`) e o cookie do pedido (`portal_publicacao_fluxo`, `HttpOnly; Secure; SameSite=Lax`, só no caminho do retorno). A volta (`GET /publicacao/microsoft/retorno`) manda para `/settings#publicacao&pedido=<id>` ou `#publicacao&erro=<motivo>` (nunca na consulta). Com a publicação desligada no `.env`: 404.
+  - `GET /publicacao/declaracao/pedidos/{id}` (admin) — o `pedido-de-declaracao.json` (anexo).
+  - `POST /publicacao/declaracao` (admin, multipart `arquivo`) — `201 {situacao: "recebida", sequencia, valida_ate, chaves}`, `200 {situacao: "ja_valia"}`, `422 {erro, codigo}` (`MANIFESTO_INVALIDO`, `RAIZ_INVALIDA`, `DECLARACAO_VENCIDA`, `DECLARACAO_ANTIGA`), `409` raiz não criada, `413` acima de 64 KB.
 - Regras no backend:
   - `backend/modules/telemetry/api/notificacoes.py` e `backend/modules/telemetry/domain/notificacoes.py` (tipos, só gestores, faixa da fila parada)
   - `backend/modules/access/api/acesso.py` e `backend/modules/access/application/acesso.py` (trocar senha, navegadores confiáveis)
+  - `backend/modules/access/api/login_microsoft.py` e `backend/modules/access/application/login_microsoft.py` (ligar a conta Microsoft; ver [Login](login.md))
   - `backend/modules/catalog/api/github_integrations.py` (conectar, callback, desconectar, `automacoes.gerenciar`)
   - `backend/modules/orchestration/triggers/api/webhooks.py` (webhook do GitHub)
   - `backend/infrastructure/github/client.py` (cliente do GitHub App, assinatura do webhook)
-  - `backend/infrastructure/config.py` (variáveis `GITHUB_APP_*`)
+  - `backend/infrastructure/config.py` (variáveis `GITHUB_APP_*`; publicação: `MICROSOFT_PUBLICACAO_CLIENT_ID`, `MICROSOFT_PUBLICACAO_CLIENT_SECRET`, `PUBLICACAO_KEYVAULT_URL`, `PUBLICACAO_CHAVE_AGENT`, `PUBLICACAO_CHAVE_CONTEUDO`, `PUBLICACAO_OID_DO_PUBLICADOR`, com o `MICROSOFT_TENANT_ID` do login)
+  - `backend/modules/catalog/api/publicacao.py`, `backend/modules/catalog/application/publicacao.py`, `backend/modules/catalog/domain/publicacao.py` (publicação assinada, declaração de chaves, situação)
+  - `backend/modules/access/application/reautenticacao_microsoft.py` (o login de novo: tenant, conta do publicador, `prompt=login`; o mesmo fluxo de state/PKCE do login)
+  - `backend/modules/catalog/infrastructure/publicacao/key_vault.py` (Azure Key Vault por REST, `api-version=7.4`)
+  - `backend/modules/shared/infrastructure/confianca.py` (verificação da declaração contra a raiz)

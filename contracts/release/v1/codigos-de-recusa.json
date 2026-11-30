@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/release/v1/codigos-de-recusa.json",
+  "title": "Código de recusa da verificação de uma publicação",
+  "description": "Por que o Portal ou o Agent recusou uma declaração de chaves, um manifesto assinado ou um pacote. Fonte única: a biblioteca do Portal e a do Agent usam exatamente estes códigos, e os vetores (test-vectors.json) dizem qual código cada ataque recebe.",
+  "type": "string",
+  "enum": [
+    "MANIFESTO_INVALIDO",
+    "RAIZ_INVALIDA",
+    "DECLARACAO_VENCIDA",
+    "DECLARACAO_ANTIGA",
+    "CHAVE_DESCONHECIDA",
+    "PAPEL_ERRADO",
+    "ASSINATURA_INVALIDA",
+    "ABAIXO_DO_PISO",
+    "TAMANHO_DIFERENTE",
+    "HASH_DIFERENTE"
+  ],
+  "x-descricao": {
+    "MANIFESTO_INVALIDO": "Documento fora do contrato (envelope, manifesto ou declaração): JSON ilegível, campo faltando ou a mais, número com casa decimal, chave JSON repetida, key_id que não bate com a chave, validade acima de 366 dias, sem assinatura.",
+    "RAIZ_INVALIDA": "Raiz pinada ausente ou que não é P-256, ou a declaração não foi assinada por ela (outra raiz, assinatura que não confere, declaração alterada).",
+    "DECLARACAO_VENCIDA": "Agora é depois de valida_ate.",
+    "DECLARACAO_ANTIGA": "Sequência menor que a maior já vista.",
+    "CHAVE_DESCONHECIDA": "Nenhuma assinatura é de uma chave da declaração.",
+    "PAPEL_ERRADO": "Há assinatura de chave declarada, mas nenhuma do papel que o tipo exige (agent para tipo agent; conteudo para os outros).",
+    "ASSINATURA_INVALIDA": "Nenhuma assinatura de chave declarada com o papel certo confere (chave errada, manifesto alterado, assinatura de outra versão, DER em vez de P1363).",
+    "ABAIXO_DO_PISO": "versao menor que versao_minima do próprio manifesto ou que o piso de quem verifica.",
+    "TAMANHO_DIFERENTE": "O pacote (ou um arquivo dele) não tem o tamanho declarado: truncado ou com bytes a mais.",
+    "HASH_DIFERENTE": "O SHA-256 do pacote (ou de um arquivo dele) não é o declarado, ou o ZIP não tem exatamente os arquivos declarados."
+  }
+}

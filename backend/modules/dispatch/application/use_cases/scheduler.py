@@ -92,6 +92,11 @@ class ScheduleTaskExecution:
         if task is None:
             raise ValueError("TaskExecution not found.")
         requirements = _task_requirements(task, self.automation_versions)
+        # Publicação assinada (27/11/2026): versão sem assinatura válida não vira oferta. O job volta a
+        # esperar com o motivo; a fila também não o entrega a um Agent enquanto isso (sem laço).
+        sem_assinatura = _publicacao_recusada(self.automation_versions, task, requirements)
+        if sem_assinatura is not None:
+            return self._sem_assinatura(task, requirements, sem_assinatura, run_id, now)
         # Job da fila: a fila escolheu máquina e Agent pela capacidade da máquina. Um Agent que recusou
         # antes (por falta de vaga, por exemplo) pode receber de novo depois da espera.
         excluded_agent_ids = set() if _escolhido_pela_fila(requirements) else _rejected_agent_ids(self.attempts, task)
@@ -259,6 +264,46 @@ class ScheduleTaskExecution:
                 expires_at=expires_at,
             )
             self.locks.add(_lock_to_dto(lock))
+
+    def _sem_assinatura(self, task: TaskExecutionDTO, requirements: dict[str, Any], codigo: str, run_id: str,
+                        now: datetime) -> ScheduleTaskResultDTO:
+        espera = now + timedelta(seconds=300)
+        failure = {"code": VERSAO_SEM_ASSINATURA, "publicacao": codigo,
+                   "message": f"A versão não tem assinatura válida ({codigo}). Assine em Automações > Técnico."}
+        if task.enqueue_batch_id:
+            saved_task = self.ready_tasks.save(replace(
+                task, status="queued", available_at=espera, scheduling_attempts=task.scheduling_attempts + 1,
+                last_scheduling_attempt_at=now, next_scheduling_attempt_at=None, last_scheduling_failure=failure,
+                requirements_snapshot=requisitos_sem_destino(task.requirements_snapshot)))
+        else:
+            saved_task = self.ready_tasks.save(replace(
+                task, available_at=espera, scheduling_attempts=task.scheduling_attempts + 1, last_scheduling_attempt_at=now,
+                next_scheduling_attempt_at=espera, last_scheduling_failure=failure))
+        decision = self.decisions.add(DispatchDecisionDTO(
+            id=new_id("dspdec"), scheduler_run_id=run_id, task_execution_id=task.id,
+            status=DispatchDecisionStatus.NO_CANDIDATE.value, candidates=[],
+            weights=CandidateScoringWeights.from_config(_scheduler_config(requirements).get("weights")).to_payload(),
+            decision_reason=VERSAO_SEM_ASSINATURA, created_at=now))
+        self.outbox.append_event("dispatch.no_candidate", "task_execution", task.id,
+                                 {"task_execution_id": task.id, "decision_id": decision.id, "reason": VERSAO_SEM_ASSINATURA,
+                                  "publicacao": codigo, "next_scheduling_attempt_at": espera.isoformat()})
+        self.transaction.commit()
+        return ScheduleTaskResultDTO(task_execution_id=saved_task.id, scheduled=False, decision_id=decision.id,
+                                     next_scheduling_attempt_at=espera, reason=VERSAO_SEM_ASSINATURA)
+
+
+VERSAO_SEM_ASSINATURA = "VERSAO_SEM_ASSINATURA"
+
+
+def _publicacao_recusada(automation_versions: Any, task: TaskExecutionDTO, requirements: dict[str, Any]) -> str | None:
+    """O código se a versão do job não pode ir a um Agent por falta de assinatura válida; ``None`` se
+    pode, se é automação externa (modo direto) ou se não há pacote (nada a assinar). Leitor sem a
+    conferência (testes de unidade antigos): não confere."""
+    conferir = getattr(automation_versions, "publicacao_recusada", None)
+    pacote = (requirements.get("package") or {}).get("id") if isinstance(requirements.get("package"), dict) else None
+    if conferir is None or requirements.get("externa") or not (pacote or requirements.get("package_id")):
+        return None
+    return conferir(int(requirements.get("automation_version_id") or task.automation_version_id))
 
 
 class FindEligibleAgents:

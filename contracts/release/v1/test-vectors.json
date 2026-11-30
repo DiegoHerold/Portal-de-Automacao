@@ -1,0 +1,3166 @@
+{
+  "descricao": "Vetores da publicação assinada (contracts/release/v1). Gerados com chaves ECDSA P-256 reais; as chaves privadas não foram guardadas. O Portal (Python) e o Agent (C#) conferem contra os mesmos vetores. Cada caso traz tudo o que precisa (raiz, declaração, envelope e pacote).",
+  "jcs": {
+    "regra": "RFC 8785 no perfil do contrato: chaves ordenadas pelas unidades UTF-16; textos em UTF-8 com escape só de aspas, barra invertida e controles (U+0000 a U+001F; \\b \\f \\n \\r \\t na forma curta, os outros em \\u00xx minúsculo); inteiros em decimal (-0 vira 0). Recusa (MANIFESTO_INVALIDO): número com casa decimal ou expoente, inteiro fora de ±(2^53-1), chave repetida, surrogate solto, JSON inválido.",
+    "vetores": [
+      {
+        "descricao": "Ordem das chaves, também em objetos dentro de listas; a ordem das listas não muda.",
+        "entrada": "{\"b\":2,\"a\":1,\"c\":{\"z\":true,\"y\":null,\"x\":[3,\"dois\",{\"b\":1,\"a\":0}]}}",
+        "canonico": "{\"a\":1,\"b\":2,\"c\":{\"x\":[3,\"dois\",{\"a\":0,\"b\":1}],\"y\":null,\"z\":true}}",
+        "sha256_hex": "aff47164051dd7cf79029cf2b9b9be01c11c45b4c95a5c7ac3748155949b84bb"
+      },
+      {
+        "descricao": "Espaços e quebras de linha fora dos textos somem.",
+        "entrada": "{\n  \"a\" : [ 1 , 2 ] ,\n\t\"b\" : { } \r\n}",
+        "canonico": "{\"a\":[1,2],\"b\":{}}",
+        "sha256_hex": "8c547cce7ccb1b89359479c0b71a0a4b62acfc54a2b2780fd34aaeb75f9e44b7"
+      },
+      {
+        "descricao": "Acentos literais ou escapados dão o mesmo texto, em UTF-8 e sem escape.",
+        "entrada": "{\"escapado\":\"Integra\\u00e7\\u00e3o Cont\\u00e1bil\",\"descrição\":\"Integração Contábil\"}",
+        "canonico": "{\"descrição\":\"Integração Contábil\",\"escapado\":\"Integração Contábil\"}",
+        "sha256_hex": "38751f7cc5a99bb315d97dbd5b4bcf0599725cb6ce12dcac42ad95418bc11e1f"
+      },
+      {
+        "descricao": "Escapes: aspas e barra invertida escapadas; \\/ vira /; \\b \\f \\n \\r \\t curtos; outros controles em \\u00xx minúsculo; DEL, U+0080 e U+2028 literais.",
+        "entrada": "{\"s\":\"aspas \\\" barra \\\\ normal \\/ b\\b f\\f n\\n r\\r t\\t u0001\\u0001 u001F\\u001F del\\u007f c1\\u0080 ls\\u2028 fim\"}",
+        "canonico": "{\"s\":\"aspas \\\" barra \\\\ normal / b\\b f\\f n\\n r\\r t\\t u0001\\u0001 u001F\\u001f del\u007f c1\u0080 ls\u2028 fim\"}",
+        "sha256_hex": "271752d80bb5b6e35588b997f95c56ef4eb5366a39531f4f67c9f3580b51d211"
+      },
+      {
+        "descricao": "Ordem pelas unidades UTF-16 (exemplo da RFC 8785, 3.2.3): o emoji (D83D DE00) vem antes de U+FB33, ao contrário da ordem dos code points.",
+        "entrada": "{\"\\u20ac\":\"Euro Sign\",\"\\r\":\"Carriage Return\",\"\\ufb33\":\"Hebrew Letter Dalet With Dagesh\",\"1\":\"One\",\"\\ud83d\\ude00\":\"Emoji: Grinning Face\",\"\\u0080\":\"Control\",\"\\u00f6\":\"Latin Small Letter O With Diaeresis\"}",
+        "canonico": "{\"\\r\":\"Carriage Return\",\"1\":\"One\",\"\u0080\":\"Control\",\"ö\":\"Latin Small Letter O With Diaeresis\",\"€\":\"Euro Sign\",\"😀\":\"Emoji: Grinning Face\",\"דּ\":\"Hebrew Letter Dalet With Dagesh\"}",
+        "sha256_hex": "5e321556d22018a9656991a9e94f77ec175fa193e52a2429d312f8419ec8b08c"
+      },
+      {
+        "descricao": "Inteiros: -0 vira 0; o maior e o menor aceitos são ±(2^53-1).",
+        "entrada": "{\"zero\":0,\"menos_zero\":-0,\"negativo\":-42,\"grande\":9007199254740991,\"menor\":-9007199254740991}",
+        "canonico": "{\"grande\":9007199254740991,\"menor\":-9007199254740991,\"menos_zero\":0,\"negativo\":-42,\"zero\":0}",
+        "sha256_hex": "0c99ba26467e5ed99c7788e2997582cbd4dd33eae0d1c62a3ae6ea076bc0699a"
+      },
+      {
+        "descricao": "Literais, vazios e lista na raiz.",
+        "entrada": "[true, false, null, {}, [], \"\", 3, 1, 2]",
+        "canonico": "[true,false,null,{},[],\"\",3,1,2]",
+        "sha256_hex": "3f409ef666a557965b56787606c3dd6fc8822718d1fdf98f856c95392bd7c81d"
+      },
+      {
+        "descricao": "O manifesto do caso valido-automacao, com espaços e outra ordem.",
+        "entrada": "{\n  \"dependencias\": {\n    \"lock_sha256\": \"36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32\",\n    \"wheels\": [\n      {\n        \"nome\": \"openpyxl-3.1.5-py2.py3-none-any.whl\",\n        \"sha256\": \"f621d1c3bc9f34c7c5dd95b8f1e4c340df78f9aca03b769ea6ee4609dd0a766d\"\n      }\n    ]\n  },\n  \"arquivos\": [\n    {\n      \"caminho\": \"automacao/__init__.py\",\n      \"sha256\": \"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\n      \"tamanho\": 0\n    },\n    {\n      \"caminho\": \"automacao/etapas.py\",\n      \"sha256\": \"b709a48421a7ba5afc42304d05f646f4b69c13b2d921f31baada9a367c68fbfb\",\n      \"tamanho\": 56\n    },\n    {\n      \"caminho\": \"main.py\",\n      \"sha256\": \"2cc199ce6731a2caf8409ab2d64c4615b9f1eabc255cd861a2cf1da648825d77\",\n      \"tamanho\": 45\n    },\n    {\n      \"caminho\": \"uv.lock\",\n      \"sha256\": \"36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32\",\n      \"tamanho\": 39\n    }\n  ],\n  \"pacote\": {\n    \"sha256\": \"f8f22cb278ad6f1a7ae2ac7d763019de3409c588e2d8e732a63732e8590d272d\",\n    \"tamanho\": 669\n  },\n  \"commit\": \"3678be0c1f2a9d4e5b6c7d8e9f0a1b2c3d4e5f60\",\n  \"publicado_em\": \"2026-11-26T15:00:00Z\",\n  \"versao_minima\": \"1.1.0\",\n  \"versao\": \"1.2.0\",\n  \"chave\": \"integracao-contabil\",\n  \"tipo\": \"automacao\",\n  \"formato\": \"biason-release/1\"\n}",
+        "canonico": "{\"arquivos\":[{\"caminho\":\"automacao/__init__.py\",\"sha256\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"tamanho\":0},{\"caminho\":\"automacao/etapas.py\",\"sha256\":\"b709a48421a7ba5afc42304d05f646f4b69c13b2d921f31baada9a367c68fbfb\",\"tamanho\":56},{\"caminho\":\"main.py\",\"sha256\":\"2cc199ce6731a2caf8409ab2d64c4615b9f1eabc255cd861a2cf1da648825d77\",\"tamanho\":45},{\"caminho\":\"uv.lock\",\"sha256\":\"36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32\",\"tamanho\":39}],\"chave\":\"integracao-contabil\",\"commit\":\"3678be0c1f2a9d4e5b6c7d8e9f0a1b2c3d4e5f60\",\"dependencias\":{\"lock_sha256\":\"36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32\",\"wheels\":[{\"nome\":\"openpyxl-3.1.5-py2.py3-none-any.whl\",\"sha256\":\"f621d1c3bc9f34c7c5dd95b8f1e4c340df78f9aca03b769ea6ee4609dd0a766d\"}]},\"formato\":\"biason-release/1\",\"pacote\":{\"sha256\":\"f8f22cb278ad6f1a7ae2ac7d763019de3409c588e2d8e732a63732e8590d272d\",\"tamanho\":669},\"publicado_em\":\"2026-11-26T15:00:00Z\",\"tipo\":\"automacao\",\"versao\":\"1.2.0\",\"versao_minima\":\"1.1.0\"}",
+        "sha256_hex": "4d4bae77c007132961166feac0664e18669f0f1474dda1acfb3ca3c7ae4c937a"
+      }
+    ],
+    "recusados": [
+      {
+        "descricao": "Número com casa decimal.",
+        "entrada": "{\"tamanho\":1.0}",
+        "codigo": "MANIFESTO_INVALIDO"
+      },
+      {
+        "descricao": "Número com expoente.",
+        "entrada": "{\"tamanho\":1e3}",
+        "codigo": "MANIFESTO_INVALIDO"
+      },
+      {
+        "descricao": "Chave repetida.",
+        "entrada": "{\"a\":1,\"a\":2}",
+        "codigo": "MANIFESTO_INVALIDO"
+      },
+      {
+        "descricao": "Inteiro acima de 2^53-1.",
+        "entrada": "{\"n\":9007199254740992}",
+        "codigo": "MANIFESTO_INVALIDO"
+      },
+      {
+        "descricao": "Inteiro abaixo de -(2^53-1).",
+        "entrada": "{\"n\":-9007199254740992}",
+        "codigo": "MANIFESTO_INVALIDO"
+      },
+      {
+        "descricao": "Surrogate solto.",
+        "entrada": "{\"s\":\"\\ud800\"}",
+        "codigo": "MANIFESTO_INVALIDO"
+      },
+      {
+        "descricao": "NaN não é JSON.",
+        "entrada": "{\"n\":NaN}",
+        "codigo": "MANIFESTO_INVALIDO"
+      },
+      {
+        "descricao": "Texto depois do JSON.",
+        "entrada": "{\"a\":1} {\"b\":2}",
+        "codigo": "MANIFESTO_INVALIDO"
+      }
+    ]
+  },
+  "key_id": {
+    "formula": "16 primeiros hex (minúsculos) de SHA-256(DER da SubjectPublicKeyInfo, ponto não comprimido)",
+    "vetores": [
+      {
+        "descricao": "Chave raiz (a mesma da cadeia), PEM com LF.",
+        "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "spki_der_sha256_hex": "130f1760dd399120a449462a722133b56e3176ecda1c704d4b40e4ae63ec0413",
+        "key_id": "130f1760dd399120"
+      },
+      {
+        "descricao": "Chave agent (a mesma da cadeia), PEM com LF.",
+        "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n",
+        "spki_der_sha256_hex": "caf4b160b0d920d27cb747fd0b91df2270ab8593436c410ee87777494ef76e48",
+        "key_id": "caf4b160b0d920d2"
+      },
+      {
+        "descricao": "Chave conteudo (a mesma da cadeia), PEM com LF.",
+        "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n",
+        "spki_der_sha256_hex": "a719ff31a295d5431eed7c8aba63656d52004056b9ab912fc1727ca9516b9cf2",
+        "key_id": "a719ff31a295d543"
+      },
+      {
+        "descricao": "A mesma chave conteudo com CRLF: o key_id é o mesmo (vale o DER, não o texto).",
+        "chave_publica": "-----BEGIN PUBLIC KEY-----\r\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\r\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\r\n-----END PUBLIC KEY-----\r\n",
+        "spki_der_sha256_hex": "a719ff31a295d5431eed7c8aba63656d52004056b9ab912fc1727ca9516b9cf2",
+        "key_id": "a719ff31a295d543"
+      }
+    ]
+  },
+  "assinatura": {
+    "formula": "ES256: ECDSA P-256 com SHA-256 sobre os bytes UTF-8 do JCS do documento; assinatura IEEE P1363 (r||s, 64 bytes) em base64url sem padding",
+    "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n",
+    "documento": {
+      "formato": "biason-release/1",
+      "texto": "Integração ✓"
+    },
+    "documento_jcs": "{\"formato\":\"biason-release/1\",\"texto\":\"Integração ✓\"}",
+    "digest_sha256_hex": "960eaf48eec4fe53a4c72f24764f4a1aef59bb2ea1ed8495dc9ff409213ddd05",
+    "digest_base64url": "lg6vSO7E_lOkxy8kdk9KGu9Zuy6h7YSV3J_0CSE93QU",
+    "documento_alterado": {
+      "formato": "biason-release/1",
+      "texto": "Integração ✗"
+    },
+    "vetores": [
+      {
+        "descricao": "P1363 em base64url sem padding: vale.",
+        "assinatura": "708sRUy-1lkwXx0tsvPFIIUEVe9uJoh5MHSIyQkXqbBc1-UjFTrBshD0LWAmmocNGsmPtXOm7pxyjJAHg-FHyw",
+        "valida": true
+      },
+      {
+        "descricao": "A mesma com s trocado por n-s (forma alternativa da ECDSA): também vale; não se exige s baixo.",
+        "assinatura": "708sRUy-1lkwXx0tsvPFIIUEVe9uJoh5MHSIyQkXqbCjKBrb6sU-Tu8L0p_ZZXjyoh1q-DNwr-iBLTq7eIHdhg",
+        "valida": true
+      },
+      {
+        "descricao": "A mesma em DER (base64url): não vale, só P1363.",
+        "assinatura": "MEUCIQDvTyxFTL7WWTBfHS2y88UghQRV724miHkwdIjJCRepsAIgXNflIxU6wbIQ9C1gJpqHDRrJj7Vzpu6ccoyQB4PhR8s",
+        "valida": false
+      },
+      {
+        "descricao": "A mesma com padding '=': não vale.",
+        "assinatura": "708sRUy-1lkwXx0tsvPFIIUEVe9uJoh5MHSIyQkXqbBc1-UjFTrBshD0LWAmmocNGsmPtXOm7pxyjJAHg-FHyw==",
+        "valida": false
+      },
+      {
+        "descricao": "A mesma em base64 padrão (+ e /): não vale.",
+        "assinatura": "708sRUy+1lkwXx0tsvPFIIUEVe9uJoh5MHSIyQkXqbBc1+UjFTrBshD0LWAmmocNGsmPtXOm7pxyjJAHg+FHyw",
+        "valida": false
+      },
+      {
+        "descricao": "63 bytes (cortada): não vale.",
+        "assinatura": "708sRUy-1lkwXx0tsvPFIIUEVe9uJoh5MHSIyQkXqbBc1-UjFTrBshD0LWAmmocNGsmPtXOm7pxyjJAHg-FH",
+        "valida": false
+      },
+      {
+        "descricao": "r = 0: não vale.",
+        "assinatura": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABc1-UjFTrBshD0LWAmmocNGsmPtXOm7pxyjJAHg-FHyw",
+        "valida": false
+      },
+      {
+        "descricao": "Assinatura de outra chave sobre o mesmo documento: não vale.",
+        "assinatura": "Lfvl6UYXcqK-QnLHFBv2ugJiHHkKYhG0uHEq6Um7wDihCb6utylX0sZPI9SPTs-CwSe1z89upNVRoVTiiBmS2Q",
+        "valida": false
+      }
+    ]
+  },
+  "versoes": {
+    "regra": "Precedência do SemVer 2.0; os metadados depois do '+' não contam. comparacao: -1 se a < b, 0 se iguais, 1 se a > b.",
+    "vetores": [
+      {
+        "a": "1.0.0",
+        "b": "1.0.1",
+        "comparacao": -1
+      },
+      {
+        "a": "1.10.0",
+        "b": "1.9.0",
+        "comparacao": 1
+      },
+      {
+        "a": "2.0.0",
+        "b": "10.0.0",
+        "comparacao": -1
+      },
+      {
+        "a": "0.2.0",
+        "b": "0.10.0",
+        "comparacao": -1
+      },
+      {
+        "a": "1.2.0",
+        "b": "1.2.0",
+        "comparacao": 0
+      },
+      {
+        "a": "1.0.0-alpha",
+        "b": "1.0.0-alpha.1",
+        "comparacao": -1
+      },
+      {
+        "a": "1.0.0-alpha.1",
+        "b": "1.0.0-alpha.beta",
+        "comparacao": -1
+      },
+      {
+        "a": "1.0.0-alpha.beta",
+        "b": "1.0.0-beta",
+        "comparacao": -1
+      },
+      {
+        "a": "1.0.0-beta",
+        "b": "1.0.0-beta.2",
+        "comparacao": -1
+      },
+      {
+        "a": "1.0.0-beta.2",
+        "b": "1.0.0-beta.11",
+        "comparacao": -1
+      },
+      {
+        "a": "1.0.0-beta.11",
+        "b": "1.0.0-rc.1",
+        "comparacao": -1
+      },
+      {
+        "a": "1.0.0-rc.1",
+        "b": "1.0.0",
+        "comparacao": -1
+      },
+      {
+        "a": "1.0.0-2",
+        "b": "1.0.0-10",
+        "comparacao": -1
+      },
+      {
+        "a": "1.0.0-10",
+        "b": "1.0.0-a",
+        "comparacao": -1
+      },
+      {
+        "a": "1.0.0-Z",
+        "b": "1.0.0-a",
+        "comparacao": -1
+      },
+      {
+        "a": "1.0.0-a-b",
+        "b": "1.0.0-a",
+        "comparacao": 1
+      },
+      {
+        "a": "1.0.0+build.1",
+        "b": "1.0.0",
+        "comparacao": 0
+      },
+      {
+        "a": "1.0.0+a",
+        "b": "1.0.0+b",
+        "comparacao": 0
+      },
+      {
+        "a": "1.0.0-rc.1+x",
+        "b": "1.0.0-rc.1",
+        "comparacao": 0
+      }
+    ],
+    "invalidas": [
+      "1.0",
+      "01.0.0",
+      "1.0.0-01",
+      "v1.0.0",
+      "1.0.0-",
+      "1.0.0+",
+      "1.0.0-a..b",
+      "1.0.0-á"
+    ]
+  },
+  "declaracao": {
+    "regra": "verificar_declaracao(declaracao, raiz, agora, sequencia_vista): raiz -> forma -> assinatura da raiz -> validade -> sequência. raiz null = raiz não criada.",
+    "casos": [
+      {
+        "nome": "valida",
+        "descricao": "Declaração atual, assinada pela raiz.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 2,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "FNKVR9gyo6IPzsFk07hemKHEQDWAT7i-kzFrRmhHvycZyBEqWrt5kzM8PTyl2zxgMEjBCwSOOAGHqEsG17848Q"
+          }
+        },
+        "resultado": "aceita",
+        "conferencia": {
+          "declaracao_jcs": "{\"chaves\":[{\"chave_publica\":\"-----BEGIN PUBLIC KEY-----\\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\\n-----END PUBLIC KEY-----\\n\",\"key_id\":\"caf4b160b0d920d2\",\"papel\":\"agent\"},{\"chave_publica\":\"-----BEGIN PUBLIC KEY-----\\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\\n-----END PUBLIC KEY-----\\n\",\"key_id\":\"a719ff31a295d543\",\"papel\":\"conteudo\"}],\"emitida_em\":\"2026-11-20T00:00:00Z\",\"formato\":\"biason-chaves/1\",\"sequencia\":2,\"valida_ate\":\"2027-11-20T00:00:00Z\"}",
+          "digest_sha256_hex": "b1a6f379dc937c2452d619dc657a7dfc7eaf0b2597d93374f12f489a01b1926c",
+          "raiz_key_id": "130f1760dd399120",
+          "chaves": {
+            "caf4b160b0d920d2": "agent",
+            "a719ff31a295d543": "conteudo"
+          }
+        }
+      },
+      {
+        "nome": "validade-de-366-dias",
+        "descricao": "Exatamente 366 dias entre emitida_em e valida_ate: vale.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-21T00:00:00Z",
+            "sequencia": 4,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "WSu6g18uR1BikdfeatxxI_a5WnUJzS7tyxsDoz0xZMX7Fqr44ivudHFPyFh668t4ODsAyG4mbnoH2aoZPXR2ww"
+          }
+        },
+        "resultado": "aceita"
+      },
+      {
+        "nome": "sequencia-igual",
+        "descricao": "Sequência igual à já vista.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 2,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "FNKVR9gyo6IPzsFk07hemKHEQDWAT7i-kzFrRmhHvycZyBEqWrt5kzM8PTyl2zxgMEjBCwSOOAGHqEsG17848Q"
+          }
+        },
+        "resultado": "aceita"
+      },
+      {
+        "nome": "sem-sequencia-vista",
+        "descricao": "Primeira declaração vista (sequencia_vista 0).",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 0,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2025-12-01T00:00:00Z",
+            "valida_ate": "2026-11-30T23:59:59Z",
+            "sequencia": 1,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "48480c3b82a5c760",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE1PHmM/DC8rS5OsB2BdmKhP15MVDr\nsY4pz0j6uT+BRsnms8RMd6Qx/5UZQOc1h+Fh/fkg/MbeP6yaX/lLfA0L3A==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "Eg5AdpzFr4wDnvWFjGlcjzsbf-fTJPjYNp96-6ifUR7cZFoQVTtD8x6pWES3oAXqrIE2appn6pvP5ljpnUCl3Q"
+          }
+        },
+        "resultado": "aceita"
+      },
+      {
+        "nome": "outra-raiz",
+        "descricao": "Assinada por outra raiz (key_id da outra raiz).",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-25T00:00:00Z",
+            "valida_ate": "2027-11-25T00:00:00Z",
+            "sequencia": 3,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "2ccce401f77e697d",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAES0XO/ATIpoK8FaLFUroyEzY/w7Rx\nmAKc4GdqL5eQQBEzzXlNkCsTLSXOpDEmIVREJQgtkxZ7bKYCjo9144nkow==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "2ce0eed41998d465",
+            "alg": "ES256",
+            "assinatura": "vP-fuf3tcNflZoS45P0iktAy2HhLk-7pITwjUVFWlXFkdmlFIcJFmD6EmPvRgtu6y1lYjdQXcHL4-NzFCe1TXQ"
+          }
+        },
+        "resultado": "recusa",
+        "codigo": "RAIZ_INVALIDA"
+      },
+      {
+        "nome": "outra-raiz-com-key-id-da-raiz",
+        "descricao": "Assinada por outra raiz, mas dizendo o key_id da raiz pinada.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 4,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "2ccce401f77e697d",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAES0XO/ATIpoK8FaLFUroyEzY/w7Rx\nmAKc4GdqL5eQQBEzzXlNkCsTLSXOpDEmIVREJQgtkxZ7bKYCjo9144nkow==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "tyLbf3pkcaOl8j-Jqepsr4RazYaenJs1PMSB8FL6-j56NRVgrTBPZvz7xF_kKrEDp2EhhlHBAO-SpSSaenfp7g"
+          }
+        },
+        "resultado": "recusa",
+        "codigo": "RAIZ_INVALIDA"
+      },
+      {
+        "nome": "alterada-depois-de-assinada",
+        "descricao": "Uma chave a mais depois da assinatura.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 2,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "2ccce401f77e697d",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAES0XO/ATIpoK8FaLFUroyEzY/w7Rx\nmAKc4GdqL5eQQBEzzXlNkCsTLSXOpDEmIVREJQgtkxZ7bKYCjo9144nkow==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "FNKVR9gyo6IPzsFk07hemKHEQDWAT7i-kzFrRmhHvycZyBEqWrt5kzM8PTyl2zxgMEjBCwSOOAGHqEsG17848Q"
+          }
+        },
+        "resultado": "recusa",
+        "codigo": "RAIZ_INVALIDA"
+      },
+      {
+        "nome": "assinatura-der",
+        "descricao": "Assinatura da raiz em DER em vez de P1363.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 2,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "MEQCICWFuJjKfkKZJy_rriXPRDV7c45ciLSziwLmCC7kop6VAiB-Or4VFQ37U7AlXHA4rgz235KHLfXvvY2HxayFB5p8ow"
+          }
+        },
+        "resultado": "recusa",
+        "codigo": "RAIZ_INVALIDA"
+      },
+      {
+        "nome": "raiz-ausente",
+        "descricao": "Raiz ainda não criada.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "raiz": null,
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 2,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "FNKVR9gyo6IPzsFk07hemKHEQDWAT7i-kzFrRmhHvycZyBEqWrt5kzM8PTyl2zxgMEjBCwSOOAGHqEsG17848Q"
+          }
+        },
+        "resultado": "recusa",
+        "codigo": "RAIZ_INVALIDA"
+      },
+      {
+        "nome": "raiz-nao-p256",
+        "descricao": "A raiz pinada é P-384.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEbV03N1jW+tySXNyjO4fPFpY0oiYJf/L2\nbpiEab6sBd4gbpKk7EyHRhxmAVjUUcwd+K85D8nvQhY1vz7sMM0Scp50XydEzt3c\nQS3mu1kIqesQ3f0mk6y+OwO41LYVASeH\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 2,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "FNKVR9gyo6IPzsFk07hemKHEQDWAT7i-kzFrRmhHvycZyBEqWrt5kzM8PTyl2zxgMEjBCwSOOAGHqEsG17848Q"
+          }
+        },
+        "resultado": "recusa",
+        "codigo": "RAIZ_INVALIDA"
+      },
+      {
+        "nome": "vencida",
+        "descricao": "Um segundo depois de valida_ate.",
+        "agora": "2027-11-20T00:00:01Z",
+        "sequencia_vista": 2,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 2,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "FNKVR9gyo6IPzsFk07hemKHEQDWAT7i-kzFrRmhHvycZyBEqWrt5kzM8PTyl2zxgMEjBCwSOOAGHqEsG17848Q"
+          }
+        },
+        "resultado": "recusa",
+        "codigo": "DECLARACAO_VENCIDA"
+      },
+      {
+        "nome": "antiga",
+        "descricao": "Sequência 1 depois de já ter visto a 2.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2025-12-01T00:00:00Z",
+            "valida_ate": "2026-11-30T23:59:59Z",
+            "sequencia": 1,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "48480c3b82a5c760",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE1PHmM/DC8rS5OsB2BdmKhP15MVDr\nsY4pz0j6uT+BRsnms8RMd6Qx/5UZQOc1h+Fh/fkg/MbeP6yaX/lLfA0L3A==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "Eg5AdpzFr4wDnvWFjGlcjzsbf-fTJPjYNp96-6ifUR7cZFoQVTtD8x6pWES3oAXqrIE2appn6pvP5ljpnUCl3Q"
+          }
+        },
+        "resultado": "recusa",
+        "codigo": "DECLARACAO_ANTIGA"
+      },
+      {
+        "nome": "validade-de-367-dias",
+        "descricao": "Assinada pela raiz, mas com validade acima de 366 dias.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-22T00:00:00Z",
+            "sequencia": 4,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "avRZMoxGj6Jpq2-vAdjsb95No583fSqpeDwsMzgkzF_6bYX2pxDl2RhsLYMU_Q1DLJxdckNsw7pAlTd9RKyQ5w"
+          }
+        },
+        "resultado": "recusa",
+        "codigo": "MANIFESTO_INVALIDO"
+      },
+      {
+        "nome": "valida-ate-antes-de-emitida",
+        "descricao": "valida_ate antes de emitida_em.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2026-11-19T00:00:00Z",
+            "sequencia": 4,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "9QBuMIL5x4yankvxrm_Gz9ZCJniz_56xGXY7rF23BoguHiHtc3xlNgBcmu5aDdol0h7B_Q9T1N6IOCNS0lIewg"
+          }
+        },
+        "resultado": "recusa",
+        "codigo": "MANIFESTO_INVALIDO"
+      },
+      {
+        "nome": "key-id-que-nao-bate",
+        "descricao": "key_id da chave de conteúdo trocado pelo de outra chave.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 4,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "2ccce401f77e697d",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "V3pUbs6CzsgWleuuTYDk5S27-uewtZxkNgO2Q9ZitZnF80mYOx2lRB6kRrMCuGkd_xQv7QwX4B0boyavEorOZg"
+          }
+        },
+        "resultado": "recusa",
+        "codigo": "MANIFESTO_INVALIDO"
+      },
+      {
+        "nome": "chave-nao-p256",
+        "descricao": "Chave de conteúdo P-384.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 4,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "e8721c1aa5178056",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMHYwEAYHKoZIzj0CAQYFK4EEACIDYgAE/Ld8G7b3ZpkqTmXLgFU9vGvXUBB7dd1/\njJp2nmN7ZyFnRL773nbrKyVS8Mq/iINUp9YkYyUj9JpsBzMUY1Yt6AmUzJHzjVa7\nfenUXbqWEzWT7ZmI9YY2qfs0B0PDiitm\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "1Xpp8amcl4fc8yC-tyBWm_612cUSNP4w5u4KCtjIT6obYDOcqCFMbci15A6MAyUgkTPbefj6yNh84KnVSQiDaw"
+          }
+        },
+        "resultado": "recusa",
+        "codigo": "MANIFESTO_INVALIDO"
+      },
+      {
+        "nome": "key-id-repetido",
+        "descricao": "A mesma chave declarada duas vezes, com papéis diferentes.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 4,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "Ijt4Y1SNP6tRFtI6qAVz38zoIoXXgNGNOSw8EqYrAX3vSIMa6xgH1VYFrXxH6ZaTxhhNUpwfLpoaWDkN9yXwtA"
+          }
+        },
+        "resultado": "recusa",
+        "codigo": "MANIFESTO_INVALIDO"
+      }
+    ]
+  },
+  "cadeia": {
+    "regra": "verificar_publicacao(envelope ou envelope_texto, pacote, declaracao, raiz, agora, sequencia_vista, piso): raiz -> declaração (forma, assinatura, validade, sequência) -> envelope (forma) -> chave declarada -> papel -> assinatura -> versão e piso -> tamanho e SHA-256 do pacote -> arquivos do ZIP. piso null = sem piso local. pacote_base64 em base64 padrão.",
+    "casos": [
+      {
+        "nome": "valido-automacao",
+        "descricao": "Automação assinada pela chave de conteúdo, com arquivos do ZIP (uma pasta, que não entra na lista, e um arquivo vazio) e dependências.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "piso": null,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 2,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "FNKVR9gyo6IPzsFk07hemKHEQDWAT7i-kzFrRmhHvycZyBEqWrt5kzM8PTyl2zxgMEjBCwSOOAGHqEsG17848Q"
+          }
+        },
+        "envelope": {
+          "manifesto": {
+            "formato": "biason-release/1",
+            "tipo": "automacao",
+            "chave": "integracao-contabil",
+            "versao": "1.2.0",
+            "versao_minima": "1.1.0",
+            "publicado_em": "2026-11-26T15:00:00Z",
+            "commit": "3678be0c1f2a9d4e5b6c7d8e9f0a1b2c3d4e5f60",
+            "pacote": {
+              "sha256": "f8f22cb278ad6f1a7ae2ac7d763019de3409c588e2d8e732a63732e8590d272d",
+              "tamanho": 669
+            },
+            "arquivos": [
+              {
+                "caminho": "automacao/__init__.py",
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "tamanho": 0
+              },
+              {
+                "caminho": "automacao/etapas.py",
+                "sha256": "b709a48421a7ba5afc42304d05f646f4b69c13b2d921f31baada9a367c68fbfb",
+                "tamanho": 56
+              },
+              {
+                "caminho": "main.py",
+                "sha256": "2cc199ce6731a2caf8409ab2d64c4615b9f1eabc255cd861a2cf1da648825d77",
+                "tamanho": 45
+              },
+              {
+                "caminho": "uv.lock",
+                "sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+                "tamanho": 39
+              }
+            ],
+            "dependencias": {
+              "lock_sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+              "wheels": [
+                {
+                  "nome": "openpyxl-3.1.5-py2.py3-none-any.whl",
+                  "sha256": "f621d1c3bc9f34c7c5dd95b8f1e4c340df78f9aca03b769ea6ee4609dd0a766d"
+                }
+              ]
+            }
+          },
+          "assinaturas": [
+            {
+              "key_id": "a719ff31a295d543",
+              "alg": "ES256",
+              "assinatura": "gghPIaBjbTmXfmjBU4bIC6ntJUYupgLWS7mHFXhxxxbrJgWaFYW3O_Pq2ZnElsngeUjy_EaEGGzGNeaFaVKxdg"
+            }
+          ]
+        },
+        "pacote_base64": "UEsDBBQAAAAAAAB4el0AAAAAAAAAAAAAAAAKAAAAYXV0b21hY2FvL1BLAwQUAAAACAAAeHpdAAAAAAIAAAAAAAAAFQAAAGF1dG9tYWNhby9fX2luaXRfXy5weQMAUEsDBBQAAAAIAAB4el3hCeUAOQAAADgAAAATAAAAYXV0b21hY2FvL2V0YXBhcy5weVNW8MwrSU0vSjy8/PDifIXk/LySwwuTMnO4UlLTFIryUxKLNDStuBSAoKAoM69EQyk/5/BCJU0uAFBLAwQUAAAACAAAeHpdR2C84CoAAAAtAAAABwAAAG1haW4ucHlLK8rPVUgsLcnPTUxOzFfIzC3ILypRSC1JLEgs5uKC0HpF+SmJRRqaXABQSwMEFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAB1di5sb2NrK0stKs7Mz1OwVTDkKkotLM0sSi3WLagsyQCLKdnZGusZGilxAQBQSwECFAAUAAAAAAAAeHpdAAAAAAAAAAAAAAAACgAAAAAAAAAAABAA7UEAAAAAYXV0b21hY2FvL1BLAQIUABQAAAAIAAB4el0AAAAAAgAAAAAAAAAVAAAAAAAAAAAAAACAASgAAABhdXRvbWFjYW8vX19pbml0X18ucHlQSwECFAAUAAAACAAAeHpd4QnlADkAAAA4AAAAEwAAAAAAAAAAAAAAgAFdAAAAYXV0b21hY2FvL2V0YXBhcy5weVBLAQIUABQAAAAIAAB4el1HYLzgKgAAAC0AAAAHAAAAAAAAAAAAAACAAccAAABtYWluLnB5UEsBAhQAFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAAAAAAAAAAAAIABFgEAAHV2LmxvY2tQSwUGAAAAAAUABQAmAQAAYQEAAAAA",
+        "resultado": "aceita",
+        "conferencia": {
+          "manifesto_jcs": "{\"arquivos\":[{\"caminho\":\"automacao/__init__.py\",\"sha256\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"tamanho\":0},{\"caminho\":\"automacao/etapas.py\",\"sha256\":\"b709a48421a7ba5afc42304d05f646f4b69c13b2d921f31baada9a367c68fbfb\",\"tamanho\":56},{\"caminho\":\"main.py\",\"sha256\":\"2cc199ce6731a2caf8409ab2d64c4615b9f1eabc255cd861a2cf1da648825d77\",\"tamanho\":45},{\"caminho\":\"uv.lock\",\"sha256\":\"36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32\",\"tamanho\":39}],\"chave\":\"integracao-contabil\",\"commit\":\"3678be0c1f2a9d4e5b6c7d8e9f0a1b2c3d4e5f60\",\"dependencias\":{\"lock_sha256\":\"36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32\",\"wheels\":[{\"nome\":\"openpyxl-3.1.5-py2.py3-none-any.whl\",\"sha256\":\"f621d1c3bc9f34c7c5dd95b8f1e4c340df78f9aca03b769ea6ee4609dd0a766d\"}]},\"formato\":\"biason-release/1\",\"pacote\":{\"sha256\":\"f8f22cb278ad6f1a7ae2ac7d763019de3409c588e2d8e732a63732e8590d272d\",\"tamanho\":669},\"publicado_em\":\"2026-11-26T15:00:00Z\",\"tipo\":\"automacao\",\"versao\":\"1.2.0\",\"versao_minima\":\"1.1.0\"}",
+          "digest_sha256_hex": "4d4bae77c007132961166feac0664e18669f0f1474dda1acfb3ca3c7ae4c937a",
+          "digest_base64url": "TUuud8AHEylhFm_qwGZOGGafDxR03aGs-zyjx65Mk3o",
+          "assinado_por": "a719ff31a295d543"
+        }
+      },
+      {
+        "nome": "valido-agent",
+        "descricao": "Versão do Agent assinada pela chave do Agent; pacote que não é ZIP, sem lista de arquivos.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "piso": null,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 2,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "FNKVR9gyo6IPzsFk07hemKHEQDWAT7i-kzFrRmhHvycZyBEqWrt5kzM8PTyl2zxgMEjBCwSOOAGHqEsG17848Q"
+          }
+        },
+        "envelope": {
+          "manifesto": {
+            "formato": "biason-release/1",
+            "tipo": "agent",
+            "chave": "biason-agent",
+            "versao": "0.2.0",
+            "versao_minima": "0.1.0",
+            "publicado_em": "2026-11-26T15:00:00Z",
+            "commit": "3678be0c1f2a9d4e5b6c7d8e9f0a1b2c3d4e5f60",
+            "pacote": {
+              "sha256": "6ec061c393ee28fa2088539d6b32d78ee2a47edf96177e4037ce4f457ed13dae",
+              "tamanho": 52
+            }
+          },
+          "assinaturas": [
+            {
+              "key_id": "caf4b160b0d920d2",
+              "alg": "ES256",
+              "assinatura": "eo_V6h1ZSwtrCM2JV5ttKAY6zc-x4xE9fPgEWYPrNWP0T6EU9zcQ203YMgS-CrWGJXOu_J_Q71Pthb65gRO-bA"
+            }
+          ]
+        },
+        "pacote_base64": "QklBU09OLUFHRU5UIDAuMi4wIC0gcGFjb3RlIGRlIHRlc3RlIChuYW8gZSB1bSBaSVApCg==",
+        "resultado": "aceita",
+        "conferencia": {
+          "assinado_por": "caf4b160b0d920d2"
+        }
+      },
+      {
+        "nome": "valido-runtime",
+        "descricao": "Runtime (papel conteudo), sem commit.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "piso": null,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 2,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "FNKVR9gyo6IPzsFk07hemKHEQDWAT7i-kzFrRmhHvycZyBEqWrt5kzM8PTyl2zxgMEjBCwSOOAGHqEsG17848Q"
+          }
+        },
+        "envelope": {
+          "manifesto": {
+            "formato": "biason-release/1",
+            "tipo": "runtime",
+            "chave": "python",
+            "versao": "3.12.10",
+            "versao_minima": "3.12.0",
+            "publicado_em": "2026-11-26T15:00:00Z",
+            "pacote": {
+              "sha256": "c5b37907f8b8500764f6685fec8abbb7a8712a0c52461a2cfc3415537541caf9",
+              "tamanho": 33
+            }
+          },
+          "assinaturas": [
+            {
+              "key_id": "a719ff31a295d543",
+              "alg": "ES256",
+              "assinatura": "2uO_3ZtTF_hgaV8I795ysuPASknScxR1LG2uuxZwE9W7pMSguclkeZeH49nE6knUdRDFTxJ0Ub3MH-OAv31KlQ"
+            }
+          ]
+        },
+        "pacote_base64": "cHl0aG9uIDMuMTIuMTAgLSBwYWNvdGUgZGUgdGVzdGUK",
+        "resultado": "aceita",
+        "conferencia": {
+          "assinado_por": "a719ff31a295d543"
+        }
+      },
+      {
+        "nome": "valido-duas-assinaturas",
+        "descricao": "Uma assinatura de chave fora da declaração e outra válida: vale a que confere.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "piso": null,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 2,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "FNKVR9gyo6IPzsFk07hemKHEQDWAT7i-kzFrRmhHvycZyBEqWrt5kzM8PTyl2zxgMEjBCwSOOAGHqEsG17848Q"
+          }
+        },
+        "envelope": {
+          "manifesto": {
+            "formato": "biason-release/1",
+            "tipo": "automacao",
+            "chave": "integracao-contabil",
+            "versao": "1.2.0",
+            "versao_minima": "1.1.0",
+            "publicado_em": "2026-11-26T15:00:00Z",
+            "commit": "3678be0c1f2a9d4e5b6c7d8e9f0a1b2c3d4e5f60",
+            "pacote": {
+              "sha256": "f8f22cb278ad6f1a7ae2ac7d763019de3409c588e2d8e732a63732e8590d272d",
+              "tamanho": 669
+            },
+            "arquivos": [
+              {
+                "caminho": "automacao/__init__.py",
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "tamanho": 0
+              },
+              {
+                "caminho": "automacao/etapas.py",
+                "sha256": "b709a48421a7ba5afc42304d05f646f4b69c13b2d921f31baada9a367c68fbfb",
+                "tamanho": 56
+              },
+              {
+                "caminho": "main.py",
+                "sha256": "2cc199ce6731a2caf8409ab2d64c4615b9f1eabc255cd861a2cf1da648825d77",
+                "tamanho": 45
+              },
+              {
+                "caminho": "uv.lock",
+                "sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+                "tamanho": 39
+              }
+            ],
+            "dependencias": {
+              "lock_sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+              "wheels": [
+                {
+                  "nome": "openpyxl-3.1.5-py2.py3-none-any.whl",
+                  "sha256": "f621d1c3bc9f34c7c5dd95b8f1e4c340df78f9aca03b769ea6ee4609dd0a766d"
+                }
+              ]
+            }
+          },
+          "assinaturas": [
+            {
+              "key_id": "2ccce401f77e697d",
+              "alg": "ES256",
+              "assinatura": "xBGH5B790uLp2u9y26YDeluHgoGgHLUFI99dpiBUb7_3DX1j3i5PeuJXI9zN-dSQbcOw-4LS6OPVudLa3XGO9Q"
+            },
+            {
+              "key_id": "a719ff31a295d543",
+              "alg": "ES256",
+              "assinatura": "FoepqVwBTePHxdIPc5PPanmr5_D6ow2tFCO2kL_qZo5MZqXKyGI8XH8h1WdjOR6bLiC3FFR3hyX7QPr_f_NccA"
+            }
+          ]
+        },
+        "pacote_base64": "UEsDBBQAAAAAAAB4el0AAAAAAAAAAAAAAAAKAAAAYXV0b21hY2FvL1BLAwQUAAAACAAAeHpdAAAAAAIAAAAAAAAAFQAAAGF1dG9tYWNhby9fX2luaXRfXy5weQMAUEsDBBQAAAAIAAB4el3hCeUAOQAAADgAAAATAAAAYXV0b21hY2FvL2V0YXBhcy5weVNW8MwrSU0vSjy8/PDifIXk/LySwwuTMnO4UlLTFIryUxKLNDStuBSAoKAoM69EQyk/5/BCJU0uAFBLAwQUAAAACAAAeHpdR2C84CoAAAAtAAAABwAAAG1haW4ucHlLK8rPVUgsLcnPTUxOzFfIzC3ILypRSC1JLEgs5uKC0HpF+SmJRRqaXABQSwMEFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAB1di5sb2NrK0stKs7Mz1OwVTDkKkotLM0sSi3WLagsyQCLKdnZGusZGilxAQBQSwECFAAUAAAAAAAAeHpdAAAAAAAAAAAAAAAACgAAAAAAAAAAABAA7UEAAAAAYXV0b21hY2FvL1BLAQIUABQAAAAIAAB4el0AAAAAAgAAAAAAAAAVAAAAAAAAAAAAAACAASgAAABhdXRvbWFjYW8vX19pbml0X18ucHlQSwECFAAUAAAACAAAeHpd4QnlADkAAAA4AAAAEwAAAAAAAAAAAAAAgAFdAAAAYXV0b21hY2FvL2V0YXBhcy5weVBLAQIUABQAAAAIAAB4el1HYLzgKgAAAC0AAAAHAAAAAAAAAAAAAACAAccAAABtYWluLnB5UEsBAhQAFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAAAAAAAAAAAAIABFgEAAHV2LmxvY2tQSwUGAAAAAAUABQAmAQAAYQEAAAAA",
+        "resultado": "aceita",
+        "conferencia": {
+          "assinado_por": "a719ff31a295d543"
+        }
+      },
+      {
+        "nome": "valido-piso-igual",
+        "descricao": "Versão igual ao piso local é aceita.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "piso": "1.2.0",
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 2,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "FNKVR9gyo6IPzsFk07hemKHEQDWAT7i-kzFrRmhHvycZyBEqWrt5kzM8PTyl2zxgMEjBCwSOOAGHqEsG17848Q"
+          }
+        },
+        "envelope": {
+          "manifesto": {
+            "formato": "biason-release/1",
+            "tipo": "automacao",
+            "chave": "integracao-contabil",
+            "versao": "1.2.0",
+            "versao_minima": "1.1.0",
+            "publicado_em": "2026-11-26T15:00:00Z",
+            "commit": "3678be0c1f2a9d4e5b6c7d8e9f0a1b2c3d4e5f60",
+            "pacote": {
+              "sha256": "f8f22cb278ad6f1a7ae2ac7d763019de3409c588e2d8e732a63732e8590d272d",
+              "tamanho": 669
+            },
+            "arquivos": [
+              {
+                "caminho": "automacao/__init__.py",
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "tamanho": 0
+              },
+              {
+                "caminho": "automacao/etapas.py",
+                "sha256": "b709a48421a7ba5afc42304d05f646f4b69c13b2d921f31baada9a367c68fbfb",
+                "tamanho": 56
+              },
+              {
+                "caminho": "main.py",
+                "sha256": "2cc199ce6731a2caf8409ab2d64c4615b9f1eabc255cd861a2cf1da648825d77",
+                "tamanho": 45
+              },
+              {
+                "caminho": "uv.lock",
+                "sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+                "tamanho": 39
+              }
+            ],
+            "dependencias": {
+              "lock_sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+              "wheels": [
+                {
+                  "nome": "openpyxl-3.1.5-py2.py3-none-any.whl",
+                  "sha256": "f621d1c3bc9f34c7c5dd95b8f1e4c340df78f9aca03b769ea6ee4609dd0a766d"
+                }
+              ]
+            }
+          },
+          "assinaturas": [
+            {
+              "key_id": "a719ff31a295d543",
+              "alg": "ES256",
+              "assinatura": "gghPIaBjbTmXfmjBU4bIC6ntJUYupgLWS7mHFXhxxxbrJgWaFYW3O_Pq2ZnElsngeUjy_EaEGGzGNeaFaVKxdg"
+            }
+          ]
+        },
+        "pacote_base64": "UEsDBBQAAAAAAAB4el0AAAAAAAAAAAAAAAAKAAAAYXV0b21hY2FvL1BLAwQUAAAACAAAeHpdAAAAAAIAAAAAAAAAFQAAAGF1dG9tYWNhby9fX2luaXRfXy5weQMAUEsDBBQAAAAIAAB4el3hCeUAOQAAADgAAAATAAAAYXV0b21hY2FvL2V0YXBhcy5weVNW8MwrSU0vSjy8/PDifIXk/LySwwuTMnO4UlLTFIryUxKLNDStuBSAoKAoM69EQyk/5/BCJU0uAFBLAwQUAAAACAAAeHpdR2C84CoAAAAtAAAABwAAAG1haW4ucHlLK8rPVUgsLcnPTUxOzFfIzC3ILypRSC1JLEgs5uKC0HpF+SmJRRqaXABQSwMEFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAB1di5sb2NrK0stKs7Mz1OwVTDkKkotLM0sSi3WLagsyQCLKdnZGusZGilxAQBQSwECFAAUAAAAAAAAeHpdAAAAAAAAAAAAAAAACgAAAAAAAAAAABAA7UEAAAAAYXV0b21hY2FvL1BLAQIUABQAAAAIAAB4el0AAAAAAgAAAAAAAAAVAAAAAAAAAAAAAACAASgAAABhdXRvbWFjYW8vX19pbml0X18ucHlQSwECFAAUAAAACAAAeHpd4QnlADkAAAA4AAAAEwAAAAAAAAAAAAAAgAFdAAAAYXV0b21hY2FvL2V0YXBhcy5weVBLAQIUABQAAAAIAAB4el1HYLzgKgAAAC0AAAAHAAAAAAAAAAAAAACAAccAAABtYWluLnB5UEsBAhQAFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAAAAAAAAAAAAIABFgEAAHV2LmxvY2tQSwUGAAAAAAUABQAmAQAAYQEAAAAA",
+        "resultado": "aceita"
+      },
+      {
+        "nome": "valido-sequencia-igual",
+        "descricao": "Sequência igual à já vista é aceita.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "piso": null,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 2,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "FNKVR9gyo6IPzsFk07hemKHEQDWAT7i-kzFrRmhHvycZyBEqWrt5kzM8PTyl2zxgMEjBCwSOOAGHqEsG17848Q"
+          }
+        },
+        "envelope": {
+          "manifesto": {
+            "formato": "biason-release/1",
+            "tipo": "automacao",
+            "chave": "integracao-contabil",
+            "versao": "1.2.0",
+            "versao_minima": "1.1.0",
+            "publicado_em": "2026-11-26T15:00:00Z",
+            "commit": "3678be0c1f2a9d4e5b6c7d8e9f0a1b2c3d4e5f60",
+            "pacote": {
+              "sha256": "f8f22cb278ad6f1a7ae2ac7d763019de3409c588e2d8e732a63732e8590d272d",
+              "tamanho": 669
+            },
+            "arquivos": [
+              {
+                "caminho": "automacao/__init__.py",
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "tamanho": 0
+              },
+              {
+                "caminho": "automacao/etapas.py",
+                "sha256": "b709a48421a7ba5afc42304d05f646f4b69c13b2d921f31baada9a367c68fbfb",
+                "tamanho": 56
+              },
+              {
+                "caminho": "main.py",
+                "sha256": "2cc199ce6731a2caf8409ab2d64c4615b9f1eabc255cd861a2cf1da648825d77",
+                "tamanho": 45
+              },
+              {
+                "caminho": "uv.lock",
+                "sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+                "tamanho": 39
+              }
+            ],
+            "dependencias": {
+              "lock_sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+              "wheels": [
+                {
+                  "nome": "openpyxl-3.1.5-py2.py3-none-any.whl",
+                  "sha256": "f621d1c3bc9f34c7c5dd95b8f1e4c340df78f9aca03b769ea6ee4609dd0a766d"
+                }
+              ]
+            }
+          },
+          "assinaturas": [
+            {
+              "key_id": "a719ff31a295d543",
+              "alg": "ES256",
+              "assinatura": "gghPIaBjbTmXfmjBU4bIC6ntJUYupgLWS7mHFXhxxxbrJgWaFYW3O_Pq2ZnElsngeUjy_EaEGGzGNeaFaVKxdg"
+            }
+          ]
+        },
+        "pacote_base64": "UEsDBBQAAAAAAAB4el0AAAAAAAAAAAAAAAAKAAAAYXV0b21hY2FvL1BLAwQUAAAACAAAeHpdAAAAAAIAAAAAAAAAFQAAAGF1dG9tYWNhby9fX2luaXRfXy5weQMAUEsDBBQAAAAIAAB4el3hCeUAOQAAADgAAAATAAAAYXV0b21hY2FvL2V0YXBhcy5weVNW8MwrSU0vSjy8/PDifIXk/LySwwuTMnO4UlLTFIryUxKLNDStuBSAoKAoM69EQyk/5/BCJU0uAFBLAwQUAAAACAAAeHpdR2C84CoAAAAtAAAABwAAAG1haW4ucHlLK8rPVUgsLcnPTUxOzFfIzC3ILypRSC1JLEgs5uKC0HpF+SmJRRqaXABQSwMEFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAB1di5sb2NrK0stKs7Mz1OwVTDkKkotLM0sSi3WLagsyQCLKdnZGusZGilxAQBQSwECFAAUAAAAAAAAeHpdAAAAAAAAAAAAAAAACgAAAAAAAAAAABAA7UEAAAAAYXV0b21hY2FvL1BLAQIUABQAAAAIAAB4el0AAAAAAgAAAAAAAAAVAAAAAAAAAAAAAACAASgAAABhdXRvbWFjYW8vX19pbml0X18ucHlQSwECFAAUAAAACAAAeHpd4QnlADkAAAA4AAAAEwAAAAAAAAAAAAAAgAFdAAAAYXV0b21hY2FvL2V0YXBhcy5weVBLAQIUABQAAAAIAAB4el1HYLzgKgAAAC0AAAAHAAAAAAAAAAAAAACAAccAAABtYWluLnB5UEsBAhQAFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAAAAAAAAAAAAIABFgEAAHV2LmxvY2tQSwUGAAAAAAUABQAmAQAAYQEAAAAA",
+        "resultado": "aceita"
+      },
+      {
+        "nome": "valido-ultimo-segundo",
+        "descricao": "agora == valida_ate ainda vale.",
+        "agora": "2027-11-20T00:00:00Z",
+        "sequencia_vista": 2,
+        "piso": null,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 2,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "FNKVR9gyo6IPzsFk07hemKHEQDWAT7i-kzFrRmhHvycZyBEqWrt5kzM8PTyl2zxgMEjBCwSOOAGHqEsG17848Q"
+          }
+        },
+        "envelope": {
+          "manifesto": {
+            "formato": "biason-release/1",
+            "tipo": "automacao",
+            "chave": "integracao-contabil",
+            "versao": "1.2.0",
+            "versao_minima": "1.1.0",
+            "publicado_em": "2026-11-26T15:00:00Z",
+            "commit": "3678be0c1f2a9d4e5b6c7d8e9f0a1b2c3d4e5f60",
+            "pacote": {
+              "sha256": "f8f22cb278ad6f1a7ae2ac7d763019de3409c588e2d8e732a63732e8590d272d",
+              "tamanho": 669
+            },
+            "arquivos": [
+              {
+                "caminho": "automacao/__init__.py",
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "tamanho": 0
+              },
+              {
+                "caminho": "automacao/etapas.py",
+                "sha256": "b709a48421a7ba5afc42304d05f646f4b69c13b2d921f31baada9a367c68fbfb",
+                "tamanho": 56
+              },
+              {
+                "caminho": "main.py",
+                "sha256": "2cc199ce6731a2caf8409ab2d64c4615b9f1eabc255cd861a2cf1da648825d77",
+                "tamanho": 45
+              },
+              {
+                "caminho": "uv.lock",
+                "sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+                "tamanho": 39
+              }
+            ],
+            "dependencias": {
+              "lock_sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+              "wheels": [
+                {
+                  "nome": "openpyxl-3.1.5-py2.py3-none-any.whl",
+                  "sha256": "f621d1c3bc9f34c7c5dd95b8f1e4c340df78f9aca03b769ea6ee4609dd0a766d"
+                }
+              ]
+            }
+          },
+          "assinaturas": [
+            {
+              "key_id": "a719ff31a295d543",
+              "alg": "ES256",
+              "assinatura": "gghPIaBjbTmXfmjBU4bIC6ntJUYupgLWS7mHFXhxxxbrJgWaFYW3O_Pq2ZnElsngeUjy_EaEGGzGNeaFaVKxdg"
+            }
+          ]
+        },
+        "pacote_base64": "UEsDBBQAAAAAAAB4el0AAAAAAAAAAAAAAAAKAAAAYXV0b21hY2FvL1BLAwQUAAAACAAAeHpdAAAAAAIAAAAAAAAAFQAAAGF1dG9tYWNhby9fX2luaXRfXy5weQMAUEsDBBQAAAAIAAB4el3hCeUAOQAAADgAAAATAAAAYXV0b21hY2FvL2V0YXBhcy5weVNW8MwrSU0vSjy8/PDifIXk/LySwwuTMnO4UlLTFIryUxKLNDStuBSAoKAoM69EQyk/5/BCJU0uAFBLAwQUAAAACAAAeHpdR2C84CoAAAAtAAAABwAAAG1haW4ucHlLK8rPVUgsLcnPTUxOzFfIzC3ILypRSC1JLEgs5uKC0HpF+SmJRRqaXABQSwMEFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAB1di5sb2NrK0stKs7Mz1OwVTDkKkotLM0sSi3WLagsyQCLKdnZGusZGilxAQBQSwECFAAUAAAAAAAAeHpdAAAAAAAAAAAAAAAACgAAAAAAAAAAABAA7UEAAAAAYXV0b21hY2FvL1BLAQIUABQAAAAIAAB4el0AAAAAAgAAAAAAAAAVAAAAAAAAAAAAAACAASgAAABhdXRvbWFjYW8vX19pbml0X18ucHlQSwECFAAUAAAACAAAeHpd4QnlADkAAAA4AAAAEwAAAAAAAAAAAAAAgAFdAAAAYXV0b21hY2FvL2V0YXBhcy5weVBLAQIUABQAAAAIAAB4el1HYLzgKgAAAC0AAAAHAAAAAAAAAAAAAACAAccAAABtYWluLnB5UEsBAhQAFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAAAAAAAAAAAAIABFgEAAHV2LmxvY2tQSwUGAAAAAAUABQAmAQAAYQEAAAAA",
+        "resultado": "aceita"
+      },
+      {
+        "nome": "sem-assinatura",
+        "descricao": "Envelope sem nenhuma assinatura.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "piso": null,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 2,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "FNKVR9gyo6IPzsFk07hemKHEQDWAT7i-kzFrRmhHvycZyBEqWrt5kzM8PTyl2zxgMEjBCwSOOAGHqEsG17848Q"
+          }
+        },
+        "envelope": {
+          "manifesto": {
+            "formato": "biason-release/1",
+            "tipo": "automacao",
+            "chave": "integracao-contabil",
+            "versao": "1.2.0",
+            "versao_minima": "1.1.0",
+            "publicado_em": "2026-11-26T15:00:00Z",
+            "commit": "3678be0c1f2a9d4e5b6c7d8e9f0a1b2c3d4e5f60",
+            "pacote": {
+              "sha256": "f8f22cb278ad6f1a7ae2ac7d763019de3409c588e2d8e732a63732e8590d272d",
+              "tamanho": 669
+            },
+            "arquivos": [
+              {
+                "caminho": "automacao/__init__.py",
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "tamanho": 0
+              },
+              {
+                "caminho": "automacao/etapas.py",
+                "sha256": "b709a48421a7ba5afc42304d05f646f4b69c13b2d921f31baada9a367c68fbfb",
+                "tamanho": 56
+              },
+              {
+                "caminho": "main.py",
+                "sha256": "2cc199ce6731a2caf8409ab2d64c4615b9f1eabc255cd861a2cf1da648825d77",
+                "tamanho": 45
+              },
+              {
+                "caminho": "uv.lock",
+                "sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+                "tamanho": 39
+              }
+            ],
+            "dependencias": {
+              "lock_sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+              "wheels": [
+                {
+                  "nome": "openpyxl-3.1.5-py2.py3-none-any.whl",
+                  "sha256": "f621d1c3bc9f34c7c5dd95b8f1e4c340df78f9aca03b769ea6ee4609dd0a766d"
+                }
+              ]
+            }
+          },
+          "assinaturas": []
+        },
+        "pacote_base64": "UEsDBBQAAAAAAAB4el0AAAAAAAAAAAAAAAAKAAAAYXV0b21hY2FvL1BLAwQUAAAACAAAeHpdAAAAAAIAAAAAAAAAFQAAAGF1dG9tYWNhby9fX2luaXRfXy5weQMAUEsDBBQAAAAIAAB4el3hCeUAOQAAADgAAAATAAAAYXV0b21hY2FvL2V0YXBhcy5weVNW8MwrSU0vSjy8/PDifIXk/LySwwuTMnO4UlLTFIryUxKLNDStuBSAoKAoM69EQyk/5/BCJU0uAFBLAwQUAAAACAAAeHpdR2C84CoAAAAtAAAABwAAAG1haW4ucHlLK8rPVUgsLcnPTUxOzFfIzC3ILypRSC1JLEgs5uKC0HpF+SmJRRqaXABQSwMEFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAB1di5sb2NrK0stKs7Mz1OwVTDkKkotLM0sSi3WLagsyQCLKdnZGusZGilxAQBQSwECFAAUAAAAAAAAeHpdAAAAAAAAAAAAAAAACgAAAAAAAAAAABAA7UEAAAAAYXV0b21hY2FvL1BLAQIUABQAAAAIAAB4el0AAAAAAgAAAAAAAAAVAAAAAAAAAAAAAACAASgAAABhdXRvbWFjYW8vX19pbml0X18ucHlQSwECFAAUAAAACAAAeHpd4QnlADkAAAA4AAAAEwAAAAAAAAAAAAAAgAFdAAAAYXV0b21hY2FvL2V0YXBhcy5weVBLAQIUABQAAAAIAAB4el1HYLzgKgAAAC0AAAAHAAAAAAAAAAAAAACAAccAAABtYWluLnB5UEsBAhQAFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAAAAAAAAAAAAIABFgEAAHV2LmxvY2tQSwUGAAAAAAUABQAmAQAAYQEAAAAA",
+        "resultado": "recusa",
+        "codigo": "MANIFESTO_INVALIDO"
+      },
+      {
+        "nome": "chave-errada",
+        "descricao": "key_id da chave de conteúdo, mas assinado por outra chave.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "piso": null,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 2,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "FNKVR9gyo6IPzsFk07hemKHEQDWAT7i-kzFrRmhHvycZyBEqWrt5kzM8PTyl2zxgMEjBCwSOOAGHqEsG17848Q"
+          }
+        },
+        "envelope": {
+          "manifesto": {
+            "formato": "biason-release/1",
+            "tipo": "automacao",
+            "chave": "integracao-contabil",
+            "versao": "1.2.0",
+            "versao_minima": "1.1.0",
+            "publicado_em": "2026-11-26T15:00:00Z",
+            "commit": "3678be0c1f2a9d4e5b6c7d8e9f0a1b2c3d4e5f60",
+            "pacote": {
+              "sha256": "f8f22cb278ad6f1a7ae2ac7d763019de3409c588e2d8e732a63732e8590d272d",
+              "tamanho": 669
+            },
+            "arquivos": [
+              {
+                "caminho": "automacao/__init__.py",
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "tamanho": 0
+              },
+              {
+                "caminho": "automacao/etapas.py",
+                "sha256": "b709a48421a7ba5afc42304d05f646f4b69c13b2d921f31baada9a367c68fbfb",
+                "tamanho": 56
+              },
+              {
+                "caminho": "main.py",
+                "sha256": "2cc199ce6731a2caf8409ab2d64c4615b9f1eabc255cd861a2cf1da648825d77",
+                "tamanho": 45
+              },
+              {
+                "caminho": "uv.lock",
+                "sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+                "tamanho": 39
+              }
+            ],
+            "dependencias": {
+              "lock_sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+              "wheels": [
+                {
+                  "nome": "openpyxl-3.1.5-py2.py3-none-any.whl",
+                  "sha256": "f621d1c3bc9f34c7c5dd95b8f1e4c340df78f9aca03b769ea6ee4609dd0a766d"
+                }
+              ]
+            }
+          },
+          "assinaturas": [
+            {
+              "key_id": "a719ff31a295d543",
+              "alg": "ES256",
+              "assinatura": "fdi6WPG_2kH3TuXFaEk5-xZzaLAX9tGrgkPRRuU1nn08ZkNbLX4jheD-LrLs8kmxS6EKAy_xLCYqR0eTn_rWVQ"
+            }
+          ]
+        },
+        "pacote_base64": "UEsDBBQAAAAAAAB4el0AAAAAAAAAAAAAAAAKAAAAYXV0b21hY2FvL1BLAwQUAAAACAAAeHpdAAAAAAIAAAAAAAAAFQAAAGF1dG9tYWNhby9fX2luaXRfXy5weQMAUEsDBBQAAAAIAAB4el3hCeUAOQAAADgAAAATAAAAYXV0b21hY2FvL2V0YXBhcy5weVNW8MwrSU0vSjy8/PDifIXk/LySwwuTMnO4UlLTFIryUxKLNDStuBSAoKAoM69EQyk/5/BCJU0uAFBLAwQUAAAACAAAeHpdR2C84CoAAAAtAAAABwAAAG1haW4ucHlLK8rPVUgsLcnPTUxOzFfIzC3ILypRSC1JLEgs5uKC0HpF+SmJRRqaXABQSwMEFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAB1di5sb2NrK0stKs7Mz1OwVTDkKkotLM0sSi3WLagsyQCLKdnZGusZGilxAQBQSwECFAAUAAAAAAAAeHpdAAAAAAAAAAAAAAAACgAAAAAAAAAAABAA7UEAAAAAYXV0b21hY2FvL1BLAQIUABQAAAAIAAB4el0AAAAAAgAAAAAAAAAVAAAAAAAAAAAAAACAASgAAABhdXRvbWFjYW8vX19pbml0X18ucHlQSwECFAAUAAAACAAAeHpd4QnlADkAAAA4AAAAEwAAAAAAAAAAAAAAgAFdAAAAYXV0b21hY2FvL2V0YXBhcy5weVBLAQIUABQAAAAIAAB4el1HYLzgKgAAAC0AAAAHAAAAAAAAAAAAAACAAccAAABtYWluLnB5UEsBAhQAFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAAAAAAAAAAAAIABFgEAAHV2LmxvY2tQSwUGAAAAAAUABQAmAQAAYQEAAAAA",
+        "resultado": "recusa",
+        "codigo": "ASSINATURA_INVALIDA"
+      },
+      {
+        "nome": "arquivo-trocado",
+        "descricao": "Pacote trocado: mesmo tamanho, um byte diferente.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "piso": null,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 2,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "FNKVR9gyo6IPzsFk07hemKHEQDWAT7i-kzFrRmhHvycZyBEqWrt5kzM8PTyl2zxgMEjBCwSOOAGHqEsG17848Q"
+          }
+        },
+        "envelope": {
+          "manifesto": {
+            "formato": "biason-release/1",
+            "tipo": "automacao",
+            "chave": "integracao-contabil",
+            "versao": "1.2.0",
+            "versao_minima": "1.1.0",
+            "publicado_em": "2026-11-26T15:00:00Z",
+            "commit": "3678be0c1f2a9d4e5b6c7d8e9f0a1b2c3d4e5f60",
+            "pacote": {
+              "sha256": "f8f22cb278ad6f1a7ae2ac7d763019de3409c588e2d8e732a63732e8590d272d",
+              "tamanho": 669
+            },
+            "arquivos": [
+              {
+                "caminho": "automacao/__init__.py",
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "tamanho": 0
+              },
+              {
+                "caminho": "automacao/etapas.py",
+                "sha256": "b709a48421a7ba5afc42304d05f646f4b69c13b2d921f31baada9a367c68fbfb",
+                "tamanho": 56
+              },
+              {
+                "caminho": "main.py",
+                "sha256": "2cc199ce6731a2caf8409ab2d64c4615b9f1eabc255cd861a2cf1da648825d77",
+                "tamanho": 45
+              },
+              {
+                "caminho": "uv.lock",
+                "sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+                "tamanho": 39
+              }
+            ],
+            "dependencias": {
+              "lock_sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+              "wheels": [
+                {
+                  "nome": "openpyxl-3.1.5-py2.py3-none-any.whl",
+                  "sha256": "f621d1c3bc9f34c7c5dd95b8f1e4c340df78f9aca03b769ea6ee4609dd0a766d"
+                }
+              ]
+            }
+          },
+          "assinaturas": [
+            {
+              "key_id": "a719ff31a295d543",
+              "alg": "ES256",
+              "assinatura": "gghPIaBjbTmXfmjBU4bIC6ntJUYupgLWS7mHFXhxxxbrJgWaFYW3O_Pq2ZnElsngeUjy_EaEGGzGNeaFaVKxdg"
+            }
+          ]
+        },
+        "pacote_base64": "UEsDBBQAAAAAAAB4el0AAAAAAAAAAAAAAAAKAAAAYXV0b21hY2FvL1BLAwQUAAAACAAAeHpdAAAAAAIAAAAAAAAAFQAAAGF1dG9tYWNhby9fX2luaXRfXy5weQMAUEsDBBQAAAAIAAB4el3hCeUAOQAAADgAAAATAAAAYXV0b21hY2FvL2V0YXBhcy5weVNW8MwrSU0vSjy8/PDifIXk/LySwwuTMnO4UlLTFIryUxKLNDStuBSAoKAoM69EQyk/5/BCJU0uAFBLAwQUAAAACAAAeHpdR2C84CoAAAAtAAAABwAAAG1haW4ucHlLK8rPVUgsLcnPTUxOzFfIzC3ILypRSC1JLEgs5uKC0HpF+SmJRRqaXABQSwMEFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAB1di5sb2NrK0stKs7Mz1OwVTDkKkotLM0sStLWLagsyQCLKdnZGusZGilxAQBQSwECFAAUAAAAAAAAeHpdAAAAAAAAAAAAAAAACgAAAAAAAAAAABAA7UEAAAAAYXV0b21hY2FvL1BLAQIUABQAAAAIAAB4el0AAAAAAgAAAAAAAAAVAAAAAAAAAAAAAACAASgAAABhdXRvbWFjYW8vX19pbml0X18ucHlQSwECFAAUAAAACAAAeHpd4QnlADkAAAA4AAAAEwAAAAAAAAAAAAAAgAFdAAAAYXV0b21hY2FvL2V0YXBhcy5weVBLAQIUABQAAAAIAAB4el1HYLzgKgAAAC0AAAAHAAAAAAAAAAAAAACAAccAAABtYWluLnB5UEsBAhQAFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAAAAAAAAAAAAIABFgEAAHV2LmxvY2tQSwUGAAAAAAUABQAmAQAAYQEAAAAA",
+        "resultado": "recusa",
+        "codigo": "HASH_DIFERENTE"
+      },
+      {
+        "nome": "zip-truncado",
+        "descricao": "ZIP truncado (sem o fim do diretório central).",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "piso": null,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 2,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "FNKVR9gyo6IPzsFk07hemKHEQDWAT7i-kzFrRmhHvycZyBEqWrt5kzM8PTyl2zxgMEjBCwSOOAGHqEsG17848Q"
+          }
+        },
+        "envelope": {
+          "manifesto": {
+            "formato": "biason-release/1",
+            "tipo": "automacao",
+            "chave": "integracao-contabil",
+            "versao": "1.2.0",
+            "versao_minima": "1.1.0",
+            "publicado_em": "2026-11-26T15:00:00Z",
+            "commit": "3678be0c1f2a9d4e5b6c7d8e9f0a1b2c3d4e5f60",
+            "pacote": {
+              "sha256": "f8f22cb278ad6f1a7ae2ac7d763019de3409c588e2d8e732a63732e8590d272d",
+              "tamanho": 669
+            },
+            "arquivos": [
+              {
+                "caminho": "automacao/__init__.py",
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "tamanho": 0
+              },
+              {
+                "caminho": "automacao/etapas.py",
+                "sha256": "b709a48421a7ba5afc42304d05f646f4b69c13b2d921f31baada9a367c68fbfb",
+                "tamanho": 56
+              },
+              {
+                "caminho": "main.py",
+                "sha256": "2cc199ce6731a2caf8409ab2d64c4615b9f1eabc255cd861a2cf1da648825d77",
+                "tamanho": 45
+              },
+              {
+                "caminho": "uv.lock",
+                "sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+                "tamanho": 39
+              }
+            ],
+            "dependencias": {
+              "lock_sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+              "wheels": [
+                {
+                  "nome": "openpyxl-3.1.5-py2.py3-none-any.whl",
+                  "sha256": "f621d1c3bc9f34c7c5dd95b8f1e4c340df78f9aca03b769ea6ee4609dd0a766d"
+                }
+              ]
+            }
+          },
+          "assinaturas": [
+            {
+              "key_id": "a719ff31a295d543",
+              "alg": "ES256",
+              "assinatura": "gghPIaBjbTmXfmjBU4bIC6ntJUYupgLWS7mHFXhxxxbrJgWaFYW3O_Pq2ZnElsngeUjy_EaEGGzGNeaFaVKxdg"
+            }
+          ]
+        },
+        "pacote_base64": "UEsDBBQAAAAAAAB4el0AAAAAAAAAAAAAAAAKAAAAYXV0b21hY2FvL1BLAwQUAAAACAAAeHpdAAAAAAIAAAAAAAAAFQAAAGF1dG9tYWNhby9fX2luaXRfXy5weQMAUEsDBBQAAAAIAAB4el3hCeUAOQAAADgAAAATAAAAYXV0b21hY2FvL2V0YXBhcy5weVNW8MwrSU0vSjy8/PDifIXk/LySwwuTMnO4UlLTFIryUxKLNDStuBSAoKAoM69EQyk/5/BCJU0uAFBLAwQUAAAACAAAeHpdR2C84CoAAAAtAAAABwAAAG1haW4ucHlLK8rPVUgsLcnPTUxOzFfIzC3ILypRSC1JLEgs5uKC0HpF+SmJRRqaXABQSwMEFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAB1di5sb2NrK0stKs7Mz1OwVTDkKkotLM0sSi3WLagsyQCLKdnZGusZGilxAQBQSwECFAAUAAAAAAAAeHpdAAAAAAAAAAAAAAAACgAAAAAAAAAAABAA7UEAAAAAYXV0b21hY2FvL1BLAQIUABQAAAAIAAB4el0AAAAAAgAAAAAAAAAVAAAAAAAAAAAAAACAASgAAABhdXRvbWFjYW8vX19pbml0X18ucHlQSwECFAAUAAAACAAAeHpd4QnlADkAAAA4AAAAEwAAAAAAAAAAAAAAgAFdAAAAYXV0b21hY2FvL2V0YXBhcy5weVBLAQIUABQAAAAIAAB4el1HYLzgKgAAAC0AAAAHAAAAAAAAAAAAAACAAccAAABtYWluLnB5UEsBAhQAFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAAAAAAAAAAAAIABFgEAAHV2LmxvY2s=",
+        "resultado": "recusa",
+        "codigo": "TAMANHO_DIFERENTE"
+      },
+      {
+        "nome": "tamanho-maior",
+        "descricao": "Pacote com bytes a mais que o declarado.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "piso": null,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 2,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "FNKVR9gyo6IPzsFk07hemKHEQDWAT7i-kzFrRmhHvycZyBEqWrt5kzM8PTyl2zxgMEjBCwSOOAGHqEsG17848Q"
+          }
+        },
+        "envelope": {
+          "manifesto": {
+            "formato": "biason-release/1",
+            "tipo": "automacao",
+            "chave": "integracao-contabil",
+            "versao": "1.2.0",
+            "versao_minima": "1.1.0",
+            "publicado_em": "2026-11-26T15:00:00Z",
+            "commit": "3678be0c1f2a9d4e5b6c7d8e9f0a1b2c3d4e5f60",
+            "pacote": {
+              "sha256": "f8f22cb278ad6f1a7ae2ac7d763019de3409c588e2d8e732a63732e8590d272d",
+              "tamanho": 669
+            },
+            "arquivos": [
+              {
+                "caminho": "automacao/__init__.py",
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "tamanho": 0
+              },
+              {
+                "caminho": "automacao/etapas.py",
+                "sha256": "b709a48421a7ba5afc42304d05f646f4b69c13b2d921f31baada9a367c68fbfb",
+                "tamanho": 56
+              },
+              {
+                "caminho": "main.py",
+                "sha256": "2cc199ce6731a2caf8409ab2d64c4615b9f1eabc255cd861a2cf1da648825d77",
+                "tamanho": 45
+              },
+              {
+                "caminho": "uv.lock",
+                "sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+                "tamanho": 39
+              }
+            ],
+            "dependencias": {
+              "lock_sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+              "wheels": [
+                {
+                  "nome": "openpyxl-3.1.5-py2.py3-none-any.whl",
+                  "sha256": "f621d1c3bc9f34c7c5dd95b8f1e4c340df78f9aca03b769ea6ee4609dd0a766d"
+                }
+              ]
+            }
+          },
+          "assinaturas": [
+            {
+              "key_id": "a719ff31a295d543",
+              "alg": "ES256",
+              "assinatura": "gghPIaBjbTmXfmjBU4bIC6ntJUYupgLWS7mHFXhxxxbrJgWaFYW3O_Pq2ZnElsngeUjy_EaEGGzGNeaFaVKxdg"
+            }
+          ]
+        },
+        "pacote_base64": "UEsDBBQAAAAAAAB4el0AAAAAAAAAAAAAAAAKAAAAYXV0b21hY2FvL1BLAwQUAAAACAAAeHpdAAAAAAIAAAAAAAAAFQAAAGF1dG9tYWNhby9fX2luaXRfXy5weQMAUEsDBBQAAAAIAAB4el3hCeUAOQAAADgAAAATAAAAYXV0b21hY2FvL2V0YXBhcy5weVNW8MwrSU0vSjy8/PDifIXk/LySwwuTMnO4UlLTFIryUxKLNDStuBSAoKAoM69EQyk/5/BCJU0uAFBLAwQUAAAACAAAeHpdR2C84CoAAAAtAAAABwAAAG1haW4ucHlLK8rPVUgsLcnPTUxOzFfIzC3ILypRSC1JLEgs5uKC0HpF+SmJRRqaXABQSwMEFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAB1di5sb2NrK0stKs7Mz1OwVTDkKkotLM0sSi3WLagsyQCLKdnZGusZGilxAQBQSwECFAAUAAAAAAAAeHpdAAAAAAAAAAAAAAAACgAAAAAAAAAAABAA7UEAAAAAYXV0b21hY2FvL1BLAQIUABQAAAAIAAB4el0AAAAAAgAAAAAAAAAVAAAAAAAAAAAAAACAASgAAABhdXRvbWFjYW8vX19pbml0X18ucHlQSwECFAAUAAAACAAAeHpd4QnlADkAAAA4AAAAEwAAAAAAAAAAAAAAgAFdAAAAYXV0b21hY2FvL2V0YXBhcy5weVBLAQIUABQAAAAIAAB4el1HYLzgKgAAAC0AAAAHAAAAAAAAAAAAAACAAccAAABtYWluLnB5UEsBAhQAFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAAAAAAAAAAAAIABFgEAAHV2LmxvY2tQSwUGAAAAAAUABQAmAQAAYQEAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+        "resultado": "recusa",
+        "codigo": "TAMANHO_DIFERENTE"
+      },
+      {
+        "nome": "abaixo-do-piso",
+        "descricao": "Versão 1.1.0, com assinatura válida, reapresentada a quem já tem piso 1.2.0.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "piso": "1.2.0",
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 2,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "FNKVR9gyo6IPzsFk07hemKHEQDWAT7i-kzFrRmhHvycZyBEqWrt5kzM8PTyl2zxgMEjBCwSOOAGHqEsG17848Q"
+          }
+        },
+        "envelope": {
+          "manifesto": {
+            "formato": "biason-release/1",
+            "tipo": "automacao",
+            "chave": "integracao-contabil",
+            "versao": "1.1.0",
+            "versao_minima": "1.0.0",
+            "publicado_em": "2026-11-26T15:00:00Z",
+            "commit": "3678be0c1f2a9d4e5b6c7d8e9f0a1b2c3d4e5f60",
+            "pacote": {
+              "sha256": "f8f22cb278ad6f1a7ae2ac7d763019de3409c588e2d8e732a63732e8590d272d",
+              "tamanho": 669
+            },
+            "arquivos": [
+              {
+                "caminho": "automacao/__init__.py",
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "tamanho": 0
+              },
+              {
+                "caminho": "automacao/etapas.py",
+                "sha256": "b709a48421a7ba5afc42304d05f646f4b69c13b2d921f31baada9a367c68fbfb",
+                "tamanho": 56
+              },
+              {
+                "caminho": "main.py",
+                "sha256": "2cc199ce6731a2caf8409ab2d64c4615b9f1eabc255cd861a2cf1da648825d77",
+                "tamanho": 45
+              },
+              {
+                "caminho": "uv.lock",
+                "sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+                "tamanho": 39
+              }
+            ],
+            "dependencias": {
+              "lock_sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+              "wheels": [
+                {
+                  "nome": "openpyxl-3.1.5-py2.py3-none-any.whl",
+                  "sha256": "f621d1c3bc9f34c7c5dd95b8f1e4c340df78f9aca03b769ea6ee4609dd0a766d"
+                }
+              ]
+            }
+          },
+          "assinaturas": [
+            {
+              "key_id": "a719ff31a295d543",
+              "alg": "ES256",
+              "assinatura": "kjxH8OtudY9mgSOHxBbcChIp6Iw7IhIX1Mx8bBOc9XVLLwBpIHJ4ABTPxqr1TuJRvXGtxwWQT_wEwXdm8ii0Xg"
+            }
+          ]
+        },
+        "pacote_base64": "UEsDBBQAAAAAAAB4el0AAAAAAAAAAAAAAAAKAAAAYXV0b21hY2FvL1BLAwQUAAAACAAAeHpdAAAAAAIAAAAAAAAAFQAAAGF1dG9tYWNhby9fX2luaXRfXy5weQMAUEsDBBQAAAAIAAB4el3hCeUAOQAAADgAAAATAAAAYXV0b21hY2FvL2V0YXBhcy5weVNW8MwrSU0vSjy8/PDifIXk/LySwwuTMnO4UlLTFIryUxKLNDStuBSAoKAoM69EQyk/5/BCJU0uAFBLAwQUAAAACAAAeHpdR2C84CoAAAAtAAAABwAAAG1haW4ucHlLK8rPVUgsLcnPTUxOzFfIzC3ILypRSC1JLEgs5uKC0HpF+SmJRRqaXABQSwMEFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAB1di5sb2NrK0stKs7Mz1OwVTDkKkotLM0sSi3WLagsyQCLKdnZGusZGilxAQBQSwECFAAUAAAAAAAAeHpdAAAAAAAAAAAAAAAACgAAAAAAAAAAABAA7UEAAAAAYXV0b21hY2FvL1BLAQIUABQAAAAIAAB4el0AAAAAAgAAAAAAAAAVAAAAAAAAAAAAAACAASgAAABhdXRvbWFjYW8vX19pbml0X18ucHlQSwECFAAUAAAACAAAeHpd4QnlADkAAAA4AAAAEwAAAAAAAAAAAAAAgAFdAAAAYXV0b21hY2FvL2V0YXBhcy5weVBLAQIUABQAAAAIAAB4el1HYLzgKgAAAC0AAAAHAAAAAAAAAAAAAACAAccAAABtYWluLnB5UEsBAhQAFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAAAAAAAAAAAAIABFgEAAHV2LmxvY2tQSwUGAAAAAAUABQAmAQAAYQEAAAAA",
+        "resultado": "recusa",
+        "codigo": "ABAIXO_DO_PISO"
+      },
+      {
+        "nome": "abaixo-da-versao-minima",
+        "descricao": "Manifesto assinado com versao 1.0.0 e versao_minima 1.1.0.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "piso": null,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 2,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "FNKVR9gyo6IPzsFk07hemKHEQDWAT7i-kzFrRmhHvycZyBEqWrt5kzM8PTyl2zxgMEjBCwSOOAGHqEsG17848Q"
+          }
+        },
+        "envelope": {
+          "manifesto": {
+            "formato": "biason-release/1",
+            "tipo": "automacao",
+            "chave": "integracao-contabil",
+            "versao": "1.0.0",
+            "versao_minima": "1.1.0",
+            "publicado_em": "2026-11-26T15:00:00Z",
+            "commit": "3678be0c1f2a9d4e5b6c7d8e9f0a1b2c3d4e5f60",
+            "pacote": {
+              "sha256": "f8f22cb278ad6f1a7ae2ac7d763019de3409c588e2d8e732a63732e8590d272d",
+              "tamanho": 669
+            },
+            "arquivos": [
+              {
+                "caminho": "automacao/__init__.py",
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "tamanho": 0
+              },
+              {
+                "caminho": "automacao/etapas.py",
+                "sha256": "b709a48421a7ba5afc42304d05f646f4b69c13b2d921f31baada9a367c68fbfb",
+                "tamanho": 56
+              },
+              {
+                "caminho": "main.py",
+                "sha256": "2cc199ce6731a2caf8409ab2d64c4615b9f1eabc255cd861a2cf1da648825d77",
+                "tamanho": 45
+              },
+              {
+                "caminho": "uv.lock",
+                "sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+                "tamanho": 39
+              }
+            ],
+            "dependencias": {
+              "lock_sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+              "wheels": [
+                {
+                  "nome": "openpyxl-3.1.5-py2.py3-none-any.whl",
+                  "sha256": "f621d1c3bc9f34c7c5dd95b8f1e4c340df78f9aca03b769ea6ee4609dd0a766d"
+                }
+              ]
+            }
+          },
+          "assinaturas": [
+            {
+              "key_id": "a719ff31a295d543",
+              "alg": "ES256",
+              "assinatura": "h7aAsdhuqC1RVddhguz5kSfZjWuEG1HAEUtGSHu5sDRaUWCdf-d0rkq1yS7unS--Vz_WS9rogMYXQWQX2A7DTw"
+            }
+          ]
+        },
+        "pacote_base64": "UEsDBBQAAAAAAAB4el0AAAAAAAAAAAAAAAAKAAAAYXV0b21hY2FvL1BLAwQUAAAACAAAeHpdAAAAAAIAAAAAAAAAFQAAAGF1dG9tYWNhby9fX2luaXRfXy5weQMAUEsDBBQAAAAIAAB4el3hCeUAOQAAADgAAAATAAAAYXV0b21hY2FvL2V0YXBhcy5weVNW8MwrSU0vSjy8/PDifIXk/LySwwuTMnO4UlLTFIryUxKLNDStuBSAoKAoM69EQyk/5/BCJU0uAFBLAwQUAAAACAAAeHpdR2C84CoAAAAtAAAABwAAAG1haW4ucHlLK8rPVUgsLcnPTUxOzFfIzC3ILypRSC1JLEgs5uKC0HpF+SmJRRqaXABQSwMEFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAB1di5sb2NrK0stKs7Mz1OwVTDkKkotLM0sSi3WLagsyQCLKdnZGusZGilxAQBQSwECFAAUAAAAAAAAeHpdAAAAAAAAAAAAAAAACgAAAAAAAAAAABAA7UEAAAAAYXV0b21hY2FvL1BLAQIUABQAAAAIAAB4el0AAAAAAgAAAAAAAAAVAAAAAAAAAAAAAACAASgAAABhdXRvbWFjYW8vX19pbml0X18ucHlQSwECFAAUAAAACAAAeHpd4QnlADkAAAA4AAAAEwAAAAAAAAAAAAAAgAFdAAAAYXV0b21hY2FvL2V0YXBhcy5weVBLAQIUABQAAAAIAAB4el1HYLzgKgAAAC0AAAAHAAAAAAAAAAAAAACAAccAAABtYWluLnB5UEsBAhQAFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAAAAAAAAAAAAIABFgEAAHV2LmxvY2tQSwUGAAAAAAUABQAmAQAAYQEAAAAA",
+        "resultado": "recusa",
+        "codigo": "ABAIXO_DO_PISO"
+      },
+      {
+        "nome": "chave-fora-da-declaracao",
+        "descricao": "Assinado por uma chave que a declaração não traz.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "piso": null,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 2,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "FNKVR9gyo6IPzsFk07hemKHEQDWAT7i-kzFrRmhHvycZyBEqWrt5kzM8PTyl2zxgMEjBCwSOOAGHqEsG17848Q"
+          }
+        },
+        "envelope": {
+          "manifesto": {
+            "formato": "biason-release/1",
+            "tipo": "automacao",
+            "chave": "integracao-contabil",
+            "versao": "1.2.0",
+            "versao_minima": "1.1.0",
+            "publicado_em": "2026-11-26T15:00:00Z",
+            "commit": "3678be0c1f2a9d4e5b6c7d8e9f0a1b2c3d4e5f60",
+            "pacote": {
+              "sha256": "f8f22cb278ad6f1a7ae2ac7d763019de3409c588e2d8e732a63732e8590d272d",
+              "tamanho": 669
+            },
+            "arquivos": [
+              {
+                "caminho": "automacao/__init__.py",
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "tamanho": 0
+              },
+              {
+                "caminho": "automacao/etapas.py",
+                "sha256": "b709a48421a7ba5afc42304d05f646f4b69c13b2d921f31baada9a367c68fbfb",
+                "tamanho": 56
+              },
+              {
+                "caminho": "main.py",
+                "sha256": "2cc199ce6731a2caf8409ab2d64c4615b9f1eabc255cd861a2cf1da648825d77",
+                "tamanho": 45
+              },
+              {
+                "caminho": "uv.lock",
+                "sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+                "tamanho": 39
+              }
+            ],
+            "dependencias": {
+              "lock_sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+              "wheels": [
+                {
+                  "nome": "openpyxl-3.1.5-py2.py3-none-any.whl",
+                  "sha256": "f621d1c3bc9f34c7c5dd95b8f1e4c340df78f9aca03b769ea6ee4609dd0a766d"
+                }
+              ]
+            }
+          },
+          "assinaturas": [
+            {
+              "key_id": "2ccce401f77e697d",
+              "alg": "ES256",
+              "assinatura": "iVIHkSVGltWvV5OaIsKjL9AOlXeKfXQ-DVUjyxDAvA4Dv_MdOxLKs9PPToaB2XSTupumfsRjp0yvisQP0r2Y7Q"
+            }
+          ]
+        },
+        "pacote_base64": "UEsDBBQAAAAAAAB4el0AAAAAAAAAAAAAAAAKAAAAYXV0b21hY2FvL1BLAwQUAAAACAAAeHpdAAAAAAIAAAAAAAAAFQAAAGF1dG9tYWNhby9fX2luaXRfXy5weQMAUEsDBBQAAAAIAAB4el3hCeUAOQAAADgAAAATAAAAYXV0b21hY2FvL2V0YXBhcy5weVNW8MwrSU0vSjy8/PDifIXk/LySwwuTMnO4UlLTFIryUxKLNDStuBSAoKAoM69EQyk/5/BCJU0uAFBLAwQUAAAACAAAeHpdR2C84CoAAAAtAAAABwAAAG1haW4ucHlLK8rPVUgsLcnPTUxOzFfIzC3ILypRSC1JLEgs5uKC0HpF+SmJRRqaXABQSwMEFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAB1di5sb2NrK0stKs7Mz1OwVTDkKkotLM0sSi3WLagsyQCLKdnZGusZGilxAQBQSwECFAAUAAAAAAAAeHpdAAAAAAAAAAAAAAAACgAAAAAAAAAAABAA7UEAAAAAYXV0b21hY2FvL1BLAQIUABQAAAAIAAB4el0AAAAAAgAAAAAAAAAVAAAAAAAAAAAAAACAASgAAABhdXRvbWFjYW8vX19pbml0X18ucHlQSwECFAAUAAAACAAAeHpd4QnlADkAAAA4AAAAEwAAAAAAAAAAAAAAgAFdAAAAYXV0b21hY2FvL2V0YXBhcy5weVBLAQIUABQAAAAIAAB4el1HYLzgKgAAAC0AAAAHAAAAAAAAAAAAAACAAccAAABtYWluLnB5UEsBAhQAFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAAAAAAAAAAAAIABFgEAAHV2LmxvY2tQSwUGAAAAAAUABQAmAQAAYQEAAAAA",
+        "resultado": "recusa",
+        "codigo": "CHAVE_DESCONHECIDA"
+      },
+      {
+        "nome": "chave-revogada",
+        "descricao": "Assinado pela chave de conteúdo antiga, que saiu da declaração atual.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "piso": null,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 2,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "FNKVR9gyo6IPzsFk07hemKHEQDWAT7i-kzFrRmhHvycZyBEqWrt5kzM8PTyl2zxgMEjBCwSOOAGHqEsG17848Q"
+          }
+        },
+        "envelope": {
+          "manifesto": {
+            "formato": "biason-release/1",
+            "tipo": "automacao",
+            "chave": "integracao-contabil",
+            "versao": "1.2.0",
+            "versao_minima": "1.1.0",
+            "publicado_em": "2026-11-26T15:00:00Z",
+            "commit": "3678be0c1f2a9d4e5b6c7d8e9f0a1b2c3d4e5f60",
+            "pacote": {
+              "sha256": "f8f22cb278ad6f1a7ae2ac7d763019de3409c588e2d8e732a63732e8590d272d",
+              "tamanho": 669
+            },
+            "arquivos": [
+              {
+                "caminho": "automacao/__init__.py",
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "tamanho": 0
+              },
+              {
+                "caminho": "automacao/etapas.py",
+                "sha256": "b709a48421a7ba5afc42304d05f646f4b69c13b2d921f31baada9a367c68fbfb",
+                "tamanho": 56
+              },
+              {
+                "caminho": "main.py",
+                "sha256": "2cc199ce6731a2caf8409ab2d64c4615b9f1eabc255cd861a2cf1da648825d77",
+                "tamanho": 45
+              },
+              {
+                "caminho": "uv.lock",
+                "sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+                "tamanho": 39
+              }
+            ],
+            "dependencias": {
+              "lock_sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+              "wheels": [
+                {
+                  "nome": "openpyxl-3.1.5-py2.py3-none-any.whl",
+                  "sha256": "f621d1c3bc9f34c7c5dd95b8f1e4c340df78f9aca03b769ea6ee4609dd0a766d"
+                }
+              ]
+            }
+          },
+          "assinaturas": [
+            {
+              "key_id": "48480c3b82a5c760",
+              "alg": "ES256",
+              "assinatura": "NCq9vn6N5RHqLuhJCfMKlxQbDMLanrm0_ZD1wgnp-JnV5Nwy-2K0oIg77viW1rPRaOnMbF0kJj9UB7Dtg4XFEg"
+            }
+          ]
+        },
+        "pacote_base64": "UEsDBBQAAAAAAAB4el0AAAAAAAAAAAAAAAAKAAAAYXV0b21hY2FvL1BLAwQUAAAACAAAeHpdAAAAAAIAAAAAAAAAFQAAAGF1dG9tYWNhby9fX2luaXRfXy5weQMAUEsDBBQAAAAIAAB4el3hCeUAOQAAADgAAAATAAAAYXV0b21hY2FvL2V0YXBhcy5weVNW8MwrSU0vSjy8/PDifIXk/LySwwuTMnO4UlLTFIryUxKLNDStuBSAoKAoM69EQyk/5/BCJU0uAFBLAwQUAAAACAAAeHpdR2C84CoAAAAtAAAABwAAAG1haW4ucHlLK8rPVUgsLcnPTUxOzFfIzC3ILypRSC1JLEgs5uKC0HpF+SmJRRqaXABQSwMEFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAB1di5sb2NrK0stKs7Mz1OwVTDkKkotLM0sSi3WLagsyQCLKdnZGusZGilxAQBQSwECFAAUAAAAAAAAeHpdAAAAAAAAAAAAAAAACgAAAAAAAAAAABAA7UEAAAAAYXV0b21hY2FvL1BLAQIUABQAAAAIAAB4el0AAAAAAgAAAAAAAAAVAAAAAAAAAAAAAACAASgAAABhdXRvbWFjYW8vX19pbml0X18ucHlQSwECFAAUAAAACAAAeHpd4QnlADkAAAA4AAAAEwAAAAAAAAAAAAAAgAFdAAAAYXV0b21hY2FvL2V0YXBhcy5weVBLAQIUABQAAAAIAAB4el1HYLzgKgAAAC0AAAAHAAAAAAAAAAAAAACAAccAAABtYWluLnB5UEsBAhQAFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAAAAAAAAAAAAIABFgEAAHV2LmxvY2tQSwUGAAAAAAUABQAmAQAAYQEAAAAA",
+        "resultado": "recusa",
+        "codigo": "CHAVE_DESCONHECIDA"
+      },
+      {
+        "nome": "papel-errado-automacao",
+        "descricao": "Automação assinada pela chave do Agent.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "piso": null,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 2,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "FNKVR9gyo6IPzsFk07hemKHEQDWAT7i-kzFrRmhHvycZyBEqWrt5kzM8PTyl2zxgMEjBCwSOOAGHqEsG17848Q"
+          }
+        },
+        "envelope": {
+          "manifesto": {
+            "formato": "biason-release/1",
+            "tipo": "automacao",
+            "chave": "integracao-contabil",
+            "versao": "1.2.0",
+            "versao_minima": "1.1.0",
+            "publicado_em": "2026-11-26T15:00:00Z",
+            "commit": "3678be0c1f2a9d4e5b6c7d8e9f0a1b2c3d4e5f60",
+            "pacote": {
+              "sha256": "f8f22cb278ad6f1a7ae2ac7d763019de3409c588e2d8e732a63732e8590d272d",
+              "tamanho": 669
+            },
+            "arquivos": [
+              {
+                "caminho": "automacao/__init__.py",
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "tamanho": 0
+              },
+              {
+                "caminho": "automacao/etapas.py",
+                "sha256": "b709a48421a7ba5afc42304d05f646f4b69c13b2d921f31baada9a367c68fbfb",
+                "tamanho": 56
+              },
+              {
+                "caminho": "main.py",
+                "sha256": "2cc199ce6731a2caf8409ab2d64c4615b9f1eabc255cd861a2cf1da648825d77",
+                "tamanho": 45
+              },
+              {
+                "caminho": "uv.lock",
+                "sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+                "tamanho": 39
+              }
+            ],
+            "dependencias": {
+              "lock_sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+              "wheels": [
+                {
+                  "nome": "openpyxl-3.1.5-py2.py3-none-any.whl",
+                  "sha256": "f621d1c3bc9f34c7c5dd95b8f1e4c340df78f9aca03b769ea6ee4609dd0a766d"
+                }
+              ]
+            }
+          },
+          "assinaturas": [
+            {
+              "key_id": "caf4b160b0d920d2",
+              "alg": "ES256",
+              "assinatura": "jCSY8S1_E1naVoFcu0V1wWWgZkNmVEfo1QRRuzwkOV_VwzQQDmqpkId6gC8WMseVt5ds5-wg3mFnnrWFRIDptw"
+            }
+          ]
+        },
+        "pacote_base64": "UEsDBBQAAAAAAAB4el0AAAAAAAAAAAAAAAAKAAAAYXV0b21hY2FvL1BLAwQUAAAACAAAeHpdAAAAAAIAAAAAAAAAFQAAAGF1dG9tYWNhby9fX2luaXRfXy5weQMAUEsDBBQAAAAIAAB4el3hCeUAOQAAADgAAAATAAAAYXV0b21hY2FvL2V0YXBhcy5weVNW8MwrSU0vSjy8/PDifIXk/LySwwuTMnO4UlLTFIryUxKLNDStuBSAoKAoM69EQyk/5/BCJU0uAFBLAwQUAAAACAAAeHpdR2C84CoAAAAtAAAABwAAAG1haW4ucHlLK8rPVUgsLcnPTUxOzFfIzC3ILypRSC1JLEgs5uKC0HpF+SmJRRqaXABQSwMEFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAB1di5sb2NrK0stKs7Mz1OwVTDkKkotLM0sSi3WLagsyQCLKdnZGusZGilxAQBQSwECFAAUAAAAAAAAeHpdAAAAAAAAAAAAAAAACgAAAAAAAAAAABAA7UEAAAAAYXV0b21hY2FvL1BLAQIUABQAAAAIAAB4el0AAAAAAgAAAAAAAAAVAAAAAAAAAAAAAACAASgAAABhdXRvbWFjYW8vX19pbml0X18ucHlQSwECFAAUAAAACAAAeHpd4QnlADkAAAA4AAAAEwAAAAAAAAAAAAAAgAFdAAAAYXV0b21hY2FvL2V0YXBhcy5weVBLAQIUABQAAAAIAAB4el1HYLzgKgAAAC0AAAAHAAAAAAAAAAAAAACAAccAAABtYWluLnB5UEsBAhQAFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAAAAAAAAAAAAIABFgEAAHV2LmxvY2tQSwUGAAAAAAUABQAmAQAAYQEAAAAA",
+        "resultado": "recusa",
+        "codigo": "PAPEL_ERRADO"
+      },
+      {
+        "nome": "papel-errado-agent",
+        "descricao": "Versão do Agent assinada pela chave de conteúdo.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "piso": null,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 2,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "FNKVR9gyo6IPzsFk07hemKHEQDWAT7i-kzFrRmhHvycZyBEqWrt5kzM8PTyl2zxgMEjBCwSOOAGHqEsG17848Q"
+          }
+        },
+        "envelope": {
+          "manifesto": {
+            "formato": "biason-release/1",
+            "tipo": "agent",
+            "chave": "biason-agent",
+            "versao": "0.2.0",
+            "versao_minima": "0.1.0",
+            "publicado_em": "2026-11-26T15:00:00Z",
+            "commit": "3678be0c1f2a9d4e5b6c7d8e9f0a1b2c3d4e5f60",
+            "pacote": {
+              "sha256": "6ec061c393ee28fa2088539d6b32d78ee2a47edf96177e4037ce4f457ed13dae",
+              "tamanho": 52
+            }
+          },
+          "assinaturas": [
+            {
+              "key_id": "a719ff31a295d543",
+              "alg": "ES256",
+              "assinatura": "ZzN-cGx67w1FoWXWPuC1CtEfHXy4qLQwLajdglDmSqu7v1RTntYvrmeJ_NwwKYvcSZftrCwpZ5e_Sys-43C-ow"
+            }
+          ]
+        },
+        "pacote_base64": "QklBU09OLUFHRU5UIDAuMi4wIC0gcGFjb3RlIGRlIHRlc3RlIChuYW8gZSB1bSBaSVApCg==",
+        "resultado": "recusa",
+        "codigo": "PAPEL_ERRADO"
+      },
+      {
+        "nome": "declaracao-vencida",
+        "descricao": "Um segundo depois de valida_ate.",
+        "agora": "2027-11-20T00:00:01Z",
+        "sequencia_vista": 2,
+        "piso": null,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 2,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "FNKVR9gyo6IPzsFk07hemKHEQDWAT7i-kzFrRmhHvycZyBEqWrt5kzM8PTyl2zxgMEjBCwSOOAGHqEsG17848Q"
+          }
+        },
+        "envelope": {
+          "manifesto": {
+            "formato": "biason-release/1",
+            "tipo": "automacao",
+            "chave": "integracao-contabil",
+            "versao": "1.2.0",
+            "versao_minima": "1.1.0",
+            "publicado_em": "2026-11-26T15:00:00Z",
+            "commit": "3678be0c1f2a9d4e5b6c7d8e9f0a1b2c3d4e5f60",
+            "pacote": {
+              "sha256": "f8f22cb278ad6f1a7ae2ac7d763019de3409c588e2d8e732a63732e8590d272d",
+              "tamanho": 669
+            },
+            "arquivos": [
+              {
+                "caminho": "automacao/__init__.py",
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "tamanho": 0
+              },
+              {
+                "caminho": "automacao/etapas.py",
+                "sha256": "b709a48421a7ba5afc42304d05f646f4b69c13b2d921f31baada9a367c68fbfb",
+                "tamanho": 56
+              },
+              {
+                "caminho": "main.py",
+                "sha256": "2cc199ce6731a2caf8409ab2d64c4615b9f1eabc255cd861a2cf1da648825d77",
+                "tamanho": 45
+              },
+              {
+                "caminho": "uv.lock",
+                "sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+                "tamanho": 39
+              }
+            ],
+            "dependencias": {
+              "lock_sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+              "wheels": [
+                {
+                  "nome": "openpyxl-3.1.5-py2.py3-none-any.whl",
+                  "sha256": "f621d1c3bc9f34c7c5dd95b8f1e4c340df78f9aca03b769ea6ee4609dd0a766d"
+                }
+              ]
+            }
+          },
+          "assinaturas": [
+            {
+              "key_id": "a719ff31a295d543",
+              "alg": "ES256",
+              "assinatura": "gghPIaBjbTmXfmjBU4bIC6ntJUYupgLWS7mHFXhxxxbrJgWaFYW3O_Pq2ZnElsngeUjy_EaEGGzGNeaFaVKxdg"
+            }
+          ]
+        },
+        "pacote_base64": "UEsDBBQAAAAAAAB4el0AAAAAAAAAAAAAAAAKAAAAYXV0b21hY2FvL1BLAwQUAAAACAAAeHpdAAAAAAIAAAAAAAAAFQAAAGF1dG9tYWNhby9fX2luaXRfXy5weQMAUEsDBBQAAAAIAAB4el3hCeUAOQAAADgAAAATAAAAYXV0b21hY2FvL2V0YXBhcy5weVNW8MwrSU0vSjy8/PDifIXk/LySwwuTMnO4UlLTFIryUxKLNDStuBSAoKAoM69EQyk/5/BCJU0uAFBLAwQUAAAACAAAeHpdR2C84CoAAAAtAAAABwAAAG1haW4ucHlLK8rPVUgsLcnPTUxOzFfIzC3ILypRSC1JLEgs5uKC0HpF+SmJRRqaXABQSwMEFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAB1di5sb2NrK0stKs7Mz1OwVTDkKkotLM0sSi3WLagsyQCLKdnZGusZGilxAQBQSwECFAAUAAAAAAAAeHpdAAAAAAAAAAAAAAAACgAAAAAAAAAAABAA7UEAAAAAYXV0b21hY2FvL1BLAQIUABQAAAAIAAB4el0AAAAAAgAAAAAAAAAVAAAAAAAAAAAAAACAASgAAABhdXRvbWFjYW8vX19pbml0X18ucHlQSwECFAAUAAAACAAAeHpd4QnlADkAAAA4AAAAEwAAAAAAAAAAAAAAgAFdAAAAYXV0b21hY2FvL2V0YXBhcy5weVBLAQIUABQAAAAIAAB4el1HYLzgKgAAAC0AAAAHAAAAAAAAAAAAAACAAccAAABtYWluLnB5UEsBAhQAFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAAAAAAAAAAAAIABFgEAAHV2LmxvY2tQSwUGAAAAAAUABQAmAQAAYQEAAAAA",
+        "resultado": "recusa",
+        "codigo": "DECLARACAO_VENCIDA"
+      },
+      {
+        "nome": "sequencia-menor",
+        "descricao": "Declaração antiga (sequência 1, ainda no prazo, com a chave de conteúdo antiga) depois de já ter visto a 2.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "piso": null,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2025-12-01T00:00:00Z",
+            "valida_ate": "2026-11-30T23:59:59Z",
+            "sequencia": 1,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "48480c3b82a5c760",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE1PHmM/DC8rS5OsB2BdmKhP15MVDr\nsY4pz0j6uT+BRsnms8RMd6Qx/5UZQOc1h+Fh/fkg/MbeP6yaX/lLfA0L3A==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "Eg5AdpzFr4wDnvWFjGlcjzsbf-fTJPjYNp96-6ifUR7cZFoQVTtD8x6pWES3oAXqrIE2appn6pvP5ljpnUCl3Q"
+          }
+        },
+        "envelope": {
+          "manifesto": {
+            "formato": "biason-release/1",
+            "tipo": "automacao",
+            "chave": "integracao-contabil",
+            "versao": "1.2.0",
+            "versao_minima": "1.1.0",
+            "publicado_em": "2026-11-26T15:00:00Z",
+            "commit": "3678be0c1f2a9d4e5b6c7d8e9f0a1b2c3d4e5f60",
+            "pacote": {
+              "sha256": "f8f22cb278ad6f1a7ae2ac7d763019de3409c588e2d8e732a63732e8590d272d",
+              "tamanho": 669
+            },
+            "arquivos": [
+              {
+                "caminho": "automacao/__init__.py",
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "tamanho": 0
+              },
+              {
+                "caminho": "automacao/etapas.py",
+                "sha256": "b709a48421a7ba5afc42304d05f646f4b69c13b2d921f31baada9a367c68fbfb",
+                "tamanho": 56
+              },
+              {
+                "caminho": "main.py",
+                "sha256": "2cc199ce6731a2caf8409ab2d64c4615b9f1eabc255cd861a2cf1da648825d77",
+                "tamanho": 45
+              },
+              {
+                "caminho": "uv.lock",
+                "sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+                "tamanho": 39
+              }
+            ],
+            "dependencias": {
+              "lock_sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+              "wheels": [
+                {
+                  "nome": "openpyxl-3.1.5-py2.py3-none-any.whl",
+                  "sha256": "f621d1c3bc9f34c7c5dd95b8f1e4c340df78f9aca03b769ea6ee4609dd0a766d"
+                }
+              ]
+            }
+          },
+          "assinaturas": [
+            {
+              "key_id": "48480c3b82a5c760",
+              "alg": "ES256",
+              "assinatura": "NCq9vn6N5RHqLuhJCfMKlxQbDMLanrm0_ZD1wgnp-JnV5Nwy-2K0oIg77viW1rPRaOnMbF0kJj9UB7Dtg4XFEg"
+            }
+          ]
+        },
+        "pacote_base64": "UEsDBBQAAAAAAAB4el0AAAAAAAAAAAAAAAAKAAAAYXV0b21hY2FvL1BLAwQUAAAACAAAeHpdAAAAAAIAAAAAAAAAFQAAAGF1dG9tYWNhby9fX2luaXRfXy5weQMAUEsDBBQAAAAIAAB4el3hCeUAOQAAADgAAAATAAAAYXV0b21hY2FvL2V0YXBhcy5weVNW8MwrSU0vSjy8/PDifIXk/LySwwuTMnO4UlLTFIryUxKLNDStuBSAoKAoM69EQyk/5/BCJU0uAFBLAwQUAAAACAAAeHpdR2C84CoAAAAtAAAABwAAAG1haW4ucHlLK8rPVUgsLcnPTUxOzFfIzC3ILypRSC1JLEgs5uKC0HpF+SmJRRqaXABQSwMEFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAB1di5sb2NrK0stKs7Mz1OwVTDkKkotLM0sSi3WLagsyQCLKdnZGusZGilxAQBQSwECFAAUAAAAAAAAeHpdAAAAAAAAAAAAAAAACgAAAAAAAAAAABAA7UEAAAAAYXV0b21hY2FvL1BLAQIUABQAAAAIAAB4el0AAAAAAgAAAAAAAAAVAAAAAAAAAAAAAACAASgAAABhdXRvbWFjYW8vX19pbml0X18ucHlQSwECFAAUAAAACAAAeHpd4QnlADkAAAA4AAAAEwAAAAAAAAAAAAAAgAFdAAAAYXV0b21hY2FvL2V0YXBhcy5weVBLAQIUABQAAAAIAAB4el1HYLzgKgAAAC0AAAAHAAAAAAAAAAAAAACAAccAAABtYWluLnB5UEsBAhQAFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAAAAAAAAAAAAIABFgEAAHV2LmxvY2tQSwUGAAAAAAUABQAmAQAAYQEAAAAA",
+        "resultado": "recusa",
+        "codigo": "DECLARACAO_ANTIGA"
+      },
+      {
+        "nome": "assinatura-de-outra-versao",
+        "descricao": "Manifesto 1.2.0 com a assinatura (válida) do manifesto 1.1.0.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "piso": null,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 2,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "FNKVR9gyo6IPzsFk07hemKHEQDWAT7i-kzFrRmhHvycZyBEqWrt5kzM8PTyl2zxgMEjBCwSOOAGHqEsG17848Q"
+          }
+        },
+        "envelope": {
+          "manifesto": {
+            "formato": "biason-release/1",
+            "tipo": "automacao",
+            "chave": "integracao-contabil",
+            "versao": "1.2.0",
+            "versao_minima": "1.1.0",
+            "publicado_em": "2026-11-26T15:00:00Z",
+            "commit": "3678be0c1f2a9d4e5b6c7d8e9f0a1b2c3d4e5f60",
+            "pacote": {
+              "sha256": "f8f22cb278ad6f1a7ae2ac7d763019de3409c588e2d8e732a63732e8590d272d",
+              "tamanho": 669
+            },
+            "arquivos": [
+              {
+                "caminho": "automacao/__init__.py",
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "tamanho": 0
+              },
+              {
+                "caminho": "automacao/etapas.py",
+                "sha256": "b709a48421a7ba5afc42304d05f646f4b69c13b2d921f31baada9a367c68fbfb",
+                "tamanho": 56
+              },
+              {
+                "caminho": "main.py",
+                "sha256": "2cc199ce6731a2caf8409ab2d64c4615b9f1eabc255cd861a2cf1da648825d77",
+                "tamanho": 45
+              },
+              {
+                "caminho": "uv.lock",
+                "sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+                "tamanho": 39
+              }
+            ],
+            "dependencias": {
+              "lock_sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+              "wheels": [
+                {
+                  "nome": "openpyxl-3.1.5-py2.py3-none-any.whl",
+                  "sha256": "f621d1c3bc9f34c7c5dd95b8f1e4c340df78f9aca03b769ea6ee4609dd0a766d"
+                }
+              ]
+            }
+          },
+          "assinaturas": [
+            {
+              "key_id": "a719ff31a295d543",
+              "alg": "ES256",
+              "assinatura": "k72DXfXKIZRClBl1_FMthViT-c9oYqMdtSAKyC_ckNTPaQiTgKGfdUw0PXJRzXOhZShS8SO7cCcr9KSYtIH2JQ"
+            }
+          ]
+        },
+        "pacote_base64": "UEsDBBQAAAAAAAB4el0AAAAAAAAAAAAAAAAKAAAAYXV0b21hY2FvL1BLAwQUAAAACAAAeHpdAAAAAAIAAAAAAAAAFQAAAGF1dG9tYWNhby9fX2luaXRfXy5weQMAUEsDBBQAAAAIAAB4el3hCeUAOQAAADgAAAATAAAAYXV0b21hY2FvL2V0YXBhcy5weVNW8MwrSU0vSjy8/PDifIXk/LySwwuTMnO4UlLTFIryUxKLNDStuBSAoKAoM69EQyk/5/BCJU0uAFBLAwQUAAAACAAAeHpdR2C84CoAAAAtAAAABwAAAG1haW4ucHlLK8rPVUgsLcnPTUxOzFfIzC3ILypRSC1JLEgs5uKC0HpF+SmJRRqaXABQSwMEFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAB1di5sb2NrK0stKs7Mz1OwVTDkKkotLM0sSi3WLagsyQCLKdnZGusZGilxAQBQSwECFAAUAAAAAAAAeHpdAAAAAAAAAAAAAAAACgAAAAAAAAAAABAA7UEAAAAAYXV0b21hY2FvL1BLAQIUABQAAAAIAAB4el0AAAAAAgAAAAAAAAAVAAAAAAAAAAAAAACAASgAAABhdXRvbWFjYW8vX19pbml0X18ucHlQSwECFAAUAAAACAAAeHpd4QnlADkAAAA4AAAAEwAAAAAAAAAAAAAAgAFdAAAAYXV0b21hY2FvL2V0YXBhcy5weVBLAQIUABQAAAAIAAB4el1HYLzgKgAAAC0AAAAHAAAAAAAAAAAAAACAAccAAABtYWluLnB5UEsBAhQAFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAAAAAAAAAAAAIABFgEAAHV2LmxvY2tQSwUGAAAAAAUABQAmAQAAYQEAAAAA",
+        "resultado": "recusa",
+        "codigo": "ASSINATURA_INVALIDA"
+      },
+      {
+        "nome": "assinatura-der",
+        "descricao": "Assinatura em DER (base64url) em vez de P1363.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "piso": null,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 2,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "FNKVR9gyo6IPzsFk07hemKHEQDWAT7i-kzFrRmhHvycZyBEqWrt5kzM8PTyl2zxgMEjBCwSOOAGHqEsG17848Q"
+          }
+        },
+        "envelope": {
+          "manifesto": {
+            "formato": "biason-release/1",
+            "tipo": "automacao",
+            "chave": "integracao-contabil",
+            "versao": "1.2.0",
+            "versao_minima": "1.1.0",
+            "publicado_em": "2026-11-26T15:00:00Z",
+            "commit": "3678be0c1f2a9d4e5b6c7d8e9f0a1b2c3d4e5f60",
+            "pacote": {
+              "sha256": "f8f22cb278ad6f1a7ae2ac7d763019de3409c588e2d8e732a63732e8590d272d",
+              "tamanho": 669
+            },
+            "arquivos": [
+              {
+                "caminho": "automacao/__init__.py",
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "tamanho": 0
+              },
+              {
+                "caminho": "automacao/etapas.py",
+                "sha256": "b709a48421a7ba5afc42304d05f646f4b69c13b2d921f31baada9a367c68fbfb",
+                "tamanho": 56
+              },
+              {
+                "caminho": "main.py",
+                "sha256": "2cc199ce6731a2caf8409ab2d64c4615b9f1eabc255cd861a2cf1da648825d77",
+                "tamanho": 45
+              },
+              {
+                "caminho": "uv.lock",
+                "sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+                "tamanho": 39
+              }
+            ],
+            "dependencias": {
+              "lock_sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+              "wheels": [
+                {
+                  "nome": "openpyxl-3.1.5-py2.py3-none-any.whl",
+                  "sha256": "f621d1c3bc9f34c7c5dd95b8f1e4c340df78f9aca03b769ea6ee4609dd0a766d"
+                }
+              ]
+            }
+          },
+          "assinaturas": [
+            {
+              "key_id": "a719ff31a295d543",
+              "alg": "ES256",
+              "assinatura": "MEYCIQDG0I80AaeqQ94HeqUe23L4lVF1Tgl2jmMQEo4I9_thXQIhAKh1_QL1kf4GbcLzzjnDZBoxWveNkO_KBkaZFcQWAvbi"
+            }
+          ]
+        },
+        "pacote_base64": "UEsDBBQAAAAAAAB4el0AAAAAAAAAAAAAAAAKAAAAYXV0b21hY2FvL1BLAwQUAAAACAAAeHpdAAAAAAIAAAAAAAAAFQAAAGF1dG9tYWNhby9fX2luaXRfXy5weQMAUEsDBBQAAAAIAAB4el3hCeUAOQAAADgAAAATAAAAYXV0b21hY2FvL2V0YXBhcy5weVNW8MwrSU0vSjy8/PDifIXk/LySwwuTMnO4UlLTFIryUxKLNDStuBSAoKAoM69EQyk/5/BCJU0uAFBLAwQUAAAACAAAeHpdR2C84CoAAAAtAAAABwAAAG1haW4ucHlLK8rPVUgsLcnPTUxOzFfIzC3ILypRSC1JLEgs5uKC0HpF+SmJRRqaXABQSwMEFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAB1di5sb2NrK0stKs7Mz1OwVTDkKkotLM0sSi3WLagsyQCLKdnZGusZGilxAQBQSwECFAAUAAAAAAAAeHpdAAAAAAAAAAAAAAAACgAAAAAAAAAAABAA7UEAAAAAYXV0b21hY2FvL1BLAQIUABQAAAAIAAB4el0AAAAAAgAAAAAAAAAVAAAAAAAAAAAAAACAASgAAABhdXRvbWFjYW8vX19pbml0X18ucHlQSwECFAAUAAAACAAAeHpd4QnlADkAAAA4AAAAEwAAAAAAAAAAAAAAgAFdAAAAYXV0b21hY2FvL2V0YXBhcy5weVBLAQIUABQAAAAIAAB4el1HYLzgKgAAAC0AAAAHAAAAAAAAAAAAAACAAccAAABtYWluLnB5UEsBAhQAFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAAAAAAAAAAAAIABFgEAAHV2LmxvY2tQSwUGAAAAAAUABQAmAQAAYQEAAAAA",
+        "resultado": "recusa",
+        "codigo": "ASSINATURA_INVALIDA"
+      },
+      {
+        "nome": "manifesto-alterado",
+        "descricao": "Depois de assinado, o pacote do manifesto foi trocado por outro (hash e tamanho do pacote malicioso).",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "piso": null,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 2,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "FNKVR9gyo6IPzsFk07hemKHEQDWAT7i-kzFrRmhHvycZyBEqWrt5kzM8PTyl2zxgMEjBCwSOOAGHqEsG17848Q"
+          }
+        },
+        "envelope": {
+          "manifesto": {
+            "formato": "biason-release/1",
+            "tipo": "automacao",
+            "chave": "integracao-contabil",
+            "versao": "1.2.0",
+            "versao_minima": "1.1.0",
+            "publicado_em": "2026-11-26T15:00:00Z",
+            "commit": "3678be0c1f2a9d4e5b6c7d8e9f0a1b2c3d4e5f60",
+            "pacote": {
+              "sha256": "0ec1131771eba4a20e44fd6d6f5f1ebbef3214230ef80ac97b67d991c94e757c",
+              "tamanho": 142
+            },
+            "dependencias": {
+              "lock_sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+              "wheels": [
+                {
+                  "nome": "openpyxl-3.1.5-py2.py3-none-any.whl",
+                  "sha256": "f621d1c3bc9f34c7c5dd95b8f1e4c340df78f9aca03b769ea6ee4609dd0a766d"
+                }
+              ]
+            }
+          },
+          "assinaturas": [
+            {
+              "key_id": "a719ff31a295d543",
+              "alg": "ES256",
+              "assinatura": "QeHYoa-iUJ19vSN0coMyBC4eAm9rl1qdIVAMVo0mFcNKysPnB_GlG4S55obL8-uFIuW55SJYMKOyIRBMXiUyZg"
+            }
+          ]
+        },
+        "pacote_base64": "UEsDBBQAAAAIAAB4el0lpFf2HgAAABwAAAAHAAAAbWFpbi5wecvMLcgvKlHIL+bKL9YrriwuSc3VUE9OzElW1+QCAFBLAQIUABQAAAAIAAB4el0lpFf2HgAAABwAAAAHAAAAAAAAAAAAAACAAQAAAABtYWluLnB5UEsFBgAAAAABAAEANQAAAEMAAAAAAA==",
+        "resultado": "recusa",
+        "codigo": "ASSINATURA_INVALIDA"
+      },
+      {
+        "nome": "arquivo-interno-diferente",
+        "descricao": "O pacote bate com o manifesto, mas main.py dentro do ZIP não bate com a lista de arquivos.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "piso": null,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 2,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "FNKVR9gyo6IPzsFk07hemKHEQDWAT7i-kzFrRmhHvycZyBEqWrt5kzM8PTyl2zxgMEjBCwSOOAGHqEsG17848Q"
+          }
+        },
+        "envelope": {
+          "manifesto": {
+            "formato": "biason-release/1",
+            "tipo": "automacao",
+            "chave": "integracao-contabil",
+            "versao": "1.2.1",
+            "versao_minima": "1.1.0",
+            "publicado_em": "2026-11-26T15:00:00Z",
+            "commit": "3678be0c1f2a9d4e5b6c7d8e9f0a1b2c3d4e5f60",
+            "pacote": {
+              "sha256": "b8aea4da7afbaafbe55a1aab5f5f82542f4c2f8a294ae9fff1ee52373e3f0345",
+              "tamanho": 669
+            },
+            "arquivos": [
+              {
+                "caminho": "automacao/__init__.py",
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "tamanho": 0
+              },
+              {
+                "caminho": "automacao/etapas.py",
+                "sha256": "b709a48421a7ba5afc42304d05f646f4b69c13b2d921f31baada9a367c68fbfb",
+                "tamanho": 56
+              },
+              {
+                "caminho": "main.py",
+                "sha256": "2cc199ce6731a2caf8409ab2d64c4615b9f1eabc255cd861a2cf1da648825d77",
+                "tamanho": 45
+              },
+              {
+                "caminho": "uv.lock",
+                "sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+                "tamanho": 39
+              }
+            ],
+            "dependencias": {
+              "lock_sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+              "wheels": [
+                {
+                  "nome": "openpyxl-3.1.5-py2.py3-none-any.whl",
+                  "sha256": "f621d1c3bc9f34c7c5dd95b8f1e4c340df78f9aca03b769ea6ee4609dd0a766d"
+                }
+              ]
+            }
+          },
+          "assinaturas": [
+            {
+              "key_id": "a719ff31a295d543",
+              "alg": "ES256",
+              "assinatura": "LpH5b-XMvsmIHZPy2gY1p8JcBcCLNXRNoVoRWFTFcEAemFJeLf0ZCPYy_0oogg2yFHRvk4zY4pT5PN1vQ5hORw"
+            }
+          ]
+        },
+        "pacote_base64": "UEsDBBQAAAAAAAB4el0AAAAAAAAAAAAAAAAKAAAAYXV0b21hY2FvL1BLAwQUAAAACAAAeHpdAAAAAAIAAAAAAAAAFQAAAGF1dG9tYWNhby9fX2luaXRfXy5weQMAUEsDBBQAAAAIAAB4el3hCeUAOQAAADgAAAATAAAAYXV0b21hY2FvL2V0YXBhcy5weVNW8MwrSU0vSjy8/PDifIXk/LySwwuTMnO4UlLTFIryUxKLNDStuBSAoKAoM69EQyk/5/BCJU0uAFBLAwQUAAAACAAAeHpdULnH+CoAAAAtAAAABwAAAG1haW4ucHlLK8rPVUgsLcnPTUxOzFfIzC3ILypRSC1JLEgs5uKC0HrFpbmZRRqaXABQSwMEFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAB1di5sb2NrK0stKs7Mz1OwVTDkKkotLM0sSi3WLagsyQCLKdnZGusZGilxAQBQSwECFAAUAAAAAAAAeHpdAAAAAAAAAAAAAAAACgAAAAAAAAAAABAA7UEAAAAAYXV0b21hY2FvL1BLAQIUABQAAAAIAAB4el0AAAAAAgAAAAAAAAAVAAAAAAAAAAAAAACAASgAAABhdXRvbWFjYW8vX19pbml0X18ucHlQSwECFAAUAAAACAAAeHpd4QnlADkAAAA4AAAAEwAAAAAAAAAAAAAAgAFdAAAAYXV0b21hY2FvL2V0YXBhcy5weVBLAQIUABQAAAAIAAB4el1Qucf4KgAAAC0AAAAHAAAAAAAAAAAAAACAAccAAABtYWluLnB5UEsBAhQAFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAAAAAAAAAAAAIABFgEAAHV2LmxvY2tQSwUGAAAAAAUABQAmAQAAYQEAAAAA",
+        "resultado": "recusa",
+        "codigo": "HASH_DIFERENTE"
+      },
+      {
+        "nome": "declaracao-de-outra-raiz",
+        "descricao": "Declaração assinada por outra raiz, com a chave do atacante como conteúdo.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "piso": null,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-25T00:00:00Z",
+            "valida_ate": "2027-11-25T00:00:00Z",
+            "sequencia": 3,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "2ccce401f77e697d",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAES0XO/ATIpoK8FaLFUroyEzY/w7Rx\nmAKc4GdqL5eQQBEzzXlNkCsTLSXOpDEmIVREJQgtkxZ7bKYCjo9144nkow==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "2ce0eed41998d465",
+            "alg": "ES256",
+            "assinatura": "vP-fuf3tcNflZoS45P0iktAy2HhLk-7pITwjUVFWlXFkdmlFIcJFmD6EmPvRgtu6y1lYjdQXcHL4-NzFCe1TXQ"
+          }
+        },
+        "envelope": {
+          "manifesto": {
+            "formato": "biason-release/1",
+            "tipo": "automacao",
+            "chave": "integracao-contabil",
+            "versao": "1.2.0",
+            "versao_minima": "1.1.0",
+            "publicado_em": "2026-11-26T15:00:00Z",
+            "commit": "3678be0c1f2a9d4e5b6c7d8e9f0a1b2c3d4e5f60",
+            "pacote": {
+              "sha256": "f8f22cb278ad6f1a7ae2ac7d763019de3409c588e2d8e732a63732e8590d272d",
+              "tamanho": 669
+            },
+            "arquivos": [
+              {
+                "caminho": "automacao/__init__.py",
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "tamanho": 0
+              },
+              {
+                "caminho": "automacao/etapas.py",
+                "sha256": "b709a48421a7ba5afc42304d05f646f4b69c13b2d921f31baada9a367c68fbfb",
+                "tamanho": 56
+              },
+              {
+                "caminho": "main.py",
+                "sha256": "2cc199ce6731a2caf8409ab2d64c4615b9f1eabc255cd861a2cf1da648825d77",
+                "tamanho": 45
+              },
+              {
+                "caminho": "uv.lock",
+                "sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+                "tamanho": 39
+              }
+            ],
+            "dependencias": {
+              "lock_sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+              "wheels": [
+                {
+                  "nome": "openpyxl-3.1.5-py2.py3-none-any.whl",
+                  "sha256": "f621d1c3bc9f34c7c5dd95b8f1e4c340df78f9aca03b769ea6ee4609dd0a766d"
+                }
+              ]
+            }
+          },
+          "assinaturas": [
+            {
+              "key_id": "2ccce401f77e697d",
+              "alg": "ES256",
+              "assinatura": "L9w8eER6AuruOjNZ11hadRTjuO_ram7Huvhc1A-OfEvrM7XzAjBmg8XU4z0kuG7Kd7X_nDmLBhysC4MLNdCXMA"
+            }
+          ]
+        },
+        "pacote_base64": "UEsDBBQAAAAAAAB4el0AAAAAAAAAAAAAAAAKAAAAYXV0b21hY2FvL1BLAwQUAAAACAAAeHpdAAAAAAIAAAAAAAAAFQAAAGF1dG9tYWNhby9fX2luaXRfXy5weQMAUEsDBBQAAAAIAAB4el3hCeUAOQAAADgAAAATAAAAYXV0b21hY2FvL2V0YXBhcy5weVNW8MwrSU0vSjy8/PDifIXk/LySwwuTMnO4UlLTFIryUxKLNDStuBSAoKAoM69EQyk/5/BCJU0uAFBLAwQUAAAACAAAeHpdR2C84CoAAAAtAAAABwAAAG1haW4ucHlLK8rPVUgsLcnPTUxOzFfIzC3ILypRSC1JLEgs5uKC0HpF+SmJRRqaXABQSwMEFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAB1di5sb2NrK0stKs7Mz1OwVTDkKkotLM0sSi3WLagsyQCLKdnZGusZGilxAQBQSwECFAAUAAAAAAAAeHpdAAAAAAAAAAAAAAAACgAAAAAAAAAAABAA7UEAAAAAYXV0b21hY2FvL1BLAQIUABQAAAAIAAB4el0AAAAAAgAAAAAAAAAVAAAAAAAAAAAAAACAASgAAABhdXRvbWFjYW8vX19pbml0X18ucHlQSwECFAAUAAAACAAAeHpd4QnlADkAAAA4AAAAEwAAAAAAAAAAAAAAgAFdAAAAYXV0b21hY2FvL2V0YXBhcy5weVBLAQIUABQAAAAIAAB4el1HYLzgKgAAAC0AAAAHAAAAAAAAAAAAAACAAccAAABtYWluLnB5UEsBAhQAFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAAAAAAAAAAAAIABFgEAAHV2LmxvY2tQSwUGAAAAAAUABQAmAQAAYQEAAAAA",
+        "resultado": "recusa",
+        "codigo": "RAIZ_INVALIDA"
+      },
+      {
+        "nome": "raiz-ausente",
+        "descricao": "Raiz ainda não criada (raiz null).",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "piso": null,
+        "raiz": null,
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 2,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "FNKVR9gyo6IPzsFk07hemKHEQDWAT7i-kzFrRmhHvycZyBEqWrt5kzM8PTyl2zxgMEjBCwSOOAGHqEsG17848Q"
+          }
+        },
+        "envelope": {
+          "manifesto": {
+            "formato": "biason-release/1",
+            "tipo": "automacao",
+            "chave": "integracao-contabil",
+            "versao": "1.2.0",
+            "versao_minima": "1.1.0",
+            "publicado_em": "2026-11-26T15:00:00Z",
+            "commit": "3678be0c1f2a9d4e5b6c7d8e9f0a1b2c3d4e5f60",
+            "pacote": {
+              "sha256": "f8f22cb278ad6f1a7ae2ac7d763019de3409c588e2d8e732a63732e8590d272d",
+              "tamanho": 669
+            },
+            "arquivos": [
+              {
+                "caminho": "automacao/__init__.py",
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "tamanho": 0
+              },
+              {
+                "caminho": "automacao/etapas.py",
+                "sha256": "b709a48421a7ba5afc42304d05f646f4b69c13b2d921f31baada9a367c68fbfb",
+                "tamanho": 56
+              },
+              {
+                "caminho": "main.py",
+                "sha256": "2cc199ce6731a2caf8409ab2d64c4615b9f1eabc255cd861a2cf1da648825d77",
+                "tamanho": 45
+              },
+              {
+                "caminho": "uv.lock",
+                "sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+                "tamanho": 39
+              }
+            ],
+            "dependencias": {
+              "lock_sha256": "36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32",
+              "wheels": [
+                {
+                  "nome": "openpyxl-3.1.5-py2.py3-none-any.whl",
+                  "sha256": "f621d1c3bc9f34c7c5dd95b8f1e4c340df78f9aca03b769ea6ee4609dd0a766d"
+                }
+              ]
+            }
+          },
+          "assinaturas": [
+            {
+              "key_id": "a719ff31a295d543",
+              "alg": "ES256",
+              "assinatura": "gghPIaBjbTmXfmjBU4bIC6ntJUYupgLWS7mHFXhxxxbrJgWaFYW3O_Pq2ZnElsngeUjy_EaEGGzGNeaFaVKxdg"
+            }
+          ]
+        },
+        "pacote_base64": "UEsDBBQAAAAAAAB4el0AAAAAAAAAAAAAAAAKAAAAYXV0b21hY2FvL1BLAwQUAAAACAAAeHpdAAAAAAIAAAAAAAAAFQAAAGF1dG9tYWNhby9fX2luaXRfXy5weQMAUEsDBBQAAAAIAAB4el3hCeUAOQAAADgAAAATAAAAYXV0b21hY2FvL2V0YXBhcy5weVNW8MwrSU0vSjy8/PDifIXk/LySwwuTMnO4UlLTFIryUxKLNDStuBSAoKAoM69EQyk/5/BCJU0uAFBLAwQUAAAACAAAeHpdR2C84CoAAAAtAAAABwAAAG1haW4ucHlLK8rPVUgsLcnPTUxOzFfIzC3ILypRSC1JLEgs5uKC0HpF+SmJRRqaXABQSwMEFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAB1di5sb2NrK0stKs7Mz1OwVTDkKkotLM0sSi3WLagsyQCLKdnZGusZGilxAQBQSwECFAAUAAAAAAAAeHpdAAAAAAAAAAAAAAAACgAAAAAAAAAAABAA7UEAAAAAYXV0b21hY2FvL1BLAQIUABQAAAAIAAB4el0AAAAAAgAAAAAAAAAVAAAAAAAAAAAAAACAASgAAABhdXRvbWFjYW8vX19pbml0X18ucHlQSwECFAAUAAAACAAAeHpd4QnlADkAAAA4AAAAEwAAAAAAAAAAAAAAgAFdAAAAYXV0b21hY2FvL2V0YXBhcy5weVBLAQIUABQAAAAIAAB4el1HYLzgKgAAAC0AAAAHAAAAAAAAAAAAAACAAccAAABtYWluLnB5UEsBAhQAFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAAAAAAAAAAAAIABFgEAAHV2LmxvY2tQSwUGAAAAAAUABQAmAQAAYQEAAAAA",
+        "resultado": "recusa",
+        "codigo": "RAIZ_INVALIDA"
+      },
+      {
+        "nome": "numero-com-casa-decimal",
+        "descricao": "Texto do envelope com \"tamanho\": N.0 no pacote.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "piso": null,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 2,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "FNKVR9gyo6IPzsFk07hemKHEQDWAT7i-kzFrRmhHvycZyBEqWrt5kzM8PTyl2zxgMEjBCwSOOAGHqEsG17848Q"
+          }
+        },
+        "envelope_texto": "{\"manifesto\": {\"formato\": \"biason-release/1\", \"tipo\": \"automacao\", \"chave\": \"integracao-contabil\", \"versao\": \"1.2.0\", \"versao_minima\": \"1.1.0\", \"publicado_em\": \"2026-11-26T15:00:00Z\", \"commit\": \"3678be0c1f2a9d4e5b6c7d8e9f0a1b2c3d4e5f60\", \"pacote\": {\"sha256\": \"f8f22cb278ad6f1a7ae2ac7d763019de3409c588e2d8e732a63732e8590d272d\", \"tamanho\": 669.0}, \"arquivos\": [{\"caminho\": \"automacao/__init__.py\", \"sha256\": \"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\", \"tamanho\": 0}, {\"caminho\": \"automacao/etapas.py\", \"sha256\": \"b709a48421a7ba5afc42304d05f646f4b69c13b2d921f31baada9a367c68fbfb\", \"tamanho\": 56}, {\"caminho\": \"main.py\", \"sha256\": \"2cc199ce6731a2caf8409ab2d64c4615b9f1eabc255cd861a2cf1da648825d77\", \"tamanho\": 45}, {\"caminho\": \"uv.lock\", \"sha256\": \"36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32\", \"tamanho\": 39}], \"dependencias\": {\"lock_sha256\": \"36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32\", \"wheels\": [{\"nome\": \"openpyxl-3.1.5-py2.py3-none-any.whl\", \"sha256\": \"f621d1c3bc9f34c7c5dd95b8f1e4c340df78f9aca03b769ea6ee4609dd0a766d\"}]}}, \"assinaturas\": [{\"key_id\": \"a719ff31a295d543\", \"alg\": \"ES256\", \"assinatura\": \"gghPIaBjbTmXfmjBU4bIC6ntJUYupgLWS7mHFXhxxxbrJgWaFYW3O_Pq2ZnElsngeUjy_EaEGGzGNeaFaVKxdg\"}]}",
+        "pacote_base64": "UEsDBBQAAAAAAAB4el0AAAAAAAAAAAAAAAAKAAAAYXV0b21hY2FvL1BLAwQUAAAACAAAeHpdAAAAAAIAAAAAAAAAFQAAAGF1dG9tYWNhby9fX2luaXRfXy5weQMAUEsDBBQAAAAIAAB4el3hCeUAOQAAADgAAAATAAAAYXV0b21hY2FvL2V0YXBhcy5weVNW8MwrSU0vSjy8/PDifIXk/LySwwuTMnO4UlLTFIryUxKLNDStuBSAoKAoM69EQyk/5/BCJU0uAFBLAwQUAAAACAAAeHpdR2C84CoAAAAtAAAABwAAAG1haW4ucHlLK8rPVUgsLcnPTUxOzFfIzC3ILypRSC1JLEgs5uKC0HpF+SmJRRqaXABQSwMEFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAB1di5sb2NrK0stKs7Mz1OwVTDkKkotLM0sSi3WLagsyQCLKdnZGusZGilxAQBQSwECFAAUAAAAAAAAeHpdAAAAAAAAAAAAAAAACgAAAAAAAAAAABAA7UEAAAAAYXV0b21hY2FvL1BLAQIUABQAAAAIAAB4el0AAAAAAgAAAAAAAAAVAAAAAAAAAAAAAACAASgAAABhdXRvbWFjYW8vX19pbml0X18ucHlQSwECFAAUAAAACAAAeHpd4QnlADkAAAA4AAAAEwAAAAAAAAAAAAAAgAFdAAAAYXV0b21hY2FvL2V0YXBhcy5weVBLAQIUABQAAAAIAAB4el1HYLzgKgAAAC0AAAAHAAAAAAAAAAAAAACAAccAAABtYWluLnB5UEsBAhQAFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAAAAAAAAAAAAIABFgEAAHV2LmxvY2tQSwUGAAAAAAUABQAmAQAAYQEAAAAA",
+        "resultado": "recusa",
+        "codigo": "MANIFESTO_INVALIDO"
+      },
+      {
+        "nome": "chave-json-repetida",
+        "descricao": "Texto do envelope com \"versao\" duas vezes no manifesto.",
+        "agora": "2026-11-27T12:00:00Z",
+        "sequencia_vista": 2,
+        "piso": null,
+        "raiz": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEln8jlWWzDg2HmHlpF6kbl7ZOHh1p\n/ShiXO4JMsgND7yZDZATO8JzsrlIfrFtUQvzac+I3n0QbSADCER2SGLjgg==\n-----END PUBLIC KEY-----\n",
+        "declaracao": {
+          "declaracao": {
+            "formato": "biason-chaves/1",
+            "emitida_em": "2026-11-20T00:00:00Z",
+            "valida_ate": "2027-11-20T00:00:00Z",
+            "sequencia": 2,
+            "chaves": [
+              {
+                "key_id": "caf4b160b0d920d2",
+                "papel": "agent",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+              },
+              {
+                "key_id": "a719ff31a295d543",
+                "papel": "conteudo",
+                "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+              }
+            ]
+          },
+          "assinatura": {
+            "key_id": "130f1760dd399120",
+            "alg": "ES256",
+            "assinatura": "FNKVR9gyo6IPzsFk07hemKHEQDWAT7i-kzFrRmhHvycZyBEqWrt5kzM8PTyl2zxgMEjBCwSOOAGHqEsG17848Q"
+          }
+        },
+        "envelope_texto": "{\"manifesto\": {\"formato\": \"biason-release/1\", \"versao\": \"9.9.9\", \"tipo\": \"automacao\", \"chave\": \"integracao-contabil\", \"versao\": \"1.2.0\", \"versao_minima\": \"1.1.0\", \"publicado_em\": \"2026-11-26T15:00:00Z\", \"commit\": \"3678be0c1f2a9d4e5b6c7d8e9f0a1b2c3d4e5f60\", \"pacote\": {\"sha256\": \"f8f22cb278ad6f1a7ae2ac7d763019de3409c588e2d8e732a63732e8590d272d\", \"tamanho\": 669}, \"arquivos\": [{\"caminho\": \"automacao/__init__.py\", \"sha256\": \"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\", \"tamanho\": 0}, {\"caminho\": \"automacao/etapas.py\", \"sha256\": \"b709a48421a7ba5afc42304d05f646f4b69c13b2d921f31baada9a367c68fbfb\", \"tamanho\": 56}, {\"caminho\": \"main.py\", \"sha256\": \"2cc199ce6731a2caf8409ab2d64c4615b9f1eabc255cd861a2cf1da648825d77\", \"tamanho\": 45}, {\"caminho\": \"uv.lock\", \"sha256\": \"36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32\", \"tamanho\": 39}], \"dependencias\": {\"lock_sha256\": \"36676ffeed4b9c70a4735cc427984f783c21d94a683b6f6e98e0b195480dbb32\", \"wheels\": [{\"nome\": \"openpyxl-3.1.5-py2.py3-none-any.whl\", \"sha256\": \"f621d1c3bc9f34c7c5dd95b8f1e4c340df78f9aca03b769ea6ee4609dd0a766d\"}]}}, \"assinaturas\": [{\"key_id\": \"a719ff31a295d543\", \"alg\": \"ES256\", \"assinatura\": \"gghPIaBjbTmXfmjBU4bIC6ntJUYupgLWS7mHFXhxxxbrJgWaFYW3O_Pq2ZnElsngeUjy_EaEGGzGNeaFaVKxdg\"}]}",
+        "pacote_base64": "UEsDBBQAAAAAAAB4el0AAAAAAAAAAAAAAAAKAAAAYXV0b21hY2FvL1BLAwQUAAAACAAAeHpdAAAAAAIAAAAAAAAAFQAAAGF1dG9tYWNhby9fX2luaXRfXy5weQMAUEsDBBQAAAAIAAB4el3hCeUAOQAAADgAAAATAAAAYXV0b21hY2FvL2V0YXBhcy5weVNW8MwrSU0vSjy8/PDifIXk/LySwwuTMnO4UlLTFIryUxKLNDStuBSAoKAoM69EQyk/5/BCJU0uAFBLAwQUAAAACAAAeHpdR2C84CoAAAAtAAAABwAAAG1haW4ucHlLK8rPVUgsLcnPTUxOzFfIzC3ILypRSC1JLEgs5uKC0HpF+SmJRRqaXABQSwMEFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAB1di5sb2NrK0stKs7Mz1OwVTDkKkotLM0sSi3WLagsyQCLKdnZGusZGilxAQBQSwECFAAUAAAAAAAAeHpdAAAAAAAAAAAAAAAACgAAAAAAAAAAABAA7UEAAAAAYXV0b21hY2FvL1BLAQIUABQAAAAIAAB4el0AAAAAAgAAAAAAAAAVAAAAAAAAAAAAAACAASgAAABhdXRvbWFjYW8vX19pbml0X18ucHlQSwECFAAUAAAACAAAeHpd4QnlADkAAAA4AAAAEwAAAAAAAAAAAAAAgAFdAAAAYXV0b21hY2FvL2V0YXBhcy5weVBLAQIUABQAAAAIAAB4el1HYLzgKgAAAC0AAAAHAAAAAAAAAAAAAACAAccAAABtYWluLnB5UEsBAhQAFAAAAAgAAHh6XbckiCMmAAAAJwAAAAcAAAAAAAAAAAAAAIABFgEAAHV2LmxvY2tQSwUGAAAAAAUABQAmAQAAYQEAAAAA",
+        "resultado": "recusa",
+        "codigo": "MANIFESTO_INVALIDO"
+      }
+    ]
+  }
+}

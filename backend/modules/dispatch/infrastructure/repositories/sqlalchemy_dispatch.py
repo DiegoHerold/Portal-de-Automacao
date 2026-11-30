@@ -183,6 +183,17 @@ class SqlAlchemyOfferReservationRepository:
 class SqlAlchemyAutomationVersionReader:
     def __init__(self, db: Session) -> None:
         self.db = db
+        self._conferir_publicacao = None
+
+    def publicacao_recusada(self, automation_version_id: int) -> str | None:
+        """Publicação assinada (27/11/2026): ``None`` se a versão pode ir a um Agent (envelope válido pela
+        cadeia da raiz); senão, o código (``SEM_ASSINATURA``, ``DECLARACAO_VENCIDA``...). Quem decide é o
+        Catalog; aqui só se pergunta, uma vez por versão nesta leitura."""
+        if self._conferir_publicacao is None:
+            from modules.catalog.infrastructure.publicacao import conferencia_da_publicacao
+
+            self._conferir_publicacao = conferencia_da_publicacao(self.db)
+        return self._conferir_publicacao(int(automation_version_id))
 
     def get_published_snapshot(self, automation_version_id: int) -> AutomationVersionSnapshotDTO | None:
         version = self.db.get(AutomationVersion, automation_version_id)

@@ -28,6 +28,8 @@ export type User = {
   aguardando_senha?: boolean;
   /** Só na criação: o convite saiu por e-mail? null quando a pessoa já tinha senha. */
   convite_enviado?: boolean | null;
+  /** Desde quando a conta Microsoft está ligada (27/11/2026); null: não ligada. */
+  microsoft_ligado_em?: string | null;
   role: Role;
   organization_id?: number | null;
   permissions?: string[];

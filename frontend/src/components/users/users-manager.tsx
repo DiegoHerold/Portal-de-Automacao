@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useState } from "react";
-import { ChevronDown, KeyRound, Pencil, Plus, ShieldCheck, Trash2, Users as UsersIcon } from "lucide-react";
+import { ChevronDown, KeyRound, Pencil, Plus, ShieldCheck, Trash2, Unlink, Users as UsersIcon } from "lucide-react";
 
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
@@ -16,7 +16,7 @@ import { useToast } from "@/components/ui/toast";
 import { useApi } from "@/hooks/use-api";
 import { useAuth } from "@/hooks/use-auth";
 import { apiRequest } from "@/lib/api";
-import { cn } from "@/lib/utils";
+import { cn, formatDate } from "@/lib/utils";
 import type { User } from "@/types/user";
 import type { Role } from "@/types/role";
 import type { TeamResponse } from "@/types/access";
@@ -25,6 +25,7 @@ import { ResumoDeAcesso } from "@/components/users/resumo-de-acesso";
 /*
  * Usuários (12/11/2026, etapa 3): cada pessoa tem UM papel (quais telas) e os TIMES dela (em quais
  * automações). Permissão por categoria não fica mais na pessoa: fica no time.
+ * Conta Microsoft (27/11/2026): quem ligou aparece com o selo; quem gerencia pode desligar.
  */
 type TimeDaPessoa = { id: number; nome: string; ativo: boolean };
 
@@ -115,6 +116,19 @@ export function UsersManager() {
     }
   }
 
+  /** A pessoa volta a entrar só com e-mail e senha, até ligar a conta de novo em Configurações. */
+  async function desligarMicrosoft(user: User) {
+    if (!token) return;
+    if (!window.confirm(`Desligar a conta Microsoft de "${user.name}"? A pessoa volta a entrar só com e-mail e senha, até ligar de novo em Configurações.`)) return;
+    try {
+      await apiRequest(`/users/${user.id}/microsoft`, { method: "DELETE", token });
+      toast({ title: "Conta Microsoft desligada", description: `${user.name} não entra mais com a conta Microsoft.`, kind: "success" });
+      await users.refetch();
+    } catch (err) {
+      toast({ title: "Não foi possível desligar", description: err instanceof Error ? err.message : undefined, kind: "error" });
+    }
+  }
+
   async function removeUser(user: User) {
     if (!token) return;
     if (!window.confirm(`Apagar o usuário "${user.name}"?`)) return;
@@ -174,11 +188,19 @@ export function UsersManager() {
                       </div>
                     </TD>
                     <TD>
-                      {user.aguardando_senha && user.is_active ? (
-                        <Badge tone="warning">Aguardando criar senha</Badge>
-                      ) : (
-                        <Badge tone={user.is_active ? "success" : "neutral"}>{user.is_active ? "Ativo" : "Inativo"}</Badge>
-                      )}
+                      <div className="flex flex-wrap items-center gap-1">
+                        {user.aguardando_senha && user.is_active ? (
+                          <Badge tone="warning">Aguardando criar senha</Badge>
+                        ) : (
+                          <Badge tone={user.is_active ? "success" : "neutral"}>{user.is_active ? "Ativo" : "Inativo"}</Badge>
+                        )}
+                        {user.microsoft_ligado_em && (
+                          <Badge tone="outline" data-testid="conta-microsoft-da-pessoa"
+                            title={`Conta Microsoft ligada desde ${formatDate(user.microsoft_ligado_em)}`}>
+                            Conta Microsoft
+                          </Badge>
+                        )}
+                      </div>
                     </TD>
                     <TD>
                       <div className="flex justify-end gap-1">
@@ -195,6 +217,12 @@ export function UsersManager() {
                           title="Mandar link de senha" aria-label={`Mandar link de senha para ${user.name}`}>
                           <KeyRound className="h-4 w-4" />
                         </Button>
+                        {user.microsoft_ligado_em && (
+                          <Button variant="ghost" size="icon" onClick={() => void desligarMicrosoft(user)}
+                            title="Desligar conta Microsoft" aria-label={`Desligar a conta Microsoft de ${user.name}`}>
+                            <Unlink className="h-4 w-4" />
+                          </Button>
+                        )}
                         <Button variant="ghost" size="icon" onClick={() => void openEdit(user)} title="Editar usuário">
                           <Pencil className="h-4 w-4" />
                         </Button>

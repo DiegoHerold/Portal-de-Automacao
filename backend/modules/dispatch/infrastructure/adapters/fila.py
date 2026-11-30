@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from sqlalchemy.orm import Session
 
 from modules.dispatch.application.use_cases.queue import DespacharFila, MontarFila, VerFila
-from modules.dispatch.infrastructure.repositories import SqlAlchemyResourceLockRepository
+from modules.dispatch.infrastructure.repositories import SqlAlchemyAutomationVersionReader, SqlAlchemyResourceLockRepository
 from modules.dispatch.infrastructure.repositories.sqlalchemy_queue_view import SqlAlchemyQueueReader
 from modules.governance.infrastructure.limites import ler_limite
 from modules.orchestration.application.use_cases.direct import StartDirectAttempt
@@ -53,14 +53,17 @@ def build_fila(db: Session) -> Fila:
     estimativas = QueueEstimates(telemetry.steps, telemetry.manifests, telemetry.items.plans, tentativa_mais_recente)
     montar = MontarFila(reader, estimativas.estimar_job, estimativas.restante, estimativas.nomes_das_etapas)
     iniciar = StartDirectAttempt(orch.tasks, orch.attempts, orch.executions)
+    # Publicação assinada (27/11/2026): o Catalog diz se a versão pode ir a um Agent.
+    conferir_publicacao = SqlAlchemyAutomationVersionReader(db).publicacao_recusada
 
     def iniciar_direta(**kwargs) -> object:
         return iniciar.execute(package_id=None, **kwargs)
 
     return Fila(
-        ver=VerFila(montar),
+        ver=VerFila(montar, conferir_publicacao),
         despachar=DespacharFila(montar, reader, orch.tasks, iniciar_direta, orch.transaction,
-                                limite_simultaneas=lambda: ler_limite(db, "execution.max_concurrent")),
+                                limite_simultaneas=lambda: ler_limite(db, "execution.max_concurrent"),
+                                conferir_publicacao=conferir_publicacao),
         enfileirar=EnfileirarExecucao(orch.executions, orch.automation_versions, store),
         decidir_perdido=DecidirJobPerdido(orch.tasks, store, locks),
         marcar_perdidos=MarcarTentativasDiretasPerdidas(reader.tentativas_diretas_sem_sinal, build_encerrar(db)),

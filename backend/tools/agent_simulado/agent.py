@@ -8,6 +8,10 @@ Regras que o simulador cumpre (as mesmas que o Agent .NET vai cumprir):
 - Todo comando recebe ``agent.command.ack``: ``received`` ao chegar (``rejected EXPIRED`` se já
   venceu). Comando repetido (mesmo ``command_id``) recebe o mesmo ack, sem ser entregue de novo.
 - Não inicia sem ``execution.commit``; a primeira renovação do lease vem antes de iniciar.
+- O pacote só vale com a publicação assinada (Fase 2): baixa o envelope e a declaração de chaves e
+  confere a cadeia inteira com ``verificar_publicacao`` (raiz pinada, declaração, assinatura, piso,
+  tamanho e SHA-256) antes de "executar"; guarda a maior sequência de declaração vista e o piso de
+  cada chave, como o Agent .NET vai guardar.
 - ``sent_at`` em UTC com ``Z``, corrigido pelo ``portal_time`` do ``agent.connected`` quando o relógio
   diverge.
 - Tudo o que envia passa pelo contrato antes (fora dele: ``ContractViolation``); tudo o que recebe é
@@ -29,6 +33,7 @@ from typing import Any, Callable
 import httpx
 from websockets.exceptions import ConnectionClosed
 
+from modules.shared.infrastructure import confianca
 from modules.shared.infrastructure.contracts import ContractViolation, validate_document
 from tools.agent_simulado import contratos
 from tools.agent_simulado.conexao import ConexaoRecusada, ConexaoWebSocket, PortalHttps, UrlDeOutraOrigem
@@ -73,6 +78,15 @@ class SemAprovacao(RuntimeError):
 
 class PacoteAdulterado(RuntimeError):
     """O pacote baixado não confere com o SHA-256 e o tamanho da oferta."""
+
+
+class PublicacaoRecusadaPeloAgent(RuntimeError):
+    """A publicação do pacote não passou na cadeia (``contracts/release/v1``): ``codigo`` é o código fixo."""
+
+    def __init__(self, codigo: str, detalhe: str) -> None:
+        super().__init__(f"{codigo}: {detalhe}")
+        self.codigo = codigo
+        self.detalhe = detalhe
 
 
 @dataclass(frozen=True)
@@ -132,7 +146,7 @@ class AgentSimulado:
     def __init__(self, portal_url: str, arquivo_ca: str | Path, *, nome_maquina: str | None = None,
                  hostname: str | None = None, tem_tpm: bool = True, versao: str = "0.1.0",
                  identidade: Identidade | None = None, ip_de_origem: str | None = None,
-                 confirmar_comandos: bool = True, espera: float = 15.0) -> None:
+                 confirmar_comandos: bool = True, espera: float = 15.0, raiz: str | None = None) -> None:
         self.portal = PortalHttps(portal_url, arquivo_ca, ip_de_origem=ip_de_origem, espera=espera)
         self.identidade = identidade or Identidade()
         self.nome_maquina = nome_maquina or f"SIM-{uuid.uuid4().hex[:8].upper()}"
@@ -154,6 +168,11 @@ class AgentSimulado:
 
         self.violacoes: list[str] = []
         self.recebidas: list[Recebida] = []
+
+        # Confiança das publicações: a raiz pinada (a do repositório, ou a de teste) e o que já foi visto.
+        self.raiz = raiz if raiz is not None else confianca.carregar_raiz()
+        self.sequencia_vista = 0
+        self.pisos: dict[str, str] = {}
 
         self._condicao = threading.Condition()
         self._caixa: list[dict[str, Any]] = []
@@ -445,13 +464,23 @@ class AgentSimulado:
         return self._documento(contratos.ATTEMPT_INPUT, resposta, "attempts/input")
 
     def baixar_pacote(self, oferta_ou_commit: dict[str, Any]) -> bytes:
-        """``GET /attempts/{id}/package`` com a sessão. O pacote só vale se o SHA-256 e o tamanho
-        conferirem com a oferta. ``302`` (armazenamento S3): segue sem a sessão e confere do mesmo jeito."""
+        """O envelope assinado (``/attempts/{id}/package/manifesto``), a declaração de chaves vigente
+        (``/confianca/declaracao``) e o pacote (``/attempts/{id}/package``), com a sessão. O pacote só
+        vale se o SHA-256 e o tamanho conferirem com a oferta e se a publicação passar na cadeia inteira
+        (``verificar_publicacao`` contra a raiz pinada, a sequência já vista e o piso da chave).
+        ``302`` (armazenamento S3): segue sem a sessão e confere do mesmo jeito."""
         corpo = _payload(oferta_ou_commit)
         oferta = self._ofertas.get(corpo["execution_attempt_id"])
         if oferta is None:
             raise RuntimeError("pacote de uma tentativa que não foi oferecida a este Agent")
-        resposta = self.portal.pedir("GET", f"{BASE}/attempts/{oferta['execution_attempt_id']}/package", token=self.token)
+        tentativa = oferta["execution_attempt_id"]
+        envelope = self.portal.pedir("GET", f"{BASE}/attempts/{tentativa}/package/manifesto", token=self.token)
+        if envelope.status_code != 200:
+            raise RecusaHttp("attempts/package/manifesto", envelope)
+        declaracao = self.portal.pedir("GET", f"{BASE}/confianca/declaracao", token=self.token)
+        if declaracao.status_code != 200:
+            raise RecusaHttp("confianca/declaracao", declaracao)
+        resposta = self.portal.pedir("GET", f"{BASE}/attempts/{tentativa}/package", token=self.token)
         if resposta.status_code == 302:
             resposta = self.portal.baixar_do_armazenamento(resposta.headers["location"])
         if resposta.status_code != 200:
@@ -460,7 +489,30 @@ class AgentSimulado:
         esperado = oferta["package"]
         if len(conteudo) != esperado["size_bytes"] or hashlib.sha256(conteudo).hexdigest() != esperado["sha256"]:
             raise PacoteAdulterado(f"pacote {esperado['id']} não confere com a oferta")
+        chave = self._chave_do_piso(envelope.content)
+        try:
+            manifesto = confianca.verificar_publicacao(
+                envelope.content, conteudo, declaracao=declaracao.content, raiz=self.raiz,
+                sequencia_vista=self.sequencia_vista, piso=self.pisos.get(chave))
+        except confianca.PublicacaoRecusada as exc:
+            raise PublicacaoRecusadaPeloAgent(exc.codigo.value, exc.detalhe) from None
+        if manifesto.pacote_sha256 != esperado["sha256"]:
+            raise PacoteAdulterado(f"o manifesto assinado é de outro pacote que não o da oferta {esperado['id']}")
+        lida = confianca.ler_json(declaracao.content, limite=confianca.LIMITE_DECLARACAO)
+        self.sequencia_vista = max(self.sequencia_vista, int(lida["declaracao"]["sequencia"]))
+        piso = self.pisos.get(chave)
+        if piso is None or confianca.comparar_versoes(manifesto.versao_minima, piso) > 0:
+            self.pisos[chave] = manifesto.versao_minima
         return conteudo
+
+    @staticmethod
+    def _chave_do_piso(envelope: bytes) -> str:
+        """``tipo:chave`` do manifesto, para achar o piso já guardado (só leitura, antes de verificar)."""
+        try:
+            manifesto = confianca.ler_json(envelope)["manifesto"]
+            return f"{manifesto['tipo']}:{manifesto['chave']}"
+        except (confianca.PublicacaoRecusada, KeyError, TypeError):
+            return ""
 
     def renovar_lease(self, commit: dict[str, Any], *, running: bool = False) -> dict[str, Any]:
         """``execution.lease.renew``; devolve o ``result`` do ack (lease, status, validade, sequência)."""

@@ -20,6 +20,7 @@ from infrastructure.orm_metadata import initialize_orm_metadata
 from modules.access.api.routes import router as access_module_router
 from modules.catalog.api.github_integrations import router as github_integrations_router
 from modules.catalog.api.imports import router as automation_imports_router
+from modules.catalog.api.publicacao import router as publicacao_router
 from modules.catalog.api.routes import router as catalog_module_router
 from modules.dispatch.api.routes import router as dispatch_module_router
 from gateway.direct_gateway.instancias import router as instancias_diretas_router
@@ -28,6 +29,7 @@ from modules.access.api.acesso_da_pessoa import router as acesso_da_pessoa_route
 from modules.access.api.papeis import router as papeis_router
 from modules.access.api.contas_de_servico import router as contas_de_servico_router
 from modules.access.api.acesso import router as acesso_router
+from modules.access.api.login_microsoft import router as login_microsoft_router
 from modules.access.api.times import router as times_router
 from modules.fleet.api.cadastro_agents import router as cadastro_agents_router
 from modules.fleet.api.instancias_diretas import router as admin_instancias_router
@@ -137,6 +139,7 @@ def register_access_routes(router: APIRouter) -> None:
 
 def register_catalog_routes(router: APIRouter) -> None:
     router.include_router(catalog_module_router, tags=["catalog"])
+    router.include_router(publicacao_router)
 
 
 def register_fleet_routes(router: APIRouter) -> None:
@@ -159,6 +162,7 @@ def register_execution_routes(router: APIRouter) -> None:
     router.include_router(papeis_router)
     router.include_router(contas_de_servico_router)
     router.include_router(acesso_router)
+    router.include_router(login_microsoft_router)
     router.include_router(acesso_da_pessoa_router)
     router.include_router(instancias_diretas_router)
     router.include_router(admin_instancias_router)

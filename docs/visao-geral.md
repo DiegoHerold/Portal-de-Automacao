@@ -42,7 +42,7 @@ dono altera a sua entidade; os outros usam casos de uso ou contratos.
 | Contexto | Cuida de | Telas principais |
 |---|---|---|
 | Access | pessoas, papéis, times, organizações, login, contas de serviço, acesso por automação | Usuários, Times, Papéis, Organizações, Contas de serviço, Login |
-| Catalog | automações, versões, pacotes, manifestos, itens, campos, categorias, runtimes, integração GitHub | Automações, Categorias, Runtimes |
+| Catalog | automações, versões, pacotes, manifestos, itens, campos, categorias, runtimes, integração GitHub, publicação assinada (pedidos de assinatura, envelopes, declarações de chaves) | Automações, Categorias, Runtimes, Configurações › Publicação |
 | Fleet | máquinas, Agents, instâncias diretas, capacidade, gateway do Agent | Máquinas, Agents |
 | Orchestration | execuções, fila (pedido), agendamentos, fluxos, pendências | Execuções, Agendamentos, Fluxos, Pendências |
 | Dispatch | escolha da máquina, ofertas, travas, parar e continuar | Fila |
@@ -191,8 +191,12 @@ acessa. Aberto sem porta, o frontend chama a API no mesmo endereço; aberto por 
   pausa), manifesto da automação (`manifests/`) e fluxos (`flows/v1`). Para o Agent: cadastro e sessão
   (`enrollment/v1`, com vetores de teste do código de conferência e da assinatura), estado desejado
   (`desired-state/v1`), catálogo fechado de ações (`actions/v1`), limites e códigos de fechamento
-  (`protocol/v1/limits.json`, `close-codes.json`) e códigos de erro (`errors/`). O guia está em
-  `contracts/README.md`.
+  (`protocol/v1/limits.json`, `close-codes.json`), códigos de erro (`errors/`) e publicação assinada
+  (`release/v1`: manifesto, declaração de chaves, vetores de teste). O guia está em `contracts/README.md`.
+- A conferência das assinaturas fica em `backend/modules/shared/infrastructure/confianca.py` (Python) e em
+  `agent/src/Biason.Agent.Confianca` (C#, testes com `dotnet test agent`); as duas passam nos mesmos vetores.
+  A chave raiz é criada com `tools/raiz/` e a configuração da Microsoft está em
+  [microsoft-login-e-publicacao.md](microsoft-login-e-publicacao.md).
 - O gateway valida contra os contratos toda mensagem que entra e toda que sai
   (`backend/modules/shared/infrastructure/contracts.py`); fora do contrato não passa. Os exemplos de
   `contracts/examples/` são testados em `backend/tests/contracts/` e serão os mesmos do Agent .NET.

@@ -70,6 +70,7 @@ class UserResponse(BaseModel):
     permissions: list[str] = Field(default_factory=list)
     aguardando_senha: bool = False  # convidada, ainda sem senha (13/11/2026)
     convite_enviado: bool | None = None
+    microsoft_ligado_em: datetime | None = None  # conta Microsoft ligada (27/11/2026); None: não ligada
     created_at: datetime | None = None
     updated_at: datetime | None = None
     last_login_at: datetime | None = None

@@ -1,11 +1,13 @@
 """Portal de verdade num subprocesso, para os testes de ponta a ponta do Agent (Fase 1, Pacote E).
 
-``uvicorn main:app`` como o ``scripts/portal.ps1`` sobe (``--ws-max-size 1048576``), em HTTPS com uma
+``uvicorn`` como o ``scripts/portal.ps1`` sobe (``--ws-max-size 1048576``), em HTTPS com uma
 CA de teste (``sdk/python/simuladores/certificados.py``), numa porta livre de 127.0.0.1, no banco
 descartável dos testes (``POSTGRES_DB``), com a saída estrita do gateway e a pasta temporária de
 arquivos da suíte (a mesma do processo dos testes: o pacote gravado aqui é servido lá). O processo
 é encerrado no fim, mesmo se o teste falhar. A saída do uvicorn vai para um arquivo (``log``) que o
-teste mostra quando o Portal não sobe.
+teste mostra quando o Portal não sobe. O app é ``tests.db.app_de_teste:app``: o mesmo ``main:app``, com a
+raiz de confiança de teste (``PORTAL_TESTES_RAIZ``) no lugar de ``raiz.pem``, que não existe; o Agent
+simulado recebe a mesma raiz (``agent()``).
 
 Também os apoios comuns dos dois arquivos de teste: IP de origem por máquina (o cadastro aceita 5
 pedidos novos por IP por hora), login real de um usuário com o papel pedido e aprovação do cadastro.
@@ -70,7 +72,7 @@ def subir_portal(pasta: Path) -> Iterator[SimpleNamespace]:
         "BACKEND_PUBLIC_URL": url,
         "PYTHONIOENCODING": "utf-8",
     }
-    comando = [sys.executable, "-m", "uvicorn", "main:app", "--host", "127.0.0.1", "--port", str(porta),
+    comando = [sys.executable, "-m", "uvicorn", "tests.db.app_de_teste:app", "--host", "127.0.0.1", "--port", str(porta),
                "--ws-max-size", "1048576", "--forwarded-allow-ips", "127.0.0.1",
                "--ssl-certfile", str(cert), "--ssl-keyfile", str(chave)]
     with open(log, "wb") as saida:
@@ -105,7 +107,9 @@ def ip_de_maquina() -> str:
 
 
 def agent(portal: SimpleNamespace, **kwargs: Any) -> AgentSimulado:
-    return AgentSimulado(portal.url, portal.ca, ip_de_origem=ip_de_maquina(), **kwargs)
+    from tests.db.confianca_de_teste import RAIZ_PEM
+
+    return AgentSimulado(portal.url, portal.ca, ip_de_origem=ip_de_maquina(), **{"raiz": RAIZ_PEM, **kwargs})
 
 
 def entrar(portal: SimpleNamespace, sessao: Any, funcionalidades: str) -> httpx.Client:

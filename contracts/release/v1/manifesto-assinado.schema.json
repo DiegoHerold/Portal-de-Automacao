@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/release/v1/manifesto-assinado.schema.json",
+  "title": "Manifesto assinado (envelope)",
+  "description": "O manifesto e as assinaturas sobre ele. Vale se pelo menos uma assinatura de uma chave declarada, com o papel que o tipo exige, confere. O Agent recebe este documento em GET /agent-gateway/attempts/{id}/package/manifesto.",
+  "type": "object",
+  "required": [
+    "manifesto",
+    "assinaturas"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "manifesto": {
+      "$ref": "manifesto.schema.json"
+    },
+    "assinaturas": {
+      "description": "Até 4 (troca de chave). key_id únicos.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4,
+      "items": {
+        "$ref": "common.schema.json#/$defs/assinatura"
+      }
+    }
+  }
+}

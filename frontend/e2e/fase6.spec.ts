@@ -245,6 +245,33 @@ test("configurações: tudo alcançável, o que sai do menu continua nas Configu
   expect(erros).toEqual([]);
 });
 
+test("configurações: título e menu das abas ficam parados; só o conteúdo rola", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 700 });
+  const { erros } = await preparar(page);
+  await abrir(page, "/settings");
+  const titulo = page.getByRole("heading", { name: "Configurações", level: 1 });
+  const abas = page.getByRole("navigation", { name: "Seções das configurações" });
+  const conteudo = page.getByTestId("conteudo-da-aba");
+  await expect(page.getByTestId("areas-do-portal")).toBeVisible();
+  const antes = { titulo: await titulo.boundingBox(), abas: await abas.boundingBox() };
+
+  // a lista do Menu e atalhos é maior que a tela: rola por dentro, a página não
+  await page.mouse.move(900, 600);
+  await page.mouse.wheel(0, 2000);
+  await expect.poll(() => conteudo.evaluate((e) => e.scrollTop)).toBeGreaterThan(0);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  expect(await titulo.boundingBox()).toEqual(antes.titulo);
+
+  // trocar de aba não mexe no título nem no menu, e a aba nova começa do topo
+  await abas.getByRole("button", { name: "Sistema" }).click();
+  await expect(page.getByRole("heading", { name: "Sistema", exact: true })).toBeVisible();
+  expect(await titulo.boundingBox()).toEqual(antes.titulo);
+  expect(await abas.boundingBox()).toEqual(antes.abas);
+  expect(await conteudo.evaluate((e) => e.scrollTop)).toBe(0);
+  await page.screenshot({ path: `${TELAS}/configuracoes-parada.png`, animations: "disabled" });
+  expect(erros).toEqual([]);
+});
+
 test("limpeza do sistema: padrão à mostra, fora da faixa recusa, encurtar avisa e salva", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1100 });
   const { pedidos, erros } = await preparar(page);

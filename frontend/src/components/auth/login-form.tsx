@@ -12,11 +12,12 @@ import { Field, Input, Label } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { useAuth } from "@/hooks/use-auth";
 import { ErroDaApi } from "@/lib/api";
-import { confirmarCodigo, login, reenviarCodigo } from "@/lib/auth";
+import { caminhoInterno, confirmarCodigo, iniciarLoginMicrosoft, login, opcoesDeLogin, reenviarCodigo } from "@/lib/auth";
 
 /*
  * Login em dois passos (13/11/2026): e-mail e senha; depois o código de 6 dígitos que chega por
  * e-mail, com "Confiar neste navegador por 30 dias" (nos próximos 30 dias, só a senha).
+ * Com o login Microsoft ligado no Portal (27/11/2026), também "Entrar com Microsoft".
  */
 
 type Desafio = { desafio: string; email: string; tentativas: number };
@@ -38,6 +39,8 @@ export function LoginForm() {
   const [liberaEm, setLiberaEm] = useState(0);  // hora (ms) em que "Reenviar código" libera
   const [espera, setEspera] = useState(0);
   const campoDoCodigo = useRef<HTMLInputElement>(null);
+  const [microsoft, setMicrosoft] = useState(false);
+  const [indoParaMicrosoft, setIndoParaMicrosoft] = useState(false);
 
   useEffect(() => {
     try {
@@ -45,6 +48,9 @@ export function LoginForm() {
     } catch {
       /* sem armazenamento */
     }
+    let vivo = true;
+    void opcoesDeLogin().then((o) => vivo && setMicrosoft(o.microsoft));
+    return () => { vivo = false; };
   }, []);
 
   // Conta pelo relógio (não por soma de segundos): não atrasa com a aba lenta ou em segundo plano.
@@ -98,6 +104,32 @@ export function LoginForm() {
       setErro(err instanceof Error ? err.message : "Não foi possível entrar.");
     } finally {
       setEnviando(false);
+    }
+  }
+
+  /** Vai para a Microsoft. O Portal volta para a tela de onde a pessoa veio (só tela do Portal). */
+  async function entrarComMicrosoft() {
+    setErro(null);
+    setAviso(null);
+    setIndoParaMicrosoft(true);
+    let volta: string | null = null;
+    try {
+      volta = caminhoInterno(window.sessionStorage.getItem(VOLTAR_PARA));
+    } catch {
+      /* sem armazenamento */
+    }
+    try {
+      let pedido: { url: string };
+      try {
+        pedido = await iniciarLoginMicrosoft(volta);
+      } catch (err) {
+        if (!(err instanceof ErroDaApi && err.status === 422 && volta)) throw err;
+        pedido = await iniciarLoginMicrosoft(null);  // o Portal não reconheceu a tela: entra no Painel
+      }
+      window.location.assign(pedido.url);
+    } catch (err) {
+      setErro(err instanceof ErroDaApi ? err.message : "Não foi possível falar com o Portal agora. Tente de novo.");
+      setIndoParaMicrosoft(false);
     }
   }
 
@@ -225,7 +257,29 @@ export function LoginForm() {
       <Button type="submit" size="lg" className="w-full" disabled={enviando || !email.trim() || !senha}>
         {enviando ? <><Spinner /> Entrando…</> : <>Entrar no portal <ArrowRight className="h-4 w-4" /></>}
       </Button>
+      {microsoft && (
+        <div className="space-y-5" data-testid="entrar-com-microsoft">
+          <div className="flex items-center gap-3 text-sm text-muted-foreground">
+            <span className="h-px flex-1 bg-border" /> ou <span className="h-px flex-1 bg-border" />
+          </div>
+          <Button variant="outline" size="lg" className="w-full" disabled={indoParaMicrosoft || enviando} onClick={() => void entrarComMicrosoft()}>
+            {indoParaMicrosoft ? <Spinner /> : <LogoMicrosoft />} Entrar com Microsoft
+          </Button>
+        </div>
+      )}
       <p className="text-center text-sm text-muted-foreground">Primeiro acesso? Use o link &quot;Crie sua senha&quot; do e-mail de convite.</p>
     </form>
+  );
+}
+
+/** O símbolo da Microsoft (quatro quadrados), como pede o guia de marca do botão "Entrar com Microsoft". */
+function LogoMicrosoft() {
+  return (
+    <svg aria-hidden viewBox="0 0 21 21" className="h-4 w-4 shrink-0">
+      <rect x="1" y="1" width="9" height="9" fill="#f25022" />
+      <rect x="11" y="1" width="9" height="9" fill="#7fba00" />
+      <rect x="1" y="11" width="9" height="9" fill="#00a4ef" />
+      <rect x="11" y="11" width="9" height="9" fill="#ffb900" />
+    </svg>
   );
 }

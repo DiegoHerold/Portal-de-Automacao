@@ -204,6 +204,11 @@ class Acesso:
         registro = self.repo.por_hash("dispositivo", self._hash("dispositivo", dispositivo))
         return registro is not None and registro.user_id == user_id and registro.usado_em is None and registro.expira_em > agora
 
+    def abrir_sessao(self, user: Any, ip: str | None, user_agent: str | None, detalhes: dict[str, Any]) -> dict[str, Any]:
+        """A mesma sessão do login por senha, para quem já provou quem é por outro caminho (login
+        Microsoft, 27/11/2026). Audita ``login_succeeded`` com o ``via``."""
+        return self._sessao(user, ip, user_agent, detalhes)
+
     def _sessao(self, user: Any, ip: str | None, user_agent: str | None, detalhes: dict[str, Any], aviso: str | None = None) -> dict[str, Any]:
         user.last_login_at = self._agora()
         self.repo.salvar()

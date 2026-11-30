@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/release/v1/declaracao-de-chaves.schema.json",
+  "title": "Declaração de chaves",
+  "description": "Quais chaves do Key Vault valem e com que papel, assinada pela raiz (ES256 sobre SHA-256 do JCS de 'declaracao'). Vale até valida_ate, no máximo 366 dias depois de emitida_em. A sequência cresce a cada declaração; quem verifica recusa sequência menor que a maior já vista.",
+  "type": "object",
+  "required": [
+    "declaracao",
+    "assinatura"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "declaracao": {
+      "$ref": "#/$defs/declaracao"
+    },
+    "assinatura": {
+      "description": "Da raiz: key_id é o da raiz pinada.",
+      "$ref": "common.schema.json#/$defs/assinatura"
+    }
+  },
+  "$defs": {
+    "declaracao": {
+      "type": "object",
+      "required": [
+        "formato",
+        "emitida_em",
+        "valida_ate",
+        "sequencia",
+        "chaves"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "formato": {
+          "const": "biason-chaves/1"
+        },
+        "emitida_em": {
+          "$ref": "common.schema.json#/$defs/data_hora"
+        },
+        "valida_ate": {
+          "description": "Depois de emitida_em e no máximo 366 dias depois dela.",
+          "$ref": "common.schema.json#/$defs/data_hora"
+        },
+        "sequencia": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "chaves": {
+          "description": "key_id únicos; cada key_id é o calculado da chave_publica.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "$ref": "common.schema.json#/$defs/chave_declarada"
+          }
+        }
+      }
+    }
+  }
+}

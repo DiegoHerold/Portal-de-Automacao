@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Biason.Agent.Confianca/Biason.Agent.Confianca.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Biason.Agent.Confianca.Tests/Biason.Agent.Confianca.Tests.csproj" />
+  </Folder>
+</Solution>

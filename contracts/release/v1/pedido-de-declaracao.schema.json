@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/release/v1/pedido-de-declaracao.schema.json",
+  "title": "Pedido de declaração de chaves",
+  "description": "O que o Portal gera (Configurações → Publicação → Preparar declaração) para a ferramenta da raiz (tools/raiz) assinar. A ferramenta recalcula cada key_id, mostra papel e key_id de cada chave, pede confirmação e grava declaracao.json com emitida_em = agora e valida_ate = agora + validade_dias.",
+  "type": "object",
+  "required": [
+    "formato",
+    "gerado_em",
+    "sequencia",
+    "validade_dias",
+    "chaves"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "formato": {
+      "const": "biason-pedido-de-chaves/1"
+    },
+    "gerado_em": {
+      "$ref": "common.schema.json#/$defs/data_hora"
+    },
+    "sequencia": {
+      "description": "A sequência da declaração nova: maior que a de toda declaração anterior.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "validade_dias": {
+      "description": "Validade pedida. A ferramenta recusa mais de 366 dias (um ano, contando ano bissexto).",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 366
+    },
+    "chaves": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "required": [
+          "key_id",
+          "papel",
+          "chave_publica"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "key_id": {
+            "$ref": "common.schema.json#/$defs/key_id"
+          },
+          "papel": {
+            "$ref": "common.schema.json#/$defs/papel"
+          },
+          "chave_publica": {
+            "$ref": "common.schema.json#/$defs/chave_publica"
+          },
+          "descricao": {
+            "description": "De onde vem a chave (cofre, nome e versão no Key Vault), só para a pessoa conferir. Não vai para a declaração. Sem caracteres de controle nem de direção de texto.",
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]+$"
+          }
+        }
+      }
+    }
+  }
+}

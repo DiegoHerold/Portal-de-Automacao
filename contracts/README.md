@@ -16,6 +16,7 @@ mesmos vetores.
 | `messages/` | Catálogo de tipos (`message-types.json`) e o schema do payload de cada tipo, em `agent-to-portal/` e `portal-to-agent/` |
 | `errors/` | Códigos de recusa de oferta (`rejection-codes.json`) e do `portal.error` (`portal-error-codes.json`), ambos JSON Schema |
 | `enrollment/v1/` | HTTPS do Agent: cadastro, desafio, sessão, entrada da tentativa, vetores de teste. Ver o README de lá |
+| `release/v1/` | Publicação assinada: manifesto, envelope assinado, declaração de chaves, pedido de declaração, códigos de recusa, raiz pública e vetores. Ver o README de lá |
 | `desired-state/v1/` | Estado desejado da máquina e o andamento (só contrato nesta fase) |
 | `actions/v1/` | Catálogo fechado de ações que o Portal pode pedir ao Agent |
 | `examples/` | Exemplos válidos e inválidos de toda mensagem e documento |
@@ -171,6 +172,15 @@ portal.ack {lease} ────────────────────�
 Ver `enrollment/v1/README.md`: cadastro pendente com código de conferência, aprovação em
 Máquinas, desafio assinado, token de 10 minutos, rotas HTTPS do Agent (entrada da tentativa,
 pacote, upload) e vetores de teste.
+
+## Publicação assinada
+
+Ver `release/v1/README.md`. O manifesto de cada versão (Agent, automação, runtime, navegador) é
+assinado em ES256 (JCS, RFC 8785; assinatura P1363 em base64url) por uma chave do Key Vault que a raiz
+declarou, com o papel certo (`agent` ou `conteudo`). Portal e Agent conferem a mesma cadeia, na mesma
+ordem, com os mesmos 10 códigos de recusa (`release/v1/codigos-de-recusa.json`) e os mesmos vetores
+(`release/v1/test-vectors.json`). A raiz pública fica em `release/v1/raiz/raiz.pem`; a ferramenta que
+a cria e assina a declaração está em `tools/raiz/`.
 
 ## Estado desejado e ações
 

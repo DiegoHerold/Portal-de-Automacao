@@ -1,8 +1,14 @@
+import re
 from functools import lru_cache
 from typing import Literal
 
 from pydantic import AliasChoices, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_GUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+# Cofre do Azure Key Vault (nuvem pública: o escopo é https://vault.azure.net) e nome de chave do cofre.
+_COFRE = re.compile(r"https://[a-z0-9](?:[a-z0-9-]{1,22}[a-z0-9])?\.vault\.azure\.net/?", re.IGNORECASE)
+_NOME_DE_CHAVE = re.compile(r"[0-9A-Za-z-]{1,127}")
 
 
 class Settings(BaseSettings):
@@ -59,6 +65,35 @@ class Settings(BaseSettings):
                                            validation_alias=AliasChoices("graph_client_secret", "entra_client_secret"))
     graph_remetente: str = ""
 
+    # Login com conta Microsoft (Entra ID, 27/11/2026): registro de aplicativo próprio, separado do
+    # e-mail (GRAPH_*). Desligado por padrão; o login por e-mail e senha continua sempre. Só liga com
+    # os três dados preenchidos e o locatário (tenant) como GUID: nada de "common"/"organizations".
+    # A URI de retorno é {BACKEND_PUBLIC_URL}{API_V1_PREFIX}/auth/microsoft/retorno.
+    microsoft_login_ligado: bool = False
+    microsoft_tenant_id: str = ""
+    microsoft_login_client_id: str = ""
+    microsoft_login_client_secret: SecretStr = SecretStr("")
+    # 30/11/2026: o primeiro login liga sozinho a conta Microsoft à pessoa do Portal cujo e-mail é o
+    # nome de login do Entra (UPN). Desligado: cada pessoa liga em Configurações, já logada.
+    microsoft_ligar_pelo_email: bool = True
+    # 30/11/2026: quando o segredo do registro "Login" vence no Entra (AAAA-MM-DD, como o Entra mostra em
+    # "Certificados e segredos"). Só para Configurações > Publicação avisar quando renovar.
+    microsoft_login_segredo_vence_em: str = ""
+
+    # Publicação assinada (Fase 2 do Agent novo, 27/11/2026): "Assinar e publicar" pede o login
+    # Microsoft de novo (registro de aplicativo próprio, "Publicação", com a permissão delegada do Key
+    # Vault) e assina no Azure Key Vault com a chave de conteúdo. Desligada por padrão: sem ela o
+    # Portal funciona igual, mas nada assinado vai ao Agent. Usa o MICROSOFT_TENANT_ID do login.
+    # A URI de retorno é {BACKEND_PUBLIC_URL}{API_V1_PREFIX}/publicacao/microsoft/retorno.
+    microsoft_publicacao_client_id: str = ""
+    microsoft_publicacao_client_secret: SecretStr = SecretStr("")
+    publicacao_keyvault_url: str = ""
+    publicacao_chave_agent: str = ""
+    publicacao_chave_conteudo: str = ""
+    publicacao_oid_do_publicador: str = ""
+    # 30/11/2026: quando o segredo do registro "Publicação" vence no Entra (AAAA-MM-DD). Só para o aviso.
+    microsoft_publicacao_segredo_vence_em: str = ""
+
     storage_backend: Literal["local", "s3"] = "local"
     local_storage_path: str = "data/packages"
     s3_endpoint_url: str | None = None
@@ -97,6 +132,48 @@ class Settings(BaseSettings):
     @property
     def github_app_configured(self) -> bool:
         return bool(self.github_app_id and self.github_app_private_key)
+
+    @property
+    def microsoft_login_ativo(self) -> bool:
+        """Ligado no .env e completo. Sem isso, as rotas do login Microsoft respondem 404."""
+        tenant = self.microsoft_tenant_id.strip()
+        return bool(self.microsoft_login_ligado and _GUID.fullmatch(tenant) and self.microsoft_login_client_id.strip()
+                    and self.microsoft_login_client_secret.get_secret_value().strip())
+
+    @property
+    def microsoft_login_retorno(self) -> str:
+        """URI de retorno do login Microsoft (a mesma cadastrada no Entra). Nunca vem do cabeçalho Host."""
+        return f"{self.backend_public_url.rstrip('/')}{self.api_v1_prefix}/auth/microsoft/retorno"
+
+    @property
+    def publicacao_faltando(self) -> list[str]:
+        """O que falta (ou está fora do formato) no .env para a publicação assinada. Só nomes, nunca valores."""
+        faltando = []
+        if not _GUID.fullmatch(self.microsoft_tenant_id.strip()):
+            faltando.append("MICROSOFT_TENANT_ID")
+        if not self.microsoft_publicacao_client_id.strip():
+            faltando.append("MICROSOFT_PUBLICACAO_CLIENT_ID")
+        if not self.microsoft_publicacao_client_secret.get_secret_value().strip():
+            faltando.append("MICROSOFT_PUBLICACAO_CLIENT_SECRET")
+        if not _COFRE.fullmatch(self.publicacao_keyvault_url.strip()):
+            faltando.append("PUBLICACAO_KEYVAULT_URL")
+        for nome, valor in (("PUBLICACAO_CHAVE_AGENT", self.publicacao_chave_agent),
+                            ("PUBLICACAO_CHAVE_CONTEUDO", self.publicacao_chave_conteudo)):
+            if not _NOME_DE_CHAVE.fullmatch(valor.strip()):
+                faltando.append(nome)
+        if not _GUID.fullmatch(self.publicacao_oid_do_publicador.strip()):
+            faltando.append("PUBLICACAO_OID_DO_PUBLICADOR")
+        return faltando
+
+    @property
+    def publicacao_ativa(self) -> bool:
+        """Tudo preenchido e no formato. Sem isso, as rotas que vão à Microsoft respondem 404."""
+        return not self.publicacao_faltando
+
+    @property
+    def publicacao_retorno(self) -> str:
+        """URI de retorno da publicação (cadastrada no registro "Publicação" do Entra)."""
+        return f"{self.backend_public_url.rstrip('/')}{self.api_v1_prefix}/publicacao/microsoft/retorno"
 
     @property
     def database_url(self) -> str:

@@ -225,7 +225,8 @@ def enviar_pelo_agente(db: Session, attempt_id: str, ag: Agente, eventos: list[d
 
 
 def publicar(db: Session, version_id: int) -> None:
-    """Runtime e pacote publicados: a versão pode entrar na fila (regra real do Catalog)."""
+    """Runtime e pacote publicados e o manifesto assinado pela cadeia de teste (publicação assinada,
+    27/11/2026): a versão pode entrar na fila e ir a um Agent (regra real do Catalog)."""
     runtime_id, versao_runtime, objeto, pacote = novo("rtm"), novo("rtv"), novo("obj"), novo("pkg")
     db.execute(text("INSERT INTO runtimes (id, key, name, status) VALUES (:i, :k, 'Python desktop', 'published')"),
                {"i": runtime_id, "k": f"python-desktop-{runtime_id}"})
@@ -239,6 +240,9 @@ def publicar(db: Session, version_id: int) -> None:
     db.execute(text("UPDATE automation_versions SET status = 'published', package_id = :p, runtime_version_id = :r"
                     " WHERE id = :v"), {"p": pacote, "r": versao_runtime, "v": version_id})
     db.commit()
+    from tests.db.confianca_de_teste import assinar_versao
+
+    assinar_versao(db, version_id)
 
 
 def instancia_com_sinal(db: Session, instance_id: str, quando: datetime | None = None) -> None:

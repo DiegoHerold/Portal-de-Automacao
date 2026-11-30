@@ -81,6 +81,10 @@ class AccessUserRecord(Base):
     # Login (13/11/2026): 10 senhas erradas seguidas travam por 15 minutos.
     falhas_login: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     bloqueado_ate: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Conta Microsoft ligada (27/11/2026): o par (tid, oid) do Entra, nunca o e-mail. Único no Portal.
+    microsoft_tenant_id: Mapped[str | None] = mapped_column(String(36))
+    microsoft_object_id: Mapped[str | None] = mapped_column(String(36))
+    microsoft_ligado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     role = relationship("AccessRoleRecord", lazy="joined")
     category_permissions = relationship("AccessUserCategoryPermissionRecord", lazy="selectin", overlaps="category_permissions,user")
@@ -223,4 +227,44 @@ class AcessoTokenRecord(Base):
     usado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     tentativas: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     dados: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    ip: Mapped[str | None] = mapped_column(String(80))
+
+
+class MicrosoftFluxoRecord(Base):
+    """Um login (ou "ligar a conta", ou a confirmação da publicação assinada) com a Microsoft em
+    andamento (27/11/2026). Vence em 10 min e
+    vale uma vez: ao voltar, ``usado_em`` é marcado e o nonce e o verificador PKCE são apagados.
+    O ``state`` e o cookie do navegador que começou ficam só como HMAC."""
+
+    __tablename__ = "acesso_microsoft_fluxos"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    state_hash: Mapped[str] = mapped_column(String(80), nullable=False, unique=True)
+    vinculo_hash: Mapped[str] = mapped_column(String(80), nullable=False)
+    nonce: Mapped[str | None] = mapped_column(String(200))
+    code_verifier: Mapped[str | None] = mapped_column(String(200))
+    finalidade: Mapped[str] = mapped_column(String(10), nullable=False)  # entrar, ligar, publicar, declarar
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
+    destino: Mapped[str | None] = mapped_column(String(500))
+    # Publicação assinada: o pedido de assinatura (Catalog) que este login confirma.
+    referencia: Mapped[str | None] = mapped_column(String(80))
+    criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    expira_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    usado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ip: Mapped[str | None] = mapped_column(String(80))
+
+
+class MicrosoftTrocaRecord(Base):
+    """Código de troca (27/11/2026): o retorno da Microsoft vira um código de 60 s e uso único,
+    que a tela troca pela sessão do Portal. Só o HMAC fica guardado."""
+
+    __tablename__ = "acesso_microsoft_trocas"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    hash: Mapped[str] = mapped_column(String(80), nullable=False, unique=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    destino: Mapped[str | None] = mapped_column(String(500))
+    criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    expira_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    usado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ip: Mapped[str | None] = mapped_column(String(80))

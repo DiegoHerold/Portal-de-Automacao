@@ -36,7 +36,9 @@ chave nova.
 | POST | `/api/v1/agent-gateway/session/challenge` | `challenge-request` → `200 challenge` | `401`, `413`, `422`, `429` |
 | POST | `/api/v1/agent-gateway/session` | `session-request` → `200 session` | `401` assinatura ou chave inválida, desafio vencido, já usado ou de outra instância; `413`, `422` |
 | GET | `/api/v1/agent-gateway/attempts/{attempt_id}/input` | → `200 attempt-input` | `401` sem sessão, `403` tentativa de outro Agent ou instância, `409` tentativa fora de committed, preparing ou running |
-| GET | `/api/v1/agent-gateway/attempts/{attempt_id}/package` | → `200` o arquivo, ou `302` para uma URL do armazenamento válida por 60 s | `401`, `403`, `409` |
+| GET | `/api/v1/agent-gateway/attempts/{attempt_id}/package` | → `200` o arquivo, ou `302` para uma URL do armazenamento válida por 60 s | `401`, `403`, `409` fora do estado, arquivo indisponível ou publicação recusada (`{"erro", "codigo"}`, abaixo) |
+| GET | `/api/v1/agent-gateway/attempts/{attempt_id}/package/manifesto` | → `200` o envelope assinado (`release/v1/manifesto-assinado`) | `401`, `403`, `409` fora do estado ou sem envelope (`"codigo": "SEM_ASSINATURA"`) |
+| GET | `/api/v1/agent-gateway/confianca/declaracao` | → `200` a declaração de chaves vigente (`release/v1/declaracao-de-chaves`), como foi recebida | `401`, `404` nenhuma declaração recebida |
 | PUT | `/api/v1/agent-gateway/uploads/{upload_session_id}` | bytes do artefato → `200` | `401`, `403` outro Agent ou instância, `409` artefato já disponível, `413`, `422` sessão de upload vencida |
 
 - A sessão vai em `Authorization: Bearer ast_…` no WebSocket e nas rotas de tentativa e de
@@ -49,6 +51,17 @@ chave nova.
   antes de abrir o ZIP. O `302` leva a outra origem (o armazenamento): o Agent segue sem mandar
   a sessão, e só confia no arquivo depois de conferir. Em nenhum outro caso o Agent segue URL
   de outra origem.
+- **Publicação assinada (Fase 2):** o pacote só sai se a publicação da versão passa na cadeia
+  inteira no Portal (`contracts/release/v1`: raiz do repositório, declaração vigente, envelope
+  assinado por chave declarada do papel certo, versão, tamanho e SHA-256 do pacote e de cada
+  arquivo). Senão: `409 {"erro": "pacote sem publicação assinada válida", "codigo": ...}` com um
+  dos códigos de `release/v1/codigos-de-recusa.json`, ou `SEM_ASSINATURA` (a versão não tem
+  envelope) e `SEM_DECLARACAO` (o Portal não tem declaração); o motivo completo vai para a
+  auditoria (`agent.tentativa.recusada`). O Agent baixa também o envelope
+  (`/package/manifesto`) e a declaração (`/confianca/declaracao`) e confere tudo de novo com a raiz
+  embutida nele, a maior sequência de declaração já vista e o piso de cada chave, antes de abrir.
+  A oferta não é criada para versão sem assinatura válida (o job espera na fila com o motivo).
+  O modo direto não passa por isso.
 - **Upload:** o `portal.ack` do `artifact.created` traz `upload_url`, sempre a rota de upload do
   próprio Portal (`portal-ack.schema.json`). URL de outra origem é recusada pelo Agent.
 

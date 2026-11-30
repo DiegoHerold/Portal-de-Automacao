@@ -1,6 +1,6 @@
 # Agent novo: desenho e plano
 
-Status: **aprovado em 27/11/2026** (Fase 0 concluída). Fase 1 entregue em 27/11/2026, aguardando aprovação.
+Status: **aprovado em 27/11/2026**. Fase 1 aprovada em 27/11/2026. Fase 2 entregue em 27/11/2026, aguardando aprovação e a configuração no Entra e no Azure ([manual](../microsoft-login-e-publicacao.md)).
 
 Base: o Agent antigo foi apagado em 26/11/2026 a pedido do usuário. Este plano partiu de cinco levantamentos feitos
 no mesmo dia: o que o Portal já oferece ao Agent, o Biason Monitor (referência interna, só de ideias), e pesquisa de
@@ -566,6 +566,12 @@ Só Portal; nada é instalado em máquina.
   - escolher a conta Microsoft que publica e ligar o Authenticator nela;
   - um pendrive para a raiz.
 - Se o Azure demorar, a Fase 3 pode vir antes desta. A Fase 4 precisa das duas.
+
+- **Entregue em 27/11/2026:** login "Entrar com Microsoft" (pedido pelo usuário junto com a Fase 2);
+  publicação assinada pelo Key Vault com login de novo no botão Publicar; declaração de chaves e
+  ferramenta da raiz (`tools/raiz/`); o pacote só vai ao Agent com a cadeia completa conferida;
+  conferência em Python e em C# (`agent/`) pelos mesmos vetores (`contracts/release/v1/`). Falta a
+  publicação real, que depende da configuração no Entra e no Azure. ADR-026.
 
 ### Fase 3 — Agent mínimo: instala, conecta, é aprovado
 

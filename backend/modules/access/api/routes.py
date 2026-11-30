@@ -63,8 +63,9 @@ def me(db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> 
 def list_users(db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> list[UserResponse]:
     adapters = build_access_adapters(db)
     try:
-        sem_senha = _sem_senha(db)
-        return [UserResponse(**to_payload(item), aguardando_senha=item.id in sem_senha) for item in ListUsers(adapters.access).execute(user)]
+        sem_senha, microsoft = _sem_senha(db), _contas_microsoft(db)
+        return [UserResponse(**to_payload(item), aguardando_senha=item.id in sem_senha, microsoft_ligado_em=microsoft.get(item.id))
+                for item in ListUsers(adapters.access).execute(user)]
     except AuthorizationDenied as exc:
         raise http_error(status.HTTP_403_FORBIDDEN, "PERMISSION_DENIED", str(exc)) from exc
 
@@ -248,3 +249,10 @@ def _sem_senha(db: Session) -> set[int]:
     from sqlalchemy import text
 
     return {i for (i,) in db.execute(text("SELECT id FROM users WHERE password_hash LIKE '!%'"))}
+
+
+def _contas_microsoft(db: Session) -> dict[int, Any]:
+    """Desde quando cada pessoa tem a conta Microsoft ligada (27/11/2026). Só a data vai à tela."""
+    from sqlalchemy import text
+
+    return {i: em for (i, em) in db.execute(text("SELECT id, microsoft_ligado_em FROM users WHERE microsoft_ligado_em IS NOT NULL"))}

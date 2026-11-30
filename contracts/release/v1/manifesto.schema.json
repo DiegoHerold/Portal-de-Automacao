@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/release/v1/manifesto.schema.json",
+  "title": "Manifesto de uma versão publicada",
+  "description": "O que a chave do Key Vault assina: ES256 sobre SHA-256 do JCS (RFC 8785) deste objeto. Só strings, inteiros, booleanos, null, listas e objetos; número com casa decimal ou expoente é recusado.",
+  "type": "object",
+  "required": [
+    "formato",
+    "tipo",
+    "chave",
+    "versao",
+    "versao_minima",
+    "publicado_em",
+    "pacote"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "formato": {
+      "const": "biason-release/1"
+    },
+    "tipo": {
+      "description": "agent exige assinatura de uma chave de papel agent; automacao, runtime e navegador, de papel conteudo.",
+      "enum": [
+        "agent",
+        "automacao",
+        "runtime",
+        "navegador"
+      ]
+    },
+    "chave": {
+      "description": "O que foi publicado: a chave da automação, do runtime (python), do navegador (chromium) ou do Agent (biason-agent).",
+      "type": "string",
+      "maxLength": 120,
+      "pattern": "^[a-z][a-z0-9]*([._-][a-z0-9]+)*$"
+    },
+    "versao": {
+      "$ref": "common.schema.json#/$defs/versao"
+    },
+    "versao_minima": {
+      "description": "Piso: nenhuma máquina aceita versão abaixo dele. A própria versao precisa ser >= versao_minima.",
+      "$ref": "common.schema.json#/$defs/versao"
+    },
+    "publicado_em": {
+      "$ref": "common.schema.json#/$defs/data_hora"
+    },
+    "commit": {
+      "description": "Commit de origem (SHA-1 ou SHA-256 do Git, hex minúsculo).",
+      "type": "string",
+      "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "pacote": {
+      "description": "O arquivo que a máquina baixa. Tamanho e SHA-256 são conferidos antes de abrir.",
+      "type": "object",
+      "required": [
+        "sha256",
+        "tamanho"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "sha256": {
+          "$ref": "common.schema.json#/$defs/sha256"
+        },
+        "tamanho": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "arquivos": {
+      "description": "Quando há: o pacote é um ZIP e a lista é exatamente a dos arquivos dele (pastas não entram). Caminhos únicos.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 5000,
+      "items": {
+        "type": "object",
+        "required": [
+          "caminho",
+          "sha256",
+          "tamanho"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "caminho": {
+            "description": "Relativo, com '/', como no ZIP. Sem segmento vazio, '.' ou '..', sem '\\', ':', '*', '?', '\"', '<', '>', '|' e sem caracteres de controle.",
+            "type": "string",
+            "maxLength": 512,
+            "pattern": "^(?!(.*/)?\\.{1,2}(/|$))(?!.*//)[^/\\\\:*?\"<>|\\u0000-\\u001f\\u007f]([^\\\\:*?\"<>|\\u0000-\\u001f\\u007f]*[^/\\\\:*?\"<>|\\u0000-\\u001f\\u007f])?$"
+          },
+          "sha256": {
+            "$ref": "common.schema.json#/$defs/sha256"
+          },
+          "tamanho": {
+            "$ref": "common.schema.json#/$defs/inteiro"
+          }
+        }
+      }
+    },
+    "dependencias": {
+      "description": "No pacote de automação: o hash do lock e de cada wheel. Assim ninguém troca código e dependências separadamente.",
+      "type": "object",
+      "required": [
+        "lock_sha256",
+        "wheels"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "lock_sha256": {
+          "$ref": "common.schema.json#/$defs/sha256"
+        },
+        "wheels": {
+          "description": "Nomes únicos.",
+          "type": "array",
+          "maxItems": 2000,
+          "items": {
+            "type": "object",
+            "required": [
+              "nome",
+              "sha256"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "nome": {
+                "type": "string",
+                "maxLength": 255,
+                "pattern": "^[A-Za-z0-9_.+-]+\\.whl$"
+              },
+              "sha256": {
+                "$ref": "common.schema.json#/$defs/sha256"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -28,7 +28,7 @@ ainda não começou. Também é onde se decide o que fazer com jobs perdidos.
   - prioridade, com setas para subir e baixar;
   - os motivos da espera, em amarelo (por exemplo: rodando pela primeira vez, máquina sem sinal,
     sessão do Windows bloqueada, nenhuma máquina tem esta automação, job atual da máquina já
-    passou da estimativa) e as etapas sem histórico.
+    passou da estimativa, versão sem assinatura válida) e as etapas sem histórico.
 
 Motivos que citam uma automação que a pessoa não vê aparecem sem o nome dela.
 
@@ -43,6 +43,11 @@ Motivos que citam uma automação que a pessoa não vê aparecem sem o nome dela
   automação guarde o progresso fora da máquina.
 - A previsão e o despacho usam as mesmas regras. O despacho roda a cada 5 s.
 - O limite do sistema "execuções ao mesmo tempo" (tela Limites) segura os jobs na fila.
+- Publicação assinada (Fase 2 do Agent novo): job de versão com pacote só vai a um Agent se a versão
+  estiver assinada e a assinatura valer pela cadeia da raiz. Senão, fica na fila com o motivo "a
+  versão não tem assinatura válida" e o código (por exemplo `SEM_ASSINATURA`,
+  `DECLARACAO_VENCIDA`), sem ir e voltar; sai assim que a versão é assinada em Automações ›
+  Técnico. Automação do modo direto não passa por isso.
 - Nenhum horário é inventado: sem histórico, a previsão fica vazia e o motivo aparece.
 
 ## O que dá para fazer

@@ -50,7 +50,9 @@ Regras que o simulador cumpre
 - Não inicia sem ``execution.commit`` (``SemCommit``) e renova o lease antes de iniciar.
 - ``sent_at`` em UTC com ``Z``, corrigido pelo ``portal_time`` do ``agent.connected`` quando o
   relógio diverge mais que 5 s.
-- O pacote só vale com o SHA-256 e o tamanho da oferta (``PacoteAdulterado``).
+- O pacote só vale com o SHA-256 e o tamanho da oferta (``PacoteAdulterado``) e com a publicação
+  assinada válida pela cadeia da raiz pinada (``raiz=``; padrão: ``contracts/release/v1/raiz/raiz.pem``),
+  conferida com ``verificar_publicacao`` (``PublicacaoRecusadaPeloAgent``, com o código fixo).
 
 ``ip_de_origem`` põe ``X-Forwarded-For`` nas requisições, como o nginx faz: nos testes tudo sai de
 127.0.0.1 e o cadastro aceita só 5 pedidos novos por IP por hora.
@@ -59,6 +61,7 @@ Regras que o simulador cumpre
 from tools.agent_simulado.agent import (
     AgentSimulado,
     PacoteAdulterado,
+    PublicacaoRecusadaPeloAgent,
     Queda,
     Recebida,
     RecusaDoPortal,
@@ -76,6 +79,7 @@ __all__ = [
     "ContractViolation",
     "Identidade",
     "PacoteAdulterado",
+    "PublicacaoRecusadaPeloAgent",
     "Queda",
     "Recebida",
     "RecusaDoPortal",

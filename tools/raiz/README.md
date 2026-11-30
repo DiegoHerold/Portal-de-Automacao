@@ -1,0 +1,61 @@
+# Ferramenta da raiz
+
+A raiz é a chave que diz quais chaves do Key Vault podem publicar versões. Ela só aparece na montagem,
+uma vez por ano (para renovar a declaração) e numa emergência. Contrato: `contracts/release/v1/README.md`.
+
+## Antes
+
+- Um PC com Python 3.9 ou mais novo e o pacote `cryptography` (`python -m pip install cryptography`).
+  Dá para levar o instalador do Python e o wheel do `cryptography` no próprio pendrive.
+- Copie `raiz.py` para o pendrive. Não precisa do resto do repositório.
+- A senha tem 16 caracteres ou mais e não aparece enquanto você digita. Guarde-a separada do pendrive.
+
+## Criar a raiz (uma vez)
+
+```
+python raiz.py criar --pasta E:\
+```
+
+Grava no pendrive:
+
+- `raiz-privada.pem`: a chave privada, **cifrada com a senha** (nunca fica em claro em lugar nenhum);
+- `raiz.pem`: a chave pública.
+
+Depois:
+
+1. Copie `raiz.pem` para `contracts/release/v1/raiz/raiz.pem` no repositório e faça o commit.
+2. Copie `raiz-privada.pem` para um segundo pendrive e guarde os dois no cofre.
+
+A ferramenta nunca sobrescreve uma raiz que já existe na pasta.
+
+## Assinar a declaração de chaves (na montagem e uma vez por ano)
+
+1. No Portal, em Configurações → Publicação, clique em "Preparar declaração" e baixe
+   `pedido-de-declaracao.json`.
+2. Rode:
+
+   ```
+   python raiz.py assinar --pedido pedido-de-declaracao.json --raiz E:\raiz-privada.pem --raiz-publica E:\raiz.pem
+   ```
+
+3. A ferramenta mostra cada chave (papel e key_id) e a validade. **Confira cada key_id com o que o
+   Portal mostra.** Se bater, digite `SIM` e a senha.
+4. Ela grava `declaracao.json` ao lado do pedido. Envie esse arquivo no Portal; ele confere com a raiz
+   antes de valer.
+
+A validade é a do pedido (365 dias por padrão); `--dias N` muda, até 366. Mais de um ano é recusado.
+
+## Conferir
+
+```
+python raiz.py conferir --raiz-publica E:\raiz.pem --declaracao declaracao.json
+python raiz.py conferir --raiz-publica E:\raiz.pem --raiz E:\raiz-privada.pem
+```
+
+A primeira diz se a declaração vale e até quando. A segunda pede a senha e confirma que a privada abre e
+é desta raiz (bom fazer uma vez por ano, para saber que a senha e o pendrive continuam bons).
+
+## Se perder o pendrive ou a senha
+
+As chaves do Key Vault continuam valendo até a declaração vencer. Nesse prazo, crie uma raiz nova,
+troque o `raiz.pem` do repositório e reinstale o Agent com ela (plano, seção 5.1).

@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/release/v1/common.schema.json",
+  "title": "Definições comuns da publicação assinada",
+  "description": "Formatos usados pelo manifesto, pelo envelope assinado, pela declaração de chaves e pelo pedido de declaração. Só tem $defs; não valida documento sozinho. Regras que o schema não expressa estão no README desta pasta.",
+  "$defs": {
+    "sha256": {
+      "description": "SHA-256 em hexadecimal minúsculo.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "key_id": {
+      "description": "16 primeiros hex (minúsculos) de SHA-256 do DER da SubjectPublicKeyInfo. Não depende do nome da chave no Key Vault.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{16}$"
+    },
+    "data_hora": {
+      "description": "Data e hora em UTC, até o segundo, com Z (2026-11-27T12:00:00Z).",
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z$"
+    },
+    "versao": {
+      "description": "SemVer 2.0 (1.2.0, 1.2.0-beta.1, 1.2.0+abc). Comparada pela precedência do SemVer; os metadados depois do '+' não contam.",
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"
+    },
+    "papel": {
+      "description": "agent: assina versões do Agent e do ajudante. conteudo: automações, runtimes e navegadores.",
+      "enum": [
+        "agent",
+        "conteudo"
+      ]
+    },
+    "chave_publica": {
+      "description": "Chave pública ECDSA P-256 em PEM (SubjectPublicKeyInfo), com LF. Outra curva ou outro tipo é recusado.",
+      "type": "string",
+      "maxLength": 400,
+      "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]{1,300}-----END PUBLIC KEY-----\\n?$"
+    },
+    "inteiro": {
+      "description": "Inteiro sem casa decimal e sem expoente, até 2^53-1.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "assinatura": {
+      "description": "Uma assinatura ES256: ECDSA P-256 com SHA-256 sobre o JCS (RFC 8785) do documento assinado, em IEEE P1363 (r||s, 64 bytes), base64url sem padding. É o formato que o Key Vault devolve; DER não vale.",
+      "type": "object",
+      "required": [
+        "key_id",
+        "alg",
+        "assinatura"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key_id": {
+          "$ref": "common.schema.json#/$defs/key_id"
+        },
+        "alg": {
+          "const": "ES256"
+        },
+        "assinatura": {
+          "description": "base64url sem padding. Decodificada, precisa ter exatamente 64 bytes (senão ASSINATURA_INVALIDA).",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        }
+      }
+    },
+    "chave_declarada": {
+      "description": "Uma chave do Key Vault declarada pela raiz.",
+      "type": "object",
+      "required": [
+        "key_id",
+        "papel",
+        "chave_publica"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key_id": {
+          "$ref": "common.schema.json#/$defs/key_id"
+        },
+        "papel": {
+          "$ref": "common.schema.json#/$defs/papel"
+        },
+        "chave_publica": {
+          "$ref": "common.schema.json#/$defs/chave_publica"
+        }
+      }
+    }
+  }
+}

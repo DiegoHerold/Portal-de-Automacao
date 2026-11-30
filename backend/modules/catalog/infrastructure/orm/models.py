@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func, true
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -126,6 +126,9 @@ class CatalogAutomationVersionRecord(Base):
     blocked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+    # Publicação assinada (27/11/2026): falso nas versões de antes dela ("sem assinatura"); as novas
+    # nascem "aguardando assinatura". Sem assinatura válida, nada vai ao Agent.
+    assinatura_exigida: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=true())
 
 
 class AutomationManifestRecord(Base):
@@ -266,3 +269,81 @@ class AutomationItemProposalRecord(Base):
     resumo: Mapped[dict] = mapped_column(JSONB, nullable=False)
     instancia_id: Mapped[str | None] = mapped_column(String(80))
     recebida_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+# ------------------------------------------------------------------ publicação assinada (27/11/2026)
+
+
+class PedidoDeAssinaturaRecord(Base):
+    """O que vai ser assinado (manifesto e hash fixos), 10 min, uso único, e como terminou. É também o
+    histórico de assinaturas (assinada ou recusada, com o motivo)."""
+
+    __tablename__ = "catalogo_pedidos_de_assinatura"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    automation_version_id: Mapped[int] = mapped_column(ForeignKey("automation_versions.id", ondelete="CASCADE"), nullable=False)
+    manifesto: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    manifesto_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    criado_por: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    expira_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    iniciado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    usado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resultado: Mapped[str | None] = mapped_column(String(12))
+    motivo: Mapped[str | None] = mapped_column(String(40))
+    codigo: Mapped[str | None] = mapped_column(String(40))
+    conta_microsoft_oid: Mapped[str | None] = mapped_column(String(36))
+    ip: Mapped[str | None] = mapped_column(String(80))
+
+
+class PublicacaoRecord(Base):
+    """O envelope assinado de uma versão (``contracts/release/v1/manifesto-assinado``)."""
+
+    __tablename__ = "catalogo_publicacoes"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    automation_version_id: Mapped[int] = mapped_column(ForeignKey("automation_versions.id", ondelete="CASCADE"),
+                                                       nullable=False, unique=True)
+    package_id: Mapped[str] = mapped_column(ForeignKey("automation_packages.id"), nullable=False)
+    tipo: Mapped[str] = mapped_column(String(20), nullable=False)
+    chave: Mapped[str] = mapped_column(String(120), nullable=False)
+    versao: Mapped[str] = mapped_column(String(64), nullable=False)
+    envelope: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    manifesto_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    key_id: Mapped[str] = mapped_column(String(16), nullable=False)
+    declaracao_sequencia: Mapped[int] = mapped_column(Integer, nullable=False)
+    pedido_id: Mapped[str | None] = mapped_column(ForeignKey("catalogo_pedidos_de_assinatura.id", ondelete="SET NULL"))
+    assinada_por: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    conta_microsoft_oid: Mapped[str | None] = mapped_column(String(36))
+    assinada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class DeclaracaoDeChavesRecord(Base):
+    """Uma declaração de chaves recebida e conferida contra a raiz. ``documento``: o texto como chegou
+    (é o que vai ao Agent). A vigente é a de maior sequência."""
+
+    __tablename__ = "catalogo_declaracoes_de_chaves"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    sequencia: Mapped[int] = mapped_column(Integer, nullable=False, unique=True)
+    emitida_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    valida_ate: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    raiz_key_id: Mapped[str] = mapped_column(String(16), nullable=False)
+    documento: Mapped[str] = mapped_column(Text, nullable=False)
+    documento_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    chaves: Mapped[list] = mapped_column(JSONB, nullable=False)
+    enviada_por: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    enviada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class PedidoDeDeclaracaoRecord(Base):
+    """Um ``pedido-de-declaracao.json`` preparado (as chaves públicas lidas do Key Vault)."""
+
+    __tablename__ = "catalogo_pedidos_de_declaracao"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    sequencia: Mapped[int] = mapped_column(Integer, nullable=False)
+    documento: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    criado_por: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    conta_microsoft_oid: Mapped[str | None] = mapped_column(String(36))
+    criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

@@ -30,6 +30,14 @@ export function formatDateTime(value?: string | null): string {
   }).format(date);
 }
 
+/** "27/11/2026": só o dia, com o ano (ex.: desde quando a conta Microsoft está ligada). */
+export function formatDate(value?: string | null): string {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" }).format(date);
+}
+
 export function formatTime(value?: string | null): string {
   if (!value) return "—";
   const date = new Date(value);

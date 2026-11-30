@@ -35,7 +35,17 @@ TEXTOS = {
     "sessao_bloqueada": "sessão do Windows bloqueada",
     "sem_maquina_compativel": "nenhuma máquina tem esta automação",
     "job_perdido_na_maquina": "a máquina tem um job perdido aguardando decisão",
+    "versao_sem_assinatura": "a versão não tem assinatura válida: não vai a um Agent até ser assinada em Automações > Técnico",
 }
+SEM_ASSINATURA = "versao_sem_assinatura"
+
+
+def sem_assinatura(conferir: Callable[[int], str | None] | None, tarefa: Any) -> str | None:
+    """Publicação assinada (27/11/2026): o código se o job não pode ir a um Agent porque a versão não
+    tem assinatura válida. Automação externa (modo direto) não passa por isso."""
+    if conferir is None or (tarefa.requirements_snapshot or {}).get("externa"):
+        return None
+    return conferir(int(tarefa.automation_version_id))
 VALIDADE_TRAVA = timedelta(hours=24)
 
 
@@ -106,8 +116,9 @@ class VerFila:
     quando o usuário não pode ver aquela automação.
     """
 
-    def __init__(self, montar: MontarFila) -> None:
+    def __init__(self, montar: MontarFila, conferir_publicacao: Callable[[int], str | None] | None = None) -> None:
         self.montar = montar
+        self.conferir_publicacao = conferir_publicacao
 
     def _etapas_sem_base(self, d: dict[str, Any]) -> list[str]:
         nomes = self.montar.nomes_etapas(d["tarefa"].automation_version_id)
@@ -170,7 +181,8 @@ class VerFila:
                 "estimativa_s": soma.segundos if soma.completa else None,
                 "estimativa_minima_s": soma.segundos if not soma.completa else None,
                 "etapas_sem_base": self._etapas_sem_base(d),
-                "motivos": [self._motivo(c, d, previsao.aguardando, detalhes) for c in previsao.motivos],
+                "motivos": [*self._sem_assinatura(tarefa),
+                            *(self._motivo(c, d, previsao.aguardando, detalhes) for c in previsao.motivos)],
                 "enfileirado_em": (tarefa.enqueued_at or tarefa.created_at).isoformat(),
             })
         perdidos = []
@@ -198,6 +210,12 @@ class VerFila:
             } for m in maquinas],
         }
 
+    def _sem_assinatura(self, tarefa: Any) -> list[dict[str, Any]]:
+        codigo = sem_assinatura(self.conferir_publicacao, tarefa)
+        if codigo is None:
+            return []
+        return [{"codigo": SEM_ASSINATURA, "texto": f"{TEXTOS[SEM_ASSINATURA]} ({codigo})", "publicacao": codigo}]
+
 
 class DespacharFila:
     """Cada máquina com vaga pega o primeiro job compatível, na mesma ordem da previsão.
@@ -208,8 +226,11 @@ class DespacharFila:
     """
 
     def __init__(self, montar: MontarFila, reader: Any, tasks: Any, iniciar_direta: Callable[..., Any],
-                 transaction: Any, limite_simultaneas: Callable[[], int] | None = None) -> None:
+                 transaction: Any, limite_simultaneas: Callable[[], int] | None = None,
+                 conferir_publicacao: Callable[[int], str | None] | None = None) -> None:
         self.montar = montar
+        # Publicação assinada: versão sem assinatura válida não é entregue a um Agent (fica na fila com o motivo).
+        self.conferir_publicacao = conferir_publicacao
         self.reader = reader
         self.tasks = tasks
         self.iniciar_direta = iniciar_direta
@@ -248,7 +269,8 @@ class DespacharFila:
         tarefa = self.tasks.get(job.id)
         # Automação externa roda só na instância direta dela: um Agent na máquina não a recebe.
         externa = bool((tarefa.requirements_snapshot or {}).get("externa"))
-        agente = None if externa else next(
+        assinada = externa or sem_assinatura(self.conferir_publicacao, tarefa) is None
+        agente = None if externa or not assinada else next(
             (a for a in lida.agentes if a["online"] and a["habilitado"] and not a["bloqueada"]), None)
         if agente is not None:
             requisitos = dict(tarefa.requirements_snapshot or {})

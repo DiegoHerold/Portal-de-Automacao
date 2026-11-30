@@ -1,0 +1,169 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Biason.Agent.Confianca.Contrato;
+using Biason.Agent.Confianca.Json;
+
+namespace Biason.Agent.Confianca.Tests;
+
+/// <summary>
+/// A forma escrita à mão (sem validador de JSON Schema) contra os exemplos válidos e inválidos de
+/// <c>contracts/examples/*/documents/</c> e as regras que o schema não expressa.
+/// </summary>
+public class FormaTests
+{
+    private static readonly string[] SchemasDaRelease = ["manifesto", "manifesto-assinado", "declaracao-de-chaves"];
+
+    public static TheoryData<string> Exemplos => new(NomesDosExemplos());
+
+    [Fact]
+    public void Ha_exemplo_valido_e_invalido_de_cada_schema()
+    {
+        List<string> exemplos = NomesDosExemplos();
+
+        foreach (string schema in SchemasDaRelease)
+        {
+            Assert.Contains(exemplos, exemplo => exemplo.StartsWith($"valid/{schema}", StringComparison.Ordinal));
+            Assert.Contains(exemplos, exemplo => exemplo.StartsWith($"invalid/{schema}", StringComparison.Ordinal));
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Exemplos))]
+    public void Forma_aceita_os_validos_e_recusa_os_invalidos(string exemplo)
+    {
+        string[] partes = exemplo.Split('/');
+        JsonElement conteudo = Vetores.LerJson("contracts", "examples", partes[0], "documents", partes[1]);
+        string schema = conteudo.Texto("schema");
+        byte[] documento = conteudo.GetProperty("documento").BytesDoJson();
+
+        void Ler() => LerPelaForma(schema, documento);
+
+        if (partes[0] == "valid")
+        {
+            Ler();
+            return;
+        }
+
+        PublicacaoRecusada recusa = Assert.Throws<PublicacaoRecusada>(Ler);
+        Assert.Equal(CodigoDeRecusa.ManifestoInvalido, recusa.Codigo);
+    }
+
+    [Fact]
+    public void Recusa_caminho_repetido()
+    {
+        JsonObject envelope = EnvelopeValido();
+        JsonArray arquivos = envelope["manifesto"]!["arquivos"]!.AsArray();
+        arquivos.Add(arquivos[0]!.DeepClone());
+
+        AssertRecusaDeForma(envelope);
+    }
+
+    [Fact]
+    public void Recusa_wheel_repetida()
+    {
+        JsonObject envelope = EnvelopeValido();
+        JsonArray wheels = envelope["manifesto"]!["dependencias"]!["wheels"]!.AsArray();
+        wheels.Add(wheels[0]!.DeepClone());
+
+        AssertRecusaDeForma(envelope);
+    }
+
+    [Fact]
+    public void Recusa_key_id_de_assinatura_repetido()
+    {
+        JsonObject envelope = EnvelopeValido();
+        JsonArray assinaturas = envelope["assinaturas"]!.AsArray();
+        assinaturas.Add(assinaturas[0]!.DeepClone());
+
+        AssertRecusaDeForma(envelope);
+    }
+
+    [Theory]
+    [InlineData("C:/Windows/evil.dll")]
+    [InlineData("/main.py")]
+    [InlineData("automacao//main.py")]
+    [InlineData("automacao/./main.py")]
+    [InlineData("automacao/")]
+    [InlineData("automacao\\main.py")]
+    [InlineData("main.py\n")]
+    public void Recusa_caminho_fora_do_contrato(string caminho)
+    {
+        JsonObject envelope = EnvelopeValido();
+        envelope["manifesto"]!["arquivos"]![0]!["caminho"] = caminho;
+
+        AssertRecusaDeForma(envelope);
+    }
+
+    [Theory]
+    [InlineData("2026-02-30T12:00:00Z")]
+    [InlineData("2026-11-26T15:00:00Z\n")]
+    [InlineData("2026-11-26T15:00:00+00:00")]
+    public void Recusa_data_fora_do_contrato(string data)
+    {
+        JsonObject envelope = EnvelopeValido();
+        envelope["manifesto"]!["publicado_em"] = data;
+
+        AssertRecusaDeForma(envelope);
+    }
+
+    /// <summary><c>valid/manifesto.json</c>, <c>invalid/manifesto--tipo-desconhecido.json</c>... só os dos schemas da release que o Agent lê.</summary>
+    private static List<string> NomesDosExemplos()
+    {
+        var nomes = new List<string>();
+        foreach (string situacao in new[] { "valid", "invalid" })
+        {
+            string pasta = Vetores.Caminho("contracts", "examples", situacao, "documents");
+            foreach (string arquivo in Directory.EnumerateFiles(pasta, "*.json"))
+            {
+                string schema = Path.GetFileNameWithoutExtension(arquivo).Split("--")[0];
+                if (SchemasDaRelease.Contains(schema))
+                {
+                    nomes.Add($"{situacao}/{Path.GetFileName(arquivo)}");
+                }
+            }
+        }
+
+        nomes.Sort(StringComparer.Ordinal);
+        return nomes;
+    }
+
+    private static void LerPelaForma(string schema, byte[] documento)
+    {
+        ValorJson valor = JsonEstrito.Ler(documento, Limites.BytesDoEnvelope);
+        switch (schema)
+        {
+            case "release/v1/manifesto.schema.json":
+                LeitorDoManifesto.Ler(valor, "");
+                break;
+            case "release/v1/manifesto-assinado.schema.json":
+                LeitorDoEnvelope.Ler(valor);
+                break;
+            case "release/v1/declaracao-de-chaves.schema.json":
+                LeitorDaDeclaracao.Ler(valor);
+                break;
+            default:
+                throw new InvalidOperationException($"schema sem leitor: {schema}");
+        }
+    }
+
+    private static JsonObject EnvelopeValido()
+    {
+        JsonElement caso = Vetores.Item(Vetores.Release, "nome", "valido-automacao", "cadeia", "casos");
+        JsonObject envelope = JsonNode.Parse(caso.GetProperty("envelope").GetRawText())!.AsObject();
+
+        // O envelope de partida passa pela forma: o que recusar depois é pela mudança feita no teste.
+        LeitorDoEnvelope.Ler(JsonEstrito.Ler(Encoding.UTF8.GetBytes(envelope.ToJsonString()), Limites.BytesDoEnvelope));
+        return envelope;
+    }
+
+    private static void AssertRecusaDeForma(JsonObject envelope)
+    {
+        byte[] bytes = Encoding.UTF8.GetBytes(envelope.ToJsonString());
+
+        PublicacaoRecusada recusa = Assert.Throws<PublicacaoRecusada>(
+            () => LeitorDoEnvelope.Ler(JsonEstrito.Ler(bytes, Limites.BytesDoEnvelope)));
+
+        Assert.Equal(CodigoDeRecusa.ManifestoInvalido, recusa.Codigo);
+    }
+}

@@ -47,7 +47,8 @@ export function AutomacaoView({ id }: { id: string }) {
 
   useEffect(() => {
     const ler = () => {
-      const hash = window.location.hash.replace("#", "");
+      // "#tecnico&assinatura=..." (volta da publicação assinada): a aba é a primeira parte.
+      const hash = window.location.hash.replace("#", "").split("&")[0];
       if (ABAS.some((a) => a.id === hash)) setAba(hash as Aba);
     };
     ler();

@@ -34,7 +34,7 @@ O Catálogo das automações: o que dá para rodar, de que categoria é, se est�
 
 Nome, link para o Catálogo, "Rodando agora (N)" ou "Parada", quantos estão na fila, a descrição e o botão **Executar** (desabilitado se arquivada). Automação arquivada mostra um aviso com o botão **Restaurar**.
 
-As abas ficam no endereço (`#geral`, `#itens`, `#campos`, `#arquivos`, `#historico`, `#tecnico`), então dá para mandar o link de uma aba.
+As abas ficam no endereço (`#geral`, `#itens`, `#campos`, `#arquivos`, `#historico`, `#tecnico`), então dá para mandar o link de uma aba. A volta da assinatura chega como `#tecnico&assinatura=...`: vale a aba (a primeira parte), e o resto a tela lê e tira do endereço.
 
 ### Janela Executar
 
@@ -97,6 +97,15 @@ Todas as execuções desta automação, 30 por vez, com **Carregar mais**. Cada 
   - **Verificar atualização** (só com origem GitHub): compara o último commit da pasta da automação com o importado e avisa se há versão nova. Não importa nada sozinho.
   - **Nova versão**: manifesto YAML (precisa ter `schema_version`, `runtime` e `entrypoint`; o `automation.id` deve ser a chave da automação), notas da versão e origem (repositório, branch, tag, commit, build).
   - Por versão: **Pacote** (envia o ZIP; limite de tamanho em Governança > Limites), **Validar** (manifesto com erro deixa a versão bloqueada), **Publicar** (exige pacote válido e a versão de runtime publicada, salvo automação externa; a versão publicada anterior passa a depreciada), **Depreciar** e **Bloquear** (motivo opcional). Todas pedem confirmação.
+  - **Assinatura** (publicação assinada, Fase 2 do Agent novo): ao lado da situação, o selo da assinatura de cada versão com pacote:
+    - **Aguardando assinatura**: versão com pacote ainda sem assinatura (não vai a nenhuma máquina por um Agent);
+    - **Publicada (assinada)**: o manifesto foi assinado pelo Azure Key Vault (passe o mouse: a chave e quando);
+    - **Sem assinatura**: versão de antes da publicação assinada (também não vai ao Agent; pode ser assinada);
+    - automação externa (modo direto) não tem selo: não tem pacote a assinar e não muda.
+  - **Assinar e publicar** (no lugar de Publicar, com a publicação configurada no Portal e para quem publica versões desta automação; numa versão já publicada sem assinatura, **Assinar**): abre a janela com o que vai ser assinado — tipo, chave e nome da automação, versão e a mínima aceita, commit, SHA-256 do pacote, tamanho e quantos arquivos do ZIP são conferidos um a um, o **hash do manifesto**, a chave do Key Vault (e o key_id declarado, com o número da declaração), até quando o pedido vale (10 minutos) e o manifesto inteiro (recolhido). Esse hash fica fixo: é exatamente o que vai ser assinado. **Entrar com a conta de publicação e assinar** leva ao login Microsoft da conta de publicação, que pede a senha e o Authenticator de novo. Na volta:
+    - deu certo: o aviso "Versão assinada e publicada" e o selo muda;
+    - recusada: "Assinatura recusada." com o motivo (não é a conta de publicação, outra organização, cancelado, venceu ou já usado, a versão ou o pacote mudou, raiz não criada, declaração que não vale, chave do Key Vault fora da declaração, Key Vault sem permissão ou fora do ar, assinatura que não confere — "Nada foi gravado").
+  - Sem a raiz de confiança criada, a lista avisa "A raiz de confiança ainda não foi criada: nenhuma versão pode ser assinada." A situação da publicação fica em Configurações › Publicação.
   - Clicar numa versão abre o detalhe: Resumo, Pacote, Validação (erros com campo, valor recebido e esperado), Origem e Técnico (JSON).
 - **Ligação na máquina** (só automação direta e só para quem gerencia máquinas): a mesma lista da Nova automação > Instalada numa máquina (máquina inscrita, conectada, se apresentou, primeiro teste), conferida sozinha. Sem nenhuma máquina inscrita, escolhe-se a máquina e **Gerar código** mostra os comandos para a máquina.
 - **Como roda**: tipo (executor), prioridade padrão, tempo limite e tentativas extras; e **Onde roda**: as máquinas inscritas para esta automação no modo direto, com versão, último sinal e situação (Aprovada, Esperando aprovação, Em quarentena, Revogada). Só quem gerencia máquinas vê essa lista. Link "Gerenciar em Máquinas".
@@ -144,6 +153,7 @@ Na criação pelo ZIP ou GitHub, a categoria é obrigatória. A primeira versão
   - Acesso da automação: `automacoes.gerenciar`;
   - "Onde roda": `maquinas.gerenciar`; Segredos que usa: `segredos.ver` / `segredos.gerenciar`.
 - Na aba Técnico, as ações de versão (Nova versão, Pacote, Validar, Publicar, Depreciar, Bloquear) aparecem para quem abre a aba e, no backend, só exigem login.
+- **Assinar e publicar**: quem publica versões da automação (ação "aprovar" na categoria, `automation.publish`, que vem com `automacoes.gerenciar`) **e** a conta Microsoft de publicação (`PUBLICACAO_OID_DO_PUBLICADOR`), no locatário do Portal. A permissão é conferida de novo na volta da Microsoft. O selo da assinatura aparece para quem vê a automação.
 - O botão Restaurar da página e o Executar do cabeçalho aparecem para todos; o backend confere ao clicar.
 - Admin vê e faz tudo.
 
@@ -151,7 +161,7 @@ Na criação pelo ZIP ou GitHub, a categoria é obrigatória. A primeira versão
 
 - Tela:
   - Lista: `frontend/src/app/(dashboard)/automations/page.tsx`, `frontend/src/components/automations/automations-manager.tsx`, `automation-card.tsx`, `automation-form.tsx`, `new-automation-dialog.tsx`, `nova-instalada.tsx`, `zip-import-flow.tsx`, `github-import-flow.tsx`, `frontend/src/lib/automation-config.ts`
-  - Página: `frontend/src/app/(dashboard)/automations/[id]/page.tsx`, `frontend/src/components/automacao/automacao-view.tsx`, `executar-automacao.tsx`, `arquivos-da-automacao.tsx`, `tecnico-da-automacao.tsx`, `ligacao-da-automacao.tsx`, `frontend/src/components/automations/automation-versions-panel.tsx`
+  - Página: `frontend/src/app/(dashboard)/automations/[id]/page.tsx`, `frontend/src/components/automacao/automacao-view.tsx`, `executar-automacao.tsx`, `arquivos-da-automacao.tsx`, `tecnico-da-automacao.tsx`, `ligacao-da-automacao.tsx`, `frontend/src/components/automations/automation-versions-panel.tsx`, `assinar-versao.tsx`, `frontend/src/lib/publicacao.ts`
   - Itens: `frontend/src/app/(dashboard)/automations/[id]/itens/page.tsx`, `frontend/src/components/itens/itens-da-automacao.tsx`, `proposta-da-automacao.tsx`
   - Entradas: `frontend/src/components/campos/editor-de-campos.tsx`, `campo-de-entrada.tsx`, `frontend/src/lib/campos.ts`
   - Acesso: `frontend/src/app/(dashboard)/automations/[id]/acessos/page.tsx`, `frontend/src/components/acessos/acessos-da-automacao.tsx`
@@ -169,9 +179,18 @@ Na criação pelo ZIP ou GitHub, a categoria é obrigatória. A primeira versão
   - `GET /automations/{id}/arquivos`, `GET /automations/{id}/arquivos/{arquivo}/baixar` — arquivos.
   - `GET /automations/{id}/sources`, `POST /automations/{id}:sync`, `GET|POST /automations/{id}/versions`, `POST /automation-versions/{id}/validate|publish|deprecate|block`, `POST /automation-versions/{id}/package-uploads`, `PUT /package-uploads/{id}/bytes`, `POST /package-uploads/{id}/complete|abort` — versões e pacote.
   - `GET /webhooks?automacao=`, `GET /schedules`, `GET /instancias-diretas`, `GET /segredos/da-automacao/{id}`, `POST|DELETE /segredos/da-automacao/{id}/{segredo}` — blocos do Técnico.
+  - Publicação assinada:
+    - `GET /publicacao/automacoes/{id}` (ver a automação) — `{configurada, raiz_criada, declaracao_valida, declaracao_codigo, pode_publicar, versoes: {<id>: {estado, pode_assinar, assinada_em, key_id, hash_do_manifesto}}}`; `estado`: `aguardando`, `assinada`, `sem_assinatura` ou `nao_se_aplica`.
+    - `POST /publicacao/versoes/{id}/pedido` — monta o manifesto do pacote guardado e grava o pedido (hash fixo, 10 min, uso único): `201` com o que vai ser assinado (`pedido`, `tipo`, `chave`, `versao`, `versao_minima`, `commit`, `pacote {sha256, tamanho}`, `arquivos`, `hash_do_manifesto`, `chave_do_cofre`, `chaves_declaradas`, `declaracao`, `expira_em`, `manifesto`). Recusas `{erro, codigo?}`: `409` já assinada, raiz não criada (`RAIZ_INVALIDA`), declaração que não vale ou arquivo do pacote diferente do registrado; `422` sem pacote (modo direto), bloqueada/depreciada ou não publicável; `403` sem permissão.
+    - `POST /publicacao/versoes/{id}/assinar` `{pedido}` — `{url}` (Microsoft, `prompt=login`, escopo do Key Vault, PKCE) e o cookie do pedido (`HttpOnly; Secure; SameSite=Lax`, só no caminho do retorno). Pedido de outra versão ou pessoa: `404`; já usado: `409`; vencido: `410`.
+    - `GET /publicacao/microsoft/retorno` — a volta da Microsoft: confere o fluxo, o locatário, a conta do publicador e a permissão, assina no Key Vault, confere a assinatura com a chave declarada e só então grava; redireciona para `/automations/{id}#tecnico&assinatura=assinada&versao=<id>` ou `#tecnico&assinatura=recusada&motivo=<motivo>[&codigo=<código>]&versao=<id>`.
+    - Com a publicação desligada no `.env`, as três rotas acima respondem 404 e fica o **Publicar** de antes.
   - `GET|PUT /automations/{id}/acessos` — exceções de acesso.
 - Regras no backend:
   - `backend/modules/catalog/api/routes.py`, `backend/modules/catalog/application/use_cases/automations.py`, `versions.py`, `packages.py` (catálogo, versões, publicação)
+  - `backend/modules/catalog/api/publicacao.py`, `backend/modules/catalog/application/publicacao.py`, `backend/modules/catalog/domain/publicacao.py`, `backend/modules/catalog/infrastructure/publicacao/` (publicação assinada: pedido, assinatura no Azure Key Vault por REST, envelope; `contracts/release/v1`)
+  - `backend/modules/access/application/reautenticacao_microsoft.py` (o login Microsoft de novo da publicação)
+  - `backend/gateway/agent_gateway/tentativas.py` (o pacote só sai para o Agent com a publicação válida pela cadeia)
   - `backend/modules/catalog/api/imports.py`, `api/github_integrations.py`, `application/use_cases/imports.py`, `infrastructure/import_packaging.py` (importação)
   - `backend/modules/catalog/domain/manifest.py` (manifesto)
   - `backend/modules/catalog/api/itens.py`, `domain/itens.py` (itens e o pedido de execução)

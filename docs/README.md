@@ -54,3 +54,5 @@ arquivos e as rotas da API que ela usa. Mudou uma tela? Atualize o documento del
 - SDK para escrever automações: `sdk/python/README.md`.
 - Ligar uma automação numa máquina Linux (usuário, pasta, serviço do systemd, portas): [automacao-no-linux.md](automacao-no-linux.md).
 - Agent novo (desenho, segurança, atualização automática e fases): [agent/plano.md](agent/plano.md).
+- Configurar o login Microsoft e a publicação assinada (Entra, Key Vault, chave raiz no pendrive):
+  [microsoft-login-e-publicacao.md](microsoft-login-e-publicacao.md).

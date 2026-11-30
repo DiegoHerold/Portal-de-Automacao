@@ -1,6 +1,6 @@
 # Login
 
-A entrada do Portal: e-mail e senha e, depois, um código de 6 dígitos que chega por e-mail. Daqui também saem **Esqueci a senha** e a criação da senha pelo convite.
+A entrada do Portal: e-mail e senha e, depois, um código de 6 dígitos que chega por e-mail. Daqui também saem **Esqueci a senha** e a criação da senha pelo convite. Com o login Microsoft ligado no Portal, também **Entrar com Microsoft** (a conta Microsoft da Biason, ligada antes pela própria pessoa em Configurações).
 
 ## O que aparece
 
@@ -11,6 +11,7 @@ As telas de acesso têm, à esquerda (em tela larga), a faixa azul com o logo da
 - Campos **E-mail** e **Senha** (com o olho para mostrar a senha).
 - Link **Esqueci a senha** (leva o e-mail já digitado).
 - Botão **Entrar no portal**.
+- Com o login Microsoft ligado no Portal: "ou" e o botão **Entrar com Microsoft** (com o símbolo da Microsoft). Desligado (o padrão), o botão não aparece.
 - "Primeiro acesso? Use o link 'Crie sua senha' do e-mail de convite."
 - Se a sessão venceu: "Sua sessão expirou. Entre de novo para continuar de onde parou."
 
@@ -20,6 +21,17 @@ As telas de acesso têm, à esquerda (em tela larga), a faixa azul com o logo da
 - Campo **Código** (só números, 6 dígitos).
 - **Confiar neste navegador por 30 dias** ("Não marque em computador compartilhado").
 - Botão **Entrar**, link **Voltar** e **Reenviar código** (libera depois de 30 segundos, com a contagem).
+
+### Volta da Microsoft (`/login/microsoft`)
+
+- Enquanto confere: "Entrando com a sua conta Microsoft…". Deu certo: vai direto para a tela.
+- Recusado: o motivo, em texto simples, e o botão **Voltar ao login**:
+  - conta Microsoft sem ligação no Portal: "Esta conta Microsoft não está ligada a ninguém no Portal. Entre com e-mail e senha e ligue a conta em Configurações > Conta e aparência.";
+  - pessoa inativa: "Sua conta no Portal está inativa. Fale com quem gerencia os usuários.";
+  - conta de outra organização: "Esta conta Microsoft é de outra organização. Use a sua conta da Biason.";
+  - demorou mais de 10 minutos, foi aberto em outra janela ou o link já foi usado: "O login com a Microsoft venceu ou foi aberto em outra janela. Tente de novo.";
+  - a Microsoft não respondeu ou a pessoa cancelou: "Não foi possível entrar com a Microsoft agora. Tente de novo ou entre com e-mail e senha.";
+  - tentativas demais: "Muitas tentativas seguidas. Espere um minuto e tente de novo."
 
 ### Esqueci a senha (`/esqueci-senha`)
 
@@ -52,6 +64,25 @@ Outras regras:
 - Se o envio do código falhar, a tela pede para tentar de novo em instantes.
 - Toda entrada e toda falha vão para a auditoria (`login_succeeded`, `login_failed`, `conta_travada`).
 
+### Entrar com Microsoft
+
+Só aparece com o login Microsoft ligado no Portal (`MICROSOFT_LOGIN_LIGADO=true` e o registro do aplicativo no `.env` do backend). O login por e-mail e senha continua sempre, como contingência.
+
+1. **Entrar com Microsoft** leva à página da Microsoft (a conta da Biason; quem já está conectado na Microsoft nem digita nada). A senha e o MFA são os da Microsoft: o Portal não pede o código por e-mail.
+2. A Microsoft volta ao Portal, que confere tudo e manda para a tela de onde a pessoa veio (só telas do Portal; sem lugar para voltar, o Painel).
+3. A sessão é **a mesma** do login por senha: 60 minutos, no armazenamento do navegador.
+
+Regras:
+
+- No **primeiro** login, o Portal liga sozinho a conta Microsoft à pessoa cujo e-mail no Portal é o nome de login da Microsoft (o `nome@biason.net` do Entra). Só liga se houver **uma** pessoa ativa com esse e-mail e ela ainda não tiver conta Microsoft; fora disso, recusa com `sem_vinculo`. Desligável com `MICROSOFT_LIGAR_PELO_EMAIL=false`.
+- Depois de ligada, o Portal reconhece a pessoa pelo identificador da conta Microsoft dentro da organização, não pelo e-mail. Quem tem o e-mail do Portal diferente do da Microsoft liga a conta em Configurações > Conta e aparência (já logada com e-mail, senha e código).
+- Só contas da organização configurada (um locatário só). Conta de outra organização é recusada.
+- Pessoa inativa, usuário de conta de serviço ou conta desligada em Usuários: recusa, sem sessão.
+- O login começado vale **10 minutos** e **uma vez**, e só no navegador que começou (um cookie só do retorno). A volta vira um código que vale **60 segundos** e **uma vez**, no fim do endereço (`#c=...`, parte que o navegador não manda a servidor nem a registros); a tela tira o código da barra antes de usá-lo.
+- No máximo 10 começos, 20 voltas e 20 trocas de código por minuto, por endereço IP.
+- Os tokens da Microsoft nunca chegam ao navegador nem a registros: o Portal fica só com o identificador, o nome e o e-mail da conta.
+- Vai para a auditoria: entrada (`login_succeeded`, com `via: microsoft`) e recusa (`login_microsoft_recusado`, com o motivo fixo: `sem_vinculo`, `conta_inativa`, `tenant_errado`, `estado_invalido`, `provedor_indisponivel`).
+
 ### Sessão
 
 - A sessão dura **60 minutos** a partir do login (`ACCESS_TOKEN_EXPIRE_MINUTES` no `.env` do backend). Não se renova com o uso.
@@ -80,6 +111,7 @@ Outras regras:
 - Login, Esqueci a senha e Criar a senha não pedem login.
 - Mandar o convite de novo é de quem tem `usuarios.gerenciar` (tela Usuários).
 - Trocar a senha logado e esquecer navegadores ficam em Configurações > Conta e aparência.
+- **Entrar com Microsoft**: qualquer pessoa ativa com usuário no Portal, cujo e-mail seja o da Microsoft (liga sozinho no primeiro login) ou que ligou a própria conta em Configurações > Conta e aparência. Desligar a conta de alguém é de quem tem `usuarios.gerenciar` (tela Usuários).
 
 ## Por dentro
 
@@ -93,7 +125,14 @@ Outras regras:
   - `POST /auth/senha/ver` (`{token}`) — confere o link e mostra para quem é.
   - `POST /auth/senha` (`{token, senha}`) — grava a senha.
   - `GET /auth/me` — a pessoa logada (papel e permissões).
+  - `GET /auth/opcoes` — `{"microsoft": true|false}`: mostra ou não o botão.
+  - `POST /auth/microsoft/inicio` (`{destino?}`) — devolve `{url}` (a página da Microsoft) e o cookie do login começado (`HttpOnly; Secure; SameSite=Lax`, só no caminho do retorno). Destino que não é tela do Portal: 422.
+  - `GET /auth/microsoft/retorno` — a Microsoft volta aqui; manda para `/login/microsoft#c=...` ou `/login/microsoft#erro=<motivo>`.
+  - `POST /auth/microsoft/troca` (`{c}`) — devolve a sessão (`access_token`) e o `destino`. Código vencido ou usado: 410; conta desligada ou inativa no meio do caminho: 403.
+  - Com o login Microsoft desligado, todas as rotas `/auth/microsoft/...` respondem 404.
 - Regras no backend:
   - `backend/modules/access/application/acesso.py` (prazos, tentativas, trava, código, navegador confiável, links, regras da senha)
   - `backend/modules/access/api/acesso.py` (rotas)
   - `backend/modules/access/infrastructure/authentication/tokens.py` e `backend/infrastructure/config.py` (duração da sessão)
+  - Login Microsoft: `backend/modules/access/application/login_microsoft.py` (fluxo, recusas, destino, limite por IP), `backend/modules/access/api/login_microsoft.py` (rotas e cookie), `backend/modules/access/infrastructure/microsoft/provedor_msal.py` (MSAL: Authorization Code + PKCE, um locatário só), `backend/modules/access/infrastructure/repositories/sqlalchemy_login_microsoft.py` (tabelas `acesso_microsoft_fluxos` e `acesso_microsoft_trocas`, colunas `microsoft_*` em `users`), `backend/infrastructure/config.py` (`MICROSOFT_LOGIN_LIGADO`, `MICROSOFT_TENANT_ID`, `MICROSOFT_LOGIN_CLIENT_ID`, `MICROSOFT_LOGIN_CLIENT_SECRET`; retorno em `{BACKEND_PUBLIC_URL}/api/v1/auth/microsoft/retorno`)
+- Tela do login Microsoft: `frontend/src/components/auth/login-form.tsx` (botão), `frontend/src/app/login/microsoft/page.tsx` e `frontend/src/components/auth/login-microsoft.tsx` (volta e troca), `frontend/src/lib/auth.ts` (`opcoesDeLogin`, `iniciarLoginMicrosoft`, `trocarCodigoMicrosoft`)

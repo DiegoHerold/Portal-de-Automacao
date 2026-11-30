@@ -54,8 +54,24 @@ def engine():
     admin.close()
 
 
+@pytest.fixture(scope="session", autouse=True)
+def raiz_de_teste(tmp_path_factory):
+    """A raiz de confiança DE TESTE no lugar de ``contracts/release/v1/raiz/raiz.pem`` (que não existe e
+    que nenhum teste cria): ``confianca.CAMINHO_RAIZ`` aponta para um arquivo temporário com a raiz de
+    ``tests/db/confianca_de_teste.py``; ``PORTAL_TESTES_RAIZ`` leva o mesmo ao Portal de verdade."""
+    from modules.shared.infrastructure import confianca
+    from tests.db.confianca_de_teste import RAIZ_PEM
+
+    arquivo = tmp_path_factory.mktemp("raiz_de_teste") / "raiz.pem"
+    arquivo.write_text(RAIZ_PEM, encoding="ascii")
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(confianca, "CAMINHO_RAIZ", arquivo)
+        mp.setenv("PORTAL_TESTES_RAIZ", str(arquivo))
+        yield arquivo
+
+
 @pytest.fixture(scope="session")
-def portal_real(engine, tmp_path_factory):
+def portal_real(engine, tmp_path_factory, raiz_de_teste):
     """Portal de verdade (uvicorn em HTTPS com CA de teste) num subprocesso, no banco de teste. Um só
     para a sessão (``tests/db/portal_real.py``); encerrado no fim, mesmo se um teste falhar."""
     from tests.db.portal_real import subir_portal

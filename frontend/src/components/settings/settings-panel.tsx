@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Bell, Github, LayoutList, Moon, Server, Sun, UserRound } from "lucide-react";
+import { Bell, Github, KeyRound, LayoutList, Moon, Server, Sun, UserRound } from "lucide-react";
 
 import { PageTitle } from "@/components/shared/page-title";
 import { AreasDoPortal } from "@/components/settings/areas-do-portal";
 import { NotificacoesPreferencias } from "@/components/settings/notificacoes";
+import { ContaMicrosoft } from "@/components/settings/conta-microsoft";
+import { PublicacaoConfig } from "@/components/settings/publicacao";
 import { SenhaEAcesso } from "@/components/settings/senha-e-acesso";
 import { useTheme } from "@/components/theme/theme-provider";
 import { useAuth } from "@/hooks/use-auth";
@@ -18,19 +20,26 @@ const ABAS = [
   { id: "notificacoes", rotulo: "Notificações", icone: Bell },
   { id: "conta", rotulo: "Conta e aparência", icone: UserRound },
   { id: "sistema", rotulo: "Sistema", icone: Server },
+  { id: "publicacao", rotulo: "Publicação", icone: KeyRound },  // só administrador
 ] as const;
 type Aba = (typeof ABAS)[number]["id"];
 
 const PAPEIS: Record<string, string> = { admin: "Administrador", manager: "Gestor", operator: "Operador", viewer: "Leitura" };
 
 function abaDoEndereco(): Aba {
-  const hash = typeof window === "undefined" ? "" : window.location.hash.replace("#", "");
+  // "#publicacao&pedido=..." (volta da Microsoft): a aba é a primeira parte.
+  const hash = typeof window === "undefined" ? "" : window.location.hash.replace("#", "").split("&")[0];
   return (ABAS.find((a) => a.id === hash)?.id ?? "menu") as Aba;
 }
 
 /** Configurações em abas. A aba fica no endereço (#notificacoes...), então o sino e os links levam direto a ela. */
 export function SettingsPanel() {
+  const { user } = useAuth();
   const [aba, setAba] = useState<Aba>("menu");
+  const conteudo = useRef<HTMLDivElement>(null);
+  const admin = user?.role === "admin";
+  const abas = ABAS.filter((a) => a.id !== "publicacao" || admin);
+  const atual: Aba = aba === "publicacao" && !admin ? "menu" : aba;
 
   useEffect(() => {
     const ler = () => setAba(abaDoEndereco());
@@ -44,24 +53,31 @@ export function SettingsPanel() {
     window.history.replaceState(null, "", `#${id}`);
   }
 
+  // Cada aba começa do topo.
+  useEffect(() => { conteudo.current?.scrollTo({ top: 0 }); }, [atual]);
+
+  // Em tela larga, título e menu ficam parados: só o conteúdo da aba rola
+  // (altura da janela menos o cabeçalho de 4rem e o respiro de 2 x 2,5rem do <main>).
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-6 lg:h-[calc(100dvh-9rem)]">
       <PageTitle eyebrow="Preferências" title="Configurações" description="O seu menu, os avisos que você recebe, a sua conta e o sistema." />
-      <div className="grid gap-6 lg:grid-cols-[14rem_minmax(0,1fr)]">
-        <nav aria-label="Seções das configurações" className="flex gap-1 overflow-x-auto lg:sticky lg:top-24 lg:flex-col lg:self-start">
-          {ABAS.map(({ id, rotulo, icone: Icone }) => (
-            <button key={id} onClick={() => abrir(id)} aria-current={aba === id ? "page" : undefined}
+      <div className="grid gap-6 lg:min-h-0 lg:flex-1 lg:grid-cols-[14rem_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
+        <nav aria-label="Seções das configurações" className="flex gap-1 overflow-x-auto lg:flex-col lg:self-start">
+          {abas.map(({ id, rotulo, icone: Icone }) => (
+            <button key={id} onClick={() => abrir(id)} aria-current={atual === id ? "page" : undefined}
               className={cn("flex shrink-0 items-center gap-3 rounded-lg px-3 py-2.5 text-left font-medium transition-colors",
-                aba === id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground")}>
+                atual === id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground")}>
               <Icone className="h-[18px] w-[18px]" /> {rotulo}
             </button>
           ))}
         </nav>
-        <div className="min-w-0">
-          {aba === "menu" && <AreasDoPortal />}
-          {aba === "notificacoes" && <NotificacoesPreferencias />}
-          {aba === "conta" && <ContaEAparencia />}
-          {aba === "sistema" && <Sistema />}
+        <div ref={conteudo} data-testid="conteudo-da-aba"
+          className="min-w-0 lg:overflow-y-auto lg:pb-4 lg:pr-3 lg:[scrollbar-gutter:stable]">
+          {atual === "menu" && <AreasDoPortal />}
+          {atual === "notificacoes" && <NotificacoesPreferencias />}
+          {atual === "conta" && <ContaEAparencia />}
+          {atual === "sistema" && <Sistema />}
+          {atual === "publicacao" && <PublicacaoConfig />}
         </div>
       </div>
     </div>
@@ -91,6 +107,8 @@ function ContaEAparencia() {
       </section>
 
       <SenhaEAcesso />
+
+      <ContaMicrosoft />
 
       <section className="space-y-4">
         <h2 className="titulo-condensado text-2xl">Aparência</h2>

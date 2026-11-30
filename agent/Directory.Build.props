@@ -1,0 +1,20 @@
+<Project>
+
+  <PropertyGroup>
+    <!-- Versão do produto: este é o único lugar. -->
+    <Version>0.1.0</Version>
+    <Product>Biason Agent</Product>
+    <Company>Biason</Company>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+
+</Project>

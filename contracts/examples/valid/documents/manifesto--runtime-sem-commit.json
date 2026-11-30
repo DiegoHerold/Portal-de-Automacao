@@ -1,0 +1,16 @@
+{
+  "descricao": "Runtime sem commit de origem.",
+  "schema": "release/v1/manifesto.schema.json",
+  "documento": {
+    "formato": "biason-release/1",
+    "tipo": "runtime",
+    "chave": "python",
+    "versao": "3.12.10",
+    "versao_minima": "3.12.0",
+    "publicado_em": "2026-11-26T15:00:00Z",
+    "pacote": {
+      "sha256": "c5b37907f8b8500764f6685fec8abbb7a8712a0c52461a2cfc3415537541caf9",
+      "tamanho": 33
+    }
+  }
+}

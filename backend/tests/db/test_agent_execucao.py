@@ -52,8 +52,10 @@ def _so_as_maquinas_do_cenario(sessao):
 
 
 def _automacao_com_pacote(sessao) -> tuple[int, int, str, str, bytes]:
-    """Versão publicada com um pacote ZIP de verdade no armazenamento local.
-    Devolve (automation_id, version_id, package_id, sha256, conteúdo)."""
+    """Versão publicada com um pacote ZIP de verdade no armazenamento local e o manifesto assinado pela
+    cadeia de teste (com cada arquivo do ZIP). Devolve (automation_id, version_id, package_id, sha256, conteúdo)."""
+    from tests.db.confianca_de_teste import assinar_versao
+
     from infrastructure.storage import get_package_storage
 
     automation_id, version_id = automacao(sessao)
@@ -72,6 +74,7 @@ def _automacao_com_pacote(sessao) -> tuple[int, int, str, str, bytes]:
     sessao.execute(text("UPDATE automation_packages SET sha256 = :h, size_bytes = :n WHERE id = :p"),
                    {"h": sha256, "n": len(conteudo), "p": pacote})
     sessao.commit()
+    assinar_versao(sessao, version_id, conteudo)
     return automation_id, version_id, pacote, sha256, conteudo
 
 

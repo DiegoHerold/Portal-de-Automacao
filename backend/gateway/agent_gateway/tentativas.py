@@ -3,9 +3,15 @@
 - ``GET /api/v1/agent-gateway/attempts/{id}/input``: parâmetros e itens do job, montados pela mesma
   função do modo direto (``entrada_do_job``), no formato de ``attempt-input.schema.json``. Só depois do
   commit (committed, preparing, running).
-- ``GET /api/v1/agent-gateway/attempts/{id}/package``: o pacote publicado da versão. Armazenamento
-  local: o Portal serve o arquivo. S3: ``302`` para uma URL do armazenamento válida por 60 s (a única
-  outra origem que o Agent aceita). Desde a oferta (o Agent pode preparar antes do commit).
+- ``GET /api/v1/agent-gateway/attempts/{id}/package``: o pacote publicado da versão, só se a publicação
+  passa na cadeia inteira (``verificar_publicacao``: raiz do repositório, declaração vigente, envelope
+  assinado, tamanho e SHA-256 do pacote e de cada arquivo); senão ``409`` com o código e
+  ``agent.tentativa.recusada`` na auditoria. Armazenamento local: o Portal serve o arquivo. S3: ``302``
+  para uma URL do armazenamento válida por 60 s (a única outra origem que o Agent aceita). Desde a
+  oferta (o Agent pode preparar antes do commit).
+- ``GET /api/v1/agent-gateway/attempts/{id}/package/manifesto``: o envelope assinado do pacote
+  (``contracts/release/v1/manifesto-assinado``), com as mesmas regras da tentativa.
+- ``GET /api/v1/agent-gateway/confianca/declaracao``: a declaração de chaves vigente, como chegou.
 - ``PUT /api/v1/agent-gateway/uploads/{upload_session_id}``: os bytes de um artefato (print, log,
   saída) da sessão de upload que este Agent e esta instância abriram com o ``artifact.created``. 403
   outro dono (ou sessão inexistente), 409 artefato já disponível, 413 grande demais, 422 vencida.
@@ -42,6 +48,7 @@ from modules.dispatch.infrastructure.repositories.sqlalchemy_entrega_agent impor
 from modules.governance.domain.audit import AuditEvent
 from modules.governance.infrastructure.repositories import SqlAlchemyAuditEventRepository
 from modules.governance.infrastructure.limites import ler_limite_em_bytes
+from modules.shared.infrastructure import confianca
 from modules.shared.infrastructure.contracts import ContractViolation, validate_document
 from modules.storage.application.dto import StoreUploadedArtifactBytesCommand
 from modules.storage.application.use_cases import StoreUploadedArtifactBytes
@@ -112,16 +119,78 @@ def pacote_da_tentativa(attempt_id: str, request: Request, agente: AgentAutentic
             auditar_recusa(db, request, agente, acao="agent.tentativa.recusada", recurso=attempt_id, motivo=exc.motivo)
             return _recusa(exc)
         armazenamento = get_package_storage()
-        if get_settings().storage_backend == "s3":
-            url = armazenamento.get_download_url(pacote.bucket, pacote.object_key, VALIDADE_DA_URL_DO_PACOTE_S)
-            return RedirectResponse(url, status_code=302)
-        caminho = armazenamento.open_local_path(pacote.bucket, pacote.object_key)
-        if not caminho.is_file():
+        s3 = get_settings().storage_backend == "s3"
+        caminho = None if s3 else armazenamento.open_local_path(pacote.bucket, pacote.object_key)
+        if caminho is not None and not caminho.is_file():
             auditar_recusa(db, request, agente, acao="agent.tentativa.recusada", recurso=attempt_id,
                            motivo=f"arquivo do pacote {pacote.package_id} não está no armazenamento")
             return _erro(409, "pacote indisponível")
+        # Só sai pacote com a publicação válida pela cadeia inteira (o Agent confere de novo).
+        codigo = _conferir_publicacao(db, pacote, caminho if caminho is not None else
+                                      (lambda: armazenamento.read_bytes(pacote.bucket, pacote.object_key)))
+        if codigo is not None:
+            auditar_recusa(db, request, agente, acao="agent.tentativa.recusada", recurso=attempt_id,
+                           motivo=f"publicação do pacote {pacote.package_id} recusada: {codigo[0]} ({codigo[1]})"[:500])
+            return JSONResponse(status_code=409, content={"erro": "pacote sem publicação assinada válida", "codigo": codigo[0]})
+        if s3:
+            url = armazenamento.get_download_url(pacote.bucket, pacote.object_key, VALIDADE_DA_URL_DO_PACOTE_S)
+            return RedirectResponse(url, status_code=302)
     cabecalhos = {"X-Content-SHA256": pacote.sha256} if pacote.sha256 else {}
     return FileResponse(caminho, media_type="application/zip", filename=f"{pacote.package_id}.zip", headers=cabecalhos)
+
+
+def _conferir_publicacao(db: Any, pacote: Any, conteudo: Any) -> tuple[str, str] | None:
+    """``None`` se a publicação do pacote passa em ``verificar_publicacao``; senão (código, detalhe)."""
+    from modules.catalog.domain.publicacao import SEM_DECLARACAO, SEM_ENVELOPE
+    from modules.catalog.infrastructure.publicacao import montar_publicacao
+
+    envelope, declaracao, sequencia = montar_publicacao(db).para_o_agent(pacote.package_id)
+    if envelope is None:
+        return SEM_ENVELOPE, "o pacote não tem envelope assinado"
+    if declaracao is None:
+        return SEM_DECLARACAO, "nenhuma declaração de chaves recebida"
+    try:
+        confianca.verificar_publicacao(envelope, conteudo() if callable(conteudo) else conteudo, declaracao=declaracao,
+                                       raiz=confianca.carregar_raiz(), agora=datetime.now(UTC), sequencia_vista=sequencia)
+    except confianca.PublicacaoRecusada as exc:
+        return exc.codigo.value, exc.detalhe
+    return None
+
+
+@router.get("/attempts/{attempt_id}/package/manifesto")
+def manifesto_do_pacote(attempt_id: str, request: Request, agente: AgentAutenticado = Depends(agent_autenticado),
+                        fabrica: Any = Depends(get_session_factory)) -> Any:
+    """O envelope assinado do pacote da tentativa (as mesmas regras do pacote: desta sessão, desde a oferta)."""
+    from modules.catalog.domain.publicacao import SEM_ENVELOPE
+    from modules.catalog.infrastructure.publicacao import montar_publicacao
+
+    with fabrica() as db:
+        try:
+            pacote = PacoteDaTentativaDoAgent(SqlAlchemyAgentAttemptReader(db)).execute(
+                attempt_id=attempt_id, agent_id=agente.agent_id, agent_instance_id=agente.agent_instance_id)
+        except TentativaRecusada as exc:
+            auditar_recusa(db, request, agente, acao="agent.tentativa.recusada", recurso=attempt_id, motivo=exc.motivo)
+            return _recusa(exc)
+        envelope, _, _ = montar_publicacao(db).para_o_agent(pacote.package_id)
+        if envelope is None:
+            auditar_recusa(db, request, agente, acao="agent.tentativa.recusada", recurso=attempt_id,
+                           motivo=f"pacote {pacote.package_id} sem envelope assinado")
+            return JSONResponse(status_code=409, content={"erro": "pacote sem publicação assinada", "codigo": SEM_ENVELOPE})
+    return JSONResponse(content=envelope)
+
+
+@router.get("/confianca/declaracao")
+def declaracao_vigente(agente: AgentAutenticado = Depends(agent_autenticado), fabrica: Any = Depends(get_session_factory)) -> Any:
+    """A declaração de chaves vigente, como chegou (o Agent confere contra a raiz embutida nele)."""
+    from fastapi.responses import Response
+
+    from modules.catalog.infrastructure.publicacao import montar_publicacao
+
+    with fabrica() as db:
+        texto = montar_publicacao(db).declaracao_vigente()
+    if texto is None:
+        return _erro(404, "nenhuma declaração de chaves recebida")
+    return Response(texto.encode("utf-8"), media_type="application/json")
 
 
 @router.put("/uploads/{upload_session_id}")

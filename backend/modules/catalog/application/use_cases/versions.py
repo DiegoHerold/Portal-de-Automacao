@@ -150,7 +150,10 @@ class PublishAutomationVersion:
     outbox: OutboxPort
     transaction: TransactionManager
 
-    def execute(self, automation_id: int, version_id: int, actor: ActorDTO) -> AutomationVersionDTO:
+    def conferir(self, automation_id: int, version_id: int) -> tuple[AutomationVersionDTO, Any, Any]:
+        """O que a publicação exige, sem mudar nada: devolve (versão, pacote, versão do runtime) ou
+        levanta ``CatalogError``. Versão já publicada passa direto (pacote e runtime ``None``).
+        A publicação assinada (``application/publicacao.py``) confere antes de pedir o login."""
         automation = self.catalog.get_automation(automation_id)
         version = self.catalog.get_version_for_automation(automation_id, version_id)
         if automation is None or version is None:
@@ -158,7 +161,7 @@ class PublishAutomationVersion:
         if automation.status == "archived" or automation.is_active is False:
             raise CatalogValidationError("Archived or disabled automations cannot publish new versions.")
         if version.status == "published":
-            return version
+            return version, None, None
         if version.status in {"deprecated", "blocked"}:
             raise ImmutablePublishedVersionError("Deprecated or blocked versions cannot be published.")
         if not version.manifest_id:
@@ -177,6 +180,12 @@ class PublishAutomationVersion:
                 runtime_version = self.catalog.get_runtime_version(version.runtime_version_id)
             if runtime_version is None or runtime_version.status != RuntimeVersionStatus.PUBLISHED:
                 raise RuntimeCompatibilityError("RuntimeVersion must exist and be published before publishing an AutomationVersion.")
+        return version, package, runtime_version
+
+    def execute(self, automation_id: int, version_id: int, actor: ActorDTO) -> AutomationVersionDTO:
+        version, package, runtime_version = self.conferir(automation_id, version_id)
+        if version.status == "published":
+            return version
 
         current = self.catalog.get_latest_published_version(automation_id)
         if current is not None and current.id != version.id:

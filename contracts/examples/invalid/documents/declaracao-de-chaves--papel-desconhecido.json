@@ -1,0 +1,33 @@
+{
+  "descricao": "Papel fora de agent e conteudo.",
+  "schema": "release/v1/declaracao-de-chaves.schema.json",
+  "documento": {
+    "declaracao": {
+      "formato": "biason-chaves/1",
+      "emitida_em": "2026-11-20T00:00:00Z",
+      "valida_ate": "2027-11-20T00:00:00Z",
+      "sequencia": 2,
+      "chaves": [
+        {
+          "key_id": "caf4b160b0d920d2",
+          "papel": "admin",
+          "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2LEq5mriK37yP+Sd4R2SliHpjd6J\n5t3z21bGexeBdAyDhGGlRWUy0v5AsDZrSzNiavxmXqIYgpwh9qvSDkKhYg==\n-----END PUBLIC KEY-----\n"
+        },
+        {
+          "key_id": "a719ff31a295d543",
+          "papel": "conteudo",
+          "chave_publica": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExXkeY2tFvBWpHP2oy+sOM0+MOvYi\nYNHz9xZ+PWKQIVb7uEvyV2HIJvIEI2nQ1BorVzl1YUsFaLaWmwOWiDh9eA==\n-----END PUBLIC KEY-----\n"
+        }
+      ]
+    },
+    "assinatura": {
+      "key_id": "130f1760dd399120",
+      "alg": "ES256",
+      "assinatura": "FNKVR9gyo6IPzsFk07hemKHEQDWAT7i-kzFrRmhHvycZyBEqWrt5kzM8PTyl2zxgMEjBCwSOOAGHqEsG17848Q"
+    }
+  },
+  "erro_esperado": {
+    "codigo": "DOCUMENT_INVALID",
+    "caminho": "/declaracao/chaves/0/papel"
+  }
+}
