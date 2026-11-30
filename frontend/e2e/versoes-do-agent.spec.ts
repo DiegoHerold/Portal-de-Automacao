@@ -5,11 +5,11 @@ import { expect, test, type Page } from "@playwright/test";
 import { API_DE_TESTE } from "../playwright.config";
 
 /*
- * Versões do Portal Biason e anéis (Fase 4 do Agent novo, 30/11/2026). Em Agents, o cartão com a versão de cada anel e
- * as versões do projeto (no piloto, em todas, pausada com o motivo, recusada com o texto amigável), com Promover,
- * Pausar e Retomar para quem gerencia Máquinas. Em Máquinas, o anel de cada máquina (salvo em PUT /maquinas/{id}/anel)
- * e a versão do Portal Biason com o andamento da troca. O detalhe do Agent não pede mais versão. A API é simulada só
- * aqui, com estado que muda.
+ * Versões do Portal Biason e anéis (Fase 4 do Agent novo, 30/11/2026). Em Agents, o botão "Versões" abre o painel com a
+ * versão de cada anel e as versões do projeto (no piloto, em todas, pausada com o motivo, recusada com o texto amigável),
+ * com Promover, Pausar e Retomar para quem gerencia Máquinas. Em Máquinas, o anel de cada máquina (salvo em
+ * PUT /maquinas/{id}/anel) e a versão do Portal Biason com o andamento da troca. O detalhe do Agent mostra a versão com o
+ * anel e o passo da troca e abre o mesmo painel; não pede versão. A API é simulada só aqui, com estado que muda.
  */
 
 const TELAS = "test-results/telas/versoes-do-agent";
@@ -165,11 +165,26 @@ async function abrir(page: Page, rota: string) {
   await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
 }
 
-test("Agents: o cartão mostra a versão de cada anel e as versões com a situação e o porquê", async ({ page }) => {
+/** As versões ficam num painel que abre pelo botão "Versões" (no topo de Agents) ou "Ver as versões" (no detalhe). */
+async function abrirVersoes(page: Page) {
+  await page.getByTestId("botao-versoes").click();
+  const painel = page.getByTestId("versoes-do-agent");
+  await expect(painel).toBeVisible();
+  return painel;
+}
+
+/** A janela de confirmação (por cima do painel das versões, que também é um diálogo). */
+function confirmacao(page: Page) {
+  return page.getByRole("dialog").filter({ has: page.getByTestId("acao-na-versao") });
+}
+
+test("Agents: o painel Versões mostra a versão de cada anel e as versões com a situação e o porquê", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const { erros } = await preparar(page);
   await abrir(page, "/workers");
-  const cartao = page.getByTestId("versoes-do-agent");
+  // As versões não ficam mais na página: só abrem pelo botão.
+  await expect(page.getByTestId("versoes-do-agent")).toHaveCount(0);
+  const cartao = await abrirVersoes(page);
   await expect(cartao.getByTestId("anel-piloto")).toHaveText("Piloto: 0.3.0");
   await expect(cartao.getByTestId("anel-estavel")).toHaveText("Todas as máquinas: 0.2.0");
 
@@ -207,6 +222,11 @@ test("Agents: o cartão mostra a versão de cada anel e as versões com a situa�
   await cartao.getByRole("button", { name: "Ver versões anteriores (1)" }).click();
   await expect(cartao.locator("[data-versao='0.1.0']")).toContainText("Em todas");
   await expect(cartao.getByTestId("versao-do-agent")).toHaveCount(5);
+  await page.screenshot({ path: `${TELAS}/agents-painel-das-versoes-1440.png`, animations: "disabled" });
+
+  // Esc fecha o painel.
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("versoes-do-agent")).toHaveCount(0);
   expect(erros).toEqual([]);
 });
 
@@ -214,8 +234,8 @@ test("Agents: Promover, Pausar com motivo e Retomar pedem confirmação, chamam 
   await page.setViewportSize({ width: 1440, height: 1000 });
   const { erros, pedidos } = await preparar(page);
   await abrir(page, "/workers");
-  const cartao = page.getByTestId("versoes-do-agent");
-  const janela = page.getByRole("dialog");
+  const cartao = await abrirVersoes(page);
+  const janela = confirmacao(page);
   const linha = (v: string) => cartao.locator(`[data-versao='${v}']`);
   await expect(cartao.getByTestId("anel-piloto")).toHaveText("Piloto: 0.3.0");
   const posts = () => pedidos.filter((p) => p.metodo === "POST" && p.caminho.startsWith("/agents/versoes/"));
@@ -269,7 +289,7 @@ test("Agents: quem só vê Agents vê as versões sem nenhum botão", async ({ p
   await page.setViewportSize({ width: 1440, height: 1000 });
   const { erros, pedidos } = await preparar(page, { usuario: SO_VE_AGENTS });
   await abrir(page, "/workers");
-  const cartao = page.getByTestId("versoes-do-agent");
+  const cartao = await abrirVersoes(page);
   await expect(cartao.getByTestId("anel-piloto")).toHaveText("Piloto: 0.3.0");
   await expect(cartao.getByTestId("versao-do-agent")).toHaveCount(4);
   await expect(cartao.locator("[data-versao='0.2.5']")).toContainText("Motivo da pausa: voltou para a anterior em MAQ-02");
@@ -279,11 +299,13 @@ test("Agents: quem só vê Agents vê as versões sem nenhum botão", async ({ p
   expect(erros).toEqual([]);
 });
 
-test("Agents: sem versão no projeto, o cartão diz de onde elas saem", async ({ page }) => {
+test("Agents: sem versão no projeto, o painel diz de onde elas saem", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const { erros } = await preparar(page, { semVersoes: true });
   await abrir(page, "/workers");
-  const cartao = page.getByTestId("versoes-do-agent");
+  // O vazio só aparece dentro do painel.
+  await expect(page.getByText("Nenhuma versão publicada no projeto.")).toHaveCount(0);
+  const cartao = await abrirVersoes(page);
   await expect(cartao).toContainText("Nenhuma versão publicada no projeto.");
   await expect(cartao).toContainText("agent\\build\\montar.ps1 -Publicar");
   await expect(cartao.getByTestId("anel-piloto")).toHaveText("Piloto: nenhuma");
@@ -336,17 +358,28 @@ test("Máquinas: a versão do Portal Biason com o andamento e o anel salvo à pa
   expect(erros).toEqual([]);
 });
 
-test("Detalhe do Agent: sem o pedido de versão; a nota diz de onde vem a versão", async ({ page }) => {
+test("Detalhe do Agent: a versão com o anel e o passo da troca; Ver as versões abre o mesmo painel; sem pedido de versão", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const { erros, pedidos } = await preparar(page);
   await abrir(page, "/workers/agt_01");
-  const nota = page.getByTestId("nota-da-versao");
-  await expect(nota).toContainText("A versão vem do anel da máquina (Piloto ou Todas)");
-  await expect(nota.getByRole("link", { name: "Agents › Versões do Portal Biason" })).toHaveAttribute("href", "/workers#versoes-do-portal-biason");
+  const bloco = page.getByTestId("bloco-versao");
+  await expect(bloco.getByTestId("numero-da-versao")).toHaveText("0.2.0 → 0.3.0");
+  await expect(bloco.getByTestId("passo-da-troca")).toHaveText("Baixando");
+  await expect(bloco.getByTestId("anel-do-agent")).toContainText("Anel: Piloto");
   await expect(page.getByText("Solicitar atualização de versão")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Solicitar atualização" })).toHaveCount(0);
   await expect(page.getByPlaceholder("ex.: 1.4.2")).toHaveCount(0);
   await page.screenshot({ path: `${TELAS}/detalhe-do-agent.png`, fullPage: true, animations: "disabled" });
+
+  await bloco.getByRole("button", { name: "Ver as versões" }).click();
+  await expect(page.getByTestId("versoes-do-agent").getByTestId("anel-piloto")).toHaveText("Piloto: 0.3.0");
+  await page.keyboard.press("Escape");
+
+  // A MAQ-02 voltou para a anterior: o passo vem com o porquê.
+  await abrir(page, "/workers/agt_02");
+  await expect(page.getByTestId("bloco-versao").getByTestId("numero-da-versao")).toHaveText("0.2.0");
+  await expect(page.getByTestId("passo-da-troca")).toHaveText("Voltou para a anterior: a versão nova caiu ao subir");
+  await expect(page.getByTestId("anel-do-agent")).toContainText("Anel: Todas");
   expect(pedidos.filter((p) => p.caminho.endsWith("/update"))).toEqual([]);
   expect(erros).toEqual([]);
 });

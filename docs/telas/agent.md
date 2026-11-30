@@ -1,40 +1,61 @@
 # Agents
 
-O Agent é o programa que roda em cada máquina executora e recebe trabalho do Portal. Esta tela lista os Agents, mostra a conexão, a identidade e a capacidade de cada um e permite pausar, desabilitar, diagnosticar e configurar. Também mostra as versões do Portal Biason (o Agent) e os anéis de atualização. A entrada de um Agent novo (pedido de cadastro, código de conferência, aprovação) e a quarentena e a revogação ficam na tela [Máquinas](maquinas.md).
+O Agent é o Portal Biason, o programa que roda em cada máquina executora e recebe trabalho do Portal. Esta tela lista os Agents com a conexão, a identidade e a versão de cada um; o detalhe mostra o que serve para acompanhar a máquina: o estado, a versão, as automações da máquina, a identidade e as últimas conexões. As versões do Portal Biason e os anéis de atualização abrem pelo botão **Versões**. A entrada de um Agent novo (pedido de cadastro, código de conferência, aprovação) e a quarentena e a revogação ficam na tela [Máquinas](maquinas.md).
 
 ## O que aparece
 
 Lista (`/workers`), atualizada a cada 5 s:
 
-- **Endereço do Portal para instalar o Agent**, com o botão **Copiar endereço**. É só isso que o instalador precisa: não há token nem credencial para levar à máquina. O texto lembra que o pedido de cadastro aparece em Máquinas.
+- **Versões** (botão no topo, ao lado do título): abre o painel **Versões do Portal Biason** (relê a cada 30 s; Esc ou
+  o X fecham). Nele, a versão que cada anel recebe agora ("Piloto: 0.3.0", "Todas as máquinas: 0.2.0", ou "nenhuma") e
+  as versões que vêm no projeto (`agent/versoes/`), da mais nova para a mais antiga. Cada versão mostra a situação
+  (**No piloto**, **Em todas**, **Pausada**, **Recusada**), quando foi publicada, o commit (7 letras) e quantas máquinas
+  rodam ela. Embaixo, só o que explica a situação:
+  - no piloto: "Vai para todas em 20 h se nada der errado." (24 h no piloto, com pelo menos uma máquina já nela);
+  - pausada: o motivo da pausa;
+  - recusada: o porquê em palavras (ex.: "A assinatura não confere."). Recusada não vai a nenhuma máquina.
+  Ficam à vista as 3 mais novas e as dos anéis; as outras, atrás de **Ver versões anteriores**. Sem versão no projeto,
+  só dentro do painel: "Nenhuma versão publicada no projeto." e que elas saem de `agent\build\montar.ps1 -Publicar`.
 - **Instalador do Portal Biason (o Agent)**: o instalador que vem no projeto (`agent/instalador/`): versão, tamanho, quando foi
   montado, o Portal para onde ele aponta e o SHA-256, com **Baixar o instalador**. Ninguém envia arquivo pelo
   Portal: quem monta o Agent gera o instalador com `agent\build\montar.ps1 -ParaOProjeto`. Sem instalador no
   projeto: "O projeto ainda não tem o instalador do Agent." e como gerar.
-- **Versões do Portal Biason** (relê a cada 30 s): a versão que cada anel recebe agora ("Piloto: 0.3.0", "Todas as
-  máquinas: 0.2.0", ou "nenhuma") e as versões que vêm no projeto (`agent/versoes/`), da mais nova para a mais antiga.
-  Cada versão mostra a situação (**No piloto**, **Em todas**, **Pausada**, **Recusada**), quando foi publicada, o commit
-  (7 letras) e quantas máquinas rodam ela. Embaixo, só o que explica a situação:
-  - no piloto: "Vai para todas em 20 h se nada der errado." (24 h no piloto, com pelo menos uma máquina já nela);
-  - pausada: o motivo da pausa;
-  - recusada: o porquê em palavras (ex.: "A assinatura não confere."). Recusada não vai a nenhuma máquina.
-  Ficam à vista as 3 mais novas e as dos anéis; as outras, atrás de **Ver versões anteriores**. Sem versão no projeto:
-  "Nenhuma versão publicada no projeto." e que elas saem de `agent\build\montar.ps1 -Publicar`.
 - **Busca** por nome, hostname ou id. Atrás de **Filtros**: conexão (Online, Conectando, Atrasado, Desconectado, Offline), situação (Habilitado, Drenando, Manutenção, Atualizando, Desabilitado) e identidade (Aprovado, Em quarentena, Revogado). A busca e os filtros ficam no endereço da página.
-- **Um cartão por Agent** (aprovados primeiro, depois em quarentena, depois revogados; dentro de cada grupo, por nome): nome e hostname (clicar abre o detalhe); para o aprovado, selos de conexão e situação, saúde (só quando não está **Saudável**) e ocupação (só quando não está **Ocioso**); **Em quarentena** ou **Revogado** quando a identidade não está aprovada; o selo **TPM (declarado)** ou **Identidade fraca**; o aviso "Sem máquina: não recebe trabalho" para um aprovado cuja máquina foi apagada; barra de uso por pool (**Interativo**, **Segundo plano**, **Navegador**: em uso + reservado / total efetivo, vermelha quando cheia); "Visto há ..."; versão do Agent e, se diferente, a versão desejada (`1.2.0 → 1.3.0`). O revogado aparece apagado. Os Agents do registro antigo aparecem como **Revogado**.
-- Sem nenhum Agent: "Nenhum Agent ainda", com o caminho (instalar com o endereço do Portal, aprovar em Máquinas) e o botão **Ir para Máquinas**.
+- **Um cartão por Agent** (aprovados primeiro, depois em quarentena, depois revogados; dentro de cada grupo, por nome):
+  - nome e hostname (clicar abre o detalhe);
+  - para o aprovado, a conexão (Online, Offline...) e a situação só quando não está Habilitado (ex.: **Desabilitado**);
+    **Em quarentena** ou **Revogado** quando a identidade não está aprovada; o selo **TPM (declarado)** ou
+    **Identidade fraca**;
+  - a versão do Portal Biason ("Portal Biason 0.2.0"); quando a máquina está trocando, "Portal Biason 0.2.0 → 0.3.0 ·
+    Baixando", com o passo da troca e o motivo quando voltou para a anterior ou falhou (lido de `GET /agents/versoes`;
+    sem ele, a versão que o Agent informou);
+  - "Visto há ..." ("Ainda não conectou" antes da primeira conexão).
 
-Detalhe (`/workers/[id]`), atualizado a cada 5 s:
+  O revogado aparece apagado e, para quem gerencia Máquinas, com **Apagar**. Os Agents do registro antigo aparecem como
+  **Revogado**.
+- Sem nenhum Agent: "Nenhum Agent ainda", com o caminho (baixar o instalador e instalar; aprovar em Máquinas) e o botão **Ir para Máquinas**.
 
-- **Barra de estado e ações** no topo: selos (conexão, situação, saúde, ocupação e identidade) e os botões que o papel da pessoa permite (ver "Quem pode"). Sem nenhum botão: "Só leitura: o seu papel não altera Agents." Em quarentena ou revogado, os botões somem e a barra diz por quê.
-- **Visão geral**: hostname, Agent ID, versão atual e desejada, protocolo, último heartbeat, criado e atualizado em; sessão interativa (estado, disponível, bloqueada, usuário), quando o Agent informa; dados brutos em JSON. Ao lado:
-  - **Identidade**: situação (Aprovado, Em quarentena, Revogado), a chave da máquina (**TPM (declarado)**: a chave não sai da máquina; **Identidade fraca**: chave em software, pode ser copiada) e a máquina ligada (ou "Sem máquina: não recebe trabalho"). Lembra que aprovar, pôr em quarentena e revogar ficam em Máquinas.
-  - **Recursos**: CPU, memória, disco livre.
-- **Capacidade**: por pool, uso, livres, total recomendado pelo Agent, teto do administrador e quando foi observado; último retrato de recursos (CPU, memória disponível, disco livre, processos).
-- **Capacidades**: o que o Agent informou que tem (ex.: `browser.chrome`), com status (`available`, `degraded`, `unavailable`) e versão.
-- **Histórico**: instâncias do processo do Agent (ativa ou encerrada, versão, início, motivo do encerramento) e diagnósticos pedidos (status, resumo, erro).
-- **Configuração** (só para quem altera Agents, ver abaixo).
-- **Versão do Portal Biason**: a versão atual e uma nota: a versão vem do anel da máquina (Piloto ou Todas), escolhido em Máquinas ao editar a máquina; as versões e os anéis ficam em Agents › Versões do Portal Biason. Não há mais pedido de versão por Agent.
+Detalhe (`/workers/[id]`), numa página só, sem abas; o Agent relê a cada 5 s:
+
+- **Topo**: o nome do Agent, o hostname, a conexão (Online, Offline...), a situação quando não está Habilitado, os selos
+  da identidade, "último sinal há …" e, conectado, "conectado desde …". Os botões que o papel permite: **Desabilitar**
+  ou **Habilitar** (Agent aprovado) e **Apagar** (Agent revogado). Embaixo, uma linha: "Quarentena e Revogar ficam em
+  Máquinas."; em quarentena ou revogado, ela diz por que ele não conecta.
+- **Versão**: a versão do Portal Biason (`0.2.0 → 0.3.0` enquanto troca), o passo da troca (Em dia, Baixando,
+  Conferindo a assinatura, Preparando, Esperando a máquina ficar livre, Trocando de versão, Em observação, Voltou para a
+  anterior, Falhou; com o motivo quando há, ex.: "Voltou para a anterior: a versão nova caiu ao subir") e o anel da
+  máquina (**Piloto** ou **Todas**), que muda ao editar a máquina em Máquinas. **Ver as versões** abre o mesmo painel da
+  lista. No revogado, só a última versão informada.
+- **Automações nesta máquina** (relê a cada minuto): cada automação ligada à máquina, com a situação (Aprovada,
+  Aguardando aprovação, Em quarentena); o nome leva à página da automação. Sem nenhuma: "Nenhuma automação nesta máquina
+  ainda." Hoje são as automações em modo direto inscritas na máquina. Só aparece para quem gerencia Máquinas; some se o
+  Portal recusar a leitura (403) e no Agent revogado.
+- **Identidade**: a situação (Aprovado, Em quarentena, Revogado) com as datas e o motivo, a chave da máquina
+  (**TPM (declarado)**: a chave não sai da máquina; **Identidade fraca**: chave em software, pode ser copiada) e a
+  máquina.
+- **Últimas conexões** (relê a cada 15 s): as 5 mais recentes, com início → fim (ou "conectado agora"), a versão do
+  Portal Biason e, quando explica, o motivo do fim ("trocada por uma conexão nova", "a sessão venceu"). As outras atrás
+  de **Ver todas (N)**.
 
 Estados que aparecem nos selos:
 
@@ -44,36 +65,35 @@ Estados que aparecem nos selos:
 | Chave da máquina | TPM (declarado), Identidade fraca |
 | Conexão | Online, Conectando, Atrasado, Desconectado, Offline |
 | Situação | Habilitado, Drenando, Manutenção, Atualizando, Desabilitado |
-| Saúde | Saudável, Degradado, Erro |
-| Ocupação | Ocioso, Ocupado, Saturado |
 
 ## O que dá para fazer
 
 Na lista:
 
-- **Copiar endereço**: copia o endereço do Portal, que vai no instalador do Agent.
-- **Baixar o instalador**: o `PortalBiasonSetup-<versão>.exe` atual (o mesmo botão de Máquinas).
-- **Promover para todas** (versão no piloto ou pausada; confirmação): a versão vai agora para todas as máquinas, sem
-  esperar as 24 h do piloto; se estava pausada, sai da pausa. Cada máquina troca quando ficar livre.
-- **Pausar** (versão no piloto ou em todas; confirmação com motivo opcional, até 300 caracteres): a versão sai dos dois
-  anéis e cada anel volta para a anterior. Máquina que já está nela continua nela: o Portal nunca manda voltar de
-  versão. O Portal também pausa sozinho na primeira vez que uma máquina conta que voltou para a anterior.
-- **Retomar** (versão pausada; confirmação): volta ao piloto e as 24 h recomeçam.
-- Nas três, a tela usa a resposta do Portal na hora; erro aparece na janela, sem fechar.
+- **Baixar o instalador**: o `PortalBiasonSetup-<versão>.exe` atual (o mesmo de **Baixar o Portal Biason**, em Máquinas).
+- No painel **Versões**:
+  - **Promover para todas** (versão no piloto ou pausada; confirmação): a versão vai agora para todas as máquinas, sem
+    esperar as 24 h do piloto; se estava pausada, sai da pausa. Cada máquina troca quando ficar livre.
+  - **Pausar** (versão no piloto ou em todas; confirmação com motivo opcional, até 300 caracteres): a versão sai dos dois
+    anéis e cada anel volta para a anterior. Máquina que já está nela continua nela: o Portal nunca manda voltar de
+    versão. O Portal também pausa sozinho na primeira vez que uma máquina conta que voltou para a anterior.
+  - **Retomar** (versão pausada; confirmação): volta ao piloto e as 24 h recomeçam.
+  - Nas três, a tela usa a resposta do Portal na hora; erro aparece na janela, sem fechar. Com a confirmação aberta, o
+    Esc fecha só ela.
+- **Apagar** (só Agent revogado; confirmação): a janela diz que ele some das telas de Agents e Máquinas, que o
+  histórico das execuções e a auditoria ficam, e que a chave daquela máquina não pode pedir cadastro de novo (para usar
+  a máquina, reinstale o Portal Biason: a instalação nova gera uma chave nova). Depois, o cartão sai da lista.
 
-No detalhe (cada ação pede confirmação quando indicado e gera um evento na auditoria):
+No detalhe (cada ação pede confirmação, diz o que acontece e gera um evento na auditoria):
 
-- **Desabilitar** (confirmação e motivo opcional): o Agent para de receber trabalho e a conexão dele **cai na hora**; ele fica `offline`. Para voltar, **Habilitar**.
-- **Drenar** (só quando Habilitado; confirmação): para de receber trabalho novo, mas termina o que está em andamento.
-- **Manutenção** / **Sair da manutenção** (confirmação): para de receber trabalho até sair. Não vale para Agent desabilitado.
-- **Retomar** (quando Drenando ou em Manutenção): volta a Habilitado.
-- **Diagnóstico**: manda o comando de diagnóstico ao Agent (expira em 1 h), só com um motivo opcional (até 200 caracteres); o Portal não manda instruções livres ao Agent. O resultado aparece na aba Histórico.
-- **Recarregar capacidades**: pede ao Agent que informe de novo as capacidades (expira em 1 h).
-- **Configuração** > **Salvar configuração**: só as seções marcadas como "Será alterado" são enviadas; o Agent recebe a nova configuração por comando.
-  - Timers de presença: heartbeat (mínimo 5 s), "instável após" e "offline após". Cada um tem de ser maior que o anterior.
-  - Pools habilitados e teto do administrador por pool (em branco = sem teto).
-  - Restrições: capacidades permitidas (allowlist, separadas por vírgula) e restrições adicionais em JSON.
-  - A tela não lê a configuração atual (não há rota de leitura): os campos começam com os valores padrão (30/90/180 s, todos os pools). Campo enviado vazio mantém o valor já salvo, então não dá para limpar uma allowlist pela tela.
+- **Desabilitar** (motivo opcional): o Agent para de receber trabalho e a conexão dele **cai na hora**; ele fica
+  `offline`. Para voltar, **Habilitar**.
+- **Habilitar**: volta a conectar e a receber trabalho na mesma máquina.
+- **Apagar** (só revogado): o mesmo da lista; depois, volta para a lista.
+- **Ver as versões**: abre o painel das versões.
+
+Drenar, Manutenção, Retomar, Diagnóstico, Recarregar capacidades e a Configuração saíram da tela (30/11/2026), com as
+abas Capacidade, Capacidades, Histórico e Configuração e os dados brutos. As rotas continuam no backend.
 
 Aprovar um pedido de cadastro, recusar, pôr em quarentena, aprovar de novo e revogar ficam na tela [Máquinas](maquinas.md).
 
@@ -96,22 +116,21 @@ O registro antigo saiu: tokens de registro (`reg_`), credencial permanente (`acp
 ## Quem pode
 
 - A tela abre para quem tem a funcionalidade **agents** em ver ou gerenciar (admin sempre).
-- **Ver** (`agents.ver`) dá `agent.read`: lista, detalhe e as abas de leitura, sem botões de ação.
+- **Ver** (`agents.ver`) dá `agent.read`: lista, detalhe e o painel Versões, sem botões de ação.
 - **Gerenciar** (`agents.gerenciar`) dá `agent.manage`, `agent.update`, `agent.disable` e `agent.diagnose`. Cada botão só aparece com a permissão dele, e o backend confere de novo em cada rota:
-  - `agent.manage`: Habilitar, Drenar, Retomar, Manutenção e a aba Configuração;
+  - `agent.manage`: Habilitar;
   - `agent.disable`: Desabilitar;
-  - `agent.diagnose`: Diagnóstico e Recarregar capacidades;
-  - `agent.update`: hoje sem botão. A versão vem do anel da máquina; a rota antiga `/update` continua no backend, mas o Agent novo recusa o comando.
+  - `agent.diagnose` e `agent.update`: hoje sem botão. A versão vem do anel da máquina; a rota antiga `/update` continua no backend, mas o Agent novo recusa o comando.
 - A lista (`GET /agents`) também abre com `runtime.read`, para a tela Runtimes.
+- **Apagar** (Agent revogado) e **Automações nesta máquina** exigem `maquinas.gerenciar`.
 - Aprovar, recusar, quarentena, aprovar de novo e revogar exigem `maquinas.gerenciar` e ficam em Máquinas.
 - Baixar o instalador: quem vê Agents (`agent.read`) ou gerencia Máquinas.
-- Versões do Portal Biason: vê quem vê Agents (`agent.read`) ou gerencia Máquinas. **Promover**, **Pausar** e **Retomar** só com `maquinas.gerenciar`; quem só vê Agents vê o cartão sem botões.
+- Versões do Portal Biason (o botão **Versões**, a versão no cartão e no detalhe): vê quem vê Agents (`agent.read`) ou gerencia Máquinas. **Promover**, **Pausar** e **Retomar** só com `maquinas.gerenciar`; quem só vê Agents vê o painel sem botões.
 
 ## Por dentro
 
-- Tela: `frontend/src/app/(dashboard)/workers/page.tsx`, `frontend/src/app/(dashboard)/workers/[id]/page.tsx`, `frontend/src/components/agents/agents-manager.tsx` (lista, endereço do Portal, filtros), `agent-detail.tsx` (barra de ações por permissão, bloco Identidade), `agent-configuration-panel.tsx`, `agent-status-badges.tsx` (`IdentidadeBadges`); `frontend/src/lib/agent-api.ts`, `frontend/src/lib/agent-policies.ts`, `frontend/src/lib/status.ts` (`agentIdentidadeMeta`, `identidadeMeta`), `frontend/src/types/agent.ts`.
+- Tela: `frontend/src/app/(dashboard)/workers/page.tsx` (título e o botão Versões), `frontend/src/app/(dashboard)/workers/[id]/page.tsx`, `frontend/src/components/agents/agents-manager.tsx` (lista, filtros, cartão, Apagar), `agent-detail.tsx` (detalhe numa página: topo com Desabilitar/Habilitar/Apagar, Versão, Automações nesta máquina, Identidade, Últimas conexões), `apagar-agent.tsx` (confirmação de Apagar), `agent-status-badges.tsx` (`IdentidadeBadges`); `frontend/src/lib/agent-api.ts` (`apagarAgent`, `disableAgent`, `enableAgent`), `frontend/src/lib/status.ts` (`agentIdentidadeMeta`, `identidadeMeta`, `trocaDeVersaoMeta`, `automacaoNaMaquinaMeta`, `corDoTom`), `frontend/src/types/agent.ts`.
 - API:
-  - `GET /workers/installer-config` — endereço do Portal (a tela mostra `central_api_url` sem o `/api` do fim).
   - `GET /agents/instalador` — o instalador do projeto (versão, tamanho, SHA-256, Portal);
     `GET /agents/instalador/arquivo` — baixa (confere o SHA-256 com o `instalador.json`; 409 se não bater;
     auditado). `agent.read` ou `maquinas.gerenciar`. Lê de `agent/instalador/` (ou `AGENT_INSTALADOR_DIR`).
@@ -121,14 +140,17 @@ O registro antigo saiu: tokens de registro (`reg_`), credencial permanente (`acp
     Versão nova no projeto entra no piloto ao ser vista.
   - `POST /agents/versoes/{versao}/pausar` (`{motivo?}`), `/retomar`, `/promover` — `maquinas.gerenciar`; devolvem o
     mesmo do GET; 404 versão fora do projeto ou recusada. Auditados (`agent.versao.pausada`, `agent.versao.retomada`,
-    `agent.versao.promovida`). Tela: `frontend/src/components/agents/versoes-do-agent.tsx` (`VersoesDoPortalBiason`),
+    `agent.versao.promovida`). Tela: `frontend/src/components/agents/versoes-do-agent.tsx` (`BotaoDasVersoes` e o painel),
     `frontend/src/lib/versoes-do-agent.ts` (tipos, textos das recusas e do andamento, chamadas) e
     `frontend/src/lib/status.ts` (`versaoDoAgentMeta`, `trocaDeVersaoMeta`).
-  - `GET /agents` — lista (`agent.read` ou `runtime.read`). `GET /agents/{id}` — um Agent, com `machine_id`, `identity_status` e `identity_strength`.
-  - `GET /agents/{id}/capacity`, `GET /agents/{id}/capabilities`, `GET /agents/{id}/history` — abas do detalhe (`agent.read`).
-  - `POST /agents/{id}/enable`, `/drain`, `/resume`, `/maintenance` (`agent.manage`); `/disable` (`agent.disable`, derruba a conexão) — estado administrativo.
-  - `POST /agents/{id}/diagnostics`, `/capabilities/refresh` (`agent.diagnose`), `/update` (`agent.update`; rota antiga, sem botão na tela: o Agent novo recusa) — comandos ao Agent.
-  - `PATCH /agents/{id}` — configuração (`configuration`; `agent.manage`). Configuração fora do contrato (`contracts/messages/portal-to-agent/agent-configuration-update.schema.json`) ou versão que não seja SemVer em `/update` voltam 422.
+    A lista e o detalhe também leem daqui a versão de cada máquina (`maquinas[]` por `maquina_id`: `anel`, `atual`,
+    `desejada`, `andamento`).
+  - `GET /agents` — lista (`agent.read` ou `runtime.read`). `GET /agents/{id}` — um Agent, com `machine_id`, `identity_status`, `identity_strength` e `identidade` (`aprovado_em`, `em_quarentena_desde`, `revogado_em`, `motivo`, `maquina_nome`, `maquina_id`); 404 para o apagado.
+  - `GET /agents/{id}/instances` — Últimas conexões (`agent.read`): início, conexão, fim, motivo do fim e versão de cada processo do Agent, da mais nova para a mais antiga.
+  - `GET /maquinas/{id}/vinculos` — Automações nesta máquina (`automacoes`: `automation_id`, `automacao`, `situacao`); `maquinas.gerenciar`, 403 nos outros (a seção some).
+  - `DELETE /agents/{id}` — apaga o Agent **revogado** (`maquinas.gerenciar`): 200 `{"agent_id", "apagado": true}`; 409 se não está revogado (revogue em Máquinas antes); 404 se não existe ou já foi apagado. Auditado (`agent.apagado`). Ele sai de `GET /agents`, `GET /workers` e `GET /maquinas` (o `agent` da máquina vira `null`); o histórico e a auditoria ficam e a chave daquela máquina continua recusada num cadastro novo.
+  - `POST /agents/{id}/enable` (`agent.manage`) e `/disable` (`agent.disable`, derruba a conexão; corpo `{reason?}`) — estado administrativo.
+  - Sem tela (continuam no backend): `GET /agents/{id}/capacity`, `/capabilities`, `/history`; `POST /agents/{id}/drain`, `/resume`, `/maintenance` (`agent.manage`), `/diagnostics`, `/capabilities/refresh` (`agent.diagnose`), `/update` (`agent.update`; o Agent novo recusa); `PATCH /agents/{id}` (configuração, `agent.manage`; fora do contrato `contracts/messages/portal-to-agent/agent-configuration-update.schema.json`: 422). `GET /workers/installer-config` também não é mais lido pela tela.
   - Do lado do Agent (sem login de pessoa): `POST /api/v1/agent-gateway/enrollment`, `POST /api/v1/agent-gateway/session/challenge`, `POST /api/v1/agent-gateway/session` e o WebSocket `/api/v1/agent-gateway/connect`.
   - Cadastro e identidade (tela Máquinas): ver [maquinas.md](maquinas.md).
 - Regras no backend:
@@ -145,6 +167,8 @@ O registro antigo saiu: tokens de registro (`reg_`), credencial permanente (`acp
   - `contracts/enrollment/v1/` (contratos do cadastro e da sessão)
   - `backend/workers/tasks/housekeeping_tasks.py` e `backend/workers/celery_app.py` (tarefa de presença a cada 60 s)
   - `backend/modules/dispatch/application/use_cases/scheduler.py` (só Agent aprovado e Habilitado recebe oferta)
-- Testes de tela: `frontend/e2e/agents-cadastro.spec.ts` (tela Agents sem o registro antigo; botões por permissão) e
-  `frontend/e2e/versoes-do-agent.spec.ts` (versões e anéis; Promover, Pausar e Retomar; quem só vê; detalhe sem pedido
-  de versão).
+- Testes de tela: `frontend/e2e/agents-enxuto.spec.ts` (lista sem endereço e sem barras de pool; Versões; Apagar o
+  revogado; quem só vê; Máquinas só com o botão de baixar; detalhe com Versão, Automações nesta máquina, Identidade e
+  Últimas conexões; Desabilitar e Habilitar; 403 nas automações), `frontend/e2e/agents-cadastro.spec.ts` (tela Agents
+  sem o registro antigo; botões por permissão), `frontend/e2e/versoes-do-agent.spec.ts` (painel das versões e anéis;
+  Promover, Pausar e Retomar; quem só vê; versão no detalhe) e `frontend/e2e/instalador-do-agent.spec.ts`.

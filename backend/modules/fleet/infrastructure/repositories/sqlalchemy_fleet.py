@@ -147,7 +147,9 @@ class SqlAlchemyAgentRepository:
         return self._to_dto(row) if row else None
 
     def list(self) -> list[AgentDTO]:
-        return [self._to_dto(row) for row in self.db.scalars(select(AgentRecord).order_by(AgentRecord.name)).all()]
+        """Os Agents das telas e da seleção: o revogado que o administrador apagou não entra."""
+        consulta = select(AgentRecord).where(AgentRecord.apagado_em.is_(None)).order_by(AgentRecord.name)
+        return [self._to_dto(row) for row in self.db.scalars(consulta).all()]
 
     def _to_dto(self, row: AgentRecord) -> AgentDTO:
         snapshot = _latest_snapshot(self.db, row.id)

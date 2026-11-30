@@ -40,7 +40,7 @@ from modules.fleet.application.use_cases import (
 )
 from modules.fleet.domain.errors import AgentNotFoundError, FleetError, MessageValidationError
 from modules.fleet.infrastructure.adapters import build_fleet_adapters
-from modules.fleet.infrastructure.orm.models import FleetWorkerRecord
+from modules.fleet.infrastructure.orm.models import AgentRecord, FleetWorkerRecord
 from modules.shared.infrastructure.contracts import validate_document
 from modules.telemetry.infrastructure.realtime.postgres import CANAL_AGENT, notificar
 
@@ -112,6 +112,8 @@ def list_agents(db: Session = Depends(get_db), _user: Any = Depends(get_current_
 @router.get("/agents/{agent_id}", dependencies=LER)
 def get_agent(agent_id: str, db: Session = Depends(get_db), _user: Any = Depends(get_current_user)) -> dict[str, Any]:
     adapters = build_fleet_adapters(db)
+    if db.scalar(select(AgentRecord.apagado_em).where(AgentRecord.id == agent_id)) is not None:
+        raise HTTPException(status_code=404, detail="Agent not found.")  # revogado e apagado da tela
     try:
         dados = _json(GetAgent(adapters.agents).execute(agent_id))
     except FleetError as exc:
@@ -127,13 +129,14 @@ def _identidade_do_agent(db: Session, agent_id: str) -> dict[str, Any]:
 
     linha = db.execute(
         select(AgentRecord.approved_at, AgentRecord.quarantined_at, AgentRecord.revoked_at,
-               AgentRecord.identity_reason, MachineRecord.name)
+               AgentRecord.identity_reason, MachineRecord.name, MachineRecord.id.label("maquina_id"))
         .outerjoin(MachineRecord, MachineRecord.id == AgentRecord.machine_id)
         .where(AgentRecord.id == agent_id)).one()
     def iso(valor: datetime | None) -> str | None:
         return valor.isoformat() if valor else None
     return {"aprovado_em": iso(linha.approved_at), "em_quarentena_desde": iso(linha.quarantined_at),
-            "revogado_em": iso(linha.revoked_at), "motivo": linha.identity_reason, "maquina_nome": linha.name}
+            "revogado_em": iso(linha.revoked_at), "motivo": linha.identity_reason, "maquina_nome": linha.name,
+            "maquina_id": linha.maquina_id}
 
 
 @router.patch("/agents/{agent_id}", dependencies=GERENCIAR)

@@ -147,6 +147,9 @@ class SqlAlchemyAgentCadastroStore:
             valores.update(quarantined_at=None, approved_at=agora, approved_by=por)
         self.db.execute(update(AgentRecord).where(AgentRecord.id == agent_id).values(**valores))
 
+    def apagar(self, agent_id: str, *, agora: datetime, por: str) -> None:
+        self.db.execute(update(AgentRecord).where(AgentRecord.id == agent_id).values(apagado_em=agora, apagado_por=por))
+
     def revogar_sessoes(self, agent_id: str, agora: datetime, motivo: str) -> int:
         resultado = self.db.execute(
             update(AgentSessionRecord)

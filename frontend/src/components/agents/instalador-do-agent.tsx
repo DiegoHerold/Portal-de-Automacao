@@ -12,8 +12,8 @@ import { CAMINHO_DO_INSTALADOR, baixarInstalador, megabytes, type InstaladorDoAg
 
 const SEM_INSTALADOR = "O projeto ainda não tem o instalador do Portal Biason (o Agent). Quem monta gera com agent\\build\\montar.ps1 -ParaOProjeto.";
 
-/** O botão de baixar o Setup que vem no projeto (com o tamanho). */
-function BotaoBaixar({ info, variante = "primary" }: { info: InstaladorDoAgent; variante?: "primary" | "outline" }) {
+/** O botão de baixar o Setup que vem no projeto (com o tamanho, ou com o rótulo dado e o tamanho na dica). */
+function BotaoBaixar({ info, variante = "primary", rotulo }: { info: InstaladorDoAgent; variante?: "primary" | "outline"; rotulo?: string }) {
   const { token } = useAuth();
   const { toast } = useToast();
   const [baixando, setBaixando] = useState(false);
@@ -21,6 +21,7 @@ function BotaoBaixar({ info, variante = "primary" }: { info: InstaladorDoAgent; 
   if (!atual) return null;
   return (
     <Button variant={variante} disabled={baixando} data-testid="baixar-instalador"
+      title={rotulo ? `Versão ${atual.versao} · ${megabytes(atual.tamanho_bytes)}` : undefined}
       onClick={async () => {
         setBaixando(true);
         try {
@@ -31,45 +32,29 @@ function BotaoBaixar({ info, variante = "primary" }: { info: InstaladorDoAgent; 
           setBaixando(false);
         }
       }}>
-      <Download className="h-4 w-4" /> {baixando ? "Baixando…" : `Baixar o instalador (${megabytes(atual.tamanho_bytes)})`}
+      <Download className="h-4 w-4" /> {baixando ? "Baixando…" : rotulo ?? `Baixar o instalador (${megabytes(atual.tamanho_bytes)})`}
     </Button>
   );
 }
 
-/** Em Máquinas: como pôr uma máquina nova no Portal, com o botão de baixar o instalador. Quem gerencia Máquinas vê. */
-export function InstalarAgentNumaMaquina() {
+/**
+ * Em Máquinas (no topo, para quem gerencia): só o botão "Baixar o Portal Biason". Sem instalador no projeto, o botão
+ * fica desligado e a dica diz como gerar.
+ */
+export function BaixarPortalBiason() {
   const info = useApi<InstaladorDoAgent>(CAMINHO_DO_INSTALADOR);
   if (info.loading || info.error || !info.data) return null;
-  const atual = info.data.atual;
-  return (
-    <Card className="space-y-4 p-5" data-testid="instalar-agent">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1">
-          <h2 className="titulo-condensado text-2xl">Instalar o Portal Biason numa máquina</h2>
-          <p className="text-base text-muted-foreground">
-            {atual ? <>O Agent do Portal de Automações. Versão <span className="tabular font-medium text-foreground">{atual.versao}</span>.</> : SEM_INSTALADOR}
-          </p>
-        </div>
-        <BotaoBaixar info={info.data} />
-      </div>
-      {atual && (
-        <ol className="grid gap-3 text-base sm:grid-cols-3">
-          <Passo numero={1} titulo="Baixe">o instalador aqui e leve até a máquina.</Passo>
-          <Passo numero={2} titulo="Instale">com uma conta de administrador (se faltar o .NET 10, ele instala junto). No fim, clique em Abrir: aparece o código de conferência.</Passo>
-          <Passo numero={3} titulo="Aprove">a máquina nos pedidos de cadastro aqui embaixo, digitando o código que ela mostra.</Passo>
-        </ol>
-      )}
-    </Card>
-  );
-}
-
-function Passo({ numero, titulo, children }: { numero: number; titulo: string; children: React.ReactNode }) {
-  return (
-    <li className="flex gap-3 rounded-lg border border-border bg-muted/20 p-3">
-      <span className="tabular flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">{numero}</span>
-      <p><span className="font-semibold text-titulo">{titulo}</span> {children}</p>
-    </li>
-  );
+  if (!info.data.atual) {
+    return (
+      <span title={SEM_INSTALADOR} data-testid="sem-instalador">
+        <Button variant="outline" disabled aria-describedby="sem-instalador-dica">
+          <Download className="h-4 w-4" /> Baixar o Portal Biason
+        </Button>
+        <span id="sem-instalador-dica" className="sr-only">{SEM_INSTALADOR}</span>
+      </span>
+    );
+  }
+  return <BotaoBaixar info={info.data} variante="outline" rotulo="Baixar o Portal Biason" />;
 }
 
 /** Em Agents: o instalador que vem no projeto (versão, para qual Portal ele aponta, SHA-256), para baixar. */

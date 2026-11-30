@@ -431,6 +431,26 @@ class MudarIdentidadeDoAgent:
         return {"agent_id": agent_id, "identidade": novo, "machine_id": agente.machine_id}
 
 
+class ApagarAgentRevogado:
+    """Tira da tela um Agent revogado (30/11/2026). A linha fica: histórico das execuções, auditoria e a chave daquela
+    máquina continua recusada num cadastro novo. Só revogado: aprovado ou em quarentena tem de ser revogado antes."""
+
+    def __init__(self, store: Any, audit: Any, transaction: Any) -> None:
+        self.store, self.audit, self.transaction = store, audit, transaction
+
+    def execute(self, agent_id: str, *, por: str, agora: datetime) -> dict[str, Any]:
+        agente = self.store.agent(agent_id, travar=True)
+        if agente is None or agente.apagado_em is not None:
+            raise NaoEncontrado("Agent não encontrado.")
+        if agente.identity_status != REVOGADA:
+            raise Conflito("Só um Agent revogado pode ser apagado. Revogue em Máquinas antes.")
+        self.store.apagar(agent_id, agora=agora, por=por)
+        _auditar(self.audit, ator_tipo="user", ator=por, acao="agent.apagado", recurso_tipo="agent", recurso=agent_id,
+                 agora=agora, antes={"nome": agente.name, "hostname": agente.hostname, "identidade": REVOGADA})
+        self.transaction.commit()
+        return {"agent_id": agent_id, "apagado": True}
+
+
 # ------------------------------------------------------------------------------- conexão
 
 

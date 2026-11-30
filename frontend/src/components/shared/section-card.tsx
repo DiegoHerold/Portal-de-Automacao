@@ -8,11 +8,12 @@ type SectionCardProps = PropsWithChildren<{
   description?: string;
   actions?: ReactNode;
   bodyClassName?: string;
+  "data-testid"?: string;
 }>;
 
-export function SectionCard({ className, title, description, actions, bodyClassName, children }: SectionCardProps) {
+export function SectionCard({ className, title, description, actions, bodyClassName, children, "data-testid": testid }: SectionCardProps) {
   return (
-    <section className={cn("rounded-xl border border-border bg-card text-card-foreground shadow-sm", className)}>
+    <section className={cn("rounded-xl border border-border bg-card text-card-foreground shadow-sm", className)} data-testid={testid}>
       {(title || actions) && (
         <div className="flex items-center justify-between gap-4 border-b border-border p-5">
           <div>

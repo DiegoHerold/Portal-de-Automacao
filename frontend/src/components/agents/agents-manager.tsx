@@ -1,13 +1,14 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { AlertTriangle, Copy, Cpu, Search, Server } from "lucide-react";
+import { Search, Server, Trash2 } from "lucide-react";
 
-import { AgentStatusRow, IdentidadeBadges } from "@/components/agents/agent-status-badges";
+import { ApagarAgent } from "@/components/agents/apagar-agent";
+import { AdministrativeStatusBadge, ConnectivityBadge, IdentidadeBadges } from "@/components/agents/agent-status-badges";
 import { InstaladorNoPortal } from "@/components/agents/instalador-do-agent";
-import { VersoesDoPortalBiason } from "@/components/agents/versoes-do-agent";
+import { podeVerAsVersoes } from "@/components/agents/versoes-do-agent";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
 import { FiltrosEscondidos } from "@/components/shared/filtros-escondidos";
@@ -15,15 +16,20 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input, Select } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useToast } from "@/components/ui/toast";
 import { useApi } from "@/hooks/use-api";
-import { agentPoolLabel } from "@/lib/agent-policies";
-import { copiarTexto } from "@/lib/copiar";
-import { AGENT_ADMINISTRATIVE_STATUS, AGENT_IDENTIDADE, WORKER_STATUS } from "@/lib/status";
+import { useAuth } from "@/hooks/use-auth";
+import { podeGerenciar } from "@/lib/permissions";
+import { AGENT_ADMINISTRATIVE_STATUS, AGENT_IDENTIDADE, WORKER_STATUS, corDoTom, trocaDeVersaoMeta } from "@/lib/status";
 import { cn, relativeFromNow } from "@/lib/utils";
+import {
+  CAMINHO_DAS_VERSOES,
+  descreverAndamento,
+  lerVersoes,
+  versoesDaMaquina,
+  type VersaoNaMaquina,
+  type VersoesDoAgent,
+} from "@/lib/versoes-do-agent";
 import type { Agent } from "@/types/agent";
-
-type InstallerConfig = { portal_url?: string; central_api_url: string; central_websocket_url: string };
 
 const POLL = 5000;
 const CONECTIVIDADES = ["online", "connecting", "stale", "disconnected", "offline"];
@@ -31,18 +37,19 @@ const SITUACOES = ["enabled", "draining", "maintenance", "updating", "disabled"]
 const IDENTIDADES = ["aprovada", "quarentena", "revogada"];
 const ORDEM_DA_IDENTIDADE: Record<string, number> = { aprovada: 0, quarentena: 1, revogada: 2 };
 
-/** O instalador recebe só o endereço do Portal (sem token nem credencial). */
-function enderecoDoPortal(config: InstallerConfig | null | undefined): string {
-  return config?.portal_url ?? (config?.central_api_url ?? "").replace(/\/api\/?$/, "");
-}
-
 export function AgentsManager() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const { user } = useAuth();
+  const gestorDeMaquinas = podeGerenciar(user, "maquinas");
 
   const agents = useApi<Agent[]>("/agents", { pollMs: POLL });
-  const installer = useApi<InstallerConfig>("/workers/installer-config");
+  // A versão do Portal Biason em cada máquina, com o andamento da troca. Sem ela, o cartão mostra a versão do Agent.
+  const versoes = useApi<VersoesDoAgent>(podeVerAsVersoes(user) ? CAMINHO_DAS_VERSOES : null, { pollMs: 30000 });
+  const versaoPorMaquina = useMemo(
+    () => new Map(lerVersoes(versoes.data).maquinas.map((v) => [v.maquina_id, v])), [versoes.data]);
+  const [apagando, setApagando] = useState<Agent | null>(null);
 
   const query = searchParams.get("q") ?? "";
   const connectivity = searchParams.get("connectivity") ?? "";
@@ -79,9 +86,7 @@ export function AgentsManager() {
 
   return (
     <div className="space-y-6">
-      <EnderecoDoPortal endereco={enderecoDoPortal(installer.data)} carregando={installer.loading} />
       <InstaladorNoPortal />
-      <VersoesDoPortalBiason />
 
       <FiltrosEscondidos ativos={[connectivity, adminStatus, identidade].filter(Boolean).length} className="sm:grid-cols-3">
         <div className="relative">
@@ -106,7 +111,7 @@ export function AgentsManager() {
       {agents.loading ? (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {Array.from({ length: 3 }).map((_, i) => (
-            <Skeleton key={i} className="h-48 rounded-lg" />
+            <Skeleton key={i} className="h-40 rounded-lg" />
           ))}
         </div>
       ) : filtered.length === 0 ? (
@@ -114,99 +119,79 @@ export function AgentsManager() {
           icon={Server}
           title={nenhum ? "Nenhum Agent ainda" : "Nenhum Agent encontrado"}
           description={nenhum
-            ? "Instale o Agent na máquina com o endereço do Portal acima. O pedido de cadastro aparece em Máquinas, onde quem gerencia confere o código e aprova."
+            ? "Baixe o instalador acima e instale na máquina. O pedido de cadastro aparece em Máquinas, onde quem gerencia confere o código e aprova."
             : "Ajuste a busca ou os filtros."}
           action={nenhum ? <Button asChild variant="outline"><Link href="/maquinas">Ir para Máquinas</Link></Button> : undefined}
         />
       ) : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {filtered.map((agent) => (
-            <AgentCard key={agent.id} agent={agent} />
+            <AgentCard key={agent.id} agent={agent} versao={agent.machine_id ? versaoPorMaquina.get(agent.machine_id) : undefined}
+              apagar={gestorDeMaquinas && agent.identity_status === "revogada" ? () => setApagando(agent) : undefined} />
           ))}
         </div>
+      )}
+
+      {apagando && (
+        <ApagarAgent agent={apagando} fechar={() => setApagando(null)}
+          apagado={() => {
+            const id = apagando.id;
+            setApagando(null);
+            agents.mutate((lista) => lista?.filter((a) => a.id !== id) ?? lista);
+          }} />
       )}
     </div>
   );
 }
 
-function EnderecoDoPortal({ endereco, carregando }: { endereco: string; carregando: boolean }) {
-  const { toast } = useToast();
+/** Um Agent: nome, hostname, conexão, identidade, a versão do Portal Biason e quando foi visto. */
+function AgentCard({ agent, versao, apagar }: { agent: Agent; versao?: VersaoNaMaquina; apagar?: () => void }) {
+  const aprovado = !agent.identity_status || agent.identity_status === "aprovada";
   return (
-    <Card className="flex flex-col gap-3 p-5 lg:flex-row lg:items-center lg:justify-between" data-testid="endereco-do-portal">
-      <div className="min-w-0 space-y-1">
-        <p className="text-sm font-semibold text-titulo">Endereço do Portal para instalar o Agent</p>
-        <p className="tabular truncate text-base">{carregando ? "Carregando…" : endereco || "—"}</p>
-        <p className="text-sm text-muted-foreground">
-          O instalador só precisa deste endereço. Depois, a máquina pede cadastro e quem gerencia aprova em{" "}
-          <Link href="/maquinas" className="font-medium text-primary hover:underline">Máquinas</Link>, conferindo o código.
-        </p>
+    <Card className={cn("flex h-full flex-col gap-3 p-5 transition-colors hover:border-primary/40", agent.identity_status === "revogada" && "opacity-70")}
+      data-testid="cartao-do-agent" data-agent={agent.id}>
+      <div className="flex items-start justify-between gap-3">
+        <Link href={`/workers/${agent.id}`} className="block min-w-0">
+          <h3 className="truncate font-display text-xl font-semibold text-titulo hover:text-primary">{agent.name}</h3>
+          <p className="tabular mt-0.5 truncate text-sm text-muted-foreground">{agent.hostname}</p>
+        </Link>
+        {apagar && (
+          <Button size="sm" variant="ghost" className="shrink-0 text-destructive" onClick={apagar} aria-label={`Apagar o Agent ${agent.name}`}>
+            <Trash2 className="h-4 w-4" /> Apagar
+          </Button>
+        )}
       </div>
-      <Button variant="outline" disabled={carregando || !endereco}
-        onClick={async () => { if (await copiarTexto(endereco)) toast({ title: "Endereço copiado", kind: "success" }); }}>
-        <Copy className="h-4 w-4" /> Copiar endereço
-      </Button>
+
+      <div className="flex flex-wrap items-center gap-1.5">
+        {aprovado && <ConnectivityBadge status={agent.connectivity_status} />}
+        {aprovado && agent.administrative_status !== "enabled" && <AdministrativeStatusBadge status={agent.administrative_status} />}
+        <IdentidadeBadges agent={agent} />
+      </div>
+
+      <div className="mt-auto space-y-0.5">
+        <VersaoNoCartao agent={agent} versao={agent.identity_status === "revogada" ? undefined : versao} />
+        <p className="text-sm text-muted-foreground">{agent.last_seen_at ? `Visto ${relativeFromNow(agent.last_seen_at)}` : "Ainda não conectou"}</p>
+      </div>
     </Card>
   );
 }
 
-function AgentCard({ agent }: { agent: Agent }) {
-  const poolEntries = Object.entries(agent.pools);
-  const aprovado = !agent.identity_status || agent.identity_status === "aprovada";
+/**
+ * "Portal Biason 0.2.0 → 0.3.0 · Baixando": a versão da máquina e, quando ela está trocando (ou voltou, ou falhou), o
+ * passo da troca. Sem a leitura das versões, a versão que o Agent informou.
+ */
+function VersaoNoCartao({ agent, versao }: { agent: Agent; versao?: VersaoNaMaquina }) {
+  const numeros = versao?.tem_agent ? versoesDaMaquina(versao)
+    : agent.current_version ? versoesDaMaquina({ atual: agent.current_version, desejada: agent.desired_version }) : null;
+  const estado = versao?.tem_agent ? versao.andamento?.state : null;
+  const meta = trocaDeVersaoMeta(estado);
+  const passo = estado && estado !== "ok" ? descreverAndamento(versao?.andamento, meta.label) : null;
+  if (!numeros && !passo) return null;
   return (
-    <Card className={cn("h-full p-5 transition-colors hover:border-primary/40", agent.identity_status === "revogada" && "opacity-70")}
-      data-testid="cartao-do-agent">
-      <Link href={`/workers/${agent.id}`} className="block min-w-0">
-        <h3 className="truncate font-display text-lg font-semibold hover:text-primary">{agent.name}</h3>
-        <p className="tabular mt-0.5 truncate text-sm text-muted-foreground">{agent.hostname}</p>
-      </Link>
-
-      {aprovado ? <AgentStatusRow agent={agent} className="mt-3" /> : null}
-      <IdentidadeBadges agent={agent} className="mt-2" />
-
-      {agent.identity_status === "aprovada" && !agent.machine_id && (
-        <div className="mt-3 flex items-start gap-1.5 rounded-md bg-warning/10 px-2 py-1.5 text-sm text-warning">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>Sem máquina: não recebe trabalho.</span>
-        </div>
-      )}
-
-      {aprovado && agent.alerts.length > 0 && (
-        <div className="mt-3 flex items-start gap-1.5 rounded-md bg-warning/10 px-2 py-1.5 text-sm text-warning">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span className="truncate">{agent.alerts.join(", ")}</span>
-        </div>
-      )}
-
-      {aprovado && poolEntries.length > 0 && (
-        <div className="mt-4 space-y-2">
-          {poolEntries.map(([poolType, pool]) => {
-            const pct = pool.effective_total > 0 ? Math.min(100, ((pool.used + pool.reserved) / pool.effective_total) * 100) : 0;
-            return (
-              <div key={poolType} className="space-y-1">
-                <div className="flex items-center justify-between text-sm text-muted-foreground">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Cpu className="h-3.5 w-3.5" /> {agentPoolLabel(poolType)}
-                  </span>
-                  <span className="tabular font-medium text-foreground">
-                    {pool.used + pool.reserved}/{pool.effective_total}
-                  </span>
-                </div>
-                <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-                  <div className={pct >= 100 ? "h-full rounded-full bg-destructive" : "h-full rounded-full bg-primary"} style={{ width: `${pct}%` }} />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      <div className="mt-4 text-sm text-muted-foreground">Visto {relativeFromNow(agent.last_seen_at)}</div>
-      {agent.current_version && (
-        <div className="tabular mt-1 text-sm text-muted-foreground">
-          Agent {agent.current_version}
-          {agent.desired_version && agent.desired_version !== agent.current_version ? ` → ${agent.desired_version}` : ""}
-        </div>
-      )}
-    </Card>
+    <p className="text-base" data-testid="versao-no-cartao">
+      <span className="text-muted-foreground">Portal Biason</span>
+      {numeros && <> <span className="tabular font-medium text-foreground">{numeros}</span></>}
+      {passo && <span className={corDoTom(meta.tone)}> · {passo}</span>}
+    </p>
   );
 }

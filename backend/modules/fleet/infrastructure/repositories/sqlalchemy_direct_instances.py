@@ -144,7 +144,7 @@ class SqlAlchemyMachineStore:
             return {}
         ordem = {"aprovada": 0, "quarentena": 1, "revogada": 2}
         escolhido: dict[str, AgentRecord] = {}
-        for agente in self.db.scalars(select(AgentRecord).where(AgentRecord.machine_id.in_(ids))):
+        for agente in self.db.scalars(select(AgentRecord).where(AgentRecord.machine_id.in_(ids), AgentRecord.apagado_em.is_(None))):
             atual = escolhido.get(agente.machine_id)
             chave = (ordem.get(agente.identity_status, 3), -(agente.approved_at or agente.created_at).timestamp())
             if atual is None or chave < (ordem.get(atual.identity_status, 3), -(atual.approved_at or atual.created_at).timestamp()):

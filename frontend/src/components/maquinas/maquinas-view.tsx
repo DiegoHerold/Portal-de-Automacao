@@ -43,7 +43,7 @@ import {
 } from "@/lib/versoes-do-agent";
 import { CamposDaMaquinaForm } from "@/components/maquinas/campos-da-maquina";
 import { PedidosDeCadastro } from "@/components/maquinas/pedidos-de-cadastro";
-import { InstalarAgentNumaMaquina } from "@/components/agents/instalador-do-agent";
+import { BaixarPortalBiason } from "@/components/agents/instalador-do-agent";
 import { ErrorState } from "@/components/shared/error-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -105,7 +105,7 @@ export function MaquinasView() {
           <p className="eyebrow">Monitorar</p>
           <h1 className="titulo-condensado text-4xl">Máquinas</h1>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <div className="flex rounded-lg border border-border bg-card p-1" aria-label="Janela da linha do tempo">
             {JANELAS.map((j) => (
               <button key={j.rotulo} onClick={() => setJanela(j)} aria-pressed={janela === j}
@@ -115,6 +115,7 @@ export function MaquinasView() {
               </button>
             ))}
           </div>
+          {gestor && <BaixarPortalBiason />}
           {gestor && (
             <Button variant="outline" onClick={() => setOpcoes((v) => !v)} aria-expanded={opcoes}>
               <Settings2 className="h-4 w-4" /> Gerenciar
@@ -123,7 +124,6 @@ export function MaquinasView() {
         </div>
       </div>
 
-      {gestor && <InstalarAgentNumaMaquina />}
       {gestor && <PedidosDeCadastro maquinas={lista} mudou={mudou} />}
 
       {opcoes && gestor && <Gerenciar maquinas={lista} versoes={versaoPorMaquina} erro={maquinas.error} mudou={mudou} />}

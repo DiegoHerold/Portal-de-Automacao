@@ -578,6 +578,31 @@ def test_conexao_aberta_cai_quando_a_identidade_muda_ou_a_sessao_vence(cliente, 
     print("\nconexão aberta: segue com sessão nova da mesma instância; cai com 4010 sem sucessora e 4001 em quarentena/revogado")
 
 
+def test_agent_revogado_pode_ser_apagado_da_tela_e_a_chave_continua_recusada(cliente, sessao) -> None:
+    m = pedir_cadastro(cliente)
+    aprovado = aprovar(cliente, m)
+    machine_id = aprovado["maquina"]["id"]
+    # Aprovado (ou em quarentena) não se apaga: revoga antes.
+    recusa = cliente.delete(f"/api/v1/agents/{m.agent_id}")
+    assert recusa.status_code == 409 and "revogado" in recusa.text
+    assert cliente.post(f"/api/v1/agents/{m.agent_id}/revogar", json={}).status_code == 200
+
+    r = cliente.delete(f"/api/v1/agents/{m.agent_id}")
+    assert r.status_code == 200 and r.json() == {"agent_id": m.agent_id, "apagado": True}
+    assert m.agent_id not in {a["id"] for a in cliente.get("/api/v1/agents").json()}
+    assert cliente.get(f"/api/v1/agents/{m.agent_id}").status_code == 404
+    maquina = next(x for x in cliente.get("/api/v1/maquinas").json()["maquinas"] if x["id"] == machine_id)
+    assert maquina["agent"] is None
+    assert cliente.delete(f"/api/v1/agents/{m.agent_id}").status_code == 404  # já apagado
+    assert cliente.delete("/api/v1/agents/agt_nao_existe").status_code == 404
+
+    # A linha fica: a mesma chave não volta com um cadastro novo, e a auditoria guarda quem apagou.
+    sessao.expire_all()
+    assert sessao.execute(text("SELECT identity_status FROM agents WHERE id = :i"), {"i": m.agent_id}).scalar_one() == "revogada"
+    assert _cliente_do_ip(cliente, m.ip).post(f"{BASE}/enrollment", json=m.corpo()).status_code == 422
+    assert _auditoria(sessao, "agent.apagado", m.agent_id)
+
+
 def test_mesma_identidade_em_duas_maquinas_vai_para_quarentena(cliente, sessao) -> None:
     m = pedir_cadastro(cliente, Maquina(tem_tpm=False))
     aprovar(cliente, m)
@@ -755,6 +780,7 @@ PERMISSOES_DAS_ROTAS = {
     ("POST", "/api/v1/agents/{agent_id}/quarentena"): ("maquinas.gerenciar",),
     ("POST", "/api/v1/agents/{agent_id}/revogar"): ("maquinas.gerenciar",),
     ("POST", "/api/v1/agents/{agent_id}/reaprovar"): ("maquinas.gerenciar",),
+    ("DELETE", "/api/v1/agents/{agent_id}"): ("maquinas.gerenciar",),
     ("GET", "/api/v1/agents/{agent_id}"): ("agent.read",),
     ("GET", "/api/v1/agents/{agent_id}/instances"): ("agent.read",),
     ("GET", "/api/v1/agents/{agent_id}/capabilities"): ("agent.read",),
@@ -779,7 +805,8 @@ def _rotas_de_agents(app) -> set[tuple[str, str]]:
 
 def test_toda_rota_de_agents_esta_na_tabela_de_permissoes(cliente) -> None:
     assert _rotas_de_agents(cliente.app) == set(PERMISSOES_DAS_ROTAS)
-    caminhos = [r.path for r in cliente.app.routes]
+    # As leituras com caminho fixo vêm antes de GET /agents/{agent_id} (senão "cadastros" vira um id).
+    caminhos = [r.path for r in cliente.app.routes if "GET" in (getattr(r, "methods", None) or ())]
     for fixa in ("/api/v1/agents/cadastros", "/api/v1/agents/instalador", "/api/v1/agents/versoes"):
         assert caminhos.index(fixa) < caminhos.index("/api/v1/agents/{agent_id}"), fixa
 

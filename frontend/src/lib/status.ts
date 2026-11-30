@@ -292,6 +292,30 @@ export function trocaDeVersaoMeta(estado?: string | null): StatusMeta {
   return (estado && TROCA_DE_VERSAO[estado]) || { label: estado || "—", tone: "neutral", icon: Circle, dot: "bg-muted-foreground" };
 }
 
+/** A cor de texto de um tom, para o status escrito sem selo (ex.: "· Baixando" depois da versão). */
+const COR_DO_TOM: Record<string, string> = {
+  success: "text-success",
+  info: "text-info",
+  warning: "text-warning",
+  destructive: "text-destructive",
+};
+
+export function corDoTom(tone: Tone): string {
+  return COR_DO_TOM[tone] ?? "text-muted-foreground";
+}
+
+/** Situação de uma automação ligada a uma máquina (instância direta; ``situacao`` de GET /maquinas/{id}/vinculos). */
+export const AUTOMACAO_NA_MAQUINA: Record<string, StatusMeta> = {
+  pendente: { label: "Aguardando aprovação", tone: "warning", icon: Hourglass, dot: "bg-warning" },
+  aprovada: { label: "Aprovada", tone: "success", icon: CheckCircle2, dot: "bg-success" },
+  quarentena: { label: "Em quarentena", tone: "warning", icon: PauseCircle, dot: "bg-warning" },
+  revogada: { label: "Revogada", tone: "neutral", icon: Ban, dot: "bg-muted-foreground" },
+};
+
+export function automacaoNaMaquinaMeta(situacao?: string | null): StatusMeta {
+  return (situacao && AUTOMACAO_NA_MAQUINA[situacao]) || { label: situacao || "—", tone: "neutral", icon: Circle, dot: "bg-muted-foreground" };
+}
+
 /** Incoming webhook lifecycle/status labels. */
 export const WEBHOOK_STATUS: Record<string, StatusMeta> = {
   active: { label: "Ativo", tone: "success", icon: CheckCircle2, dot: "bg-success" },

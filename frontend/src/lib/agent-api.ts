@@ -15,6 +15,14 @@ export function disableAgent(token: string, agentId: string, reason?: string) {
   return apiRequest<Agent>(`/agents/${agentId}/disable`, { method: "POST", token, body: JSON.stringify({ reason: reason || null }) });
 }
 
+/**
+ * Apaga um Agent revogado (maquinas.gerenciar): some das telas; o histórico e a auditoria ficam, e a chave daquela
+ * máquina continua recusada num cadastro novo. 409 se não estiver revogado; 404 se não existe ou já foi apagado.
+ */
+export function apagarAgent(token: string | null, agentId: string) {
+  return apiRequest<{ agent_id: string; apagado: boolean }>(`/agents/${agentId}`, { method: "DELETE", token });
+}
+
 export function setAgentMaintenance(token: string, agentId: string, enabled: boolean) {
   return apiRequest<Agent>(`/agents/${agentId}/maintenance`, { method: "POST", token, body: JSON.stringify({ enabled }) });
 }

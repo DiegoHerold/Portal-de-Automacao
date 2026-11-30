@@ -1,5 +1,5 @@
 """Cadastro de Agents pelo administrador (tela Máquinas): pedidos, aprovar, recusar, quarentena,
-revogar e aprovar de novo. Tudo exige ``maquinas.gerenciar`` (o Admin passa sempre) e é auditado.
+revogar, aprovar de novo e apagar o revogado (``DELETE /agents/{agent_id}``). Tudo exige ``maquinas.gerenciar`` (o Admin passa sempre) e é auditado.
 
 Registrado antes das rotas ``/agents/{agent_id}`` (o caminho ``/agents/cadastros`` vem primeiro).
 """
@@ -16,6 +16,7 @@ from infrastructure.database import get_db
 from modules.access.api.authorization import precisa
 from modules.access.api.dependencies import get_current_user
 from modules.fleet.application.use_cases.cadastro_agent import (
+    ApagarAgentRevogado,
     AprovarCadastro,
     CodigoErrado,
     Conflito,
@@ -114,6 +115,17 @@ def revogar(agent_id: str, corpo: dict[str, Any] = Body(default={}), db: Session
             user: Any = Depends(get_current_user)) -> dict[str, Any]:
     """Definitivo: para voltar, a máquina pede um cadastro novo (com chave nova)."""
     return _mudar_identidade("revogar", agent_id, corpo, db, user)
+
+
+@router.delete("/agents/{agent_id}", dependencies=GERENCIA_MAQUINAS)
+def apagar(agent_id: str, db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> dict[str, Any]:
+    """Só revogado (409 nos outros). Some das telas; o histórico e a auditoria ficam."""
+    adapters = build_fleet_adapters(db)
+    try:
+        return ApagarAgentRevogado(SqlAlchemyAgentCadastroStore(db), adapters.audit, db).execute(
+            agent_id, por=_por(user), agora=_agora())
+    except _ERROS as exc:
+        raise _erro_http(db, exc) from exc
 
 
 @router.post("/agents/{agent_id}/reaprovar", dependencies=GERENCIA_MAQUINAS)

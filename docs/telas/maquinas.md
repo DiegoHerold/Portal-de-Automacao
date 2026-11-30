@@ -6,11 +6,9 @@ cadastram, editam e apagam máquinas e onde se aprovam as automações em modo d
 
 ## O que aparece
 
-- **Instalar o Portal Biason numa máquina** (o Agent; só para quem gerencia), no topo: a versão do instalador que vem no projeto,
-  o botão **Baixar o instalador (… MB)** e os três passos: baixar e levar até a máquina; instalar com uma conta de
-  administrador (no fim, **Abrir** mostra o código de conferência); aprovar aqui nos pedidos de cadastro. Sem
-  instalador no projeto: "O projeto ainda não tem o instalador do Agent." e como gerar
-  (`agent\build\montar.ps1 -ParaOProjeto`).
+- **Baixar o Portal Biason** (o Agent; só para quem gerencia): um botão no topo, ao lado de **Gerenciar**, sem passo a
+  passo. A dica do botão mostra a versão e o tamanho do instalador que vem no projeto. Sem instalador no projeto, o
+  botão fica desligado e a dica diz como gerar (`agent\build\montar.ps1 -ParaOProjeto`).
 - **Pedidos de cadastro** (só para quem gerencia, e só quando há pedido esperando), no topo:
   - um pedido por máquina que instalou o Agent: nome da máquina, hostname, versão do Agent, IP,
     "pediu há…" e "vence em…" (o pedido vence em 7 dias);
@@ -43,7 +41,8 @@ cadastram, editam e apagam máquinas e onde se aprovam as automações em modo d
       0.2.0 → 0.3.0" quando ainda vai trocar) com o andamento da troca (Em dia, Baixando, Conferindo a
       assinatura, Preparando, Esperando a máquina ficar livre, Trocando de versão, Em observação, Voltou para a
       anterior, Falhou; com o motivo quando há, ex.: "Voltou para a anterior: a versão nova caiu ao subir"); e os
-      botões Quarentena (ou Aprovar de novo) e Revogar. Sem a leitura das versões, aparece só "Agent x.y.z";
+      botões Quarentena (ou Aprovar de novo) e Revogar. Sem a leitura das versões, aparece só "Agent x.y.z". O Agent
+      revogado fica aqui até ser apagado em [Agents](agent.md); apagado, a máquina mostra "Sem Agent";
     - Editar e Apagar (ícones);
   - **Cadastrar máquina**;
   - **Conectar uma automação direta** (código de uso único).
@@ -58,7 +57,7 @@ chega aviso de mudança (com 1,5 s de espera para juntar avisos), e os pedidos d
 ## O que dá para fazer
 
 - **Abrir uma execução**: clicar num bloco concluído ou rodando leva a Acompanhar.
-- **Baixar o instalador**: baixa o `PortalBiasonSetup-<versão>.exe` atual com a sessão da pessoa (o
+- **Baixar o Portal Biason**: baixa o `PortalBiasonSetup-<versão>.exe` atual com a sessão da pessoa (o
   download vai para a auditoria). O instalador não leva credencial: a máquina entra pelo pedido de cadastro.
 - **Aprovar um pedido de cadastro** (janela "Aprovar o Agent de…"):
   1. **Código de conferência**: a pessoa **digita** o código que lê na tela da máquina (no fim da
@@ -87,7 +86,7 @@ chega aviso de mudança (com 1,5 s de espera para juntar avisos), e os pedidos d
   - **anel de atualização** (só ao editar): **Piloto (recebe primeiro)** recebe a versão nova do Portal Biason assim
     que ela sai; **Todas (estável)**, o padrão, recebe depois que ela passou pelo piloto. É salvo à parte, depois do
     resto e só quando muda; erro aparece no topo da janela, sem fechar. As versões e os anéis ficam em
-    [Agents](agent.md) (Versões do Portal Biason).
+    [Agents](agent.md) (botão **Versões**).
   - Máquina sem Agent também entra aqui; depois se aprovam nela as automações diretas. Editar vale
     para os próximos trabalhos; o que está rodando continua.
 - **Quarentena** (Agent aprovado): a janela explica antes de chamar — a conexão cai na hora e o
@@ -97,7 +96,8 @@ chega aviso de mudança (com 1,5 s de espera para juntar avisos), e os pedidos d
   A janela lembra que quarentena automática quer dizer duas máquinas com a mesma identidade.
 - **Revogar** (Agent aprovado ou em quarentena): **definitivo**. A conexão cai na hora e aquela
   identidade nunca mais entra; a máquina continua cadastrada, sem Agent. Para voltar, a máquina
-  pede um cadastro novo e alguém aprova aqui. Motivo opcional.
+  pede um cadastro novo e alguém aprova aqui. Motivo opcional. Depois, o Agent revogado pode ser
+  **apagado** em [Agents](agent.md) (some das telas; o histórico e a auditoria ficam).
 - **Gerar código** para conectar uma automação direta: escolhe a automação e o Portal mostra um
   código de uso único, válido por 30 minutos. Ele aparece só uma vez (botão Copiar). É usado na
   máquina, no comando de inscrição do SDK. Escolhendo também a máquina ("Já aprovar em…"), a
@@ -125,7 +125,7 @@ na auditoria.
 - `maquinas.ver` (ou `painel.ver`): vê a linha do tempo. Nome, itens e link de cada bloco só das
   automações em que a pessoa pode ver execuções. Não vê pedidos de cadastro, nem o botão
   Gerenciar, nem Automações diretas; a tela nem pede `/agents/cadastros` ou `/maquinas`.
-- `maquinas.gerenciar`: baixar o instalador do Agent, pedidos de cadastro (aprovar, recusar), Gerenciar (cadastrar, editar e
+- `maquinas.gerenciar`: Baixar o Portal Biason, pedidos de cadastro (aprovar, recusar), Gerenciar (cadastrar, editar e
   apagar máquinas; escolher o anel de atualização; ver a versão do Portal Biason de cada máquina; quarentena, aprovar
   de novo e revogar Agents; gerar código) e Automações diretas (aprovar, quarentena, revogar).
 - Admin pode tudo.
@@ -136,7 +136,7 @@ na auditoria.
   `frontend/src/components/maquinas/maquinas-view.tsx` (linha do tempo, Gerenciar, Agent da máquina,
   quarentena/revogar, apagar, automações diretas),
   `frontend/src/components/maquinas/pedidos-de-cadastro.tsx` (pedidos e recusar),
-  `frontend/src/components/agents/instalador-do-agent.tsx` (`InstalarAgentNumaMaquina`) e
+  `frontend/src/components/agents/instalador-do-agent.tsx` (`BaixarPortalBiason`) e
   `frontend/src/lib/instalador-do-agent.ts` (baixar com a sessão),
   `frontend/src/components/maquinas/aprovar-agent.tsx` (aprovação),
   `frontend/src/components/maquinas/campos-da-maquina.tsx` (tipo, horário da pessoa e segundo plano,
@@ -151,7 +151,7 @@ na auditoria.
     como `agent.instalador.baixado`).
   - `GET /maquinas` — cada máquina com `tipo`, `horario_da_pessoa`, `simultaneas_segundo_plano`,
     `capacidade`, `anel` (`piloto` ou `estavel`) e `agent` (`{id, nome, hostname, identidade, forca, conectividade,
-    situacao, versao, ultimo_sinal}` ou `null`).
+    situacao, versao, ultimo_sinal}` ou `null`; `null` também depois de o Agent revogado ser apagado em Agents).
   - `PUT /maquinas/{id}/anel` — `{anel: "piloto" | "estavel"}`; 422 outro valor; 404 máquina que não existe. Manda o
     estado desejado novo à máquina; auditado como `maquina.anel_alterado`.
   - `GET /agents/versoes` — em `maquinas`, por `maquina_id`: anel, `atual`, `desejada` e `andamento` (`state` e
@@ -160,7 +160,8 @@ na auditoria.
     `dedicada`) e `PATCH /maquinas/{id}` (só o que vier muda) — 422 campo inválido (horário em
     máquina dedicada, dias fora de 1–7, hora fora de HH:MM, início igual ao fim, limite fora de
     1–20); 409 nome em uso.
-  - `GET /maquinas/{id}/vinculos` — o que depende da máquina.
+  - `GET /maquinas/{id}/vinculos` — o que depende da máquina (as automações também aparecem no detalhe do Agent, em
+    "Automações nesta máquina").
   - `DELETE /maquinas/{id}?confirmar=true` — apagar (409 com a lista sem `confirmar`; 409 com
     execução rodando).
   - `GET /agents/cadastros` — pedidos pendentes (`?todos=1` inclui recusados e vencidos dos últimos
@@ -187,5 +188,7 @@ na auditoria.
   `backend/modules/fleet/application/remover_maquina.py`,
   `backend/modules/fleet/domain/instancia_direta.py`.
 - Testes de tela: `frontend/e2e/agents-cadastro.spec.ts` (pedidos, aprovar, recusar, quarentena,
-  revogar, editar, papel que só vê), `frontend/e2e/times-e-maquinas.spec.ts` (apagar máquina) e
-  `frontend/e2e/versoes-do-agent.spec.ts` (anel da máquina e versão do Portal Biason com o andamento).
+  revogar, editar, papel que só vê), `frontend/e2e/times-e-maquinas.spec.ts` (apagar máquina),
+  `frontend/e2e/versoes-do-agent.spec.ts` (anel da máquina e versão do Portal Biason com o andamento) e
+  `frontend/e2e/instalador-do-agent.spec.ts` e `frontend/e2e/agents-enxuto.spec.ts` (só o botão Baixar o Portal
+  Biason, sem passo a passo).

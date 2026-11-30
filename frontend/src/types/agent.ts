@@ -16,6 +16,8 @@ export type AgentIdentidadeDetalhe = {
   revogado_em: string | null;
   motivo: string | null;
   maquina_nome: string | null;
+  /** A máquina ligada ao Agent (para o anel, a versão e as automações dela). */
+  maquina_id?: string | null;
 };
 
 export type AgentIdentityStrength = "forte" | "fraca";

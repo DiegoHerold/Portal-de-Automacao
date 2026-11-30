@@ -79,6 +79,9 @@ class AgentRecord(Base):
     quarantined_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     identity_reason: Mapped[str | None] = mapped_column(Text)
+    # Revogado e apagado pelo administrador: some das telas; a linha fica (histórico, auditoria e a chave recusada).
+    apagado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    apagado_por: Mapped[str | None] = mapped_column(String(120))
 
 
 class AgentInstanceRecord(Base):

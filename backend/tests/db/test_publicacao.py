@@ -545,8 +545,10 @@ def test_declaracao_de_chaves_preparar_assinar_na_ferramenta_e_enviar(cliente, s
         assert (r.status_code, r.json().get("codigo")) == (status, codigo), (codigo, r.text)
     assert cliente.post(f"{API}/declaracao", files={"arquivo": ("grande.json", b" " * 70_000)}).status_code == 413
     assert maior_sequencia(sessao) == seq
-    assert [m["codigo"] for m in _auditoria(sessao, "publicacao.declaracao_recusada") if m.get("etapa") == "receber"][-5:] == [
-        "RAIZ_INVALIDA", "DECLARACAO_ANTIGA", "DECLARACAO_ANTIGA", "DECLARACAO_VENCIDA", "MANIFESTO_INVALIDO"]
+    # As 5 recusas na auditoria (gravadas no mesmo milissegundo: a ordem entre elas não é garantida).
+    recusas = [m["codigo"] for m in _auditoria(sessao, "publicacao.declaracao_recusada") if m.get("etapa") == "receber"][-5:]
+    assert sorted(recusas) == sorted(["RAIZ_INVALIDA", "DECLARACAO_ANTIGA", "DECLARACAO_ANTIGA", "DECLARACAO_VENCIDA",
+                                      "MANIFESTO_INVALIDO"])
 
     # Só o administrador configura.
     _, email = _pessoa(sessao)

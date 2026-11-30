@@ -5,9 +5,9 @@ import { expect, test, type Page } from "@playwright/test";
 import { API_DE_TESTE } from "../playwright.config";
 
 /*
- * O instalador do Agent (30/11/2026): vem no projeto e o Portal só oferece para baixar. Em Máquinas, "Instalar o
- * Agent numa máquina" com os 3 passos e o botão de baixar; em Agents, a versão, o Portal para onde ele aponta e o
- * SHA-256, com o mesmo botão. Sem envio de arquivo. A API é simulada só aqui.
+ * O instalador do Agent (30/11/2026): vem no projeto e o Portal só oferece para baixar. Em Máquinas, só o botão
+ * "Baixar o Portal Biason" no topo (sem passo a passo); em Agents, a versão, o Portal para onde ele aponta e o
+ * SHA-256, com o botão de baixar. Sem envio de arquivo. A API é simulada só aqui.
  */
 
 const TELAS = "test-results/telas/instalador-do-agent";
@@ -66,32 +66,35 @@ async function abrir(page: Page, rota: string) {
   await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
 }
 
-test("Máquinas: instalar o Agent numa máquina, com os 3 passos e o download do instalador do projeto", async ({ page }) => {
+test("Máquinas: só o botão Baixar o Portal Biason, sem passo a passo, e ele baixa o instalador do projeto", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const { erros } = await preparar(page);
   await abrir(page, "/maquinas");
-  const cartao = page.getByTestId("instalar-agent");
-  await expect(cartao.getByRole("heading", { name: "Instalar o Portal Biason numa máquina" })).toBeVisible();
-  await expect(cartao).toContainText("Versão 0.1.1");
-  await expect(cartao.locator("ol > li")).toHaveCount(3);
-  await expect(cartao).toContainText("aparece o código de conferência");
-  await cartao.screenshot({ path: `${TELAS}/maquinas-instalar-1440.png` });
+  const botao = page.getByRole("button", { name: "Baixar o Portal Biason" });
+  await expect(botao).toBeEnabled();
+  await expect(botao).toHaveAttribute("title", "Versão 0.1.1 · 93,2 MB");
+  await expect(page.getByTestId("instalar-agent")).toHaveCount(0);
+  await expect(page.getByText("aparece o código de conferência")).toHaveCount(0);
+  await expect(page.getByText("Instalar o Portal Biason numa máquina")).toHaveCount(0);
+  await page.screenshot({ path: `${TELAS}/maquinas-baixar-1440.png`, animations: "disabled" });
 
   const download = page.waitForEvent("download");
-  await cartao.getByTestId("baixar-instalador").click();
+  await botao.click();
   expect((await download).suggestedFilename()).toBe("PortalBiasonSetup-0.1.1.exe");
   expect(erros).toEqual([]);
 });
 
-test("Máquinas: projeto sem instalador diz como gerar", async ({ page }) => {
+test("Máquinas: sem instalador no projeto, o botão fica desligado e a dica diz como gerar", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await preparar(page, { comInstalador: false });
+  const { erros } = await preparar(page, { comInstalador: false });
   await abrir(page, "/maquinas");
-  const cartao = page.getByTestId("instalar-agent");
-  await expect(cartao).toContainText("O projeto ainda não tem o instalador do Portal Biason (o Agent).");
-  await expect(cartao).toContainText("montar.ps1 -ParaOProjeto");
-  await expect(cartao.getByTestId("baixar-instalador")).toHaveCount(0);
-  await cartao.screenshot({ path: `${TELAS}/maquinas-sem-instalador-390.png` });
+  const semInstalador = page.getByTestId("sem-instalador");
+  await expect(semInstalador.getByRole("button", { name: "Baixar o Portal Biason" })).toBeDisabled();
+  await expect(semInstalador).toHaveAttribute("title", /O projeto ainda não tem o instalador do Portal Biason \(o Agent\)\..*montar\.ps1 -ParaOProjeto/);
+  await expect(page.getByTestId("baixar-instalador")).toHaveCount(0);
+  await expect(page.getByTestId("instalar-agent")).toHaveCount(0);
+  await page.screenshot({ path: `${TELAS}/maquinas-sem-instalador-390.png`, animations: "disabled" });
+  expect(erros).toEqual([]);
 });
 
 test("Agents: o instalador do projeto, para onde ele aponta, e baixar; sem envio de arquivo", async ({ page }) => {

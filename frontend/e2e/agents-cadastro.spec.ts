@@ -272,25 +272,24 @@ test("papel que só vê: sem pedidos, sem botões e sem chamar /agents/cadastros
   expect(pedidos.filter((p) => p.caminho.startsWith("/agents/cadastros") || p.caminho === "/maquinas")).toEqual([]);
   await page.screenshot({ path: `${TELAS}/maquinas-so-ver.png`, fullPage: true, animations: "disabled" });
 
-  // No detalhe do Agent, quem só vê não tem os botões de ligar, desligar, diagnosticar e atualizar.
+  // No detalhe do Agent, quem só vê não tem os botões de ligar, desligar, apagar, diagnosticar e atualizar.
   await abrir(page, "/workers/agt_10");
   await expect(page.getByTestId("bloco-identidade")).toContainText("TPM (declarado)");
-  await expect(page.getByText("Só leitura: o seu papel não altera Agents.")).toBeVisible();
-  for (const nome of ["Desabilitar", "Drenar", "Manutenção", "Diagnóstico", "Recarregar capacidades", "Solicitar atualização"]) {
+  await expect(page.getByTestId("acoes-do-agent").getByRole("button")).toHaveCount(0);
+  for (const nome of ["Desabilitar", "Habilitar", "Apagar", "Drenar", "Manutenção", "Diagnóstico", "Recarregar capacidades", "Solicitar atualização"]) {
     await expect(page.getByRole("button", { name: nome })).toHaveCount(0);
   }
   await expect(page.getByRole("button", { name: "Configuração", exact: true })).toHaveCount(0);
   expect(erros).toEqual([]);
 });
 
-test("tela Agents: só o endereço do Portal, sem tokens de registro e sem Credenciais", async ({ page }) => {
+test("tela Agents: sem o endereço do Portal, sem tokens de registro e sem Credenciais", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const { pedidos, erros } = await preparar(page);
   await abrir(page, "/workers");
-  const endereco = page.getByTestId("endereco-do-portal");
-  await expect(endereco).toContainText("https://portal.teste.invalid");
-  await expect(endereco).not.toContainText("/api");
-  await expect(page.getByRole("button", { name: "Copiar endereço" })).toBeEnabled();
+  await expect(page.getByTestId("cartao-do-agent")).toHaveCount(3);
+  await expect(page.getByTestId("endereco-do-portal")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Copiar endereço" })).toHaveCount(0);
   for (const texto of ["Tokens de registro", "Gerar token de registro", "Copiar JSON", "central_websocket_url"]) {
     await expect(page.getByText(texto)).toHaveCount(0);
   }
@@ -305,9 +304,9 @@ test("tela Agents: só o endereço do Portal, sem tokens de registro e sem Crede
   await expect(page.getByTestId("bloco-identidade")).toContainText("TPM (declarado)");
   await expect(page.getByTestId("bloco-identidade")).toContainText("mch_10");
   await expect(page.getByRole("button", { name: "Credenciais", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Configuração", exact: true })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Configuração", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Desabilitar" })).toBeVisible();
   await page.screenshot({ path: `${TELAS}/agent-detalhe.png`, fullPage: true, animations: "disabled" });
-  expect(pedidos.filter((p) => /registration-tokens|credentials/.test(p.caminho))).toEqual([]);
+  expect(pedidos.filter((p) => /registration-tokens|credentials|installer-config/.test(p.caminho))).toEqual([]);
   expect(erros).toEqual([]);
 });

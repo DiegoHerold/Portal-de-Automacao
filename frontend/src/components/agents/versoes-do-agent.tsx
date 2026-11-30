@@ -1,12 +1,13 @@
 "use client";
 
 import { useState } from "react";
+import { Layers } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
+import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
 import { useApi } from "@/hooks/use-api";
 import { useAuth } from "@/hooks/use-auth";
@@ -14,6 +15,7 @@ import { hasPermission, podeGerenciar } from "@/lib/permissions";
 import { versaoDoAgentMeta } from "@/lib/status";
 import { daquiA, haQuanto } from "@/lib/tempo";
 import { formatDateTime } from "@/lib/utils";
+import type { CurrentUser } from "@/types/auth";
 import {
   CAMINHO_DAS_VERSOES,
   commitCurto,
@@ -32,19 +34,40 @@ const A_VISTA = 3;
 
 type AcaoNaVersao = "pausar" | "retomar" | "promover";
 
+/** Quem vê as versões: quem vê Agents (`agent.read`) ou gerencia Máquinas. */
+export function podeVerAsVersoes(user: CurrentUser | null): boolean {
+  return hasPermission(user, "agent.read") || podeGerenciar(user, "maquinas");
+}
+
 /**
- * Em Agents: as versões do Portal Biason que vêm no projeto, a versão de cada anel e, para quem gerencia
+ * O botão "Versões" (no topo de Agents e no detalhe do Agent): abre o painel com as versões do Portal Biason.
+ * Não aparece para quem não pode ver as versões.
+ */
+export function BotaoDasVersoes({ rotulo = "Versões", variante = "outline" }: { rotulo?: string; variante?: "outline" | "ghost" }) {
+  const { user } = useAuth();
+  const [aberto, setAberto] = useState(false);
+  if (!podeVerAsVersoes(user)) return null;
+  return (
+    <>
+      <Button size="sm" variant={variante} onClick={() => setAberto(true)} aria-haspopup="dialog" data-testid="botao-versoes">
+        <Layers className="h-4 w-4" /> {rotulo}
+      </Button>
+      {aberto && <VersoesDoPortalBiason fechar={() => setAberto(false)} />}
+    </>
+  );
+}
+
+/**
+ * O painel das versões do Portal Biason: a versão de cada anel, as versões que vêm no projeto e, para quem gerencia
  * Máquinas, Pausar, Retomar e Promover para todas. Quem só vê Agents vê tudo sem botões.
  */
-export function VersoesDoPortalBiason() {
+function VersoesDoPortalBiason({ fechar }: { fechar: () => void }) {
   const { user } = useAuth();
-  const podeVer = hasPermission(user, "agent.read") || podeGerenciar(user, "maquinas");
   const gestor = podeGerenciar(user, "maquinas");
-  const resposta = useApi<VersoesDoAgent>(podeVer ? CAMINHO_DAS_VERSOES : null, { pollMs: 30000 });
+  const resposta = useApi<VersoesDoAgent>(CAMINHO_DAS_VERSOES, { pollMs: 30000 });
   const [todas, setTodas] = useState(false);
   const [acao, setAcao] = useState<{ tipo: AcaoNaVersao; versao: VersaoDoAgent } | null>(null);
 
-  if (!podeVer) return null;
   const dados = resposta.data ? lerVersoes(resposta.data) : null;
   const versoes = dados?.versoes ?? [];
   const alvos = new Set([dados?.aneis.piloto, dados?.aneis.estavel].filter(Boolean));
@@ -53,55 +76,52 @@ export function VersoesDoPortalBiason() {
   const lista = todas ? versoes : aVista;
 
   return (
-    <Card className="space-y-4 p-5" id="versoes-do-portal-biason" data-testid="versoes-do-agent">
-      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-        <div className="min-w-0 space-y-1">
-          <p className="text-sm font-semibold text-titulo">Versões do Portal Biason</p>
-          <p className="text-sm text-muted-foreground">
-            As máquinas do piloto recebem a versão nova na hora; as outras, depois de {dados?.promover_depois_horas ?? 24} h sem problema no piloto.
-          </p>
-        </div>
+    // Com a confirmação aberta, o Esc fecha só ela.
+    <Sheet open onClose={() => { if (!acao) fechar(); }} widthClassName="w-full sm:max-w-2xl"
+      title="Versões do Portal Biason"
+      description={`As máquinas do piloto recebem a versão nova na hora; as outras, depois de ${dados?.promover_depois_horas ?? 24} h sem problema no piloto.`}>
+      <div className="space-y-4" id="versoes-do-portal-biason" data-testid="versoes-do-agent">
         {dados && (
           <div className="flex flex-wrap gap-x-6 gap-y-1 text-base" data-testid="aneis">
             <VersaoDoAnel rotulo="Piloto" versao={dados.aneis.piloto} testid="anel-piloto" />
             <VersaoDoAnel rotulo="Todas as máquinas" versao={dados.aneis.estavel} testid="anel-estavel" />
           </div>
         )}
-      </div>
 
-      {resposta.loading && !dados ? (
-        <p className="text-base">Carregando…</p>
-      ) : resposta.error && !dados ? (
-        <p role="alert" className="text-sm text-destructive">Não deu para ler as versões: {resposta.error}</p>
-      ) : versoes.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-border px-4 py-5 text-center">
-          <p className="text-base">Nenhuma versão publicada no projeto.</p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Versões novas saem de <span className="tabular">agent\build\montar.ps1 -Publicar</span>.
-          </p>
-        </div>
-      ) : (
-        <>
-          <ul className="divide-y divide-border rounded-lg border border-border">
-            {lista.map((v) => (
-              <LinhaDaVersao key={v.versao} v={v} gestor={gestor} agir={(tipo) => setAcao({ tipo, versao: v })} />
-            ))}
-          </ul>
-          {escondidas > 0 && (
-            <button type="button" onClick={() => setTodas((x) => !x)} aria-expanded={todas}
-              className="text-sm font-medium text-primary hover:underline">
-              {todas ? "Esconder versões anteriores" : `Ver versões anteriores (${escondidas})`}
-            </button>
-          )}
-        </>
-      )}
+        {resposta.loading && !dados ? (
+          <p className="text-base">Carregando…</p>
+        ) : resposta.error && !dados ? (
+          <p role="alert" className="text-sm text-destructive">Não deu para ler as versões: {resposta.error}</p>
+        ) : versoes.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-border px-4 py-5 text-center">
+            <p className="text-base">Nenhuma versão publicada no projeto.</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Versões novas saem de <span className="tabular">agent\build\montar.ps1 -Publicar</span>.
+            </p>
+          </div>
+        ) : (
+          <>
+            <ul className="divide-y divide-border rounded-lg border border-border">
+              {lista.map((v) => (
+                <LinhaDaVersao key={v.versao} v={v} gestor={gestor} agir={(tipo) => setAcao({ tipo, versao: v })} />
+              ))}
+            </ul>
+            {escondidas > 0 && (
+              <button type="button" onClick={() => setTodas((x) => !x)} aria-expanded={todas}
+                className="text-sm font-medium text-primary hover:underline">
+                {todas ? "Esconder versões anteriores" : `Ver versões anteriores (${escondidas})`}
+              </button>
+            )}
+          </>
+        )}
+      </div>
 
       {acao && dados && (
         <ConfirmarAcao acao={acao.tipo} versao={acao.versao} horas={dados.promover_depois_horas}
           fechar={() => setAcao(null)}
           feito={(novo) => { resposta.mutate(novo); setAcao(null); }} />
       )}
-    </Card>
+    </Sheet>
   );
 }
 
