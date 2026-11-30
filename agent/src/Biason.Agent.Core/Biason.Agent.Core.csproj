@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- O núcleo (plano, seção 4): conexão e protocolo, cadastro, sessão, fila local e status. O vigia o sobe. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RootNamespace>Biason.Agent.Core</RootNamespace>
+    <AssemblyName>PortalBiason.Nucleo</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <!-- Usa o .NET 10 instalado no Windows (o PortalBiasonSetup.exe instala se faltar): poucos MB. -->
+    <SelfContained>false</SelfContained>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- O LibraryImport (chamadas ao kernel32, só de System32) gera código que precisa disto. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Biason.Agent.Confianca\Biason.Agent.Confianca.csproj" />
+    <ProjectReference Include="..\Biason.Agent.Comum\Biason.Agent.Comum.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Biason.Agent.Core.Tests" />
+  </ItemGroup>
+
+</Project>

@@ -1,8 +1,13 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Biason.Agent.Confianca/Biason.Agent.Confianca.csproj" />
+    <Project Path="src/Biason.Agent.Comum/Biason.Agent.Comum.csproj" />
+    <Project Path="src/Biason.Agent.Core/Biason.Agent.Core.csproj" />
+    <Project Path="src/Biason.Agent.Service/Biason.Agent.Service.csproj" />
+    <Project Path="src/Biason.Agent.Bandeja/Biason.Agent.Bandeja.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Biason.Agent.Confianca.Tests/Biason.Agent.Confianca.Tests.csproj" />
+    <Project Path="tests/Biason.Agent.Core.Tests/Biason.Agent.Core.Tests.csproj" />
   </Folder>
 </Solution>

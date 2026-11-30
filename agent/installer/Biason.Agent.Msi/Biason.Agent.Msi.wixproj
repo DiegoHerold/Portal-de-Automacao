@@ -1,0 +1,29 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+
+  <!--
+    O MSI do Portal Biason (o Agent) (plano, seção 4). WiX 5.0.2: licença MS-RL, sem taxa (a 6 e a 7 pedem a taxa OSMF; pendência P7).
+    Quem monta é agent/build/montar.ps1, que publica o vigia e o núcleo em $(Publicado) antes.
+  -->
+  <PropertyGroup>
+    <OutputName>PortalBiason</OutputName>
+    <Platform>x64</Platform>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <Publicado Condition="'$(Publicado)' == ''">$(MSBuildThisFileDirectory)..\..\artefatos\$(Version)\publicado</Publicado>
+    <DefineConstants>Versao=$(Version);Publicado=$(Publicado)</DefineConstants>
+    <SuppressValidation>false</SuppressValidation>
+    <!--
+      ICE60: o e_sqlite3.dll (SQLite nativo do Microsoft.Data.Sqlite) tem versão e não tem idioma. Inventar um idioma
+      (DefaultLanguage) dá WIX1101; cada versão do núcleo vai numa pasta própria (versions\<v>), então o versionamento
+      por idioma no reparo não importa aqui.
+      ICE61: a mesma versão por cima também é atualização (AllowSameVersionUpgrades). Sem isso, instalar de novo a
+      mesma versão era recusado como "outro Agent" (aconteceu na instalação de aceite, 30/11/2026).
+    -->
+    <SuppressIces>ICE60;ICE61</SuppressIces>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WixToolset.Util.wixext" Version="5.0.2" />
+    <PackageReference Include="WixToolset.Netfx.wixext" Version="5.0.2" />
+  </ItemGroup>
+
+</Project>

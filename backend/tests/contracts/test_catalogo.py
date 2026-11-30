@@ -251,7 +251,7 @@ def test_codigos_de_fechamento() -> None:
     assert set(codigos) == {"1000", "1003", "1008", "1009", "1011", "4000", "4001", "4003", "4008", "4010"}
     for numero, codigo in codigos.items():
         assert codigo["nome"] and codigo["descricao"], numero
-        assert codigo["reconectar"] in {"imediato", "nova_sessao", "nao"}, numero
+        assert codigo["reconectar"] in {"imediato", "nova_sessao", "depois", "nao"}, numero
 
 
 def test_limites_sao_fonte_unica_e_batem_com_os_schemas() -> None:

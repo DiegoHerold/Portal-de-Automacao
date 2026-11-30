@@ -6,6 +6,11 @@ cadastram, editam e apagam máquinas e onde se aprovam as automações em modo d
 
 ## O que aparece
 
+- **Instalar o Portal Biason numa máquina** (o Agent; só para quem gerencia), no topo: a versão do instalador que vem no projeto,
+  o botão **Baixar o instalador (… MB)** e os três passos: baixar e levar até a máquina; instalar com uma conta de
+  administrador (no fim, **Abrir** mostra o código de conferência); aprovar aqui nos pedidos de cadastro. Sem
+  instalador no projeto: "O projeto ainda não tem o instalador do Agent." e como gerar
+  (`agent\build\montar.ps1 -ParaOProjeto`).
 - **Pedidos de cadastro** (só para quem gerencia, e só quando há pedido esperando), no topo:
   - um pedido por máquina que instalou o Agent: nome da máquina, hostname, versão do Agent, IP,
     "pediu há…" e "vence em…" (o pedido vence em 7 dias);
@@ -49,9 +54,11 @@ chega aviso de mudança (com 1,5 s de espera para juntar avisos), e os pedidos d
 ## O que dá para fazer
 
 - **Abrir uma execução**: clicar num bloco concluído ou rodando leva a Acompanhar.
+- **Baixar o instalador**: baixa o `PortalBiasonSetup-<versão>.exe` atual com a sessão da pessoa (o
+  download vai para a auditoria). O instalador não leva credencial: a máquina entra pelo pedido de cadastro.
 - **Aprovar um pedido de cadastro** (janela "Aprovar o Agent de…"):
   1. **Código de conferência**: a pessoa **digita** o código que lê na tela da máquina (no fim da
-     instalação ou no status do Agent). Aceita minúsculas e sem hífen; só letras A–Z e números 2–7.
+     instalação, no botão Abrir; depois, clicando no ícone do Portal Biason perto do relógio). Aceita minúsculas e sem hífen; só letras A–Z e números 2–7.
      O Portal confere com o que calculou da chave da máquina.
   2. **Em qual máquina**: criar uma máquina nova (o nome vem do pedido e pode mudar) ou usar uma já
      cadastrada **sem Agent** (se houver uma sem Agent com o mesmo nome, ela já vem escolhida).
@@ -110,7 +117,7 @@ auditoria.
 - `maquinas.ver` (ou `painel.ver`): vê a linha do tempo. Nome, itens e link de cada bloco só das
   automações em que a pessoa pode ver execuções. Não vê pedidos de cadastro, nem o botão
   Gerenciar, nem Automações diretas; a tela nem pede `/agents/cadastros` ou `/maquinas`.
-- `maquinas.gerenciar`: pedidos de cadastro (aprovar, recusar), Gerenciar (cadastrar, editar e
+- `maquinas.gerenciar`: baixar o instalador do Agent, pedidos de cadastro (aprovar, recusar), Gerenciar (cadastrar, editar e
   apagar máquinas; quarentena, aprovar de novo e revogar Agents; gerar código) e Automações diretas
   (aprovar, quarentena, revogar).
 - Admin pode tudo.
@@ -121,6 +128,8 @@ auditoria.
   `frontend/src/components/maquinas/maquinas-view.tsx` (linha do tempo, Gerenciar, Agent da máquina,
   quarentena/revogar, apagar, automações diretas),
   `frontend/src/components/maquinas/pedidos-de-cadastro.tsx` (pedidos e recusar),
+  `frontend/src/components/agents/instalador-do-agent.tsx` (`InstalarAgentNumaMaquina`) e
+  `frontend/src/lib/instalador-do-agent.ts` (baixar com a sessão),
   `frontend/src/components/maquinas/aprovar-agent.tsx` (aprovação),
   `frontend/src/components/maquinas/campos-da-maquina.tsx` (tipo, horário da pessoa e segundo plano,
   usado em cadastrar, editar e aprovar), `frontend/src/lib/maquinas-api.ts` (tipos, chamadas,
@@ -128,6 +137,9 @@ auditoria.
 - API:
   - `GET /painel/linha-do-tempo?horas_antes=&horas_depois=` — blocos por máquina (1 a 48 h).
   - `GET /painel/avisos` — SSE de mudança.
+  - `GET /agents/instalador` — o instalador que vem no projeto (`maquinas.gerenciar` ou `agent.read`).
+  - `GET /agents/instalador/arquivo` — o `PortalBiasonSetup.exe` (mesmas permissões; confere o SHA-256; auditado
+    como `agent.instalador.baixado`).
   - `GET /maquinas` — cada máquina com `tipo`, `horario_da_pessoa`, `simultaneas_segundo_plano`,
     `capacidade` e `agent` (`{id, nome, hostname, identidade, forca, conectividade, situacao,
     versao, ultimo_sinal}` ou `null`).

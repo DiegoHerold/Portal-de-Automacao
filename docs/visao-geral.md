@@ -64,6 +64,7 @@ O código ainda usa os nomes `Worker` e `Job` em alguns pontos, como adaptadores
 | `frontend/` | telas (`src/app/(dashboard)/<rota>`), componentes (`src/components`), clientes da API (`src/lib`), testes de tela (`e2e/`) |
 | `contracts/` | contratos versionados: protocolo Portal-Agent, mensagens, eventos da automação, manifestos, fluxos, erros |
 | `sdk/python/` | SDK `portal_automacoes` para escrever automações (modo agente e modo direto) |
+| `agent/` | o Agent .NET (Windows): núcleo, vigia (serviço), confiança, instalador (WiX) e testes; ver `agent/README.md` |
 | `scripts/` | `portal.ps1` (Windows) e `portal.sh` (Linux, systemd) para instalar, subir e parar |
 | `infra/monitoring/` | configuração do Prometheus |
 | `docs/` | esta documentação |
@@ -199,6 +200,8 @@ acessa. Aberto sem porta, o frontend chama a API no mesmo endereço; aberto por 
   [microsoft-login-e-publicacao.md](microsoft-login-e-publicacao.md).
 - O gateway valida contra os contratos toda mensagem que entra e toda que sai
   (`backend/modules/shared/infrastructure/contracts.py`); fora do contrato não passa. Os exemplos de
-  `contracts/examples/` são testados em `backend/tests/contracts/` e serão os mesmos do Agent .NET.
+  `contracts/examples/` são testados em `backend/tests/contracts/` e nos testes do Agent .NET
+  (`agent/tests/`). O Agent .NET de verdade também roda contra um Portal de verdade em
+  `backend/tests/db/test_agent_dotnet.py` (precisa do SDK do .NET 10).
 - O SDK Python (`sdk/python/`, pacote `portal_automacoes`) implementa esses eventos nos dois modos, segredos,
   arquivos, itens e partes do trabalho (`job.parte`). Documentação de uso: `sdk/python/README.md`.

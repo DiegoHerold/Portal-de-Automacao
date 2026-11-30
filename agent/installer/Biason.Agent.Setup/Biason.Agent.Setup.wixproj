@@ -1,0 +1,23 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+
+  <!--
+    PortalBiasonSetup.exe: o mesmo para qualquer máquina. Instala o .NET 10 Desktop Runtime se faltar. Leva o MSI e passa o endereço do Portal (PortalUrl) como
+    propriedade; o padrão é o do Portal da intranet e pode ser trocado na linha de comando:
+      PortalBiasonSetup.exe PortalUrl=https://outro.portal
+  -->
+  <PropertyGroup>
+    <OutputName>PortalBiasonSetup</OutputName>
+    <OutputType>Bundle</OutputType>
+    <Platform>x64</Platform>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <Msi Condition="'$(Msi)' == ''">$(MSBuildThisFileDirectory)..\..\artefatos\$(Version)\PortalBiason.msi</Msi>
+    <PortalUrlPadrao Condition="'$(PortalUrlPadrao)' == ''">https://portaldeautomacoes.intranet.biason.net</PortalUrlPadrao>
+    <DefineConstants>Versao=$(Version);Msi=$(Msi);PortalUrlPadrao=$(PortalUrlPadrao)</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WixToolset.Bal.wixext" Version="5.0.2" />
+    <PackageReference Include="WixToolset.Netfx.wixext" Version="5.0.2" />
+  </ItemGroup>
+
+</Project>

@@ -31,6 +31,7 @@ import { haQuanto } from "@/lib/tempo";
 import { cn } from "@/lib/utils";
 import { CamposDaMaquinaForm } from "@/components/maquinas/campos-da-maquina";
 import { PedidosDeCadastro } from "@/components/maquinas/pedidos-de-cadastro";
+import { InstalarAgentNumaMaquina } from "@/components/agents/instalador-do-agent";
 import { ErrorState } from "@/components/shared/error-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -105,6 +106,7 @@ export function MaquinasView() {
         </div>
       </div>
 
+      {gestor && <InstalarAgentNumaMaquina />}
       {gestor && <PedidosDeCadastro maquinas={lista} mudou={mudou} />}
 
       {opcoes && gestor && <Gerenciar maquinas={lista} erro={maquinas.error} mudou={mudou} />}

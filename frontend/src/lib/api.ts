@@ -108,7 +108,7 @@ export async function apiDownload(path: string, token: string | null, filename?:
   URL.revokeObjectURL(url);
 }
 
-async function errorMessage(response: Response): Promise<string> {
+export async function errorMessage(response: Response): Promise<string> {
   const text = await response.text();
   if (!text) return "Erro na comunicacao com a API.";
   try {

@@ -1,6 +1,8 @@
 # Agent novo: desenho e plano
 
-Status: **aprovado em 27/11/2026**. Fase 1 aprovada em 27/11/2026. Fase 2 entregue em 27/11/2026, aguardando aprovação e a configuração no Entra e no Azure ([manual](../microsoft-login-e-publicacao.md)).
+Status: **aprovado em 27/11/2026**. Fase 1 aprovada em 27/11/2026. Fase 2 aprovada em 30/11/2026 sem a publicação
+real, que espera uma assinatura do Azure ([manual](../microsoft-login-e-publicacao.md)); o login com Microsoft já
+funciona. Fase 3 entregue em 30/11/2026, com a instalação de aceite neste PC feita; aguardando a aprovação.
 
 Base: o Agent antigo foi apagado em 26/11/2026 a pedido do usuário. Este plano partiu de cinco levantamentos feitos
 no mesmo dia: o que o Portal já oferece ao Agent, o Biason Monitor (referência interna, só de ideias), e pesquisa de
@@ -26,7 +28,7 @@ feitas ao usuário em 27/11.
 
 | # | Assunto | Decisão | Em vez de |
 |---|---|---|---|
-| D1 | Onde fica a chave que assina as versões | **Azure Key Vault**. Só a **conta Microsoft de publicação**, com o Authenticator, consegue usar. A chave nunca sai do cofre. | PC dedicado, YubiKey, arquivo DPAPI, chave no GitHub |
+| D1 | Onde fica a chave que assina as versões | **Mudou em 30/11/2026:** não há assinatura do Azure; a chave fica **no PC de quem monta, cifrada com senha**, e o `montar.ps1` assina cada versão (o Portal recebe pronta e só distribui; Portal invadido continua sem publicar código). Antes: **Azure Key Vault**. Só a **conta Microsoft de publicação**, com o Authenticator, consegue usar. A chave nunca sai do cofre. | PC dedicado, YubiKey, arquivo DPAPI, chave no GitHub |
 | D2 | Como se publica | **Pelo Portal:** botão Publicar → login da conta Microsoft (pedido de novo a cada publicação) → o Key Vault assina aquela versão. Vale para o Agent e para as automações. | Código por e-mail ou SMS gerado pelo Portal (o próprio Portal confere, então um Portal invadido pula o código) |
 | D3 | Quem publica | Só o usuário, no começo. | Duas pessoas |
 | D4 | Chave raiz | Arquivo cifrado com senha longa, num **pendrive guardado no cofre**. Serve só para declarar ou trocar as chaves do Key Vault, uma vez por ano ou numa emergência. | Sem reserva |
@@ -71,7 +73,7 @@ feitas ao usuário em 27/11.
 ```
                                                          Máquina Windows 11 (dedicada ou PC de funcionário)
 Portal (Linux, .81)                                      ┌───────────────────────────────────────────────┐
-┌──────────────────────────────┐   WebSocket (saída)   │ Serviço "Biason Agent" (LocalService)         │
+┌──────────────────────────────┐   WebSocket (saída)   │ Serviço "Portal Biason"   (LocalService)         │
 │ Fleet: máquinas, anéis,      │◄─────────────────────►│  ├─ Vigia (estável, instalado pelo MSI)       │
 │   estado desejado, versões   │   HTTPS (downloads)    │  │    sobe o núcleo, confere a saúde, volta   │
 │ Catalog: versões assinadas   │◄──────────────────────│  │    para a versão anterior se precisar      │
@@ -99,7 +101,7 @@ Portal (Linux, .81)                                      ┌──────�
 | **Núcleo** (`Biason.Agent.Core`) | Processo filho do vigia, mesma conta | A cada versão | Conexão e protocolo; cadastro; estado desejado; downloads e verificação; fila local (SQLite); servidor dos pipes das execuções. |
 | **Host de sessão** (`Biason.Agent.Session`) | Conta `biason-robo`; no modo assistido, a conta da pessoa | Junto com o núcleo | Lança as automações na sessão, cada uma num Job Object, e informa o núcleo. No assistido, mostra o aviso "robô trabalhando" com o botão Parar. |
 | **Ajudante elevado** (`Biason.Agent.Elevated`) | Tarefas SYSTEM de argumento fixo | Só pelo MSI | Faz o que exige admin: copiar uma versão já verificada para Program Files, criar e manter a conta robô e a senha dela, aplicar ACLs e, no PC de funcionário, abrir e fechar a sessão do robô. Confere a assinatura de novo, por conta própria. |
-| **Instalador** (MSI + `BiasonAgentSetup.exe`) | Admin, uma vez | Raramente | Instala o vigia, o ajudante, a raiz de confiança e a primeira versão do núcleo. Recebe o endereço do Portal como propriedade. Não leva identidade nem credencial. |
+| **Instalador** (MSI + `PortalBiasonSetup.exe`) | Admin, uma vez | Raramente | Instala o vigia, o ajudante, a raiz de confiança e a primeira versão do núcleo. Recebe o endereço do Portal como propriedade. Não leva identidade nem credencial. |
 
 ### Pastas e permissões
 
@@ -198,7 +200,7 @@ acesso ao Azure: ele só confere a assinatura com as chaves públicas da declara
 
 Para quem instala: **baixou, instalou com admin, aprovou no Portal.** Não há chave nem token para cuidar.
 
-1. **Instalador único.** O mesmo `BiasonAgentSetup.exe` serve para qualquer máquina. Ele não leva código,
+1. **Instalador único.** O mesmo `PortalBiasonSetup.exe` serve para qualquer máquina. Ele não leva código,
    credencial nem identidade.
 2. **Na primeira partida**, o núcleo gera um par de chaves ECDSA P-256 **no TPM** (Microsoft Platform Crypto
    Provider), que não sai da máquina. Sem TPM, a chave fica em software e o Portal marca a máquina como
@@ -583,7 +585,7 @@ Só Portal; nada é instalado em máquina.
 6. Recuperação pelo Windows e pelo watchdog.
 7. `status.json`, Event Log e logs.
 8. Pastas com ACL.
-9. MSI (WiX, licença conferida antes, P7) e `BiasonAgentSetup.exe`.
+9. MSI (WiX, licença conferida antes, P7) e `PortalBiasonSetup.exe`.
 10. Authenticode pela CA interna.
 
 Ainda não executa automação.
@@ -599,6 +601,40 @@ Ainda não executa automação.
 - **Precisa de você:**
   - autorizar a instalação aqui, com admin;
   - liberar no Sophos Central o certificado da CA interna.
+- **Entregue em 30/11/2026** (ADR-028):
+  - `agent/src/Biason.Agent.Core` (núcleo), `Biason.Agent.Service` (vigia, o serviço) e `Biason.Agent.Comum`
+    (registro JSONL e Event Log, gravação atômica);
+  - identidade no TPM como chave de máquina com permissão só do serviço (P1 confirmada neste PC, TPM 2.0); sem
+    TPM, chave em software cifrada pela DPAPI da máquina (fraca);
+  - cadastro pendente com o código no `status.json`; sessão por desafio e renovação antes de vencer; WebSocket com
+    a CA fixada; `agent.connect`, sinal de vida, capacidades; todo comando confirmado (a oferta é recusada com
+    `CAPABILITY_UNAVAILABLE`, porque ainda não executa); fila local em SQLite com reenvio pelo mesmo id;
+  - cada código de fechamento com a sua espera; o `4000` volta uma vez depois de 10 min com a mesma instância, e é
+    assim que o clone aparece (`contracts/protocol/v1/close-codes.json`, `reconectar: depois`);
+  - vigia com Job Object (o núcleo morre junto), reinício em 1/5/15/60 s e "travado" pela marca `estado\vivo`;
+  - MSI (WiX 5.0.2, MS-RL, sem taxa: P7) e `PortalBiasonSetup.exe`, montados por `agent/build/montar.ps1`;
+  - testes: 33 de unidade do núcleo (contra `contracts/`) e 4 de ponta a ponta com o núcleo e o vigia de
+    verdade contra um Portal de verdade (`backend/tests/db/test_agent_dotnet.py`): cadastro, aprovação,
+    reinício com a mesma identidade, revogação em 1,5 s, clone em quarentena, TPM, núcleo morto de volta em 6 s.
+- **Acrescentado em 30/11/2026, a pedido** (ADR-029): o ícone na bandeja (`Biason.Agent.Bandeja`: situação, código
+  de conferência e Abrir o Portal; o fim do instalador abre a janela com o código) e o instalador para baixar no Portal
+  (vem no projeto, em `agent/instalador/`; Máquinas e Agents baixam). Na instalação de aceite: como LocalService, o Windows recusa chave de máquina
+  no TPM; a chave é do usuário do serviço com permissão só dele, e a desinstalação pede ao próprio serviço para
+  apagá-la (`sc control PortalBiason 200`).
+- **Instalação de aceite neste PC (30/11):** instalou, ficou pendente, aprovado em Máquinas, conectou; núcleo morto
+  volta em 8 s, serviço reiniciado em 3 s, serviço morto o Windows sobe de novo em 9 s; atualização 0.1.0 → 0.1.1
+  manteve a identidade.
+- **Em 30/11/2026, a pedido** (ADR-030): o Agent passa a se chamar **Portal Biason** na máquina (serviço
+  `PortalBiason`, pastas, ícone, `PortalBiasonSetup.exe`), para não confundir com o Biason Monitor; e fica **leve**: as
+  peças usam o .NET 10 instalado (cerca de 5 MB instalados e Setup de 3,5 MB, contra 290 MB e 93 MB), e o Setup
+  instala o .NET 10 Desktop Runtime se faltar. A mesma versão por cima passou a ser atualização (antes era recusada
+  como "outro Agent").
+- **Aceite em 30/11 (continuação):** reiniciar o PC (o serviço e o ícone voltaram sozinhos, com a mesma identidade);
+  desinstalar (nada sobrou, nem a chave do TPM).
+- **Aceite concluído em 30/11 com o Portal Biason 0.2.0:** identidade fraca instalada, aprovada em Máquinas,
+  conectada e desinstalada sem resto (nem a chave em software).
+- **Falta, com você (não trava a Fase 4):** o certificado de assinatura de código da CA interna (Authenticode) e a
+  liberação no Sophos (P2); levar o Portal das Fases 1 a 3 para o .81, para onde o instalador aponta.
 
 ### Fase 4 — O Agent se atualiza sozinho
 
@@ -721,7 +757,8 @@ Ainda não executa automação.
 
 ## 15. Stack e padrões do código
 
-- **Plataforma:** .NET 10 LTS (C#), self-contained, x64. Hospedagem por serviço Windows. Sem biblioteca de
+- **Plataforma:** .NET 10 LTS (C#), x64, usando o .NET 10 Desktop Runtime instalado no Windows (o Setup instala se
+  faltar; ADR-030). Hospedagem por serviço Windows. Sem biblioteca de
   criptografia de terceiros: `System.Security.Cryptography` (ECDSA P-256, provedor de plataforma para o TPM). O Agent
   não fala com o Azure.
 - **Peças:** WebSocket do próprio .NET; SQLite (`Microsoft.Data.Sqlite`) para a fila de saída e a de entrada;
@@ -785,11 +822,11 @@ Ainda não executa automação.
 
 | # | O quê | Até quando |
 |---|---|---|
-| P1 | ECDSA P-256 no Microsoft Platform Crypto Provider deste PC | Fase 3 |
+| P1 | ECDSA P-256 no Microsoft Platform Crypto Provider deste PC | **Resolvida em 30/11:** funciona (TPM 2.0). No .NET 10 só a chave com nome; a temporária dá NTE_BAD_FLAGS. |
 | P2 | Sophos com binários novos, Python e input sintético, liberado pelo certificado | Fases 3 e 5 |
 | P3 | Chromium do Playwright dentro de um Job Object sem permissão de escapar | Fase 5 |
 | P4 | Como abrir a sessão do robô na tela de login do Windows 11, sem auto-logon (protótipo) | Início da Fase 6 |
 | P5 | Assinatura do Azure, conta Microsoft de publicação e Authenticator | Antes da Fase 2 |
 | P6 | Seleção do certificado A1 no Chromium do Playwright com o certificado na conta do robô | Fase 5 |
-| P7 | Licença do WiX (a v6 cobra taxa de empresas) | Fase 3 |
+| P7 | Licença do WiX (a v6 cobra taxa de empresas) | **Resolvida em 30/11:** WiX 5.0.2, MS-RL, sem taxa nem aceite. A 6 e a 7 pedem a taxa (OSMF). |
 | P8 | O Key Vault aceita a chamada direto do navegador, ou o Portal repassa o token curto | Fase 2 |

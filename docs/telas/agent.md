@@ -7,6 +7,10 @@ O Agent é o programa que roda em cada máquina executora e recebe trabalho do P
 Lista (`/workers`), atualizada a cada 5 s:
 
 - **Endereço do Portal para instalar o Agent**, com o botão **Copiar endereço**. É só isso que o instalador precisa: não há token nem credencial para levar à máquina. O texto lembra que o pedido de cadastro aparece em Máquinas.
+- **Instalador do Portal Biason (o Agent)**: o instalador que vem no projeto (`agent/instalador/`): versão, tamanho, quando foi
+  montado, o Portal para onde ele aponta e o SHA-256, com **Baixar o instalador**. Ninguém envia arquivo pelo
+  Portal: quem monta o Agent gera o instalador com `agent\build\montar.ps1 -ParaOProjeto`. Sem instalador no
+  projeto: "O projeto ainda não tem o instalador do Agent." e como gerar.
 - **Busca** por nome, hostname ou id. Atrás de **Filtros**: conexão (Online, Conectando, Atrasado, Desconectado, Offline), situação (Habilitado, Drenando, Manutenção, Atualizando, Desabilitado) e identidade (Aprovado, Em quarentena, Revogado). A busca e os filtros ficam no endereço da página.
 - **Um cartão por Agent** (aprovados primeiro, depois em quarentena, depois revogados; dentro de cada grupo, por nome): nome e hostname (clicar abre o detalhe); para o aprovado, selos de conexão e situação, saúde (só quando não está **Saudável**) e ocupação (só quando não está **Ocioso**); **Em quarentena** ou **Revogado** quando a identidade não está aprovada; o selo **TPM (declarado)** ou **Identidade fraca**; o aviso "Sem máquina: não recebe trabalho" para um aprovado cuja máquina foi apagada; barra de uso por pool (**Interativo**, **Segundo plano**, **Navegador**: em uso + reservado / total efetivo, vermelha quando cheia); "Visto há ..."; versão do Agent e, se diferente, a versão desejada (`1.2.0 → 1.3.0`). O revogado aparece apagado. Os Agents do registro antigo aparecem como **Revogado**.
 - Sem nenhum Agent: "Nenhum Agent ainda", com o caminho (instalar com o endereço do Portal, aprovar em Máquinas) e o botão **Ir para Máquinas**.
@@ -39,6 +43,7 @@ Estados que aparecem nos selos:
 Na lista:
 
 - **Copiar endereço**: copia o endereço do Portal, que vai no instalador do Agent.
+- **Baixar o instalador**: o `PortalBiasonSetup-<versão>.exe` atual (o mesmo botão de Máquinas).
 
 No detalhe (cada ação pede confirmação quando indicado e gera um evento na auditoria):
 
@@ -84,12 +89,17 @@ O registro antigo saiu: tokens de registro (`reg_`), credencial permanente (`acp
   - `agent.update`: Solicitar atualização.
 - A lista (`GET /agents`) também abre com `runtime.read`, para a tela Runtimes.
 - Aprovar, recusar, quarentena, aprovar de novo e revogar exigem `maquinas.gerenciar` e ficam em Máquinas.
+- Baixar o instalador: quem vê Agents (`agent.read`) ou gerencia Máquinas.
 
 ## Por dentro
 
 - Tela: `frontend/src/app/(dashboard)/workers/page.tsx`, `frontend/src/app/(dashboard)/workers/[id]/page.tsx`, `frontend/src/components/agents/agents-manager.tsx` (lista, endereço do Portal, filtros), `agent-detail.tsx` (barra de ações por permissão, bloco Identidade), `agent-configuration-panel.tsx`, `agent-status-badges.tsx` (`IdentidadeBadges`); `frontend/src/lib/agent-api.ts`, `frontend/src/lib/agent-policies.ts`, `frontend/src/lib/status.ts` (`agentIdentidadeMeta`, `identidadeMeta`), `frontend/src/types/agent.ts`.
 - API:
   - `GET /workers/installer-config` — endereço do Portal (a tela mostra `central_api_url` sem o `/api` do fim).
+  - `GET /agents/instalador` — o instalador do projeto (versão, tamanho, SHA-256, Portal);
+    `GET /agents/instalador/arquivo` — baixa (confere o SHA-256 com o `instalador.json`; 409 se não bater;
+    auditado). `agent.read` ou `maquinas.gerenciar`. Lê de `agent/instalador/` (ou `AGENT_INSTALADOR_DIR`).
+    Tela: `frontend/src/components/agents/instalador-do-agent.tsx` (`InstaladorNoPortal`).
   - `GET /agents` — lista (`agent.read` ou `runtime.read`). `GET /agents/{id}` — um Agent, com `machine_id`, `identity_status` e `identity_strength`.
   - `GET /agents/{id}/capacity`, `GET /agents/{id}/capabilities`, `GET /agents/{id}/history` — abas do detalhe (`agent.read`).
   - `POST /agents/{id}/enable`, `/drain`, `/resume`, `/maintenance` (`agent.manage`); `/disable` (`agent.disable`, derruba a conexão) — estado administrativo.

@@ -1,0 +1,248 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Portal Biason (o Agent do Portal de Automações): o que o MSI faz (plano, seções 4 e 6).
+
+  - Program Files\Portal Biason\                o vigia (serviço), o ícone, o ponteiro da versão e a CA do Portal
+  - Program Files\Portal Biason\versions\<v>\   o núcleo desta versão
+  - ProgramData\Portal Biason\{estado,recebidos,logs,status}\  com permissão explícita e sem herança
+  - serviço "PortalBiason" como LocalService com SID próprio, partida automática atrasada e recuperação 5/15/60 s
+  - HKLM\SOFTWARE\Portal Biason\PortalUrl: o endereço do Portal vem da propriedade PORTAL_URL (não está no MSI)
+  - origem "Portal Biason" no log Aplicativo do Windows; o ícone sobe para quem entrar no Windows
+
+  As peças usam o .NET 10 instalado no Windows (Desktop Runtime): sem ele, o MSI recusa e diz o que instalar (o
+  PortalBiasonSetup.exe instala sozinho). Recusa também se houver um serviço PortalBiason ou a pasta
+  ProgramData\Portal Biason que ele não criou. A mesma versão ou uma maior por cima é atualização. A desinstalação
+  apaga a chave do TPM e a pasta de dados; a atualização mantém as duas.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util"
+     xmlns:netfx="http://wixtoolset.org/schemas/v4/wxs/netfx">
+
+  <!-- sc showsid PortalBiason (fixo: vem do nome do serviço). -->
+  <?define SidDoServico = "S-1-5-80-3129694435-1493378452-2990256762-587556904-2656322019" ?>
+  <!-- SYSTEM e Administradores com tudo; o serviço (pelo SID dele) com alterar; sem herança de cima. -->
+  <?define SoDoServico = "O:SYG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;$(SidDoServico))" ?>
+
+  <Package Name="Portal Biason"
+           Manufacturer="Biason"
+           Version="$(Versao)"
+           UpgradeCode="3D7A1C58-9E24-4B6F-8A0D-5C2E7F914B63"
+           Scope="perMachine"
+           InstallerVersion="500"
+           Compressed="yes">
+
+    <SummaryInformation Description="Portal Biason $(Versao)" />
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="Já há uma versão mais nova do Portal Biason instalada." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- O endereço do Portal: na instalação, pela propriedade; na atualização e no reparo, o que já está gravado. -->
+    <Property Id="PORTAL_URL" Secure="yes" />
+    <Property Id="PORTAL_URL_GRAVADO">
+      <RegistrySearch Id="BuscaPortalUrl" Root="HKLM" Key="SOFTWARE\Portal Biason" Name="PortalUrl" Type="raw" Bitness="always64" />
+    </Property>
+    <SetProperty Id="PORTAL_URL" Value="[PORTAL_URL_GRAVADO]" After="AppSearch" Sequence="both" Condition="NOT PORTAL_URL AND PORTAL_URL_GRAVADO" />
+
+    <!-- IDENTIDADE=software: chave fora do TPM (identidade fraca, D7). Sem ela, TPM quando houver. -->
+    <Property Id="IDENTIDADE" Secure="yes" />
+    <Property Id="IDENTIDADE_GRAVADA">
+      <RegistrySearch Id="BuscaIdentidade" Root="HKLM" Key="SOFTWARE\Portal Biason" Name="Identidade" Type="raw" Bitness="always64" />
+    </Property>
+    <SetProperty Id="IDENTIDADE" Value="[IDENTIDADE_GRAVADA]" After="AppSearch" Sequence="both" Condition="NOT IDENTIDADE AND IDENTIDADE_GRAVADA" />
+
+    <Property Id="SERVICO_EXISTENTE">
+      <RegistrySearch Id="BuscaServico" Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\PortalBiason" Name="ImagePath" Type="raw" Bitness="always64" />
+    </Property>
+    <Property Id="PASTA_DE_DADOS_EXISTENTE">
+      <DirectorySearch Id="BuscaPastaDeDados" Path="[CommonAppDataFolder]Portal Biason" Depth="0" />
+    </Property>
+
+    <!-- O .NET 10 Desktop Runtime (x64), que as peças usam: 0 quando ele está instalado. -->
+    <netfx:DotNetCompatibilityCheck Id="NetDesktop10" Property="DOTNET_DESKTOP_10" RuntimeType="desktop" Platform="x64"
+                                    Version="10.0.0" RollForward="latestMinor" />
+
+    <Launch Condition="VersionNT64" Message="O Portal Biason só roda em Windows de 64 bits." />
+    <Launch Condition="Installed OR DOTNET_DESKTOP_10 = &quot;0&quot;"
+            Message="O Portal Biason precisa do .NET 10 Desktop Runtime (x64). Use o PortalBiasonSetup.exe, que instala sozinho, ou instale o .NET 10 Desktop Runtime e rode de novo." />
+    <Launch Condition="Installed OR REMOVE OR PORTAL_URL &lt;&lt; &quot;https://&quot;"
+            Message="Informe o endereço do Portal em HTTPS: msiexec /i PortalBiason.msi PORTAL_URL=https://portaldeautomacoes.intranet.biason.net" />
+    <Launch Condition="Installed OR WIX_UPGRADE_DETECTED OR NOT SERVICO_EXISTENTE"
+            Message="Já existe um serviço PortalBiason nesta máquina que este instalador não instalou. Remova-o antes de instalar." />
+    <Launch Condition="Installed OR WIX_UPGRADE_DETECTED OR NOT PASTA_DE_DADOS_EXISTENTE"
+            Message="A pasta ProgramData\Portal Biason já existe e não foi criada por este instalador. Confira e apague-a antes de instalar." />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Portal Biason">
+        <Directory Id="PastaDaConfianca" Name="confianca" />
+        <Directory Id="PastaDasVersoes" Name="versions">
+          <Directory Id="PastaDaVersao" Name="$(Versao)" />
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="CommonAppDataFolder">
+      <Directory Id="DADOS" Name="Portal Biason">
+        <Directory Id="DadosEstado" Name="estado" />
+        <Directory Id="DadosRecebidos" Name="recebidos" />
+        <Directory Id="DadosLogs" Name="logs" />
+        <Directory Id="DadosStatus" Name="status" />
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="Agent" Title="Portal Biason" Level="1">
+      <ComponentRef Id="Servico" />
+      <ComponentGroupRef Id="Vigia" />
+      <ComponentGroupRef Id="Nucleo" />
+      <ComponentRef Id="Icone" />
+      <ComponentGroupRef Id="ArquivosDoIcone" />
+      <ComponentGroupRef Id="PastasDeDados" />
+      <ComponentRef Id="Ponteiro" />
+      <ComponentRef Id="CaDoPortal" />
+      <ComponentRef Id="Registro" />
+      <ComponentRef Id="RegistroIdentidade" />
+      <ComponentRef Id="OrigemNoWindows" />
+    </Feature>
+
+    <!-- O vigia: o executável do serviço tem componente próprio (é nele que o serviço é instalado). -->
+    <Component Id="Servico" Directory="INSTALLFOLDER">
+      <File Id="VigiaExe" Source="$(Publicado)\vigia\PortalBiason.Servico.exe" KeyPath="yes" />
+      <ServiceInstall Id="InstalarServico"
+                      Name="PortalBiason"
+                      DisplayName="Portal Biason"
+                      Description="Agent do Portal de Automações da Biason: conecta esta máquina ao Portal."
+                      Type="ownProcess"
+                      Start="auto"
+                      ErrorControl="normal"
+                      Account="NT AUTHORITY\LocalService"
+                      Vital="yes" />
+      <ServiceControl Id="ControlarServico" Name="PortalBiason" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+    </Component>
+
+    <!-- O resto do vigia (as bibliotecas dele) e o ícone ficam na mesma pasta; o núcleo, na pasta da versão. -->
+    <ComponentGroup Id="Vigia" Directory="INSTALLFOLDER">
+      <Files Include="$(Publicado)\vigia\**">
+        <Exclude Files="$(Publicado)\vigia\PortalBiason.Servico.exe" />
+      </Files>
+    </ComponentGroup>
+
+    <ComponentGroup Id="Nucleo" Directory="PastaDaVersao">
+      <Files Include="$(Publicado)\nucleo\**" />
+    </ComponentGroup>
+
+    <!--
+      O ícone na bandeja: sobe para quem entrar no Windows (HKLM Run) e só lê o status.json. Na desinstalação e na
+      atualização, o instalador fecha as cópias abertas antes de trocar o arquivo.
+    -->
+    <Component Id="Icone" Directory="INSTALLFOLDER">
+      <File Id="IconeExe" Source="$(Publicado)\icone\PortalBiason.Icone.exe" KeyPath="yes" />
+      <RegistryValue Root="HKLM" Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Run" Name="Portal Biason" Type="string"
+                     Value="&quot;[INSTALLFOLDER]PortalBiason.Icone.exe&quot;" />
+    </Component>
+    <ComponentGroup Id="ArquivosDoIcone" Directory="INSTALLFOLDER">
+      <Files Include="$(Publicado)\icone\**">
+        <Exclude Files="$(Publicado)\icone\PortalBiason.Icone.exe" />
+      </Files>
+    </ComponentGroup>
+    <util:CloseApplication Id="FecharIcone" Target="PortalBiason.Icone.exe" CloseMessage="yes" ElevatedCloseMessage="yes"
+                           TerminateProcess="1" RebootPrompt="no" />
+
+    <Component Id="Ponteiro" Directory="INSTALLFOLDER">
+      <File Id="VersaoAtual" Source="$(Publicado)\versao-atual.txt" KeyPath="yes" />
+    </Component>
+
+    <Component Id="CaDoPortal" Directory="PastaDaConfianca">
+      <File Id="PortalCa" Source="$(Publicado)\portal-ca.pem" KeyPath="yes" />
+    </Component>
+
+    <Component Id="Registro" Directory="INSTALLFOLDER">
+      <RegistryValue Root="HKLM" Key="SOFTWARE\Portal Biason" Name="PortalUrl" Type="string" Value="[PORTAL_URL]" KeyPath="yes" />
+    </Component>
+
+    <Component Id="RegistroIdentidade" Directory="INSTALLFOLDER" Condition="IDENTIDADE=&quot;software&quot;">
+      <RegistryValue Root="HKLM" Key="SOFTWARE\Portal Biason" Name="Identidade" Type="string" Value="software" KeyPath="yes" />
+    </Component>
+
+    <Component Id="OrigemNoWindows" Directory="INSTALLFOLDER">
+      <util:EventSource Log="Application"
+                        Name="Portal Biason"
+                        EventMessageFile="[%SystemRoot]\Microsoft.NET\Framework64\v4.0.30319\EventLogMessages.dll"
+                        KeyPath="yes" />
+    </Component>
+
+    <!-- As pastas de dados, com dono SYSTEM e permissão explícita (quem pré-criar a pasta não fica com acesso). -->
+    <ComponentGroup Id="PastasDeDados">
+      <Component Id="PastaDados" Directory="DADOS" Guid="7C2E9A41-3B6D-4F18-A5E0-2D8B4C71F936">
+        <CreateFolder>
+          <PermissionEx Sddl="O:SYG:SYD:PAI(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;$(SidDoServico))" />
+        </CreateFolder>
+      </Component>
+      <Component Id="PastaEstado" Directory="DadosEstado" Guid="1E5B8D27-6A3C-4E91-B0F4-8C2A7D5E1B30">
+        <CreateFolder>
+          <PermissionEx Sddl="$(SoDoServico)" />
+        </CreateFolder>
+      </Component>
+      <Component Id="PastaRecebidos" Directory="DadosRecebidos" Guid="9A4F3C16-2D7E-4B85-A1C9-6E0B3D8F2A47">
+        <CreateFolder>
+          <PermissionEx Sddl="$(SoDoServico)" />
+        </CreateFolder>
+      </Component>
+      <Component Id="PastaLogs" Directory="DadosLogs" Guid="4D8C1E73-5B2A-4F06-9E3D-7A1C6B4F8E25">
+        <CreateFolder>
+          <PermissionEx Sddl="$(SoDoServico)" />
+        </CreateFolder>
+      </Component>
+      <!-- O status.json é público: qualquer usuário da máquina lê. -->
+      <Component Id="PastaStatus" Directory="DadosStatus" Guid="B6E2A958-1C4D-4A73-8F0E-3D9C5B7A2E14">
+        <CreateFolder>
+          <PermissionEx Sddl="O:SYG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;$(SidDoServico))(A;OICI;0x1200a9;;;BU)" />
+        </CreateFolder>
+      </Component>
+      <!-- Na desinstalação (não na atualização), a pasta de dados inteira sai. -->
+      <Component Id="LimparDados" Directory="DADOS" Guid="2F9D6B34-8E1A-4C57-B3A0-5E7C1D9F4B68">
+        <util:RemoveFolderEx On="uninstall" Property="PASTA_DADOS_REMOVER" />
+      </Component>
+    </ComponentGroup>
+
+    <SetProperty Id="PASTA_DADOS_REMOVER" Value="[CommonAppDataFolder]Portal Biason\" Before="AppSearch" Sequence="execute"
+                 Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+
+    <!--
+      O serviço com SID próprio, partida automática atrasada e recuperação do Windows em 5, 15 e 60 s. Pelo sc.exe:
+      o ServiceConfig do Windows Installer é documentado como "não funciona como esperado" (WIX1149) e o do WiX Util
+      só tem uma espera. Roda depois de instalar o serviço e antes de ligá-lo (o processo já nasce com o SID).
+    -->
+    <SetProperty Id="ServicoComSidProprio" Value="&quot;[System64Folder]sc.exe&quot; sidtype PortalBiason unrestricted"
+                 Before="ServicoComSidProprio" Sequence="execute" />
+    <SetProperty Id="ServicoAtrasado" Value="&quot;[System64Folder]sc.exe&quot; config PortalBiason start= delayed-auto"
+                 Before="ServicoAtrasado" Sequence="execute" />
+    <SetProperty Id="ServicoComRecuperacao"
+                 Value="&quot;[System64Folder]sc.exe&quot; failure PortalBiason reset= 86400 actions= restart/5000/restart/15000/restart/60000"
+                 Before="ServicoComRecuperacao" Sequence="execute" />
+    <CustomAction Id="ServicoComSidProprio" DllEntry="WixQuietExec64" BinaryRef="Wix4UtilCA_X64" Execute="deferred" Return="check" Impersonate="no" />
+    <CustomAction Id="ServicoAtrasado" DllEntry="WixQuietExec64" BinaryRef="Wix4UtilCA_X64" Execute="deferred" Return="check" Impersonate="no" />
+    <CustomAction Id="ServicoComRecuperacao" DllEntry="WixQuietExec64" BinaryRef="Wix4UtilCA_X64" Execute="deferred" Return="check" Impersonate="no" />
+
+    <!--
+      Desinstalação: a chave do TPM sai antes de o serviço parar. Como LocalService, o Windows só deixa a chave ser do
+      usuário do serviço, então quem apaga é o próprio serviço (comando 200: o vigia roda o núcleo com
+      - -apagar-identidade). Depois, como SYSTEM, a mesma limpeza de novo, para o caso de chave de máquina.
+    -->
+    <SetProperty Id="ApagarIdentidadePeloServico" Value="&quot;[System64Folder]sc.exe&quot; control PortalBiason 200"
+                 Before="ApagarIdentidadePeloServico" Sequence="execute"
+                 Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    <CustomAction Id="ApagarIdentidadePeloServico" DllEntry="WixQuietExec64" BinaryRef="Wix4UtilCA_X64" Execute="deferred" Return="ignore" Impersonate="no" />
+    <SetProperty Id="ApagarIdentidade"
+                 Value="&quot;[PastaDaVersao]PortalBiason.Nucleo.exe&quot; --apagar-identidade --dados &quot;[CommonAppDataFolder]Portal Biason&quot;"
+                 Before="ApagarIdentidade"
+                 Sequence="execute"
+                 Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    <CustomAction Id="ApagarIdentidade" DllEntry="WixQuietExec64" BinaryRef="Wix4UtilCA_X64" Execute="deferred" Return="ignore" Impersonate="no" />
+    <InstallExecuteSequence>
+      <Custom Action="ServicoComSidProprio" After="InstallServices" Condition="NOT REMOVE~=&quot;ALL&quot;" />
+      <Custom Action="ServicoAtrasado" After="ServicoComSidProprio" Condition="NOT REMOVE~=&quot;ALL&quot;" />
+      <Custom Action="ServicoComRecuperacao" After="ServicoAtrasado" Condition="NOT REMOVE~=&quot;ALL&quot;" />
+      <Custom Action="ApagarIdentidadePeloServico" Before="StopServices" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="ApagarIdentidade" After="StopServices" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+
+  </Package>
+</Wix>

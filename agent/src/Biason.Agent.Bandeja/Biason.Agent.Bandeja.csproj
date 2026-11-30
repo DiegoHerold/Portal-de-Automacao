@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    O ícone do Biason Agent na bandeja do Windows: mostra a situação, o código de conferência e o caminho para o
+    Portal. Roda como quem entrou no Windows (sem admin) e só lê o status.json público; não controla o serviço.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>Biason.Agent.Bandeja</RootNamespace>
+    <AssemblyName>PortalBiason.Icone</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <!-- Usa o .NET 10 instalado no Windows (o PortalBiasonSetup.exe instala se faltar): poucos MB. -->
+    <SelfContained>false</SelfContained>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <!-- O LibraryImport (DestroyIcon, só de System32) gera código que precisa disto. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+</Project>

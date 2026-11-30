@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- O vigia (plano, seção 4): o serviço "Biason Agent". Sobe o núcleo da versão apontada e o mantém de pé. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RootNamespace>Biason.Agent.Service</RootNamespace>
+    <AssemblyName>PortalBiason.Servico</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <!-- Usa o .NET 10 instalado no Windows (o PortalBiasonSetup.exe instala se faltar): poucos MB. -->
+    <SelfContained>false</SelfContained>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- O LibraryImport (Job Object, só de System32) gera código que precisa disto. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.15" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Biason.Agent.Comum\Biason.Agent.Comum.csproj" />
+  </ItemGroup>
+
+</Project>

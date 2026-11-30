@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  PortalBiasonSetup.exe: instala o .NET 10 Desktop Runtime (x64) se a máquina não tiver e depois o Portal Biason.
+
+  O .NET não vai dentro do Setup (ficaria com 60 MB a mais): é baixado da Microsoft só quando falta. Numa máquina sem
+  internet, ponha o windowsdesktop-runtime-10.0.15-win-x64.exe na mesma pasta do Setup: ele usa o arquivo de lá
+  (conferido pelo SHA-512 abaixo) em vez de baixar.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal"
+     xmlns:netfx="http://wixtoolset.org/schemas/v4/wxs/netfx">
+
+  <Bundle Name="Portal Biason"
+          Manufacturer="Biason"
+          Version="$(Versao)"
+          UpgradeCode="8E4B2D61-7A3F-4C95-B1E8-0D6F3A9C5E27">
+
+    <BootstrapperApplication>
+      <!-- No fim, o botão "Abrir" mostra a janela do Portal Biason com o código de conferência para aprovar em Máquinas. -->
+      <bal:WixStandardBootstrapperApplication Theme="hyperlinkLicense" LicenseUrl="" SuppressOptionsUI="yes" ShowVersion="yes"
+                                              LaunchTarget="[ProgramFiles64Folder]Portal Biason\PortalBiason.Icone.exe"
+                                              LaunchArguments="--mostrar" />
+    </BootstrapperApplication>
+
+    <!-- O endereço do Portal: vai como propriedade para o MSI (que não leva endereço nenhum dentro). -->
+    <Variable Name="PortalUrl" Type="string" Value="$(PortalUrlPadrao)" bal:Overridable="yes" />
+
+    <!-- A maior versão 10.x do .NET Desktop Runtime x64 já instalada (vazio se não há). -->
+    <netfx:DotNetCoreSearch Id="BuscaNetDesktop10" Variable="NetDesktop10" RuntimeType="desktop" Platform="x64" MajorVersion="10" />
+
+    <Chain>
+      <ExePackage Id="NetDesktop10Runtime"
+                  DetectCondition="NetDesktop10 &gt;= v10.0.0"
+                  InstallArguments="/install /quiet /norestart"
+                  RepairArguments="/repair /quiet /norestart"
+                  UninstallArguments="/uninstall /quiet /norestart"
+                  Permanent="yes"
+                  PerMachine="yes"
+                  Vital="yes">
+        <ExePackagePayload Name="windowsdesktop-runtime-10.0.15-win-x64.exe"
+                           DownloadUrl="https://builds.dotnet.microsoft.com/dotnet/WindowsDesktop/10.0.15/windowsdesktop-runtime-10.0.15-win-x64.exe"
+                           Hash="f838960962172f1a769c49fa600e6f60f56f8d08a28e3cb878890ffc2e3a7a2e1b65697588e23efa767b8b8e8523ec01f55e875120507dde16d9a0869102dab3"
+                           Size="60066584"
+                           Version="10.0.15"
+                           ProductName="Microsoft Windows Desktop Runtime - 10.0.15 (x64)"
+                           Description="Microsoft Windows Desktop Runtime - 10.0.15 (x64)" />
+      </ExePackage>
+      <MsiPackage SourceFile="$(Msi)" Vital="yes">
+        <MsiProperty Name="PORTAL_URL" Value="[PortalUrl]" />
+      </MsiPackage>
+    </Chain>
+
+  </Bundle>
+</Wix>

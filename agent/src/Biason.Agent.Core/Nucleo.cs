@@ -1,0 +1,682 @@
+using System.Net;
+using System.Reflection;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Biason.Agent.Comum;
+using Biason.Agent.Core.Comandos;
+using Biason.Agent.Core.Conexao;
+using Biason.Agent.Core.Fila;
+using Biason.Agent.Core.Identidade;
+using Biason.Agent.Core.Portal;
+using Biason.Agent.Core.Protocolo;
+using Biason.Agent.Core.Status;
+using P = Biason.Agent.Core.Protocolo.Protocolo;
+
+namespace Biason.Agent.Core;
+
+/// <summary>
+/// O núcleo do Agent (plano, seções 4 e 6). Uma volta do laço: identidade → cadastro (pendente até o administrador
+/// aprovar) → sessão por desafio assinado → WebSocket → <c>agent.connect</c> → sinal de vida, capacidades, fila de saída e
+/// comandos, até a conexão cair. Cada queda tem a sua espera (<c>contracts/protocol/v1/close-codes.json</c>).
+/// </summary>
+public sealed class Nucleo
+{
+    /// <summary>Uma mensagem da fila sem <c>portal.ack</c> é mandada de novo (mesmo id) depois disto.</summary>
+    public static readonly TimeSpan ReenvioSemAck = TimeSpan.FromSeconds(30);
+
+    /// <summary>Depois desta tolerância, o <c>sent_at</c> passa a seguir o relógio do Portal.</summary>
+    public static readonly TimeSpan ToleranciaDoRelogio = TimeSpan.FromSeconds(5);
+
+    public static readonly TimeSpan IntervaloDoVivo = TimeSpan.FromSeconds(15);
+
+    public static readonly string Versao = LerVersao();
+
+    private readonly Configuracao _config;
+    private readonly TimeProvider _relogio;
+    private readonly Registro _registro;
+    private readonly StatusPublico _status;
+    private readonly string _instancia = P.NovaInstancia();
+    private readonly string _agenteHttp = $"PortalBiason/{Versao}";
+    private readonly DateTimeOffset _iniciadoEm;
+    private readonly EsperaCrescente _esperaDeRede = new(TimeSpan.FromSeconds(2), TimeSpan.FromMinutes(5));
+    private readonly EsperaCrescente _esperaDaAprovacao = new(TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(1));
+    private TimeSpan _diferencaDoRelogio = TimeSpan.Zero;
+
+    public Nucleo(Configuracao config, TimeProvider relogio, Registro registro)
+    {
+        _config = config;
+        _relogio = relogio;
+        _registro = registro;
+        _iniciadoEm = relogio.GetUtcNow();
+        _status = new StatusPublico(config.PastaDoStatus, relogio, Versao, config.Portal);
+    }
+
+    public string Instancia => _instancia;
+
+    private DateTimeOffset AgoraNoPortal() => _relogio.GetUtcNow() + _diferencaDoRelogio;
+
+    public async Task<int> ExecutarAsync(CancellationToken parar)
+    {
+        _registro.Importante(Nivel.Info, 1000, "nucleo.iniciado", $"Portal Biason {Versao} iniciado", new { instancia = _instancia });
+        _status.Mudar(Situacao.Iniciando, "Iniciando", d =>
+        {
+            d.NomeDaMaquina = _config.NomeDaMaquina;
+            d.Instancia = _instancia;
+        });
+        Task vivo = ManterVivoAsync(parar);
+        try
+        {
+            using IdentidadeLocal identidade = IdentidadeLocal.CarregarOuCriar(_config.PastaDoEstado, _config.Identidade, _registro);
+            using FilaLocal fila = new(_config.PastaDoEstado, _relogio);
+            using ConfiancaTls confianca = ConfiancaTls.LerArquivo(_config.ArquivoDaCa);
+            using PortalHttps portal = new(_config.Portal, confianca, _agenteHttp, _config.CabecalhoXForwardedFor);
+            var rotas = new RotasDoCadastro(portal);
+            _status.Ajustar(d =>
+            {
+                d.CodigoDeConferencia = identidade.Chave.CodigoDeConferencia;
+                d.Identidade = identidade.Chave.NoTpm ? "forte" : "fraca";
+                d.AgentId = identidade.Estado.Cadastro?.AgentId;
+                d.MachineId = identidade.Estado.Cadastro?.MachineId;
+            });
+
+            while (!parar.IsCancellationRequested)
+            {
+                TimeSpan espera;
+                try
+                {
+                    espera = await UmaVoltaAsync(identidade, rotas, portal, fila, parar);
+                }
+                catch (OperationCanceledException) when (parar.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (PortalInalcancavel ex)
+                {
+                    espera = _esperaDeRede.Proxima();
+                    Falha(Situacao.SemConexao, "portal.inalcancavel", $"Sem conexão com o Portal; nova tentativa em {Segundos(espera)} s", ex.Message);
+                }
+                catch (RecusaDoPortal ex)
+                {
+                    espera = TratarRecusa(identidade, ex);
+                }
+
+                await EsperarAsync(espera, parar);
+            }
+
+            _status.Mudar(Situacao.Parado, "Parado: o serviço pediu para o núcleo encerrar", d => d.ConectadoDesde = null);
+            return 0;
+        }
+        finally
+        {
+            await Silenciar(vivo);
+            _registro.Info("nucleo.parado", "núcleo parado");
+        }
+    }
+
+    private async Task<TimeSpan> UmaVoltaAsync(
+        IdentidadeLocal identidade,
+        RotasDoCadastro rotas,
+        PortalHttps portal,
+        FilaLocal fila,
+        CancellationToken parar)
+    {
+        if (identidade.Estado.Cadastro is null)
+        {
+            _status.Mudar(Situacao.Cadastrando, "Pedindo o cadastro ao Portal");
+            Cadastro cadastro = await rotas.CadastrarAsync(identidade, _config.NomeDaMaquina, _config.Hostname, Versao, parar);
+            identidade.GuardarCadastro(cadastro);
+            string codigo = identidade.Chave.CodigoDeConferencia;
+            _status.Mudar(Situacao.Pendente, $"Aguardando aprovação no Portal, em Máquinas. Código de conferência: {codigo}", d => d.AgentId = cadastro.AgentId);
+            _registro.Importante(
+                Nivel.Info,
+                1001,
+                "cadastro.pendente",
+                $"Cadastro pedido ao Portal. Aprove em Máquinas com o código de conferência {codigo}.",
+                new { agent_id = cadastro.AgentId, enrollment_id = cadastro.EnrollmentId, codigo });
+        }
+
+        string agentId = identidade.Estado.Cadastro!.AgentId;
+        Sessao sessao = await rotas.AbrirSessaoAsync(identidade, agentId, _instancia, parar);
+        switch (sessao.Situacao)
+        {
+            case SituacaoDaSessao.Pendente:
+                string codigo = identidade.Chave.CodigoDeConferencia;
+                MudarSeDiferente(Situacao.Pendente, $"Aguardando aprovação no Portal, em Máquinas. Código de conferência: {codigo}");
+                return _esperaDaAprovacao.Proxima();
+            case SituacaoDaSessao.Recusada:
+                MudarSeDiferente(Situacao.Recusado, "O cadastro foi recusado no Portal. Um cadastro novo precisa de reinstalação.", 1003);
+                return TimeSpan.FromMinutes(15);
+            case SituacaoDaSessao.Quarentena:
+                MudarSeDiferente(Situacao.Quarentena, "Em quarentena no Portal: sem trabalho até o administrador decidir.", 1003);
+                return TimeSpan.FromMinutes(5);
+            case SituacaoDaSessao.Revogada:
+                MudarSeDiferente(Situacao.Revogado, "Revogado no Portal: este Agent não conecta mais.", 1003);
+                return TimeSpan.FromMinutes(15);
+        }
+
+        _esperaDaAprovacao.Zerar();
+        if (sessao.MachineId != identidade.Estado.Cadastro.MachineId)
+        {
+            identidade.GuardarCadastro(identidade.Estado.Cadastro with { MachineId = sessao.MachineId });
+        }
+
+        _status.Ajustar(d => d.MachineId = sessao.MachineId);
+        return await TrabalharAsync(identidade, rotas, portal, fila, sessao, parar);
+    }
+
+    private TimeSpan TratarRecusa(IdentidadeLocal identidade, RecusaDoPortal recusa)
+    {
+        if (recusa.Status == HttpStatusCode.TooManyRequests)
+        {
+            TimeSpan espera = TimeSpan.FromMinutes(1) + _esperaDeRede.Proxima();
+            Falha(Situacao.SemConexao, "portal.limite", $"O Portal pediu para esperar; nova tentativa em {Segundos(espera)} s", recusa.Message);
+            return espera;
+        }
+
+        if (recusa.Status == HttpStatusCode.Unauthorized && recusa.Rota.StartsWith("session", StringComparison.Ordinal))
+        {
+            // O Portal não reconhece mais o pedido (venceu sem decisão, ou foi apagado): pede de novo, com a mesma chave.
+            _registro.Aviso("cadastro.nao_reconhecido", "o Portal não reconheceu o cadastro; pedindo de novo", new { rota = recusa.Rota });
+            identidade.GuardarCadastro(null);
+            return _esperaDeRede.Proxima();
+        }
+
+        // 422 no cadastro (chave já de outro Agent, código que não bate) ou outra recusa: só uma pessoa resolve.
+        TimeSpan longa = TimeSpan.FromMinutes(15);
+        Falha(Situacao.Erro, "portal.recusou", $"O Portal recusou o pedido ({recusa.Message}); nova tentativa em 15 min", recusa.Message, 1010);
+        return longa;
+    }
+
+    private async Task<TimeSpan> TrabalharAsync(
+        IdentidadeLocal identidade,
+        RotasDoCadastro rotas,
+        PortalHttps portal,
+        FilaLocal fila,
+        Sessao sessao,
+        CancellationToken parar)
+    {
+        string agentId = sessao.AgentId;
+        MudarSeDiferente(Situacao.Conectando, "Conectando ao Portal");
+        ConexaoComPortal conexao;
+        try
+        {
+            conexao = await ConexaoComPortal.AbrirAsync(portal, sessao.Token!, _agenteHttp, parar);
+        }
+        catch (ConexaoRecusada ex) when (ex.Status == HttpStatusCode.Unauthorized)
+        {
+            _registro.Aviso("conexao.sessao_recusada", "o WebSocket recusou a sessão; abrindo outra");
+            return TimeSpan.FromSeconds(1);
+        }
+        catch (ConexaoRecusada ex)
+        {
+            TimeSpan espera = _esperaDeRede.Proxima();
+            Falha(Situacao.SemConexao, "conexao.recusada", $"O Portal não aceitou a conexão; nova tentativa em {Segundos(espera)} s", ex.Message);
+            return espera;
+        }
+
+        await using (conexao)
+        {
+            using var fim = CancellationTokenSource.CreateLinkedTokenSource(parar);
+            var contexto = new ContextoDaConexao(conexao, agentId, fila, fim.Token);
+            var tratador = new TratadorDeComandos(fila, AgoraNoPortal, () => Presenca.Capacidades(AgoraNoPortal(), Versao, identidade.Chave.NoTpm));
+            Task leitura = LerAsync(contexto, tratador);
+
+            JsonObject? conectado = await ApresentarAsync(contexto);
+            if (conectado is null)
+            {
+                fim.Cancel();
+                await conexao.FecharAsync(CodigosDeFechamento.Normal, "sem resposta ao agent.connect", CancellationToken.None);
+                await Silenciar(leitura);
+                if (contexto.ErroDoHandshake == "PROTOCOL_VERSION_UNSUPPORTED")
+                {
+                    MudarSeDiferente(Situacao.ProtocoloIncompativel, "O Portal não fala o protocolo desta versão do Agent.", 1005);
+                    return TimeSpan.FromHours(1);
+                }
+
+                TimeSpan espera = _esperaDeRede.Proxima();
+                Falha(Situacao.SemConexao, "conexao.sem_handshake", $"O Portal não confirmou a conexão; nova tentativa em {Segundos(espera)} s", contexto.ErroDoHandshake);
+                return espera;
+            }
+
+            DateTimeOffset conectadoEm = _relogio.GetUtcNow();
+            int intervalo = Math.Max(5, conectado["heartbeat_interval_seconds"]?.GetValue<int>() ?? 30);
+            _status.Mudar(Situacao.Conectado, "Conectado ao Portal", d =>
+            {
+                d.ConectadoDesde = Tempo.Formatar(conectadoEm);
+                d.UltimaFalha = null;
+                d.AgentId = agentId;
+            });
+            _registro.Importante(Nivel.Info, 1002, "conexao.conectado", "Conectado ao Portal", new { agent_id = agentId, instancia = _instancia, intervalo });
+
+            fila.Enfileirar("agent.capabilities.updated", Presenca.Capacidades(AgoraNoPortal(), Versao, identidade.Chave.NoTpm));
+            contexto.Avisar();
+
+            Task batidas = BaterAsync(contexto, TimeSpan.FromSeconds(intervalo));
+            Task envio = EsvaziarFilaAsync(contexto);
+            Task renovacao = RenovarSessaoAsync(identidade, rotas, agentId, sessao, fim.Token);
+            await Task.WhenAny(leitura, batidas, envio, renovacao);
+            fim.Cancel();
+            await Silenciar(leitura, batidas, envio, renovacao);
+
+            if (_relogio.GetUtcNow() - conectadoEm > TimeSpan.FromMinutes(1))
+            {
+                _esperaDeRede.Zerar();
+            }
+
+            _status.Ajustar(d => d.ConectadoDesde = null);
+            return parar.IsCancellationRequested ? TimeSpan.Zero : Desfecho(conexao.CodigoDeFechamento, contexto.MotivoDoDesligamento, contexto.ReconectarDepois);
+        }
+    }
+
+    /// <summary>Manda <c>agent.connect</c> e espera <c>agent.connected</c> (ou <c>portal.error</c>) com a correlação.</summary>
+    private async Task<JsonObject?> ApresentarAsync(ContextoDaConexao contexto)
+    {
+        var payload = new JsonObject
+        {
+            ["agent_version"] = Versao,
+            ["supported_protocol_versions"] = new JsonArray(P.Versao),
+            ["started_at"] = Tempo.Formatar(_iniciadoEm),
+            ["machine_name"] = _config.NomeDaMaquina,
+            ["hostname"] = _config.Hostname,
+            ["desired_state_revision_applied"] = 0,
+        };
+        try
+        {
+            await EnviarAsync(contexto, "agent.connect", payload, contexto.IdDoConnect);
+            JsonObject resposta = await contexto.Handshake.Task.WaitAsync(P.EsperaDoHandshake, contexto.Fim);
+            if (P.Texto(resposta, "message_type") != "agent.connected" || resposta["payload"] is not JsonObject conectado)
+            {
+                contexto.ErroDoHandshake = P.Texto(resposta["payload"], "code") ?? "resposta inesperada";
+                return null;
+            }
+
+            if (Tempo.Ler(P.Texto(conectado, "portal_time")) is { } horaDoPortal)
+            {
+                TimeSpan diferenca = horaDoPortal - _relogio.GetUtcNow();
+                _diferencaDoRelogio = diferenca.Duration() > ToleranciaDoRelogio ? diferenca : TimeSpan.Zero;
+            }
+
+            return conectado;
+        }
+        catch (TimeoutException)
+        {
+            contexto.ErroDoHandshake = "tempo esgotado";
+            return null;
+        }
+        catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or OperationCanceledException)
+        {
+            contexto.ErroDoHandshake = ex.GetType().Name;
+            return null;
+        }
+    }
+
+    private async Task LerAsync(ContextoDaConexao contexto, TratadorDeComandos tratador)
+    {
+        while (!contexto.Fim.IsCancellationRequested)
+        {
+            string? texto = await contexto.Conexao.ReceberAsync(contexto.Fim);
+            if (texto is null)
+            {
+                return;
+            }
+
+            if (texto.Length == 0)
+            {
+                _registro.Aviso("conexao.binario", "o Portal mandou um quadro binário (ignorado)");
+                continue;
+            }
+
+            JsonObject? mensagem;
+            try
+            {
+                mensagem = JsonNode.Parse(texto, documentOptions: new JsonDocumentOptions { MaxDepth = 64 }) as JsonObject;
+            }
+            catch (JsonException)
+            {
+                mensagem = null;
+            }
+
+            if (mensagem is null)
+            {
+                _registro.Aviso("conexao.invalida", "o Portal mandou algo que não é um objeto JSON (ignorado)");
+                continue;
+            }
+
+            await TratarMensagemAsync(contexto, tratador, mensagem);
+        }
+    }
+
+    private async Task TratarMensagemAsync(ContextoDaConexao contexto, TratadorDeComandos tratador, JsonObject mensagem)
+    {
+        string tipo = P.Texto(mensagem, "message_type") ?? "";
+        string? correlacao = P.Texto(mensagem, "correlation_id");
+        JsonObject? payload = mensagem["payload"] as JsonObject;
+        switch (tipo)
+        {
+            case "agent.connected":
+            case "portal.error" when correlacao == contexto.IdDoConnect:
+                contexto.Handshake.TrySetResult(mensagem);
+                return;
+            case "portal.ack":
+                if (P.Texto(payload, "message_id") is { } confirmada && contexto.Fila.Confirmar(confirmada))
+                {
+                    _status.Ajustar(d => d.MensagensNaFila = contexto.Fila.Pendentes().Count);
+                }
+
+                return;
+            case "portal.error":
+                TratarErro(contexto, correlacao, payload);
+                return;
+            case "portal.disconnect":
+                contexto.MotivoDoDesligamento = P.Texto(payload, "reason");
+                contexto.ReconectarDepois = payload?["reconnect_after_seconds"] is JsonValue segundos && segundos.TryGetValue(out int s)
+                    ? TimeSpan.FromSeconds(s)
+                    : null;
+                _registro.Aviso("conexao.desligada_pelo_portal", "o Portal avisou que vai fechar a conexão", new { motivo = contexto.MotivoDoDesligamento });
+                return;
+        }
+
+        if (!P.Comandos.Contains(tipo))
+        {
+            _registro.Aviso("conexao.tipo_desconhecido", "mensagem do Portal de tipo desconhecido (ignorada)", new { tipo });
+            return;
+        }
+
+        ResultadoDoComando resultado = tratador.Tratar(mensagem);
+        if (resultado.Ack is null)
+        {
+            _registro.Aviso("comando.sem_bloco", "comando sem o bloco command (sem como confirmar)", new { tipo });
+            return;
+        }
+
+        if (!resultado.Repetido)
+        {
+            _registro.Info("comando.recebido", "comando do Portal", new { tipo, status = P.Texto(resultado.Ack.Payload, "status") });
+        }
+
+        foreach ((string tipoDaFila, JsonObject payloadDaFila) in resultado.ParaAFila)
+        {
+            contexto.Fila.Enfileirar(tipoDaFila, payloadDaFila);
+        }
+
+        if (resultado.ParaAFila.Count > 0)
+        {
+            contexto.Avisar();
+        }
+
+        try
+        {
+            JsonNode ack = resultado.Ack.Payload.DeepClone();
+            await EnviarAsync(contexto, "agent.command.ack", ack, resultado.Ack.MessageId);
+        }
+        catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or OperationCanceledException)
+        {
+            // A conexão caiu no meio: o Portal reenvia o comando na próxima e recebe o mesmo ack.
+        }
+    }
+
+    private void TratarErro(ContextoDaConexao contexto, string? correlacao, JsonObject? erro)
+    {
+        string codigo = P.Texto(erro, "code") ?? "desconhecido";
+        bool repetivel = erro?["retryable"] is JsonValue valor && valor.TryGetValue(out bool r) && r;
+        _registro.Aviso("portal.erro", "o Portal recusou uma mensagem", new { codigo, repetivel, correlacao });
+        if (correlacao is not null && !repetivel)
+        {
+            contexto.Fila.PorEmQuarentena(correlacao, codigo);
+        }
+    }
+
+    private async Task BaterAsync(ContextoDaConexao contexto, TimeSpan intervalo)
+    {
+        using var relogio = new PeriodicTimer(intervalo, _relogio);
+        do
+        {
+            JsonObject sinal = Presenca.SinalDeVida(AgoraNoPortal(), Versao, _relogio.GetUtcNow() - _iniciadoEm, _config.PastaDeDados);
+            await EnviarAsync(contexto, "agent.heartbeat", sinal, P.NovoMessageId());
+            _status.Ajustar(d => d.UltimoSinal = Tempo.Formatar(_relogio.GetUtcNow()));
+        }
+        while (await relogio.WaitForNextTickAsync(contexto.Fim));
+    }
+
+    /// <summary>
+    /// Manda o que está na fila, na ordem, com o mesmo <c>message_id</c> de sempre. Na primeira volta de cada conexão manda
+    /// tudo; depois, só o que ficou sem <c>portal.ack</c> por <see cref="ReenvioSemAck"/>.
+    /// </summary>
+    private async Task EsvaziarFilaAsync(ContextoDaConexao contexto)
+    {
+        bool primeira = true;
+        while (!contexto.Fim.IsCancellationRequested)
+        {
+            DateTimeOffset agora = _relogio.GetUtcNow();
+            IReadOnlyList<MensagemNaFila> pendentes = contexto.Fila.Pendentes();
+            foreach (MensagemNaFila mensagem in pendentes)
+            {
+                bool recente = mensagem.UltimoEnvio is { } ultimo && agora - ultimo < ReenvioSemAck;
+                if (!primeira && recente)
+                {
+                    continue;
+                }
+
+                if (await EnviarAsync(contexto, mensagem.Tipo, mensagem.Payload.DeepClone(), mensagem.MessageId))
+                {
+                    contexto.Fila.MarcarEnvio(mensagem.MessageId);
+                }
+                else
+                {
+                    contexto.Fila.PorEmQuarentena(mensagem.MessageId, "grande_demais");
+                }
+            }
+
+            primeira = false;
+            _status.Ajustar(d => d.MensagensNaFila = pendentes.Count);
+            await contexto.EsperarAvisoAsync(TimeSpan.FromSeconds(5));
+        }
+    }
+
+    /// <summary>Abre outra sessão (mesma instância) antes de esta vencer: o WebSocket aberto continua.</summary>
+    private async Task RenovarSessaoAsync(IdentidadeLocal identidade, RotasDoCadastro rotas, string agentId, Sessao sessao, CancellationToken fim)
+    {
+        DateTimeOffset validaAte = sessao.ValidaAte ?? _relogio.GetUtcNow().AddMinutes(10);
+        while (!fim.IsCancellationRequested)
+        {
+            TimeSpan ate = validaAte - TimeSpan.FromMinutes(2) - _relogio.GetUtcNow();
+            await Task.Delay(ate < TimeSpan.FromSeconds(30) ? TimeSpan.FromSeconds(30) : ate, _relogio, fim);
+            try
+            {
+                Sessao nova = await rotas.AbrirSessaoAsync(identidade, agentId, _instancia, fim);
+                if (nova.Situacao == SituacaoDaSessao.Aprovada && nova.ValidaAte is { } fimDaNova)
+                {
+                    validaAte = fimDaNova;
+                    _registro.Info("sessao.renovada", "sessão renovada");
+                }
+                else
+                {
+                    _registro.Aviso("sessao.nao_renovada", "a renovação não trouxe sessão aprovada", new { situacao = nova.Situacao.ToString() });
+                    validaAte = _relogio.GetUtcNow().AddMinutes(3);
+                }
+            }
+            catch (Exception ex) when (ex is PortalInalcancavel or RecusaDoPortal)
+            {
+                _registro.Aviso("sessao.renovacao_falhou", "não deu para renovar a sessão agora", new { erro = ex.Message });
+                validaAte = _relogio.GetUtcNow().AddMinutes(3);
+            }
+        }
+    }
+
+    /// <summary>Monta o envelope, confere o tamanho do tipo e manda. <c>false</c> se passou do limite (não manda).</summary>
+    private async Task<bool> EnviarAsync(ContextoDaConexao contexto, string tipo, JsonNode payload, string messageId)
+    {
+        JsonObject envelope = P.Envelope(tipo, payload, messageId, Tempo.Formatar(AgoraNoPortal()), contexto.AgentId, _instancia);
+        int tamanho = Encoding.UTF8.GetByteCount(envelope.ToJsonString());
+        if (tamanho > P.MaximoDe(tipo))
+        {
+            _registro.Erro("conexao.grande_demais", "mensagem maior que o limite do contrato (não enviada)", new { tipo, tamanho });
+            return false;
+        }
+
+        await contexto.Conexao.EnviarAsync(envelope, contexto.Fim);
+        return true;
+    }
+
+    /// <summary>Quanto esperar depois de cada fechamento, como <c>close-codes.json</c> pede.</summary>
+    private TimeSpan Desfecho(int? codigo, string? motivo, TimeSpan? reconectarDepois)
+    {
+        switch (codigo)
+        {
+            case CodigosDeFechamento.Substituida:
+                TimeSpan espera = _config.EsperaDepoisDeSubstituida;
+                MudarSeDiferente(
+                    Situacao.Substituido,
+                    $"Outra conexão com a identidade desta máquina entrou no lugar desta. Nova tentativa em {Segundos(espera)} s.",
+                    1004);
+                return espera;
+            case CodigosDeFechamento.RevogadoOuQuarentena:
+            case CodigosDeFechamento.SessaoVencida:
+            case CodigosDeFechamento.Identidade:
+                _registro.Aviso("conexao.fechada", "o Portal fechou a conexão; abrindo outra sessão", new { codigo, motivo });
+                return TimeSpan.FromSeconds(1);
+            case CodigosDeFechamento.ProtocoloIncompativel:
+                MudarSeDiferente(Situacao.ProtocoloIncompativel, "O Portal não fala o protocolo desta versão do Agent.", 1005);
+                return TimeSpan.FromHours(1);
+        }
+
+        TimeSpan volta = reconectarDepois ?? _esperaDeRede.Proxima();
+        Falha(Situacao.SemConexao, "conexao.caiu", $"A conexão com o Portal caiu; nova tentativa em {Segundos(volta)} s", $"{codigo} {motivo}");
+        return volta;
+    }
+
+    /// <summary>Marca o arquivo <c>estado\vivo</c>: o vigia reinicia o núcleo que parar de marcar (travado).</summary>
+    private async Task ManterVivoAsync(CancellationToken parar)
+    {
+        string caminho = Path.Combine(_config.PastaDoEstado, "vivo");
+        using var relogio = new PeriodicTimer(IntervaloDoVivo, _relogio);
+        do
+        {
+            try
+            {
+                ArquivoAtomico.GravarTexto(caminho, $"{Environment.ProcessId} {Tempo.Formatar(_relogio.GetUtcNow())}");
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
+        while (await relogio.WaitForNextTickAsync(parar));
+    }
+
+    private void MudarSeDiferente(Situacao situacao, string mensagem, int? idNoWindows = null)
+    {
+        if (_status.Atual == situacao)
+        {
+            return;
+        }
+
+        _status.Mudar(situacao, mensagem);
+        if (idNoWindows is { } id)
+        {
+            _registro.Importante(Nivel.Aviso, id, $"situacao.{StatusPublico.NomeDa(situacao)}", mensagem);
+        }
+        else
+        {
+            _registro.Info($"situacao.{StatusPublico.NomeDa(situacao)}", mensagem);
+        }
+    }
+
+    private void Falha(Situacao situacao, string evento, string mensagem, string? detalhe, int? idNoWindows = null)
+    {
+        bool mudou = _status.Atual != situacao;
+        _status.Mudar(situacao, mensagem, d => d.UltimaFalha = Tempo.Formatar(_relogio.GetUtcNow()));
+        if (mudou && idNoWindows is { } id)
+        {
+            _registro.Importante(Nivel.Erro, id, evento, mensagem, new { detalhe });
+        }
+        else
+        {
+            _registro.Aviso(evento, mensagem, new { detalhe });
+        }
+    }
+
+    private async Task EsperarAsync(TimeSpan espera, CancellationToken parar)
+    {
+        if (espera <= TimeSpan.Zero)
+        {
+            return;
+        }
+
+        try
+        {
+            await Task.Delay(espera, _relogio, parar);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private static async Task Silenciar(params Task[] tarefas)
+    {
+        foreach (Task tarefa in tarefas)
+        {
+            try
+            {
+                await tarefa;
+            }
+            catch (Exception)
+            {
+                // Já está encerrando: o que importa é o fechamento, registrado por quem chamou.
+            }
+        }
+    }
+
+    private static string Segundos(TimeSpan espera) => Math.Ceiling(espera.TotalSeconds).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string LerVersao()
+    {
+        string? informada = typeof(Nucleo).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        return (informada ?? "0.0.0").Split('+')[0];
+    }
+
+    /// <summary>O que as tarefas de uma conexão dividem.</summary>
+    private sealed class ContextoDaConexao
+    {
+        private readonly SemaphoreSlim _aviso = new(0);
+
+        public ContextoDaConexao(ConexaoComPortal conexao, string agentId, FilaLocal fila, CancellationToken fim)
+        {
+            Conexao = conexao;
+            AgentId = agentId;
+            Fila = fila;
+            Fim = fim;
+        }
+
+        public ConexaoComPortal Conexao { get; }
+
+        public string AgentId { get; }
+
+        public FilaLocal Fila { get; }
+
+        public CancellationToken Fim { get; }
+
+        public string IdDoConnect { get; } = P.NovoMessageId();
+
+        public TaskCompletionSource<JsonObject> Handshake { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public string? ErroDoHandshake { get; set; }
+
+        public string? MotivoDoDesligamento { get; set; }
+
+        public TimeSpan? ReconectarDepois { get; set; }
+
+        public void Avisar()
+        {
+            _aviso.Release();
+        }
+
+        public async Task EsperarAvisoAsync(TimeSpan ate)
+        {
+            await _aviso.WaitAsync(ate, Fim);
+        }
+    }
+}

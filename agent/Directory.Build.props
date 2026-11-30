@@ -1,9 +1,9 @@
-<Project>
+﻿<Project>
 
   <PropertyGroup>
     <!-- Versão do produto: este é o único lugar. -->
-    <Version>0.1.0</Version>
-    <Product>Biason Agent</Product>
+    <Version>0.2.0</Version>
+    <Product>Portal Biason</Product>
     <Company>Biason</Company>
   </PropertyGroup>
 

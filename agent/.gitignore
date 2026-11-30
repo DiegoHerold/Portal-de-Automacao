@@ -3,3 +3,5 @@ obj/
 TestResults/
 .vs/
 *.user
+# Saída do build/montar.ps1 (publicado, MSI e Setup)
+artefatos/

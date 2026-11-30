@@ -1,33 +1,91 @@
-# Biason Agent (.NET 10)
+# Portal Biason (o Agent do Portal de Automações, .NET 10)
 
-O Execution Plane do Portal de Automações, refeito em C#. Plano: `docs/agent/plano.md`.
+O Execution Plane do Portal de Automações, para Windows 11. Na máquina ele se chama **Portal Biason** (serviço,
+ícone, pastas e instalador); não tem relação com o Biason Monitor. Plano e fases: `docs/agent/plano.md`.
 
-Por enquanto só tem a biblioteca de confiança (Fase 2):
+Nesta versão (Fase 3) ele instala, se cadastra, é aprovado e fica conectado. **Ainda não executa automação**: a
+oferta de trabalho é recusada com `CAPABILITY_UNAVAILABLE`, que não é falha da automação.
 
-| Projeto | O quê |
+**Leve:** as peças usam o **.NET 10 instalado no Windows** (Desktop Runtime) e ocupam cerca de 5 MB; o
+`PortalBiasonSetup.exe` tem cerca de 3,5 MB e instala o .NET 10 sozinho quando a máquina não tem (baixa da Microsoft,
+cerca de 60 MB, uma vez; numa máquina sem internet, ponha o `windowsdesktop-runtime-10.0.15-win-x64.exe` ao lado do
+Setup).
+
+| Projeto | Executável | O quê |
+|---|---|---|
+| `src/Biason.Agent.Service` | `PortalBiason.Servico.exe` | O **vigia**: o serviço `PortalBiason` (LocalService com SID próprio). Sobe o núcleo da versão apontada por `versao-atual.txt` num Job Object (se o vigia morrer, o núcleo morre junto) e o reinicia em 1, 5, 15 e 60 s se cair, ou se parar de marcar `estado\vivo` por 90 s. Comando 200 (`sc control PortalBiason 200`): apaga a chave do TPM (desinstalação). |
+| `src/Biason.Agent.Core` | `PortalBiason.Nucleo.exe` | O **núcleo**: identidade, cadastro, sessão por desafio assinado, WebSocket com o Portal, sinal de vida, capacidades, comandos e a fila local (SQLite). |
+| `src/Biason.Agent.Bandeja` | `PortalBiason.Icone.exe` | O **ícone** perto do relógio, para quem entrou no Windows (sem admin). A cor diz a situação (verde conectado, âmbar esperando ou sem conexão, vermelho revogado ou em quarentena, cinza parado); um clique abre a janela com a situação, o **código de conferência** (com Copiar), a máquina, a identidade, o último sinal e **Abrir o Portal**. Avisa quando a máquina fica pendente, é aprovada, revogada ou vai para quarentena. Só lê o `status.json`: não controla o serviço. |
+| `src/Biason.Agent.Comum` | | O que as peças usam igual: registro (JSONL com tamanho e prazo, e o log "Portal Biason" do Windows) e gravação atômica de arquivo. |
+| `src/Biason.Agent.Confianca` | | Conferência das publicações assinadas (`contracts/release/v1`) e o código de conferência e a mensagem assinada do cadastro (`contracts/enrollment/v1`). Sem dependência de terceiros. |
+| `installer/Biason.Agent.Msi` | `PortalBiason.msi` | O MSI (WiX 5.0.2). Exige o .NET 10 Desktop Runtime. |
+| `installer/Biason.Agent.Setup` | `PortalBiasonSetup.exe` | Instala o .NET 10 se faltar, depois o MSI, e passa o endereço do Portal. |
+| `installer/confianca/portal-ca.pem` | | A Biason Intranet Root CA (a que assina o certificado do Portal no .81): a única em que o Agent confia para falar com o Portal. |
+| `tests/` | | xUnit contra os vetores e exemplos de `contracts/` (lidos do repositório, sem cópia). |
+
+A versão do produto e as regras de compilação (nullable, avisos como erro) ficam só em `Directory.Build.props`.
+
+## Na máquina
+
+| Onde | O quê |
 |---|---|
-| `src/Biason.Agent.Confianca` | Verificação das publicações assinadas (`contracts/release/v1`): JSON estrito e JCS (RFC 8785), key_id, ES256 em P1363, SemVer, declaração de chaves, envelope e pacote, na ordem fixa do contrato e com os mesmos códigos de recusa. Também o código de conferência e a mensagem assinada do cadastro (`contracts/enrollment/v1`). Sem dependência de terceiros. |
-| `tests/Biason.Agent.Confianca.Tests` | xUnit contra os vetores e exemplos de `contracts/` (lidos do repositório, sem cópia): os mesmos que a biblioteca Python do Portal passa. |
+| `C:\Program Files\Portal Biason\` | `PortalBiason.Servico.exe`, `PortalBiason.Icone.exe` (e as bibliotecas deles), `versao-atual.txt`, `confianca\portal-ca.pem` e `versions\<v>\PortalBiason.Nucleo.exe` |
+| `C:\ProgramData\Portal Biason\estado\` | `identidade.json` (onde está a chave e o cadastro; sem segredo), `fila.db`, `vivo` e, só na identidade fraca, `chave-software.bin` (cifrada pela DPAPI da máquina). Só o serviço, SYSTEM e Administradores. |
+| `C:\ProgramData\Portal Biason\status\status.json` | Situação, código de conferência, `agent_id`, máquina, instância, último sinal. Qualquer usuário lê. |
+| `C:\ProgramData\Portal Biason\logs\` | `nucleo-AAAAMMDD.jsonl` e `vigia-AAAAMMDD.jsonl` (até 10 MB por arquivo, 100 MB e 14 dias no total) |
+| `HKLM\SOFTWARE\Portal Biason` | `PortalUrl` e, se instalado assim, `Identidade=software` |
+| `HKLM\...\CurrentVersion\Run` | "Portal Biason": o ícone sobe para quem entrar no Windows |
+| Log do Windows "Aplicativo", origem "Portal Biason" | partida, cadastro pendente com o código, conectado, revogado, quarentena, quedas do núcleo |
 
-A versão do produto e as regras de compilação (net10.0, nullable, avisos como erro) ficam só em
-`Directory.Build.props`.
+Situações do `status.json`: `iniciando`, `cadastrando`, `pendente`, `conectando`, `conectado`, `sem_conexao`,
+`recusado`, `quarentena`, `revogado`, `substituido`, `protocolo_incompativel`, `erro`, `parado`.
 
-## Rodar os testes
+## Instalar
 
-Da raiz do repositório:
+```
+PortalBiasonSetup.exe                                 (endereço padrão: o Portal da intranet)
+PortalBiasonSetup.exe PortalUrl=https://outro.portal
+msiexec /i PortalBiason.msi PORTAL_URL=https://portaldeautomacoes.intranet.biason.net [IDENTIDADE=software]
+```
+
+O instalador também se baixa no Portal, em **Máquinas → Instalar o Portal Biason numa máquina** e em **Agents**: é o
+que está em `agent/instalador/`, gerado por `montar.ps1 -ParaOProjeto`. No fim do `PortalBiasonSetup.exe`, **Abrir**
+mostra a janela com o código de conferência. Depois, a máquina aparece em **Máquinas → pedidos de cadastro**: confira o
+código (na janela do ícone, no `status.json` ou no log do Windows) e aprove.
+
+A mesma versão ou uma maior por cima é atualização (mantém a identidade). O MSI recusa se faltar o .NET 10, ou se já
+houver um serviço `PortalBiason` ou a pasta `ProgramData\Portal Biason` que ele não criou. A desinstalação apaga a
+chave do TPM e a pasta de dados; a atualização mantém as duas.
+
+## Montar o instalador
+
+```
+.\agent\build\montar.ps1 -ParaOProjeto [-Certificado <thumbprint>]
+.\agent\build\montar.ps1 -PortalCa C:\teste\ca.pem -PortalUrl https://localhost:8443      (montagem de teste)
+```
+
+Sai em `agent\artefatos\<versão>\` (fora do Git): `PortalBiason.msi` e `PortalBiasonSetup.exe`. Com `-ParaOProjeto`, o
+Setup também vai para `agent\instalador\` com o `instalador.json`: é o que o Portal oferece para baixar (montagem com
+Portal em `localhost` é recusada). A CA padrão é `installer\confianca\portal-ca.pem`. Sem `-Certificado`, os arquivos
+saem sem assinatura Authenticode (o SmartScreen e o Sophos podem reclamar).
+
+## Rodar e testar
 
 ```
 dotnet build agent -warnaserror
 dotnet test agent
 ```
 
-## Uso
+O núcleo e o vigia também rodam em primeiro plano, sem instalar (é como os testes de ponta a ponta usam):
 
-```csharp
-var verificador = new VerificadorDePublicacao(raizPem, TimeProvider.System);   // raizPem null: raiz não criada
-ManifestoVerificado manifesto = verificador.VerificarPublicacao(
-    envelope, pacote, declaracao, sequenciaVista, piso);                     // ou PublicacaoRecusada com o código
+```
+PortalBiason.Nucleo.exe --portal https://portal --ca ca.pem --dados C:\pasta [--identidade software] [--nome MAQUINA] [--console]
+PortalBiason.Servico.exe --console --nucleo C:\...\PortalBiason.Nucleo.exe --dados C:\pasta --portal https://portal --ca ca.pem
+PortalBiason.Nucleo.exe --apagar-identidade --dados C:\pasta      (o que a desinstalação faz)
 ```
 
-Quem verifica guarda a maior sequência de declaração já vista e o piso de cada chave (a maior
-`versao_minima` aceita).
+Os dois param quando a entrada padrão fecha (é assim que o vigia pede para o núcleo parar) ou com Ctrl+C.
+
+O teste de ponta a ponta (`backend/tests/db/test_agent_dotnet.py`) compila o núcleo e o vigia e os roda contra um
+Portal de verdade (HTTPS com CA de teste, banco descartável): cadastro e aprovação, reinício com a mesma identidade,
+revogação, clone em quarentena, identidade no TPM e o vigia subindo o núcleo morto.

@@ -165,7 +165,8 @@ portal.ack {lease} ────────────────────�
   a conexão continua. Sem mensagem nenhuma (nem heartbeat) por mais que o
   `offline_after_seconds`, o Portal solta a conexão com `1000`.
 - `protocol/v1/close-codes.json` diz, para cada código, se o Agent reconecta logo, abre outra
-  sessão antes ou para de tentar.
+  sessão antes, tenta de novo uma vez depois de um prazo longo (`4000`, substituída: é assim que o
+  clone de disco aparece) ou para de tentar.
 
 ## Cadastro e sessão
 

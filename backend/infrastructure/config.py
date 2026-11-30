@@ -1,5 +1,6 @@
 import re
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import AliasChoices, Field, SecretStr, model_validator
@@ -103,6 +104,9 @@ class Settings(BaseSettings):
     s3_secret_key: str | None = None
     s3_use_path_style: bool = True
     packages_bucket_name: str = "automation-packages"
+    # 30/11/2026: o instalador do Agent vem no projeto (agent/instalador/, montado por agent/build/montar.ps1
+    # -ParaOProjeto); o Portal só oferece para baixar. Vazio: a pasta do repositório.
+    agent_instalador_dir: str = ""
 
     max_upload_size_mb: int = 200
     import_staging_ttl_seconds: int = 1800
@@ -181,6 +185,12 @@ class Settings(BaseSettings):
             f"postgresql+psycopg://{self.postgres_user}:{self.postgres_password}"
             f"@{self.postgres_server}:{self.postgres_port}/{self.postgres_db}"
         )
+
+    @property
+    def pasta_do_instalador_do_agent(self) -> str:
+        if self.agent_instalador_dir.strip():
+            return self.agent_instalador_dir.strip()
+        return str(Path(__file__).resolve().parents[2] / "agent" / "instalador")
 
     @property
     def origins_list(self) -> list[str]:
