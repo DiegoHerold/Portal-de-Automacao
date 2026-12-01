@@ -15,6 +15,21 @@ Caminho de uma versão com pacote:
    pacote e publica a versão (se ainda não estava). Qualquer recusa: nada é gravado além do pedido
    (recusado, com o motivo) e da auditoria.
 
+O manifesto leva a ``entrada`` (como o Agent roda o pacote), tirada do automation.yaml da versão.
+
+Sem Key Vault (Fase 5 do Agent novo, 30/11/2026), assina-se **no PC** de quem publica, com a chave de
+conteúdo cifrada com senha (``tools/publicacao``):
+
+1. ``preparar(no_pc=True)``: o mesmo pedido (manifesto e hash fixos), válido por 24 h, e o documento
+   ``pedido-de-assinatura.json`` (``contracts/release/v1/pedido-de-assinatura``) que a tela baixa.
+2. A ferramenta, no PC, confere o pedido, mostra o que vai assinar, pede SIM e a senha e grava o
+   ``manifesto-assinado.json``.
+3. ``receber_assinatura``: o envelope enviado passa pela cadeia inteira (raiz do repositório, declaração
+   vigente, chave de papel ``conteudo``, assinatura), o manifesto tem de ser o de um pedido desta versão
+   ainda aberto e o pacote guardado tem de bater. Então grava como o caminho do Key Vault (envelope,
+   assinatura no pacote, pedido assinado, auditoria, publica). Uma recusa não fecha o pedido: o mesmo
+   arquivo pode voltar depois de acertada a causa (por exemplo, a declaração).
+
 Declaração de chaves: ``preparar_declaracao`` lê as duas chaves públicas do Key Vault e gera o
 ``pedido-de-declaracao.json`` (a ferramenta da raiz assina fora do Portal); ``receber_declaracao``
 confere a declaração assinada contra a raiz do repositório e exige sequência maior que a vigente.
@@ -38,8 +53,10 @@ from modules.catalog.domain.errors import CatalogError
 from modules.governance.domain.audit import AuditEvent
 from modules.shared.infrastructure import confianca
 from modules.shared.infrastructure.confianca import PublicacaoRecusada, Recusa
+from modules.shared.infrastructure.contracts import validate_document
 
 _COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+SCHEMA_DO_PEDIDO_NO_PC = "release/v1/pedido-de-assinatura.schema.json"
 
 
 # -- porta do cofre (Azure Key Vault) --------------------------------------------------------------
@@ -68,11 +85,12 @@ class CofreDeChaves(Protocol):
 class PublicacaoRecusadaNoPortal(Exception):
     """Recusa síncrona (preparar, iniciar, receber declaração): a mensagem vai para a tela."""
 
-    def __init__(self, mensagem: str, status: int = 422, codigo: str | None = None) -> None:
+    def __init__(self, mensagem: str, status: int = 422, codigo: str | None = None, motivo: str | None = None) -> None:
         super().__init__(mensagem)
         self.mensagem = mensagem
         self.status = status
         self.codigo = codigo
+        self.motivo = motivo
 
 
 @dataclass(frozen=True)
@@ -118,6 +136,7 @@ class VersaoParaAssinar:
     commit: str | None
     exigida: bool
     pacote: Pacote | None
+    manifesto: dict[str, Any] | None = None  # o automation.yaml da versão, já lido (normalizado)
 
 
 def _iso(momento: datetime | None) -> str | None:
@@ -181,8 +200,15 @@ class PublicacaoAssinada:
                 "hash_do_manifesto": publicacao.manifesto_sha256 if publicacao else None,
             }
         declaracao, codigo, _ = self._declaracao()
-        return {"configurada": self.config.ativa, "raiz_criada": self._raiz() is not None,
+        return {"configurada": self.config.ativa, "assinar_no_pc": self.pronta_no_pc(), "raiz_criada": self._raiz() is not None,
                 "declaracao_valida": declaracao is not None, "declaracao_codigo": codigo, "versoes": versoes}
+
+    def pronta_no_pc(self) -> bool:
+        """Assinar no PC não depende do Key Vault: basta a raiz e uma declaração válida com chave de conteúdo."""
+        if self._raiz() is None:
+            return False
+        declaracao, _, _ = self._declaracao()
+        return declaracao is not None and bool(declaracao.chaves_do_papel("conteudo"))
 
     # -- 1. o pedido de assinatura ---------------------------------------------------------------------
     def _exigir_ativa(self) -> None:
@@ -200,8 +226,12 @@ class PublicacaoAssinada:
                                              Recusa.CHAVE_DESCONHECIDA.value)
         return declaracao
 
-    def preparar(self, version_id: int, user_id: int, ip: str | None = None, user_agent: str | None = None) -> dict[str, Any]:
-        self._exigir_ativa()
+    def preparar(self, version_id: int, user_id: int, ip: str | None = None, user_agent: str | None = None,
+                 *, no_pc: bool = False) -> dict[str, Any]:
+        """O pedido de assinatura. ``no_pc``: para assinar no PC (sem Key Vault), vale 24 h e traz o
+        ``documento`` (``pedido-de-assinatura.json``) que a ferramenta lê."""
+        if not no_pc:
+            self._exigir_ativa()
         versao = self.repo.versao(version_id)
         if versao is None:
             raise PublicacaoRecusadaNoPortal("Versão não encontrada.", 404)
@@ -220,22 +250,38 @@ class PublicacaoAssinada:
         manifesto = self._montar_manifesto(versao)
         agora = self._agora()
         resumo = confianca.digest(manifesto).hex()
+        validade = dominio.PEDIDO_NO_PC_VALE if no_pc else dominio.PEDIDO_VALE
         pedido = self.repo.criar_pedido(id=f"pas_{uuid4().hex[:24]}", version_id=versao.id, manifesto=manifesto,
                                         manifesto_sha256=resumo, criado_por=user_id, agora=agora,
-                                        expira_em=agora + dominio.PEDIDO_VALE, ip=ip)
+                                        expira_em=agora + validade, ip=ip)
         self._auditar("publicacao.pedido_criado", user_id, versao.id, ip, user_agent,
                       {"pedido": pedido.id, "automacao": versao.automation_key, "versao": versao.versao,
-                       "hash_do_manifesto": resumo})
-        return {
+                       "hash_do_manifesto": resumo, "origem": "pc" if no_pc else None})
+        previa = {
             "pedido": pedido.id, "expira_em": _iso(pedido.expira_em), "versao_id": versao.id,
             "automation_id": versao.automation_id, "automacao": versao.automation_nome,
             "tipo": manifesto["tipo"], "chave": manifesto["chave"], "versao": manifesto["versao"],
             "versao_minima": manifesto["versao_minima"], "publicado_em": manifesto["publicado_em"],
             "commit": manifesto.get("commit"), "pacote": manifesto["pacote"], "arquivos": len(manifesto.get("arquivos") or []),
-            "hash_do_manifesto": resumo, "chave_do_cofre": self.config.chave_conteudo,
+            "entrada": manifesto["entrada"], "hash_do_manifesto": resumo, "chave_do_cofre": self.config.chave_conteudo,
             "chaves_declaradas": [c.key_id for c in declaracao.chaves_do_papel("conteudo")],
             "declaracao": declaracao.sequencia, "manifesto": manifesto,
         }
+        if no_pc:
+            previa["documento"] = self._documento_do_pedido(pedido.id, versao, manifesto, resumo, agora, pedido.expira_em)
+        return previa
+
+    def _documento_do_pedido(self, pedido_id: str, versao: VersaoParaAssinar, manifesto: dict[str, Any], resumo: str,
+                             agora: datetime, expira_em: datetime) -> dict[str, Any]:
+        """``pedido-de-assinatura.json`` (``contracts/release/v1/pedido-de-assinatura``): o que a ferramenta do PC lê."""
+        nome = " ".join((versao.automation_nome or versao.automation_key or "automação").split())[:200]
+        documento = {"formato": dominio.FORMATO_DO_PEDIDO_NO_PC, "pedido": pedido_id, "versao_id": versao.id,
+                     "automacao": nome, "gerado_em": confianca.formatar_data(agora),
+                     "valido_ate": confianca.formatar_data(expira_em), "hash_do_manifesto": resumo, "manifesto": manifesto}
+        erro = validate_document(SCHEMA_DO_PEDIDO_NO_PC, documento)
+        if erro is not None:  # não acontece com um manifesto que passou pelo contrato; falha fechada se acontecer
+            raise PublicacaoRecusadaNoPortal(f"O pedido de assinatura sai do contrato: {erro.path or '(raiz)'}: {erro.message}")
+        return documento
 
     def _montar_manifesto(self, versao: VersaoParaAssinar) -> dict[str, Any]:
         pacote = versao.pacote
@@ -247,10 +293,14 @@ class PublicacaoAssinada:
             raise PublicacaoRecusadaNoPortal("O arquivo do pacote não está no armazenamento.", 409) from exc
         commit = (versao.commit or "").strip().lower()
         try:
+            entrada = dominio.entrada_da_versao(versao.manifesto)
+        except dominio.EntradaInvalida as exc:
+            raise PublicacaoRecusadaNoPortal(str(exc)) from exc
+        try:
             manifesto = confianca.montar_manifesto(
                 tipo=dominio.TIPO_DA_AUTOMACAO, chave=str(versao.automation_key or ""), versao=versao.versao,
                 versao_minima=dominio.PISO_INICIAL, publicado_em=self._agora(), pacote=conteudo,
-                commit=commit if _COMMIT.fullmatch(commit) else None, listar_arquivos=True)
+                commit=commit if _COMMIT.fullmatch(commit) else None, listar_arquivos=True, entrada=entrada)
         except PublicacaoRecusada as exc:
             raise PublicacaoRecusadaNoPortal(f"O manifesto desta versão sai do contrato: {exc.detalhe}") from exc
         if (manifesto["pacote"]["sha256"] != (pacote.sha256 or "").lower()
@@ -372,6 +422,85 @@ class PublicacaoAssinada:
         pedido.conta_microsoft_oid = oid or pedido.conta_microsoft_oid
         self.repo.salvar()
 
+    # -- assinada no PC -------------------------------------------------------------------------------
+    def receber_assinatura(self, version_id: int, conteudo: bytes, user_id: int, ip: str | None = None,
+                           user_agent: str | None = None) -> dict[str, Any]:
+        """O ``manifesto-assinado.json`` feito no PC (``tools/publicacao assinar-automacao``). Confere a cadeia
+        inteira contra o pedido guardado e grava como o caminho do Key Vault. Recusa com
+        ``PublicacaoRecusadaNoPortal`` (422, ``motivo`` fixo e o ``codigo`` do contrato quando há)."""
+        agora = self._agora()
+        versao = self.repo.versao(version_id)
+        if versao is None:
+            raise PublicacaoRecusadaNoPortal("Versão não encontrada.", 404)
+
+        def recusar(motivo: str, codigo: str | None, detalhe: str, mensagem: str | None = None,
+                    pedido_id: str | None = None) -> PublicacaoRecusadaNoPortal:
+            self._auditar("publicacao.assinatura_recusada", user_id, version_id, ip, user_agent,
+                          {"pedido": pedido_id, "motivo": motivo, "codigo": codigo, "detalhe": detalhe[:300], "origem": "pc"})
+            return PublicacaoRecusadaNoPortal(mensagem or dominio.TEXTOS[motivo], 422, codigo or motivo.upper(), motivo)
+
+        # A cadeia: raiz do repositório e declaração vigente (com chave de conteúdo).
+        if self._raiz() is None:
+            raise recusar(dominio.RAIZ_NAO_CRIADA, Recusa.RAIZ_INVALIDA.value, "raiz não criada")
+        declaracao, codigo, detalhe = self._declaracao()
+        if declaracao is None:
+            raise recusar(dominio.DECLARACAO_INVALIDA, codigo, detalhe or "")
+        # O envelope: forma, chave declarada, papel conteudo, assinatura e versão mínima.
+        try:
+            verificado = confianca.verificar_manifesto(conteudo, declaracao)
+        except PublicacaoRecusada as exc:
+            raise recusar(dominio.ENVELOPE_INVALIDO, exc.codigo.value, exc.detalhe,
+                          f"{dominio.TEXTOS[dominio.ENVELOPE_INVALIDO]} ({_MENSAGEM_DO_ENVELOPE.get(exc.codigo, exc.codigo.value)})") from None
+        # O manifesto é o de um pedido desta versão, ainda aberto: nada além do que a tela mostrou.
+        pedido = self.repo.pedido_pelo_hash(version_id, verificado.digest_hex, travar=True)
+        if (pedido is None or pedido.resultado is not None or pedido.usado_em is not None or pedido.expira_em <= agora
+                or confianca.digest(pedido.manifesto).hex() != pedido.manifesto_sha256):
+            raise recusar(dominio.PEDIDO_INVALIDO, None, "nenhum pedido aberto desta versão com este manifesto",
+                          pedido_id=pedido.id if pedido is not None else None)
+        manifesto = pedido.manifesto
+        assinada = self.repo.publicacao_da_versao(versao.id) is not None
+        if (not dominio.pode_assinar(self._estado(versao, assinada), versao.status) or versao.versao != manifesto.get("versao")
+                or versao.pacote is None or (versao.pacote.sha256 or "").lower() != manifesto["pacote"]["sha256"]
+                or versao.pacote.tamanho != manifesto["pacote"]["tamanho"]):
+            raise recusar(dominio.VERSAO_MUDOU, None, "a versão ou o pacote mudou depois do pedido", pedido_id=pedido.id)
+        # O pacote guardado, byte a byte (tamanho, SHA-256 e cada arquivo do ZIP), como o Agent vai conferir.
+        try:
+            arquivo = self._ler_pacote(versao.pacote.bucket, versao.pacote.object_key) if versao.pacote.object_key else None
+            if arquivo is None:
+                raise OSError("pacote fora do armazenamento")
+            confianca.verificar_pacote(verificado, arquivo)
+        except PublicacaoRecusada as exc:
+            raise recusar(dominio.VERSAO_MUDOU, exc.codigo.value, exc.detalhe, pedido_id=pedido.id) from None
+        except (OSError, ValueError) as exc:
+            raise recusar(dominio.NAO_PUBLICAVEL, None, str(exc)[:200], pedido_id=pedido.id) from None
+        try:
+            self._conferir_publicavel(versao.automation_id, versao.id)
+        except CatalogError as exc:
+            raise recusar(dominio.NAO_PUBLICAVEL, None, str(exc)[:200], pedido_id=pedido.id) from None
+
+        envelope = confianca.ler_json(conteudo)
+        assinatura = next(a["assinatura"] for a in envelope["assinaturas"] if a["key_id"] == verificado.assinado_por)
+        self.repo.criar_publicacao(id=f"pub_{uuid4().hex[:24]}", version_id=versao.id, package_id=versao.pacote.id,
+                                   tipo=manifesto["tipo"], chave=manifesto["chave"], versao=manifesto["versao"],
+                                   envelope=envelope, manifesto_sha256=pedido.manifesto_sha256, key_id=verificado.assinado_por,
+                                   declaracao_sequencia=declaracao.sequencia, pedido_id=pedido.id, assinada_por=user_id,
+                                   oid=None, agora=agora)
+        self.repo.marcar_pacote_assinado(versao.pacote.id, assinatura=assinatura, key_id=verificado.assinado_por)
+        self._fechar_pedido(pedido, "assinada", None, None, None)
+        self._auditar("publicacao.versao_assinada", user_id, versao.id, ip, user_agent,
+                      {"pedido": pedido.id, "automacao": versao.automation_key, "versao": versao.versao,
+                       "key_id": verificado.assinado_por, "hash_do_manifesto": pedido.manifesto_sha256,
+                       "declaracao": declaracao.sequencia, "origem": "pc"})
+        if versao.status != "published":
+            try:
+                self._publicar(versao.automation_id, versao.id, user_id)  # faz o commit de tudo
+            except CatalogError as exc:
+                if self.transacao is not None:
+                    self.transacao.rollback()
+                raise recusar(dominio.NAO_PUBLICAVEL, None, str(exc)[:200]) from None
+        return {"situacao": "assinada", "automation_id": versao.automation_id, "versao_id": versao.id,
+                "key_id": verificado.assinado_por, "hash_do_manifesto": pedido.manifesto_sha256}
+
     # -- declaração de chaves --------------------------------------------------------------------------
     def preparar_declaracao(self, user_id: int, token: str, oid: str, ip: str | None = None,
                             user_agent: str | None = None) -> str:
@@ -457,6 +586,7 @@ class PublicacaoAssinada:
         agora = self._agora()
         return {
             "configurada": self.config.ativa,
+            "assinar_no_pc": self.pronta_no_pc(),
             "faltando": list(self.config.faltando),
             "cofre": self.config.cofre or None,
             "chaves_do_cofre": {"agent": self.config.chave_agent or None, "conteudo": self.config.chave_conteudo or None},
@@ -519,6 +649,14 @@ class PublicacaoAssinada:
             metadata={k: v for k, v in dados.items() if v is not None}, ip=ip, user_agent=user_agent,
             occurred_at=self._agora()))
 
+
+_MENSAGEM_DO_ENVELOPE = {
+    Recusa.MANIFESTO_INVALIDO: "o arquivo não é um manifesto assinado no formato do contrato",
+    Recusa.CHAVE_DESCONHECIDA: "assinado por uma chave que a declaração vigente não traz",
+    Recusa.PAPEL_ERRADO: "a chave que assinou não é de conteúdo",
+    Recusa.ASSINATURA_INVALIDA: "a assinatura não confere com o manifesto",
+    Recusa.ABAIXO_DO_PISO: "versão abaixo da mínima",
+}
 
 _MENSAGEM_DA_DECLARACAO = {
     Recusa.MANIFESTO_INVALIDO: "O arquivo não é uma declaração de chaves no formato do contrato.",

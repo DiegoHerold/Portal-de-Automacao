@@ -67,7 +67,7 @@ async function preparar(page: Page, estado: { acompanhar?: () => unknown; painel
     if (caminho === "/painel") return json({ gerado_em: em(0), central: false, fila: { esperando: 0, perdidos: 0, termina_em: null, sem_previsao: 0 },
       maquinas: [], execucoes: [
         ao(em, "exe_a", "Integração Contábil · Folha", {}),
-        ao(em, "exe_b", "Conferência de guias", { situacao: { tipo: "espera", rotulo: "Domínio abrindo a empresa", desde: em(-420) } }),
+        ao(em, "exe_b", "Conferência de guias", { modo: "agent", situacao: { tipo: "espera", rotulo: "Domínio abrindo a empresa", desde: em(-420) } }),
         ao(em, "exe_c", "Relatório de férias", { situacao: { tipo: "sem_sinal", desde: em(-840) }, pode_controlar: false }),
         ao(em, "exe_d", "Exportar balancetes", { situacao: { tipo: "cancelando", desde: em(-30), recebido: true } }),
       ] });
@@ -126,7 +126,10 @@ test("painel: uma linha só diz por que a execução não anda, e Parar pede com
   await expect.poll(() => pedidos.find((p) => p.caminho === "/fila/execucoes/exe_a/parar")?.corpo).toEqual({ modo: "apos_item" });
   await expect(dialogo).toHaveCount(0);
 
+  // Modo agente (Portal Biason, Fase 5): também para depois do item.
   await monitores.nth(1).getByRole("button", { name: "Parar a execução" }).click();
+  await expect(page.getByRole("radio")).toHaveCount(2);
+  await expect(page.getByRole("radio", { name: /Parar depois do item atual/ })).toBeChecked();
   await page.getByRole("radio", { name: /Cancelar agora/ }).check();
   await page.getByRole("dialog").getByRole("button", { name: "Cancelar agora" }).click();
   await expect.poll(() => pedidos.find((p) => p.caminho === "/fila/execucoes/exe_b/parar")?.corpo).toEqual({ modo: "agora" });

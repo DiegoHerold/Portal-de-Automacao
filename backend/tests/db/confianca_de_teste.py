@@ -24,6 +24,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from modules.catalog.domain.publicacao import chave_da_automacao, entrada_da_versao
 from modules.shared.infrastructure import confianca
 
 RAIZ = ec.generate_private_key(ec.SECP256R1())
@@ -97,13 +98,16 @@ def assinar_versao(db: Session, version_id: int, pacote: bytes | None = None, *,
     também a lista de arquivos do ZIP). Troca o envelope que já houver. Devolve o envelope."""
     sequencia = garantir_declaracao(db)
     linha = db.execute(text(
-        "SELECT a.key, a.slug, v.version, p.id, p.sha256, p.size_bytes FROM automation_versions v"
+        "SELECT a.key, a.slug, v.version, p.id, p.sha256, p.size_bytes, v.manifest FROM automation_versions v"
         " JOIN automations a ON a.id = v.automation_id JOIN automation_packages p ON p.id = v.package_id WHERE v.id = :v"),
         {"v": version_id}).one()
     manifesto: dict[str, Any] = {
-        "formato": confianca.FORMATO_MANIFESTO, "tipo": "automacao", "chave": linha[0] or linha[1], "versao": linha[2],
+        "formato": confianca.FORMATO_MANIFESTO, "tipo": "automacao", "chave": chave_da_automacao(linha[0], linha[6], linha[1]),
+        "versao": linha[2],
         "versao_minima": "0.0.0", "publicado_em": confianca.formatar_data(datetime.now(UTC)),
         "pacote": {"sha256": linha[4], "tamanho": linha[5]},
+        # Como rodar (o Agent só aprende pela entrada assinada): a do automation.yaml da versão.
+        "entrada": entrada_da_versao(linha[6]),
     }
     if pacote is not None:
         manifesto["arquivos"] = confianca.arquivos_do_zip(pacote)

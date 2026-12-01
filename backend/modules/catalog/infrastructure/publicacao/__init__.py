@@ -13,6 +13,7 @@ from infrastructure.config import get_settings
 from infrastructure.storage import get_package_storage
 from modules.catalog.application.dto import ActorDTO
 from modules.catalog.application.publicacao import CofreDeChaves, ConfigDaPublicacao, PublicacaoAssinada
+from modules.catalog.application.runtimes import RuntimesDoProjeto
 from modules.catalog.infrastructure.publicacao.key_vault import KeyVaultRest
 
 
@@ -76,3 +77,8 @@ def conferencia_da_publicacao(db: Session) -> Callable[[int], str | None]:
 
 
 __all__ = ["KeyVaultRest", "conferencia_da_publicacao", "config_da_publicacao", "montar_cofre", "montar_publicacao"]
+
+
+def montar_runtimes(db: Session) -> RuntimesDoProjeto:
+    """Os runtimes do projeto (Fase 5), conferidos com a declaração vigente do banco."""
+    return RuntimesDoProjeto(Path(get_settings().pasta_dos_runtimes), declaracao=montar_publicacao(db).declaracao_e_sequencia)

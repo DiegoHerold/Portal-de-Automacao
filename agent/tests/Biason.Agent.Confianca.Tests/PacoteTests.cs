@@ -95,7 +95,8 @@ public class PacoteTests
             Commit: null,
             new PacoteDeclarado(sha256, tamanho),
             arquivos,
-            Dependencias: null);
+            Dependencias: null,
+            Entrada: null);
         return new ManifestoVerificado(manifesto, assinadoPor: "0000000000000000", digestSha256Hex: new string('0', 64));
     }
 

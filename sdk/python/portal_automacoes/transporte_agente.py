@@ -2,17 +2,26 @@
 
 O ExecutionHost cria o pipe e entrega nome e token em AUTOMATION_EVENTS_PIPE e
 AUTOMATION_EVENTS_TOKEN. O protocolo (contracts/automation-events/v1/README.md) é de
-pergunta e resposta, numa thread só: no Windows, leitura e escrita síncronas no mesmo
-handle se bloqueiam, então o SDK nunca deixa uma leitura pendurada.
+pergunta e resposta: no Windows, leitura e escrita síncronas no mesmo handle se bloqueiam,
+então o SDK nunca deixa uma leitura pendurada, e uma trava faz cada pergunta esperar a
+resposta antes da próxima (os eventos saem numa thread; segredos, e-mail e imagens, noutra).
+
+Desde a 0.7.0 o Agent também atende pedidos pelo pipe (``{"tipo": "pedido"}``): segredos e
+e-mail, que ele pede ao Portal com a sessão dele e o escopo desta tentativa, e as imagens dos
+passos, que ele guarda cifradas até enviar. Agent anterior (sem pedidos): a imagem vai como
+arquivo na pasta de artefatos, e segredos e e-mail avisam que não estão disponíveis.
 """
 
 from __future__ import annotations
 
 import _winapi
+import base64
 import json
 import msvcrt
 import shutil
+import threading
 import time
+import uuid
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -20,7 +29,10 @@ from .transporte import FalhaDeTransporte, Recusado
 
 ESPERA_PIPE_OCUPADO_S = 5.0
 ESPERA_RESPOSTA_S = 30.0  # Agent que não responde não pode travar a automação
+ESPERA_DO_PEDIDO_S = 90.0  # o pedido vai ao Portal (o e-mail sai pelo Graph na hora)
 LIMITE_LINHA = 64 * 1024 + 1024
+# Status do Portal que são recusa definitiva (como no modo direto); o resto é falha de transporte.
+RECUSAS = {400, 401, 403, 404, 409, 413, 415, 422}
 
 
 class TransporteAgente:
@@ -35,9 +47,15 @@ class TransporteAgente:
         self._arquivo: BinaryIO | None = None
         self._buffer = b""
         self._comandos: list[dict[str, Any]] = []
+        self._trava = threading.RLock()
+        self._sem_pedidos = False  # Agent anterior à etapa 3 da Fase 5
 
     # -- conexão -----------------------------------------------------------
     def conectar(self) -> int:
+        with self._trava:
+            return self._conectar()
+
+    def _conectar(self) -> int:
         self.fechar()
         limite = time.monotonic() + ESPERA_PIPE_OCUPADO_S
         while True:
@@ -58,17 +76,41 @@ class TransporteAgente:
             raise Recusado(f"Agent recusou a conexão: {resposta.get('motivo')}")
         return int(resposta.get("ultima_sequencia") or 0)
 
+    # -- pedidos (o Agent pede ao Portal, com o escopo desta tentativa) ----------
     def email(self, dados: dict[str, Any]) -> dict[str, Any]:
-        from .emails import EmailIndisponivel
+        return self._pedir("email", dados)
 
-        raise EmailIndisponivel("no modo agente o Agent ainda não leva e-mails ao Portal; use o modo direto")
-
-    registrar_email = email
+    def registrar_email(self, dados: dict[str, Any]) -> dict[str, Any]:
+        return self._pedir("email_registro", dados)
 
     def segredos(self, chaves: list[str]) -> dict[str, Any]:
-        from .segredos import SegredoIndisponivel
+        """A resposta fica só na memória; o Agent guarda os valores ocultos para mascarar o que sair."""
+        resposta = self._pedir("segredos", {"chaves": chaves})
+        return {"segredos": dict(resposta.get("segredos") or {}), "negados": dict(resposta.get("negados") or {})}
 
-        raise SegredoIndisponivel("no modo agente o Agent ainda não entrega segredos; use o modo direto")
+    def _pedir(self, pedido: str, dados: dict[str, Any]) -> dict[str, Any]:
+        if self._sem_pedidos:
+            raise FalhaDeTransporte("o Agent desta máquina ainda não atende pedidos (atualize o Portal Biason)")
+        identificador = uuid.uuid4().hex
+        with self._trava:
+            self._escrever({"tipo": "pedido", "id": identificador, "pedido": pedido, "dados": dados})
+            try:
+                resposta = self._ler_ate({"resposta"}, max(ESPERA_DO_PEDIDO_S, ESPERA_RESPOSTA_S))
+            except Recusado as exc:
+                if "tipo_desconhecido" in str(exc):
+                    self._sem_pedidos = True
+                    raise FalhaDeTransporte("o Agent desta máquina ainda não atende pedidos (atualize o Portal Biason)") from exc
+                raise
+        if resposta.get("id") != identificador:
+            raise FalhaDeTransporte("resposta do Agent fora de ordem")
+        status = int(resposta.get("status") or 0)
+        corpo = resposta.get("corpo") if isinstance(resposta.get("corpo"), dict) else {}
+        if 200 <= status < 300:
+            return corpo
+        motivo = str(corpo.get("erro") or f"status {status}")
+        if status in RECUSAS:
+            raise Recusado(f"Portal recusou ({status}): {motivo}", codigo=status)
+        raise FalhaDeTransporte(f"Portal indisponível pelo Agent ({status}): {motivo}")
 
     def fechar(self) -> None:
         if self._arquivo is not None:
@@ -81,22 +123,32 @@ class TransporteAgente:
     # -- eventos e comandos -------------------------------------------------
     def enviar(self, eventos: list[dict[str, Any]]) -> int:
         confirmada = 0
-        for evento in eventos:
-            self._escrever({"tipo": "evento", "evento": evento})
-            resposta = self._ler_ate({"ack", "erro"})
-            if resposta["tipo"] == "erro":
-                raise Recusado(f"Agent recusou o evento {evento['sequence']}: {resposta.get('motivo')}")
-            confirmada = max(confirmada, int(resposta["sequencia"]))
+        with self._trava:
+            for evento in eventos:
+                self._escrever({"tipo": "evento", "evento": evento})
+                resposta = self._ler_ate({"ack", "erro"})
+                if resposta["tipo"] == "erro":
+                    raise Recusado(f"Agent recusou o evento {evento['sequence']}: {resposta.get('motivo')}")
+                confirmada = max(confirmada, int(resposta["sequencia"]))
         return confirmada
 
     def comandos(self) -> list[dict[str, Any]]:
-        self._escrever({"tipo": "ping"})
-        self._ler_ate({"pong"})
-        pendentes, self._comandos = self._comandos, []
+        with self._trava:
+            self._escrever({"tipo": "ping"})
+            self._ler_ate({"pong"})
+            pendentes, self._comandos = self._comandos, []
         return pendentes
 
     def enviar_imagem(self, imagem_id: str, jpeg: bytes) -> None:
-        """A imagem fica na pasta de artefatos da tentativa; o Agent envia por HTTPS."""
+        """Pelo pipe: o Agent guarda cifrada e envia por HTTPS quando o passo chega (nada em claro no disco).
+        Agent sem pedidos: a imagem fica na pasta de artefatos da tentativa, como antes."""
+        if not self._sem_pedidos:
+            try:
+                self._pedir("imagem", {"imagem_id": imagem_id, "jpeg_base64": base64.b64encode(jpeg).decode("ascii")})
+                return
+            except FalhaDeTransporte:
+                if not self._sem_pedidos:
+                    raise
         self._pasta_imagens.mkdir(parents=True, exist_ok=True)
         temporario = self._pasta_imagens / f"{imagem_id}.jpg.tmp"
         temporario.write_bytes(jpeg)
@@ -126,10 +178,10 @@ class TransporteAgente:
             self.fechar()
             raise FalhaDeTransporte(f"conexão com o Agent caiu ({exc.__class__.__name__})") from exc
 
-    def _ler_ate(self, tipos: set[str]) -> dict[str, Any]:
+    def _ler_ate(self, tipos: set[str], espera: float | None = None) -> dict[str, Any]:
         """Lê até uma resposta de um dos ``tipos``, guardando os comandos que chegarem antes."""
         while True:
-            mensagem = self._ler_linha()
+            mensagem = self._ler_linha(espera)
             if mensagem.get("tipo") == "comando" and isinstance(mensagem.get("comando"), dict):
                 self._comandos.append(mensagem["comando"])
                 continue
@@ -138,11 +190,12 @@ class TransporteAgente:
             if mensagem.get("tipo") == "erro":
                 raise Recusado(f"Agent respondeu erro: {mensagem.get('motivo')}")
 
-    def _esperar_dados(self) -> None:
+    def _esperar_dados(self, espera: float | None = None) -> None:
         """Leitura síncrona não tem tempo limite: espera os dados chegarem antes de ler."""
         assert self._arquivo is not None
         handle = msvcrt.get_osfhandle(self._arquivo.fileno())
-        limite = time.monotonic() + ESPERA_RESPOSTA_S
+        espera = ESPERA_RESPOSTA_S if espera is None else espera
+        limite = time.monotonic() + espera
         while True:
             try:
                 disponiveis, _ = _winapi.PeekNamedPipe(handle, 0)
@@ -153,14 +206,14 @@ class TransporteAgente:
                 return
             if time.monotonic() >= limite:
                 self.fechar()
-                raise FalhaDeTransporte(f"o Agent não respondeu em {ESPERA_RESPOSTA_S:.0f}s")
+                raise FalhaDeTransporte(f"o Agent não respondeu em {espera:.0f}s")
             time.sleep(0.005)
 
-    def _ler_linha(self) -> dict[str, Any]:
+    def _ler_linha(self, espera: float | None = None) -> dict[str, Any]:
         if self._arquivo is None:
             raise FalhaDeTransporte("sem conexão com o Agent local")
         while b"\n" not in self._buffer:
-            self._esperar_dados()
+            self._esperar_dados(espera)
             try:
                 bloco = self._arquivo.read(4096)
             except OSError as exc:

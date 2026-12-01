@@ -71,12 +71,14 @@ def _zip(arquivos: dict[str, bytes]) -> bytes:
 
 
 PACOTE = _zip({"main.py": b"print('ola')\n", "automacao/etapas.py": "# Integração\n".encode(), "automacao/__init__.py": b""})
+ENTRADA = {"modo": "segundo_plano", "tipo": "python-function", "modulo": "automacao.etapas", "funcao": "rodar"}
 
 
 def _publicar(pacote_caminho: Path, **extra) -> tuple[dict, dict]:
     """O caminho do Pacote C2: monta o manifesto, assina o digest (como o Key Vault) e monta o envelope."""
     manifesto = montar_manifesto(tipo="automacao", chave="integracao-contabil", versao="1.2.0", versao_minima="1.0.0",
-                                 publicado_em=AGORA, pacote=pacote_caminho, commit="a" * 40, listar_arquivos=True, **extra)
+                                 publicado_em=AGORA, pacote=pacote_caminho, commit="a" * 40, listar_arquivos=True,
+                                 **{"entrada": ENTRADA, **extra})
     assinatura = assinar_digest(CONTEUDO, digest(manifesto))
     assert assinatura_confere(CONTEUDO.public_key(), manifesto, assinatura)
     return manifesto, montar_envelope(manifesto, [{"key_id": key_id(CONTEUDO.public_key()), "assinatura": assinatura}])
@@ -137,7 +139,7 @@ def test_zip_com_arquivo_a_mais_ou_com_outro_tamanho(tmp_path: Path) -> None:
     for pacote, codigo in ((a_mais, Recusa.HASH_DIFERENTE), (outro_tamanho, Recusa.TAMANHO_DIFERENTE)):
         # O manifesto bate com o pacote; só a lista de arquivos não bate.
         com_lista_antiga = montar_manifesto(tipo="automacao", chave="integracao-contabil", versao="1.2.0", versao_minima="1.0.0",
-                                            publicado_em=AGORA, pacote=pacote)
+                                            publicado_em=AGORA, pacote=pacote, entrada=ENTRADA)
         com_lista_antiga["arquivos"] = manifesto["arquivos"]
         with pytest.raises(PublicacaoRecusada) as recusa:
             verificar_pacote(com_lista_antiga, pacote)
@@ -147,7 +149,7 @@ def test_zip_com_arquivo_a_mais_ou_com_outro_tamanho(tmp_path: Path) -> None:
 def test_montar_manifesto_recusa_o_que_sai_do_contrato(tmp_path: Path) -> None:
     def montar(**mudancas):
         argumentos = dict(tipo="automacao", chave="integracao-contabil", versao="1.2.0", versao_minima="1.0.0",
-                          publicado_em=AGORA, pacote=PACOTE)
+                          publicado_em=AGORA, pacote=PACOTE, listar_arquivos=True, entrada=ENTRADA)
         argumentos.update(mudancas)
         return montar_manifesto(**argumentos)
 
@@ -159,12 +161,42 @@ def test_montar_manifesto_recusa_o_que_sai_do_contrato(tmp_path: Path) -> None:
         {"commit": "xyz"},
         {"pacote": b"nao e zip", "listar_arquivos": True},
         {"pacote": b""},
+        # A entrada: obrigatória na automação, proibida nos outros tipos, cada tipo só com os campos dele.
+        {"entrada": None},
+        {"tipo": "runtime"},
+        {"entrada": {**ENTRADA, "modo": "interativo"}},
+        {"entrada": {**ENTRADA, "tipo": "browser-playwright"}},
+        {"entrada": {**ENTRADA, "caminho": "main.py"}},
+        {"entrada": {"modo": "tela", "tipo": "python-module", "modulo": "main", "funcao": "rodar"}},
+        {"entrada": {"modo": "tela", "tipo": "python-function", "modulo": "automacao..etapas", "funcao": "rodar"}},
+        {"entrada": {"modo": "tela", "tipo": "powershell-script"}},
+        {"entrada": {"modo": "tela", "tipo": "powershell-script", "caminho": "rodar.ps1"}},  # não é arquivo do pacote
+        {"entrada": {"modo": "tela", "tipo": "executable", "caminho": "main.py"}, "listar_arquivos": False},
+        {"entrada": {"modo": "tela", "tipo": "executable", "caminho": "../main.py"}},
+        {"entrada": {"modo": "tela", "tipo": "executable", "caminho": "main.py", "modulo": "main"}},
+        {"entrada": {**ENTRADA, "argumentos": ["-a", "linha\nnova"]}},
+        {"entrada": {**ENTRADA, "argumentos": ["del\x7f"]}},
+        {"entrada": {**ENTRADA, "argumentos": ["x"] * 33}},
+        {"entrada": {**ENTRADA, "argumentos": ["x" * 513]}},
+        {"entrada": {**ENTRADA, "comando": "cmd /c del"}},
     ):
         with pytest.raises(PublicacaoRecusada) as recusa:
             montar(**mudancas)
         assert recusa.value.codigo == Recusa.MANIFESTO_INVALIDO, mudancas
     with pytest.raises(ValueError):
         montar(publicado_em=datetime(2026, 11, 27))
+
+
+def test_entrada_de_cada_tipo_vai_no_manifesto_e_no_verificado() -> None:
+    for entrada in (ENTRADA,
+                    {"modo": "tela", "tipo": "python-module", "modulo": "main"},
+                    {"modo": "navegador", "tipo": "executable", "caminho": "main.py", "argumentos": ["--competencia", "2026-11", ""]},
+                    {"modo": "tela", "tipo": "powershell-script", "caminho": "automacao/etapas.py"}):
+        manifesto = montar_manifesto(tipo="automacao", chave="integracao-contabil", versao="1.2.0", versao_minima="1.0.0",
+                                     publicado_em=AGORA, pacote=PACOTE, listar_arquivos=True, entrada=entrada)
+        envelope = montar_envelope(manifesto, [{"key_id": key_id(CONTEUDO.public_key()), "assinatura": assinar(CONTEUDO, manifesto)}])
+        verificado = verificar_manifesto(envelope, verificar_declaracao(DECLARACAO, raiz=RAIZ_PEM, agora=AGORA))
+        assert verificado.entrada == entrada == manifesto["entrada"]
 
 
 def test_montar_envelope_recusa_key_id_repetido() -> None:

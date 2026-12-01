@@ -1,3 +1,4 @@
+using System.Security.Principal;
 using Microsoft.Win32;
 
 namespace Biason.Agent.Service;
@@ -78,6 +79,12 @@ public sealed record ConfiguracaoDoVigia
             argumentos.AddRange(["--identidade", "software"]);
         }
 
+        // As automações rodam na conta de quem instalou (ADR-037); sem ela, a máquina só não executa.
+        if (SidDaContaQueExecuta(chave?.GetValue("ContaQueExecuta") as string, Path.Combine(dados, "estado", "conta-que-executa.sid")) is { } sid)
+        {
+            argumentos.AddRange(["--contas-que-executam", sid]);
+        }
+
         return new ConfiguracaoDoVigia
         {
             Nucleo = nucleo,
@@ -86,6 +93,64 @@ public sealed record ConfiguracaoDoVigia
             ArgumentosDoNucleo = argumentos,
             ArquivoDaRaiz = File.Exists(raiz) ? raiz : null,
         };
+    }
+
+    /// <summary>
+    /// O SID da conta gravada pelo instalador (<c>usuario</c>, <c>DOMINIO\usuario</c> ou o próprio SID). Traduzido, fica
+    /// guardado em <paramref name="guardado"/>: com o domínio fora do alcance na partida, vale o da última vez. Sem
+    /// conta (ou sem tradução nenhuma), <c>null</c>.
+    /// </summary>
+    public static string? SidDaContaQueExecuta(string? conta, string guardado, Func<string, string?>? traduzir = null)
+    {
+        traduzir ??= Traduzir;
+        if (string.IsNullOrWhiteSpace(conta))
+        {
+            return null;
+        }
+
+        string nome = conta.Trim();
+        string? sid = traduzir(nome);
+        if (sid is not null)
+        {
+            try
+            {
+                if (!File.Exists(guardado) || File.ReadAllText(guardado).Trim() != $"{nome}={sid}")
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(guardado)!);
+                    File.WriteAllText(guardado, $"{nome}={sid}");
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Só o atalho para a próxima vez.
+            }
+
+            return sid;
+        }
+
+        try
+        {
+            string[] partes = File.Exists(guardado) ? File.ReadAllText(guardado).Trim().Split('=', 2) : [];
+            return partes.Length == 2 && partes[0] == nome && partes[1].StartsWith("S-1-", StringComparison.Ordinal) ? partes[1] : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private static string? Traduzir(string conta)
+    {
+        try
+        {
+            return conta.StartsWith("S-1-", StringComparison.OrdinalIgnoreCase)
+                ? new SecurityIdentifier(conta).Value
+                : ((SecurityIdentifier)new NTAccount(conta).Translate(typeof(SecurityIdentifier))).Value;
+        }
+        catch (Exception ex) when (ex is IdentityNotMappedException or ArgumentException or SystemException)
+        {
+            return null;
+        }
     }
 
     /// <summary>

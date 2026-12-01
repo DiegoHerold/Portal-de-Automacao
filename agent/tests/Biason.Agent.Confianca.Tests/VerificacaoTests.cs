@@ -91,6 +91,34 @@ public class CadeiaTests
         }
     }
 
+    [Fact]
+    public void A_entrada_assinada_vem_no_manifesto_verificado()
+    {
+        JsonElement caso = Vetores.Item(Vetores.Release, "nome", "valido-powershell", "cadeia", "casos");
+        var verificador = new VerificadorDePublicacao(caso.TextoOuNull("raiz"), new RelogioFixo(Vetores.Data(caso.Texto("agora"))));
+        using var pacote = new MemoryStream(Convert.FromBase64String(caso.Texto("pacote_base64")));
+
+        ManifestoVerificado verificado = verificador.VerificarPublicacao(
+            Envelope(caso), pacote, caso.GetProperty("declaracao").BytesDoJson(), caso.GetProperty("sequencia_vista").GetInt64(), piso: null);
+
+        Entrada entrada = verificado.Manifesto.Entrada!;
+        Assert.Equal(ModoDaEntrada.Tela, entrada.Modo);
+        Assert.Equal(TipoDaEntrada.PowershellScript, entrada.Tipo);
+        Assert.Equal("rodar.ps1", entrada.Caminho);
+        Assert.Null(entrada.Modulo);
+        Assert.Null(entrada.Funcao);
+        Assert.Equal(["-Competencia", "2026-11"], entrada.Argumentos);
+        Assert.Contains(verificado.Manifesto.Arquivos!, arquivo => arquivo.Caminho == entrada.Caminho);
+
+        JsonElement automacao = Vetores.Item(Vetores.Release, "nome", "valido-automacao", "cadeia", "casos");
+        var outro = new VerificadorDePublicacao(automacao.TextoOuNull("raiz"), new RelogioFixo(Vetores.Data(automacao.Texto("agora"))));
+        using var pacoteDaAutomacao = new MemoryStream(Convert.FromBase64String(automacao.Texto("pacote_base64")));
+        Entrada python = outro.VerificarPublicacao(
+            Envelope(automacao), pacoteDaAutomacao, automacao.GetProperty("declaracao").BytesDoJson(), 0, piso: null).Manifesto.Entrada!;
+        Assert.Equal((TipoDaEntrada.PythonFunction, "automacao.etapas", "rodar", (string?)null), (python.Tipo, python.Modulo, python.Funcao, python.Caminho));
+        Assert.Empty(python.Argumentos);
+    }
+
     /// <summary>O envelope como objeto JSON ou, nos casos que só existem no texto (N.0, chave repetida), o texto.</summary>
     private static byte[] Envelope(JsonElement caso)
     {

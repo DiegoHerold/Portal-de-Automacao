@@ -13,10 +13,11 @@ internal sealed class ContextoDaBandeja : ApplicationContext
     private readonly System.Windows.Forms.Timer _relogio = new();
     private readonly ToolStripMenuItem _copiarCodigo = new("Copiar o código de conferência");
     private readonly RegisteredWaitHandle _esperaDoPedido;
+    private readonly RegisteredWaitHandle _esperaDaJanela;
     private StatusDoAgent _status = new();
     private string? _situacaoAnterior;
 
-    public ContextoDaBandeja(EventWaitHandle pedidoParaMostrar, bool mostrarAgora)
+    public ContextoDaBandeja(EventWaitHandle pedidoParaMostrar, EventWaitHandle pedidoDaJanela, bool mostrarAgora, bool janelaAgora)
     {
         var menu = new ContextMenuStrip();
         var abrir = new ToolStripMenuItem("Abrir o Portal Biason", null, (_, _) => MostrarJanela()) { Font = new Font(menu.Font, FontStyle.Bold) };
@@ -24,6 +25,7 @@ internal sealed class ContextoDaBandeja : ApplicationContext
         menu.Items.AddRange(
         [
             abrir,
+            new ToolStripMenuItem("Automações desta máquina", null, (_, _) => AbrirAutomacoes()),
             _copiarCodigo,
             new ToolStripMenuItem("Abrir o Portal", null, (_, _) => JanelaDoStatus.AbrirPortal(_status.Portal)),
             new ToolStripSeparator(),
@@ -46,6 +48,13 @@ internal sealed class ContextoDaBandeja : ApplicationContext
             null,
             Timeout.Infinite,
             executeOnlyOnce: false);
+        // E "--janela" (o atalho "Portal Biason · esta máquina"): abre a janela da máquina.
+        _esperaDaJanela = ThreadPool.RegisterWaitForSingleObject(
+            pedidoDaJanela,
+            (_, _) => _janela.BeginInvoke(AbrirAutomacoes),
+            null,
+            Timeout.Infinite,
+            executeOnlyOnce: false);
 
         _relogio.Interval = (int)Intervalo.TotalMilliseconds;
         _relogio.Tick += (_, _) => Atualizar(avisar: true);
@@ -56,6 +65,18 @@ internal sealed class ContextoDaBandeja : ApplicationContext
         {
             MostrarJanela();
         }
+
+        if (janelaAgora)
+        {
+            AbrirAutomacoes();
+        }
+    }
+
+    /// <summary>A janela da máquina (ADR-033), com a situação mais recente.</summary>
+    private void AbrirAutomacoes()
+    {
+        _janela.Mostrar(_status);
+        _janela.AbrirAutomacoes();
     }
 
     private void Atualizar(bool avisar)
@@ -126,6 +147,7 @@ internal sealed class ContextoDaBandeja : ApplicationContext
         if (disposing)
         {
             _esperaDoPedido.Unregister(null);
+            _esperaDaJanela.Unregister(null);
             _relogio.Dispose();
             _icone.Dispose();
             _janela.Dispose();

@@ -241,7 +241,7 @@ def _actor(user: Any, request: Request) -> ActorDTO:
     return ActorDTO(
         actor_type="user",
         actor_id=str(user.id),
-        actor_email=user.email,
+        actor_email=getattr(user, "email", None),
         ip=request.client.host if request.client else None,
         user_agent=request.headers.get("user-agent"),
     )

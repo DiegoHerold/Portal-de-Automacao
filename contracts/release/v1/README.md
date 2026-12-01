@@ -1,34 +1,38 @@
 # Publicação assinada (release/v1)
 
-Status: vigente (Fase 2 do Agent novo). Plano: `docs/agent/plano.md`, seção 5.
+Status: vigente (Fase 2 do Agent novo; a entrada e assinar no PC, Fase 5). Plano: `docs/agent/plano.md`, seção 5.
 
 Uma versão (do Agent, de automação, de runtime ou de navegador) só é instalada se o manifesto dela
-estiver assinado por uma chave do Key Vault que a raiz declarou, com o papel certo, e se o pacote bater
-com o manifesto. O Portal confere antes de servir o pacote; o Agent confere de novo antes de abrir.
+estiver assinado por uma chave que a raiz declarou, com o papel certo, e se o pacote bater com o
+manifesto. O Portal confere antes de servir o pacote; o Agent confere de novo antes de abrir. As chaves
+de papel ficam no Azure Key Vault ou, sem ele, num arquivo cifrado com senha no PC de quem publica
+(`tools/publicacao`); para quem confere não muda nada.
 
 ```
 raiz (ECDSA P-256, privada cifrada num pendrive)      pública em raiz/raiz.pem (Git; embutida no Agent)
   └─ assina a declaração de chaves                    declaracao-de-chaves (até 366 dias, sequência crescente)
-       ├─ chave de papel agent    (Key Vault)  ─┐
-       └─ chave de papel conteudo (Key Vault)  ─┴─ assinam o manifesto   manifesto-assinado
-                                                      └─ pacote: tamanho e SHA-256 (e cada arquivo do ZIP)
+       ├─ chave de papel agent    (Key Vault ou PC) ─┐
+       └─ chave de papel conteudo (Key Vault ou PC) ─┴─ assinam o manifesto   manifesto-assinado
+                                                          ├─ pacote: tamanho e SHA-256 (e cada arquivo do ZIP)
+                                                          └─ automação: a entrada (como rodar)
 ```
 
 ## Arquivos
 
 | Arquivo | O quê |
 |---|---|
-| `manifesto.schema.json` | O que a chave do Key Vault assina: tipo, chave, versão, piso, data, commit, pacote, arquivos, dependências |
+| `manifesto.schema.json` | O que a chave assina: tipo, chave, versão, piso, data, commit, pacote, entrada (automação), arquivos, dependências |
 | `manifesto-assinado.schema.json` | Envelope `{manifesto, assinaturas}`; é o que o Agent recebe |
 | `declaracao-de-chaves.schema.json` | `{declaracao, assinatura}`, assinada pela raiz |
 | `pedido-de-declaracao.schema.json` | O que o Portal gera para a ferramenta da raiz assinar |
+| `pedido-de-assinatura.schema.json` | O que o Portal gera para assinar uma versão de automação no PC (`tools/publicacao assinar-automacao`) |
 | `common.schema.json` | Formatos comuns (sha256, key_id, data, versão, papel, chave pública, assinatura) |
 | `codigos-de-recusa.json` | Os 10 códigos de recusa, com descrição |
 | `test-vectors.json` | Vetores: JCS, key_id, assinatura, versões, declaração e cadeia inteira com ataques |
 | `raiz/raiz.pem` | Raiz pública. Ainda não existe: vem da ferramenta `tools/raiz` |
 
 Exemplos válidos e inválidos de cada schema: `contracts/examples/*/documents/` (`manifesto*`,
-`declaracao-de-chaves*`, `pedido-de-declaracao*`).
+`declaracao-de-chaves*`, `pedido-de-declaracao*`, `pedido-de-assinatura*`).
 
 ## Formato
 
@@ -57,8 +61,29 @@ Exemplos válidos e inválidos de cada schema: `contracts/examples/*/documents/`
 `formato` (`biason-release/1`), `tipo` (`agent`, `automacao`, `runtime`, `navegador`), `chave`, `versao`,
 `versao_minima`, `publicado_em`, `commit` (opcional), `pacote {sha256, tamanho}`, `arquivos` (opcional:
 `[{caminho, sha256, tamanho}]`, o pacote é um ZIP e a lista é exatamente a dos arquivos dele, sem as
-pastas) e `dependencias` (opcional: `{lock_sha256, wheels: [{nome, sha256}]}`). Tipo `agent` exige chave
-de papel `agent`; os outros, `conteudo`.
+pastas), `dependencias` (opcional: `{lock_sha256, wheels: [{nome, sha256}]}`) e `entrada` (obrigatória no
+tipo `automacao` e proibida nos outros). Tipo `agent` exige chave de papel `agent`; os outros, `conteudo`.
+
+#### Entrada (como rodar a automação)
+
+O Agent só aprende a rodar uma automação pela `entrada`, que vai **assinada** no manifesto: o Portal nunca
+manda caminho, script ou linha de comando (regra S3 do plano, `docs/agent/plano.md`). Um Portal invadido
+não consegue mudar o que roda sem uma assinatura nova da chave de conteúdo. O Agent não lê o
+`automation.yaml` do pacote; o Portal tira a entrada dele (`entrypoint` e `execution.mode`) ao montar o
+manifesto.
+
+| Campo | O quê |
+|---|---|
+| `modo` | `tela` (ocupa a máquina sozinha, ADR-019), `navegador` ou `segundo_plano` |
+| `tipo` | `powershell-script`, `executable`, `python-module` ou `python-function` |
+| `caminho` | Só e obrigatório em `powershell-script` e `executable`: o script ou o `.exe`, com as regras de `arquivos[].caminho`, e **precisa ser um dos `arquivos[].caminho`** |
+| `modulo` | Só e obrigatório em `python-module` e `python-function`: identificadores com ponto (`automacao.etapas`), até 200 caracteres |
+| `funcao` | Só e obrigatório em `python-function`: um identificador, até 100 caracteres |
+| `argumentos` | Opcional: até 32 textos, cada um até 512 caracteres, sem caracteres de controle (U+0000 a U+001F e DEL). Vão um a um, na ordem; nunca uma linha montada |
+
+`additionalProperties: false`: campo fora da tabela é `MANIFESTO_INVALIDO`. `browser-playwright` e `externa`
+não têm entrada: a primeira ainda não roda pelo Agent (o Portal recusa preparar a assinatura), a segunda é
+do modo direto e não tem pacote.
 
 ### Declaração de chaves
 
@@ -75,14 +100,28 @@ declaração nova), `validade_dias` (1 a 366) e `chaves [{key_id, papel, chave_p
 ferramenta da raiz recalcula cada key_id, mostra papel e key_id, pede confirmação e a senha e grava
 `declaracao.json` com `emitida_em` = agora e `valida_ate` = agora + `validade_dias`. A `descricao` só
 aparece para a pessoa (sem caracteres de controle nem de direção de texto) e não vai para a declaração.
+Sem o Key Vault, quem faz o pedido é `tools/publicacao/publicacao.py pedido`, com as chaves públicas
+deste PC (exige as duas: `agent` e `conteudo`).
+
+### Pedido de assinatura (assinar no PC)
+
+O Portal (Automações › Técnico › Assinar e publicar, sem Key Vault) baixa `pedido-de-assinatura.json`:
+`formato` (`biason-pedido-de-assinatura/1`), `pedido` (o id no Portal), `versao_id`, `automacao` (o nome,
+só para a pessoa), `gerado_em`, `valido_ate` (24 h), `hash_do_manifesto` e `manifesto` (tipo `automacao`,
+com a entrada). `tools/publicacao/publicacao.py assinar-automacao` confere o pedido com o schema, as regras
+que o schema não expressa (abaixo) e o hash, mostra o que vai assinar, pede SIM e a senha da chave de
+conteúdo e grava o envelope (`manifesto-assinado`). Só o `manifesto` é assinado.
 
 ### No Portal e no Agent
 
 - **Publicar** (Automações › Técnico › Assinar e publicar): o Portal monta o manifesto do pacote guardado
   (tipo `automacao`, a chave da automação, a versão, `versao_minima` `0.0.0` enquanto não houver como subir
-  o piso, o commit quando é SHA do Git, o pacote e cada arquivo do ZIP), mostra o hash e, depois do login
-  Microsoft da conta de publicação, pede a assinatura do digest ao Key Vault (`POST {cofre}/keys/{chave}/{versão}/sign`,
-  `api-version=7.4`, `ES256`), confere com a chave **declarada** e só então grava o envelope.
+  o piso, o commit quando é SHA do Git, o pacote, cada arquivo do ZIP e a entrada) e mostra o hash. Com o
+  Key Vault, depois do login Microsoft da conta de publicação, pede a assinatura do digest ao Key Vault
+  (`POST {cofre}/keys/{chave}/{versão}/sign`, `api-version=7.4`, `ES256`), confere com a chave **declarada**
+  e só então grava o envelope. Sem ele, recebe o envelope assinado no PC
+  (`POST /publicacao/versoes/{id}/assinatura`), confere a cadeia inteira, exige que o manifesto seja o de
+  um pedido aberto daquela versão e que o pacote guardado bata, e grava igual.
 - **Declaração:** o upload (Configurações › Publicação) é conferido contra `raiz/raiz.pem` e exige
   sequência maior que a vigente (a mesma declaração de novo não muda nada).
 - **Agent:** `GET /api/v1/agent-gateway/attempts/{id}/package/manifesto` (envelope) e
@@ -114,6 +153,8 @@ Regras de forma que o schema não expressa (implementar também):
 - declaração: `valida_ate` depois de `emitida_em` e no máximo 366 dias depois; cada `key_id` é o
   calculado da `chave_publica`; `chave_publica` é P-256; key_id únicos;
 - envelope: key_id das assinaturas únicos; manifesto: caminhos únicos e nomes de wheel únicos;
+- manifesto: `entrada.caminho`, quando há, é um dos `arquivos[].caminho` (sem `arquivos`, não há caminho
+  que valha);
 - tudo: o perfil de JSON acima (sem casa decimal, sem chave repetida).
 
 A sequência igual à já vista é aceita. O piso local é do Agent (a maior `versao_minima` já aceita para
@@ -158,7 +199,12 @@ Ataques cobertos: sem assinatura, chave errada, arquivo trocado, ZIP truncado, t
 piso, abaixo da versão mínima, chave fora da declaração, chave revogada, papel errado (nos dois
 sentidos), declaração vencida, sequência menor, assinatura de outra versão, assinatura em DER, manifesto
 alterado depois de assinado, arquivo interno diferente, declaração de outra raiz, raiz ausente, número
-com casa decimal e chave JSON repetida.
+com casa decimal e chave JSON repetida. Da entrada (assinados por chave válida, recusados pela forma):
+automação sem entrada, `entrada.caminho` fora dos arquivos e Agent com entrada; `valido-powershell` é uma
+entrada com caminho e argumentos que vale.
+
+Os casos da `cadeia` foram gerados de novo em 30/11/2026 (Fase 5, a entrada), com chaves novas, os mesmos
+pacotes e o mesmo sentido de cada caso; as outras seções não mudaram.
 
 ## Implementações
 
@@ -166,7 +212,9 @@ com casa decimal e chave JSON repetida.
 |---|---|
 | `backend/modules/shared/infrastructure/confianca.py` | Portal e simulador: JCS, key_id, verificação da cadeia, montagem do manifesto, do envelope e do pedido |
 | `tools/raiz/raiz.py` | Ferramenta da raiz (só `cryptography`): JCS e conferência próprios, testados contra os mesmos vetores |
-| `agent/` (Biason.Agent.Confianca) | Agent .NET: os mesmos vetores |
+| `agent/` (Biason.Agent.Confianca) | Agent .NET: os mesmos vetores; `Manifesto.Entrada` traz a entrada lida |
+| `tools/publicacao/publicacao.py` | Assinar no PC (chaves `agent` e `conteudo`): versões do Agent e, pelo pedido de assinatura, de automação |
 
 Testes do Portal: `backend/tests/contracts/test_release.py` (vetores), `test_confianca.py` (montagem e
-leitura) e `test_ferramenta_raiz.py` (ferramenta).
+leitura), `test_ferramenta_raiz.py` (ferramenta da raiz) e `test_publicacao_de_automacao.py` (assinar
+automação no PC).

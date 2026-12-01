@@ -69,10 +69,12 @@ def raiz_de_teste(tmp_path_factory):
     # As versões do Portal Biason (Fase 4) de uma pasta vazia da suíte, nunca as de agent/versoes do repositório
     # (assinadas pela chave de verdade, que a raiz de teste não reconhece).
     versoes = tmp_path_factory.mktemp("versoes_do_agent")
+    runtimes = tmp_path_factory.mktemp("runtimes")  # idem para o Python das automações (Fase 5)
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(confianca, "CAMINHO_RAIZ", arquivo)
         mp.setenv("PORTAL_TESTES_RAIZ", str(arquivo))
         mp.setenv("AGENT_VERSOES_DIR", str(versoes))
+        mp.setenv("AGENT_RUNTIMES_DIR", str(runtimes))
         get_settings.cache_clear()
         yield arquivo
     get_settings.cache_clear()

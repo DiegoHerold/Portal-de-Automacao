@@ -80,7 +80,8 @@ def auditar_recusa(db: Any, request: Request, agente: AgentAutenticado, *, acao:
         SqlAlchemyAuditEventRepository(db).append(AuditEvent(
             id=f"aud_{uuid4().hex}", actor_type="agent", actor_id=agente.agent_id, action=acao,
             resource_type=("execution_attempt" if acao.startswith("agent.tentativa")
-                           else "agent_versao" if acao.startswith("agent.versao") else "upload_session"),
+                           else "agent_versao" if acao.startswith("agent.versao")
+                           else "runtime" if acao.startswith("agent.runtime") else "upload_session"),
             resource_id=recurso[:80], metadata={"motivo": motivo, "rota": request.url.path[:200],
                                                 "agent_instance_id": agente.agent_instance_id},
             ip=request.client.host if request.client else None, user_agent=request.headers.get("user-agent"),

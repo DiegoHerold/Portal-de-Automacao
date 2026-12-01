@@ -60,7 +60,7 @@ from .transporte_agente import TransporteAgente
 from .enderecos import ligado
 from .transporte_direto import TransporteDireto
 
-VERSAO_SDK = "0.6.0"
+VERSAO_SDK = "0.7.0"
 INTERVALO_COMANDOS_S = 2.0
 PRAZO_CANCELAR_S = 60.0  # depois de "cancelar", quanto a automação tem para parar sozinha
 FOLGA_ENCERRAR_S = 15.0  # depois da interrupção, quanto até encerrar o processo (só processo próprio)
@@ -650,7 +650,7 @@ class Automacao:
               chave: str | None = None, continuar: Any = None) -> dict[str, Any]:
         """Pede ao Portal para mandar um e-mail (o padrão). Devolve ``{"email_id", "situacao"}``:
         ``enviado`` ou ``na_fila`` (o Portal tenta de novo sozinho). ``EmailRecusado`` com o motivo
-        (domínio não permitido, anexo proibido...); ``EmailIndisponivel`` sem Portal ou no modo agente.
+        (domínio não permitido, anexo proibido...); ``EmailIndisponivel`` sem Portal (ou Agent anterior à 0.7.0).
         ``chave``: a mesma chave na mesma execução não manda de novo.
         ``continuar``: chaves de itens em atenção; o Portal põe no e-mail o botão "Continuar
         processo" (no lugar de ``{{continuar}}`` no html, ou no fim). Vale uma vez, com login."""

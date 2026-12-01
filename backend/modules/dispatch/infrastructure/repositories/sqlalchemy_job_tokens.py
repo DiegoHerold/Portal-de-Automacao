@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from modules.dispatch.application.use_cases.job_tokens import StoredJobToken
 from modules.dispatch.domain.entrega import entrada_do_job
-from modules.dispatch.infrastructure.orm.models import DirectCommandRecord, JobTokenRecord
+from modules.dispatch.infrastructure.orm.models import AgentCommandRecord, DirectCommandRecord, JobTokenRecord
 from modules.fleet.infrastructure.orm.models import DirectInstanceRecord
 
 
@@ -64,7 +64,8 @@ class SqlAlchemyDirectCommandStore:
             select(DirectCommandRecord.command).where(DirectCommandRecord.execution_attempt_id == execution_attempt_id))}
 
     def paradas_pedidas(self, attempt_ids: list[str]) -> dict[str, dict[str, Any]]:
-        """O pedido de parada mais forte de cada tentativa (cancelar vence parar_apos_item)."""
+        """O pedido de parada mais forte de cada tentativa (cancelar vence parar_apos_item). No modo agente, "parar
+        depois do item" é o ``execution.cancel`` com ``mode: apos_item`` (recebido quando o Agent confirmou)."""
         if not attempt_ids:
             return {}
         saida: dict[str, dict[str, Any]] = {}
@@ -79,6 +80,16 @@ class SqlAlchemyDirectCommandStore:
             atual = saida.get(tentativa)
             if atual is None or (tipo == "cancelar" and atual["tipo"] != "cancelar"):
                 saida[tentativa] = {"tipo": tipo, "pedido_em": quando, "recebido_em": entregue}
+        for payload, quando, confirmado in self.db.execute(
+            select(AgentCommandRecord.payload, AgentCommandRecord.created_at, AgentCommandRecord.acknowledged_at)
+            .where(AgentCommandRecord.message_type == "execution.cancel",
+                   AgentCommandRecord.payload["execution_attempt_id"].astext.in_(attempt_ids),
+                   AgentCommandRecord.payload["mode"].astext == "apos_item")
+            .order_by(AgentCommandRecord.created_at)
+        ):
+            tentativa = str((payload or {}).get("execution_attempt_id"))
+            if tentativa not in saida:
+                saida[tentativa] = {"tipo": "parar_apos_item", "pedido_em": quando, "recebido_em": confirmado}
         return saida
 
     def take_pending(self, execution_attempt_id: str, now: datetime) -> list[dict[str, Any]]:

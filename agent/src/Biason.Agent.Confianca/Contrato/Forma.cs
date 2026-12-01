@@ -112,6 +112,46 @@ internal static class Forma
     public static string NomeDaWheel(ValorJson valor, string onde) =>
         ComPadrao(valor, onde, Padroes.NomeDaWheel(), maximoDeCaracteres: 255, "nome de wheel fora do formato");
 
+    public static string ModuloPython(ValorJson valor, string onde) =>
+        ComPadrao(valor, onde, Padroes.ModuloPython(), maximoDeCaracteres: 200, "módulo Python fora do formato");
+
+    public static string FuncaoPython(ValorJson valor, string onde) =>
+        ComPadrao(valor, onde, Padroes.FuncaoPython(), maximoDeCaracteres: 100, "função Python fora do formato");
+
+    /// <summary>Um argumento da entrada: até 512 caracteres (code points) e sem controles (U+0000 a U+001F e DEL).</summary>
+    public static string Argumento(ValorJson valor, string onde)
+    {
+        string argumento = Texto(valor, onde);
+        if (argumento.EnumerateRunes().Count() > 512)
+        {
+            throw Invalido(onde, "argumento acima de 512 caracteres");
+        }
+
+        if (argumento.Any(caractere => caractere < ' ' || caractere == '\u007f'))
+        {
+            throw Invalido(onde, "argumento com caractere de controle");
+        }
+
+        return argumento;
+    }
+
+    public static ModoDaEntrada ModoDaEntrada(ValorJson valor, string onde) => Texto(valor, onde) switch
+    {
+        "tela" => Confianca.ModoDaEntrada.Tela,
+        "navegador" => Confianca.ModoDaEntrada.Navegador,
+        "segundo_plano" => Confianca.ModoDaEntrada.SegundoPlano,
+        _ => throw Invalido(onde, "modo fora de tela, navegador e segundo_plano"),
+    };
+
+    public static TipoDaEntrada TipoDaEntrada(ValorJson valor, string onde) => Texto(valor, onde) switch
+    {
+        "powershell-script" => Confianca.TipoDaEntrada.PowershellScript,
+        "executable" => Confianca.TipoDaEntrada.Executable,
+        "python-module" => Confianca.TipoDaEntrada.PythonModule,
+        "python-function" => Confianca.TipoDaEntrada.PythonFunction,
+        _ => throw Invalido(onde, "tipo fora de powershell-script, executable, python-module e python-function"),
+    };
+
     public static string ChavePublicaPem(ValorJson valor, string onde) =>
         ComPadrao(valor, onde, Padroes.ChavePublicaPem(), maximoDeCaracteres: 400, "chave pública fora do PEM do contrato (LF)");
 

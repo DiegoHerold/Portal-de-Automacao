@@ -74,3 +74,73 @@ def test_comando_recebido_fica_guardado_mesmo_se_o_pong_nao_vier(tmp_path, monke
     with pytest.raises(FalhaDeTransporte):
         transporte.comandos()
     assert transporte._comandos == [comando]
+
+
+class HostQueAtende(HostDeMentira):
+    """Responde aos pedidos (0.7.0) com o status e o corpo dados por pedido, e guarda o que recebeu."""
+
+    def __init__(self, por_pedido: dict[str, tuple[int, dict]]) -> None:
+        self.recebidos: list[dict] = []
+        self._por_pedido = por_pedido
+        super().__init__({"ola": {"tipo": "ok", "ultima_sequencia": 0}})
+
+    def _rodar(self) -> None:
+        try:
+            _winapi.ConnectNamedPipe(self._handle, False)
+        except OSError:
+            pass
+        buffer = b""
+        while True:
+            try:
+                dados, _ = _winapi.ReadFile(self._handle, 1 << 20, False)
+            except OSError:
+                return
+            buffer += dados
+            while b"\n" in buffer:
+                linha, buffer = buffer.split(b"\n", 1)
+                mensagem = json.loads(linha)
+                self.recebidos.append(mensagem)
+                if mensagem["tipo"] == "ola":
+                    resposta = {"tipo": "ok", "ultima_sequencia": 0}
+                elif mensagem["tipo"] == "pedido" and mensagem["pedido"] in self._por_pedido:
+                    status, corpo = self._por_pedido[mensagem["pedido"]]
+                    resposta = {"tipo": "resposta", "id": mensagem["id"], "status": status, "corpo": corpo}
+                else:
+                    resposta = {"tipo": "erro", "motivo": "tipo_desconhecido"}
+                _winapi.WriteFile(self._handle, json.dumps(resposta).encode() + b"\n", False)
+
+
+def test_segredos_e_email_vao_pelo_agent_como_no_modo_direto(tmp_path) -> None:
+    segredos = {"segredos": {"dominio": {"campos": {"usuario": "robo", "senha": "s3nh4-forte"}, "ocultos": ["senha"]}},
+                "negados": {"outro": "não está ligado a esta automação"}}
+    host = HostQueAtende({"segredos": (200, segredos), "email": (422, {"erro": "domínio não permitido"}),
+                          "email_registro": (201, {"email_id": "eml_1", "situacao": "registrado"})})
+    transporte = TransporteAgente(host.nome, "t", tmp_path)
+    transporte.conectar()
+
+    assert transporte.segredos(["dominio", "outro"]) == segredos
+    with pytest.raises(Recusado) as recusa:
+        transporte.email({"para": ["x@fora.com"], "assunto": "oi"})
+    assert recusa.value.codigo == 422
+    assert transporte.registrar_email({"para": ["a@b.com"], "assunto": "oi", "meio": "outlook"})["email_id"] == "eml_1"
+    assert [m.get("pedido") for m in host.recebidos if m["tipo"] == "pedido"] == ["segredos", "email", "email_registro"]
+
+
+def test_imagem_vai_pelo_pipe_e_nao_fica_no_disco(tmp_path) -> None:
+    host = HostQueAtende({"imagem": (201, {"imagem_id": "img_1"})})
+    transporte = TransporteAgente(host.nome, "t", tmp_path / "passos")
+    transporte.conectar()
+    transporte.enviar_imagem("img_1", b"\xff\xd8 jpeg")
+    pedido = next(m for m in host.recebidos if m["tipo"] == "pedido")
+    assert pedido["pedido"] == "imagem" and pedido["dados"]["imagem_id"] == "img_1"
+    assert not (tmp_path / "passos").exists()
+
+
+def test_agent_sem_pedidos_imagem_vira_arquivo_e_segredo_avisa(tmp_path) -> None:
+    host = HostQueAtende({})
+    transporte = TransporteAgente(host.nome, "t", tmp_path / "passos")
+    transporte.conectar()
+    transporte.enviar_imagem("img_2", b"\xff\xd8 jpeg")
+    assert (tmp_path / "passos" / "img_2.jpg").read_bytes() == b"\xff\xd8 jpeg"
+    with pytest.raises(FalhaDeTransporte, match="ainda não atende pedidos"):
+        transporte.segredos(["dominio"])

@@ -151,6 +151,35 @@ public sealed class VersoesTests : IDisposable
     }
 
     [Fact]
+    public void Vigia_volta_para_a_anterior_quando_a_versao_nova_falha_no_eco()
+    {
+        _publicacao.NoDisco(Dados, "0.3.0", Agora.AddDays(-1));
+        _publicacao.NoDisco(Dados, "0.4.0", Agora.AddDays(-1));
+        VersoesNoDisco.GravarPonteiro(Dados, new PonteiroDaVersao("0.3.0", null, null, false, []));
+        VersoesDoVigia vigia = Vigia();
+        VersoesNoDisco.PedirTroca(Dados, "0.4.0");
+        NucleoEscolhido quatro = vigia.Escolher();
+        VersoesNoDisco.MarcarConectou(Dados, "0.4.0", _relogio.GetUtcNow());
+
+        // Um eco de antes da observação (ou de outra versão) não conta; o ok desta versão não decide sozinho.
+        VersoesNoDisco.MarcarAutoTeste(Dados, "0.4.0", ok: false, _relogio.GetUtcNow().AddMinutes(-30));
+        Assert.Equal(DecisaoDaObservacao.Seguir, vigia.Observar(quatro));
+        _relogio.Avancar(TimeSpan.FromMinutes(2));
+        VersoesNoDisco.MarcarAutoTeste(Dados, "0.3.0", ok: false, _relogio.GetUtcNow());
+        Assert.Equal(DecisaoDaObservacao.Seguir, vigia.Observar(quatro));
+        VersoesNoDisco.MarcarAutoTeste(Dados, "0.4.0", ok: true, _relogio.GetUtcNow());
+        Assert.Equal(DecisaoDaObservacao.Seguir, vigia.Observar(quatro));
+
+        // O eco desta versão falhou durante a observação: volta para a anterior, com o código.
+        VersoesNoDisco.MarcarAutoTeste(Dados, "0.4.0", ok: false, _relogio.GetUtcNow());
+        Assert.Equal(DecisaoDaObservacao.VoltarAutoTesteFalhou, vigia.Observar(quatro));
+        Assert.True(vigia.VoltarSeEmObservacao(quatro, VersoesDoVigia.AutoTesteFalhou));
+        PonteiroDaVersao ponteiro = VersoesNoDisco.LerPonteiro(Dados);
+        Assert.Equal("0.3.0", ponteiro.Atual);
+        Assert.Equal(VersoesDoVigia.AutoTesteFalhou, ponteiro.Ruim("0.4.0")!.Codigo);
+    }
+
+    [Fact]
     public void Vigia_volta_para_a_anterior_quando_a_versao_nova_nao_conecta_ou_cai()
     {
         _publicacao.NoDisco(Dados, "0.3.0", Agora.AddDays(-1));

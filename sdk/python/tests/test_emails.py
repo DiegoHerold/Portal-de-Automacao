@@ -71,7 +71,7 @@ def test_portal_fora_do_ar_e_modos(tmp_path: Path) -> None:
     assert desligado.email("a@biason.net", "Teste local", texto="y")["situacao"] == "simulado"
     assert "não enviado" in log2.getvalue()
     agente = _automacao(tmp_path / "g", TransporteAgente("pipe", "token", tmp_path))
-    with pytest.raises(EmailIndisponivel, match="modo agente"):
+    with pytest.raises(EmailIndisponivel, match="sem conexão com o Agent"):  # 0.7.0: pelo pipe; sem o Agent, avisa
         agente.email("a@biason.net", "x", texto="y")
 
 

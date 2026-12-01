@@ -25,7 +25,9 @@ internal sealed class JanelaDoStatus : Form
     private readonly Label _ultimoSinal = Valor();
     private readonly Label _portal = Valor();
     private readonly Label _versao = Texto(9F, FontStyle.Regular, Visual.Nevoa);
-    private readonly Button _abrirPortal = Botao("Abrir o Portal", principal: true);
+    private readonly Button _abrirPortal = Botao("Abrir o Portal", principal: false);
+    private readonly Button _automacoes = Botao("Automações desta máquina", principal: true);
+    private JanelaDoPortal? _janelaDoPortal;
     private StatusDoAgent _status = new();
 
     public JanelaDoStatus()
@@ -50,6 +52,7 @@ internal sealed class JanelaDoStatus : Form
 
         _copiar.Click += (_, _) => CopiarCodigo();
         _abrirPortal.Click += (_, _) => AbrirPortal(_status.Portal);
+        _automacoes.Click += (_, _) => AbrirAutomacoes();
         _ponto.Paint += (_, e) =>
         {
             e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
@@ -72,7 +75,7 @@ internal sealed class JanelaDoStatus : Form
         _mensagem.Text = status.SemNoticia(agora)
             ? "O Agent não atualiza a situação há alguns minutos. Se continuar assim, avise quem cuida das máquinas."
             : status.Situacao == "conectado" && status.ConectadoDesde is { } desde
-                ? $"Ligado ao Portal desde {desde.ToLocalTime().ToString("dd/MM 'às' HH:mm", CultureInfo.InvariantCulture)}. Esta máquina ainda não executa automações."
+                ? $"Ligado ao Portal desde {desde.ToLocalTime().ToString("dd/MM 'às' HH:mm", CultureInfo.InvariantCulture)}."
                 : status.Mensagem;
         _ponto.Invalidate();
 
@@ -95,6 +98,25 @@ internal sealed class JanelaDoStatus : Form
         _portal.Text = status.Portal ?? "—";
         _versao.Text = status.Versao is null ? "" : $"versão {status.Versao}";
         _abrirPortal.Enabled = Endereco(status.Portal) is not null;
+        _automacoes.Enabled = Endereco(status.Portal) is not null && !string.IsNullOrEmpty(status.AgentId) && status.Situacao == "conectado";
+    }
+
+    /// <summary>A janela da máquina (ADR-033): a página do Portal para esta máquina, com o login do Portal.</summary>
+    public void AbrirAutomacoes()
+    {
+        if (Endereco(_status.Portal) is not { } portal || string.IsNullOrEmpty(_status.AgentId))
+        {
+            return;
+        }
+
+        if (_janelaDoPortal is { IsDisposed: false })
+        {
+            _janelaDoPortal.Activate();
+            return;
+        }
+
+        _janelaDoPortal = new JanelaDoPortal(portal, _status.AgentId);
+        _janelaDoPortal.Show();
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
@@ -230,7 +252,7 @@ internal sealed class JanelaDoStatus : Form
         };
         Button fechar = Botao("Fechar", principal: false);
         fechar.Click += (_, _) => Hide();
-        rodape.Controls.AddRange([fechar, _abrirPortal]);
+        rodape.Controls.AddRange([fechar, _abrirPortal, _automacoes]);
         return rodape;
     }
 

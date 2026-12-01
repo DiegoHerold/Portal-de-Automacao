@@ -12,6 +12,7 @@ public enum DecisaoDaObservacao
     Seguir,
     Confirmada,
     VoltarNaoConectou,
+    VoltarAutoTesteFalhou,
 }
 
 /// <summary>
@@ -31,6 +32,7 @@ public sealed class VersoesDoVigia
     public const string NucleoCaiu = "NUCLEO_CAIU";
     public const string NucleoTravou = "NUCLEO_TRAVOU";
     public const string NucleoNaoConectou = "NUCLEO_NAO_CONECTOU";
+    public const string AutoTesteFalhou = "AUTO_TESTE_FALHOU";
     public const string NucleoAlterado = "NUCLEO_ALTERADO";
 
     private readonly ConfiguracaoDoVigia _config;
@@ -165,6 +167,16 @@ public sealed class VersoesDoVigia
         {
             ponteiro = Gravar(ponteiro with { Conectou = true });
             _registro.Info("versao.conectou", "a versão nova conectou ao Portal", new { versao = ponteiro.Atual });
+        }
+
+        // O eco (a automação de certificação), se o Portal mandou rodar nesta máquina durante a observação: falhou, volta.
+        // Sem eco (não publicado, ou a máquina ocupada), a observação segue só pela conexão e pelo tempo.
+        if (VersoesNoDisco.LerAutoTeste(Dados) is { } autoTeste && autoTeste.Versao == ponteiro.Atual && autoTeste.Em >= desde)
+        {
+            if (!autoTeste.Ok)
+            {
+                return DecisaoDaObservacao.VoltarAutoTesteFalhou;
+            }
         }
 
         if (!ponteiro.Conectou && agora - desde > ConectarEm)

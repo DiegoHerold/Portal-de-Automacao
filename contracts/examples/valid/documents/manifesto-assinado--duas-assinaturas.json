@@ -14,6 +14,12 @@
         "sha256": "f8f22cb278ad6f1a7ae2ac7d763019de3409c588e2d8e732a63732e8590d272d",
         "tamanho": 669
       },
+      "entrada": {
+        "modo": "segundo_plano",
+        "tipo": "python-function",
+        "modulo": "automacao.etapas",
+        "funcao": "rodar"
+      },
       "arquivos": [
         {
           "caminho": "automacao/__init__.py",
@@ -48,14 +54,14 @@
     },
     "assinaturas": [
       {
-        "key_id": "2ccce401f77e697d",
+        "key_id": "8f95e3faa599cb2b",
         "alg": "ES256",
-        "assinatura": "xBGH5B790uLp2u9y26YDeluHgoGgHLUFI99dpiBUb7_3DX1j3i5PeuJXI9zN-dSQbcOw-4LS6OPVudLa3XGO9Q"
+        "assinatura": "nwTnSS7DOhaK5LNqnpzcQw5J1cq4nKA_nEBPh5LZR142voJCRcVcl94tp28bvBP_3kloh9-47h00u_V7w0aYsA"
       },
       {
-        "key_id": "a719ff31a295d543",
+        "key_id": "6dd2a2ba1b254303",
         "alg": "ES256",
-        "assinatura": "FoepqVwBTePHxdIPc5PPanmr5_D6ow2tFCO2kL_qZo5MZqXKyGI8XH8h1WdjOR6bLiC3FFR3hyX7QPr_f_NccA"
+        "assinatura": "LCMf2b1Dan4vKuO-iiQ3sLjoylaB8kcQUbaxVq2i2zD3ck65NM6N19pnxw1T7RdJXp0v8YCeVOqV0FyO-3oNrw"
       }
     ]
   }

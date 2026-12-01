@@ -6,6 +6,11 @@ Sempre (com login):
 - ``GET /publicacao/situacao`` (admin) → configurada?, raiz, declaração vigente, históricos.
 - ``POST /publicacao/declaracao`` (admin, arquivo) → recebe a declaração assinada pela raiz.
 - ``GET /publicacao/declaracao/pedidos/{id}`` (admin) → baixa o ``pedido-de-declaracao.json``.
+- ``POST /publicacao/versoes/{id}/pedido-no-pc`` (publicar versões) → o que vai ser assinado (pedido fixo,
+  24 h) e o ``documento`` (``pedido-de-assinatura.json``) para assinar no PC (``tools/publicacao``).
+- ``POST /publicacao/versoes/{id}/assinatura`` (publicar versões, arquivo até 64 KB) → recebe o
+  ``manifesto-assinado.json`` feito no PC, confere a cadeia inteira e publica. Recusa: 422 com ``motivo``
+  fixo e ``codigo`` (o do contrato quando a cadeia recusa).
 
 Só com a publicação configurada no ``.env`` (senão, 404):
 - ``POST /publicacao/versoes/{id}/pedido`` (publicar versões) → o que vai ser assinado (pedido fixo, 10 min).
@@ -94,7 +99,8 @@ def _json(conteudo: Any, status_code: int = 200) -> JSONResponse:
 
 
 def _recusa(exc: PublicacaoRecusadaNoPortal) -> JSONResponse:
-    return _json({"erro": exc.mensagem, **({"codigo": exc.codigo} if exc.codigo else {})}, exc.status)
+    return _json({"erro": exc.mensagem, **({"codigo": exc.codigo} if exc.codigo else {}),
+                  **({"motivo": exc.motivo} if exc.motivo else {})}, exc.status)
 
 
 def _admin(user: Any) -> bool:
@@ -209,6 +215,37 @@ def preparar_pedido(version_id: int, request: Request, db: Session = Depends(get
         db.rollback()
         return _recusa(exc)
     return _json(previa, 201)
+
+
+@router.post("/publicacao/versoes/{version_id}/pedido-no-pc")
+def preparar_pedido_no_pc(version_id: int, request: Request, db: Session = Depends(get_db),
+                          user: Any = Depends(get_current_user)) -> JSONResponse:
+    """Assinar no PC (sem Key Vault): o mesmo pedido, válido por 24 h, com o ``documento`` que a tela baixa."""
+    ensure_automation_action(db, user, _automacao_da_versao(db, version_id), "can_approve")
+    try:
+        previa = publicacao(db).preparar(version_id, int(user.id), _ip(request), _ua(request), no_pc=True)
+        db.commit()
+    except PublicacaoRecusadaNoPortal as exc:
+        db.rollback()
+        return _recusa(exc)
+    return _json(previa, 201)
+
+
+@router.post("/publicacao/versoes/{version_id}/assinatura")
+def receber_assinatura(version_id: int, request: Request, arquivo: UploadFile = File(...), db: Session = Depends(get_db),
+                       user: Any = Depends(get_current_user)) -> JSONResponse:
+    """O ``manifesto-assinado.json`` feito no PC (``tools/publicacao``): confere a cadeia e publica."""
+    ensure_automation_action(db, user, _automacao_da_versao(db, version_id), "can_approve")
+    conteudo = arquivo.file.read(dominio.LIMITE_DO_ENVELOPE_NO_PC + 1)
+    if len(conteudo) > dominio.LIMITE_DO_ENVELOPE_NO_PC:
+        return _json({"erro": "Arquivo grande demais para um manifesto assinado (até 64 KB)."}, 413)
+    try:
+        resultado = publicacao(db).receber_assinatura(version_id, conteudo, int(user.id), _ip(request), _ua(request))
+        db.commit()
+    except PublicacaoRecusadaNoPortal as exc:
+        db.commit()  # a recusa fica na auditoria
+        return _recusa(exc)
+    return _json(resultado, 201)
 
 
 @router.post("/publicacao/versoes/{version_id}/assinar", dependencies=LIGADA)

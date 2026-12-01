@@ -8,7 +8,7 @@
 - Mandou pela máquina (Outlook, SMTP)? Avise com ``a.email_enviado_pela_maquina(...)``: o Portal
   só registra. Se o Portal não responder, o aviso não derruba a automação.
 - Modo desligado (desenvolvimento): não manda nada; escreve no log local.
-- Modo agente: o Agent ainda não leva e-mails; ``EmailIndisponivel``.
+- Modo agente (0.7.0): pelo pipe; o Agent pede ao Portal com o escopo da tentativa (igual ao direto).
 
 Campos ocultos de segredos viram ``***`` também no assunto e no corpo do e-mail.
 """

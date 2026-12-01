@@ -170,7 +170,7 @@ def parar_execucao(execution_id: str, request: Request, corpo: dict[str, Any] = 
     ensure_automation_grant(db, user, _automacao_da_execucao(db, fila, execution_id), CONTROLAR)
     motivo = str(corpo.get("motivo") or "").strip()[:300] or None
 
-    def cancelar_no_agent(execucao: str, razao: str | None) -> object:
+    def cancelar_no_agent(execucao: str, razao: str | None, modo: str = "agora") -> object:
         from modules.dispatch.infrastructure.adapters import build_dispatch_adapters
         from modules.orchestration.api.routes import _actor
         from modules.orchestration.application.use_cases.resilience import RequestExecutionCancellation
@@ -178,7 +178,8 @@ def parar_execucao(execution_id: str, request: Request, corpo: dict[str, Any] = 
         d = build_dispatch_adapters(db)
         return RequestExecutionCancellation(d.executions, d.tasks, d.attempts, d.cancellation_requests, d.commands,
                                             d.reservations, d.locks, d.leases, d.outbox, d.transaction
-                                            ).execute(execucao, actor=_actor(user, request), reason=razao or "parada pedida no Portal")
+                                            ).execute(execucao, actor=_actor(user, request), reason=razao or "parada pedida no Portal",
+                                                      modo=modo)
 
     try:
         resultado = build_parar(db, cancelar_no_agent).execute(

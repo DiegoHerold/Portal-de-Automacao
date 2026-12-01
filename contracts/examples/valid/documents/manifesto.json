@@ -13,6 +13,12 @@
       "sha256": "f8f22cb278ad6f1a7ae2ac7d763019de3409c588e2d8e732a63732e8590d272d",
       "tamanho": 669
     },
+    "entrada": {
+      "modo": "segundo_plano",
+      "tipo": "python-function",
+      "modulo": "automacao.etapas",
+      "funcao": "rodar"
+    },
     "arquivos": [
       {
         "caminho": "automacao/__init__.py",

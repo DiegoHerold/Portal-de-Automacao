@@ -227,6 +227,10 @@ O registro antigo por token `reg_` (rota pública, Agent nasce habilitado, crede
 
 ### 7.1 Conta robô
 
+> **Substituído pelo ADR-037 (01/12/2026):** não há conta robô nem auto-logon. As automações rodam na conta de quem
+> instalou o Portal Biason (quem usa o computador), e os certificados já estão na máquina; o Agent não mexe neles. O
+> host de sessão sobe no logon dessa pessoa. O texto abaixo fica como registro do desenho anterior.
+
 - **Conta `biason-robo`** em cada máquina:
   - usuário padrão, sem admin;
   - senha longa e aleatória, criada e trocada pelo ajudante elevado;
@@ -358,9 +362,9 @@ máquina MAQ194 — revisão 42
 
 ### 9.1 Automações
 
-- **Pacote imutável por versão.** O venv é montado numa pasta nova (`uv pip sync --require-hashes --no-index
-  --no-build`, a partir das wheels assinadas que o Portal serve), testado com import e auto-teste, e só então
-  ativado.
+- **Pacote imutável por versão.** O venv é montado numa pasta nova (o pip do próprio runtime, `--require-hashes
+  --no-index --only-binary :all:`, a partir das wheels que vêm no pacote assinado; ADR-035), testado com import, e só
+  então marcado como pronto.
 - **O pacote leva o SDK.** Atualizar a automação atualiza o SDK junto, e o `atualizar_sdk.ps1` deixa de existir.
 - **Execução em andamento termina na versão em que começou;** as próximas usam a nova (regra do UiPath). Por isso
   automação não precisa esperar a máquina ficar livre.
@@ -431,6 +435,45 @@ exceções.
 - **Cadastro:** pedidos pendentes com o código de conferência.
 - **Publicar:** versões que chegaram e esperam assinatura, com o que vai ser assinado e o histórico de assinaturas.
 - **Versões do Agent:** histórico, notas, em quais máquinas está, e botões para pausar ou promover o anel.
+
+### 10.1 Janela da máquina (decidido em 30/11/2026)
+
+A janela do Portal Biason deixa de só informar: vira uma área de trabalho compacta, como o Obsidian ou o VS Code com
+as suas pastas, onde quem está na máquina vê, dispara e controla as automações. **Ela não controla o serviço** (ninguém
+é admin nas máquinas, D6): tudo o que ela faz é um pedido ao Portal, com o login e as permissões da pessoa.
+
+**Três níveis, pelas permissões que o Portal já tem:**
+
+| | Quem | O que vê e faz |
+|---|---|---|
+| Sem login | qualquer pessoa na máquina | situação (conectado, código de conferência, último sinal), o que roda agora (etapa, progresso, previsão), cada automação com a última situação; **Parar** só quando o robô está na sessão da própria pessoa (Fase 6). Sem logs, sem prints, sem caminhos. |
+| Com login | quem tem permissão na automação | **Executar** com o formulário daquela automação (campos da aba Entradas e itens, com os padrões); **Parar**, **Parar depois do item**, **Retomar** (Controlar); **Pendências** com o botão para continuar; fila e próximos agendamentos da máquina; logs e prints só com "Ver telas e logs". Só aparecem as automações que a pessoa vê no Portal. |
+| Admin da máquina | quem gerencia Máquinas no Portal | além disso: adicionar e publicar pasta local, abrir pasta, versões instaladas, diagnóstico. |
+
+- **O login é o do Portal** (Entrar com Microsoft, ou e-mail, senha e código), conferido pelo Portal. A sessão da
+  janela vale 15 minutos e fecha ao fechar a janela; tirar a permissão no Portal vale na hora; tudo vai para a
+  auditoria com o nome da pessoa. Nada de senha local da máquina (seria compartilhada, nunca trocada e adivinhável
+  sem limite). Sem conexão com o Portal, a janela só mostra a parte sem login.
+- **Executar passa pelo Portal**, mesmo sendo para a própria máquina: o Portal confere com as mesmas regras do botão
+  Executar (obrigatórios, formato, itens ativos, permissão) e põe na fila presa a esta máquina. Histórico, auditoria
+  e fila continuam sendo um só.
+- **Só esta máquina:** a janela lista, executa e controla apenas as automações ligadas àquela máquina e as execuções
+  que rodam nela. Outras máquinas e a fila geral ficam no Portal.
+- **Como é feita:** a casca é nativa (WinForms, a do ícone de hoje) e mostra a parte sem login a partir do
+  `status.json`, mesmo sem o Portal. A parte com login é uma página compacta do próprio Portal dentro de um WebView2
+  (já vem no Windows 11, não pesa no instalador): reaproveita a janela Executar, as entradas, os itens, as pendências e
+  as permissões, sem um segundo formulário para manter. A página só fala com o Portal; a casca só aceita dela um
+  catálogo fechado de pedidos (escolher pasta, abrir pasta, rodar pasta local) e só da origem do Portal.
+- **Pouco espaço:** janela estreita; lista em linhas finas com ponto de cor; o detalhe e o formulário abrem no lugar;
+  busca com Ctrl+K; o ícone na bandeja mostra o que roda e tem Executar e Parar.
+
+**Pastas locais (Fase 5b).** Além das automações que vêm do Portal (assinadas, só leitura, rodam pela conta robô e
+por ordem do Portal), o admin da máquina pode **adicionar uma pasta** do computador, sem copiar, como o VS Code abre
+uma pasta. A automação da pasta se cadastra no Portal como "local em MAQ65 · sem assinatura", manda os seus campos e
+itens ao conectar (o formulário aparece sozinho) e fala com o Portal pelo Agent, sem token para configurar. **Ela só
+roda por quem está na máquina, na conta da pessoa** (botão Rodar ou o próprio terminal): o Portal nunca manda rodar
+código sem assinatura (S1). **Publicar esta pasta** empacota a pasta como versão nova, que segue o caminho da seção 5;
+assinada, ela passa a ser "do Portal" e a pasta continua como a cópia de trabalho.
 
 **Na máquina:**
 - `status.json` público, sem segredos, para o suporte;
@@ -688,24 +731,71 @@ Ainda não executa automação.
 
 ### Fase 5 — Executar automações (tipo A) em máquina dedicada
 
-1. Conta `biason-robo` e auto-logon.
+1. ~~Conta `biason-robo` e auto-logon.~~ A conta de quem instalou, e o host de sessão no logon dela (ADR-037).
 2. Host de sessão.
 3. Job Object e pipe seguro.
-4. Python assinado (`python-build-standalone` com `uv`) e venv por versão.
+4. Python assinado (`python-build-standalone`) e venv por versão, com o pip do próprio runtime (ADR-035).
 5. PowerShell e `.exe` como pacotes.
 6. Oferta, commit, eventos, cancelar e parar depois do item.
 7. Segredos na hora, com máscara.
 8. Prints cifrados.
-9. Certificados A1 pela conta do robô (P6).
+9. ~~Certificados A1 pela conta do robô (P6).~~ Já estão na máquina; o Agent não mexe neles (ADR-037).
 10. Limite de simultâneas.
 11. Automação de certificação "eco".
+12. Janela da máquina (seção 10.1): parte sem login, login do Portal, Executar com as entradas de cada automação,
+    controlar, pendências, fila e logs pela permissão.
 
 - **Aceite, neste PC como dedicada:**
   - rodam uma automação de tela, uma de navegador, uma de segundo plano e uma PowerShell;
   - cancelar mata a árvore;
   - segredo nunca aparece em log;
   - cliente estranho no pipe e token repetido são recusados;
-  - duas de segundo plano rodam juntas, e a de tela roda sozinha.
+  - duas de segundo plano rodam juntas, e a de tela roda sozinha;
+  - pela janela, você entra, executa uma automação com as entradas dela e ela roda nesta máquina; para pela janela;
+  - sem login a janela não mostra log nem print; quem não tem permissão não vê a automação; sem o Portal, só mostra.
+
+- **Etapa 1 entregue em 30/11/2026** (ADR-034): oferta, commit, lease, entrada, pacote conferido, pasta da tentativa,
+  host de sessão com Job Object, eventos, prints e arquivos, cancelar e parar depois do item, PowerShell e `.exe`; a
+  `entrada` assinada no manifesto; assinatura das automações neste PC. Aceite automatizado
+  (`backend/tests/db/test_agent_execucao_dotnet.py`, núcleo e host de verdade contra um Portal de verdade, na conta de
+  quem roda os testes): PowerShell assinado roda de ponta a ponta; cancelar derruba a árvore inteira.
+- **Etapa 2 entregue em 01/12/2026** (ADR-035): Python assinado (`tools/publicacao assinar-runtime`, em
+  `agent/runtimes/python/<versão>/`), a versão pedida pelo pacote assinado (`.python-version`), venv por versão só com as
+  wheels do pacote e `python -I -B`; o SDK fala pelo pipe da tentativa. Aceite automatizado no mesmo arquivo: uma
+  automação Python assinada roda de ponta a ponta no venv da versão, e a segunda execução não monta o venv de novo.
+- **Etapa 3 entregue em 01/12/2026** (ADR-036): segredos e e-mail no modo agente pelo pipe e pelas rotas da tentativa,
+  com máscara no núcleo; prints pelo pipe, cifrados até o envio; "parar depois do item" no modo agente; o eco
+  (`agent/eco`), com o montador de pacote Python. Aceite automatizado: o eco roda dois jobs juntos na máquina (venv
+  montado uma vez), o segredo chega ao Portal, ao log do Agent e à fila só como `***`, a auditoria registra o Agent, o
+  e-mail fica registrado, os dois prints chegam e a pasta cifrada some; parar depois do item termina o item e para.
+- **Etapa 4 entregue em 01/12/2026** (ADR-037): sem conta robô; o instalador grava a conta de quem instalou
+  (`ContaQueExecuta`), o vigia passa o SID ao núcleo, o host de sessão vem no instalador e sobe no logon (e pelo
+  ícone), e as pastas `automacoes`, `runtimes`, `execucoes` e `cifrados` nascem com as permissões certas. Conferido
+  instalado neste PC: o host sobe na sessão de `BIASON\diego` e o serviço aceita; o Agent segue conectado.
+- **Etapa 5 entregue em 01/12/2026** (ADR-038): a janela da máquina (`/janela/{agent_id}` no Portal, WebView2 no
+  ícone, só a origem do Portal, certificado pela CA fixada). Executar preso à máquina; Parar como no Painel. Aceite
+  automatizado: `test_janela_da_maquina.py`, `janela-da-maquina.spec.ts` e o certificado pela CA fixada; na máquina,
+  com a CA de teste, a janela chega ao Portal, e sem ela recusa.
+- **Fechamento em 01/12/2026** (ADR-039): P3 resolvida (Chromium do Playwright no Job Object, cancelar derruba todos);
+  os venvs saíram para `ambientes\<hash>` (caminho curto: o Playwright passava do limite de 260 do Windows); o eco é o
+  auto-teste da observação: o Portal o manda preso à máquina que entra em observação, o núcleo grava o resultado e o
+  vigia volta para a anterior se ele falhar (sem eco publicado, segue como antes).
+- **Fase 5 aprovada pelo usuário em 01/12/2026**, com o Agent atualizado neste PC (pasta `ambientes`, auto-teste,
+  janela). Fica com ele, para o aceite:
+- **Pendente:** o aceite rodando automações neste PC instalado (precisa da chave `conteudo`, do Python e do
+  eco assinados) e a janela contra um Portal com o frontend (o de teste em `localhost:8443` só tem a API). O navegador
+  ainda não é um artefato assinado (`navegadores\<v>\`): hoje a automação aponta o `PLAYWRIGHT_BROWSERS_PATH` para um
+  Chromium já na máquina.
+
+### Fase 5b — Pastas locais na janela
+
+1. Adicionar pasta (admin da máquina): o arquivo de identificação da automação, sem copiar.
+2. Cadastro "local nesta máquina · sem assinatura", com campos e itens mandados ao conectar.
+3. Rodar na conta da pessoa, pelo botão ou pelo terminal, falando com o Portal pelo Agent.
+4. Publicar esta pasta: empacota e manda como versão nova, que espera a assinatura.
+
+- **Aceite:** uma pasta deste PC aparece na janela e no Portal, roda pelo botão com as entradas dela, e o Portal
+  não consegue mandá-la rodar; publicada e assinada, passa a rodar pelo Portal na conta robô.
 - **Precisa de você:** autorizar a conta robô e o auto-logon aqui. No fim da fase, o auto-logon é desligado e a conta
   removida, salvo se você pedir para manter.
 
@@ -854,7 +944,7 @@ Ainda não executa automação.
 |---|---|---|
 | P1 | ECDSA P-256 no Microsoft Platform Crypto Provider deste PC | **Resolvida em 30/11:** funciona (TPM 2.0). No .NET 10 só a chave com nome; a temporária dá NTE_BAD_FLAGS. |
 | P2 | Sophos com binários novos, Python e input sintético, liberado pelo certificado | Fases 3 e 5 |
-| P3 | Chromium do Playwright dentro de um Job Object sem permissão de escapar | Fase 5 |
+| P3 | Chromium do Playwright dentro de um Job Object sem permissão de escapar | **Resolvida em 01/12:** sobe no Job Object do host de sessão (o sandbox dele cria os jobs próprios dentro), o print chega e "cancelar agora" derruba todos os processos (`test_agent_execucao_dotnet.py`). |
 | P4 | Como abrir a sessão do robô na tela de login do Windows 11, sem auto-logon (protótipo) | Início da Fase 6 |
 | P5 | Assinatura do Azure, conta Microsoft de publicação e Authenticator | Antes da Fase 2 |
 | P6 | Seleção do certificado A1 no Chromium do Playwright com o certificado na conta do robô | Fase 5 |

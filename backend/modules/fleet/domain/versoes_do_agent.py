@@ -46,6 +46,7 @@ OUTRA_VERSAO = "OUTRA_VERSAO"          # o manifesto é de outra versão, de out
 
 # O que a máquina conta em ``agent.desired_state.status`` (contracts/desired-state/v1).
 VOLTOU_PARA_ANTERIOR = "voltou_para_anterior"
+EM_OBSERVACAO = "em_observacao"
 
 
 class AnelInvalido(ValueError):

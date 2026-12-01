@@ -19,13 +19,15 @@ type ListaDeItens = { itens: ItemLista[]; contagem: { ativos: number; total: num
  * Acionar a automação: escolher os itens (quando ela tem itens) e preencher as informações
  * do pedido, geradas pelos campos da automação. O Portal confere tudo antes de pôr na fila.
  */
-export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = [], pedido }: {
+export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = [], pedido, maquinaId }: {
   id: string;
   nome: string;
   aberto: boolean;
   fechar: () => void;
   preEscolhidos?: string[];
   pedido?: () => void;
+  /** A janela da máquina (ADR-033): cada job só roda nesta máquina. */
+  maquinaId?: string;
 }) {
   const { token } = useAuth();
   const { toast } = useToast();
@@ -76,7 +78,7 @@ export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = []
     setGeral(null);
     try {
       const r = await enviar<{ jobs: Array<{ existente: boolean }> }>(`/automations/${id}/itens/pedir-execucao`, "POST", {
-        chaves: [...escolhidos], com_filiais: comFiliais, parametros: valores }, token);
+        chaves: [...escolhidos], com_filiais: comFiliais, parametros: valores, ...(maquinaId ? { maquina_id: maquinaId } : {}) }, token);
       const repetidos = r.jobs.filter((j) => j.existente).length;
       toast({ title: `${nome}: na fila`, kind: "success",
         description: repetidos ? `${repetidos} pedido(s) igual(is) já estava(m) na fila e não foi(ram) repetido(s).` : undefined });

@@ -226,11 +226,14 @@ class VersoesDoAgent:
 
 class EstadoDesejadoDasMaquinas:
     def __init__(self, repo: Any, versoes: VersoesDoAgent, comandos: Any,
-                 agora: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
+                 agora: Callable[[], datetime] = lambda: datetime.now(UTC),
+                 auto_teste: Callable[[str, str], Any] | None = None) -> None:
         self.repo = repo
         self.versoes = versoes
         self.comandos = comandos
         self._agora = agora
+        # O eco (a automação de certificação) na máquina que entrou em observação com uma versão nova (plano, 9.2).
+        self.auto_teste = auto_teste
         self.agents_avisar: set[str] = set()
 
     def atualizar(self, machine_id: str | None = None, alvos: dict[str, str | None] | None = None) -> int:
@@ -279,12 +282,21 @@ class EstadoDesejadoDasMaquinas:
         return (estado.documento.get("agent") or {}).get("version")
 
     def receber_andamento(self, agent_id: str, payload: dict[str, Any]) -> dict[str, Any]:
-        """``agent.desired_state.status``: guarda; se a máquina voltou para a anterior, pausa aquela versão."""
+        """``agent.desired_state.status``: guarda; se a máquina voltou para a anterior, pausa aquela versão. Se acabou
+        de entrar em observação com uma versão nova, pede o eco nela (o auto-teste: falhou, o vigia volta)."""
         machine_id = self.repo.maquina_do_agent(agent_id)
         if machine_id is None:
             return {"guardado": False}
+        gravado = self.repo.estados().get(machine_id)
+        antes = dominio.item_do_agent(gravado.andamento if gravado is not None else None)
         self.repo.gravar_andamento(machine_id, payload, int(payload.get("revision_applied") or 0), self._agora())
         item = dominio.item_do_agent(payload)
+        auto_teste = None
+        # Só a máquina que recebeu estado desejado do Portal (é aí que há versão nova em observação e andamento guardado).
+        if (self.auto_teste is not None and gravado is not None and item and item.get("state") == dominio.EM_OBSERVACAO
+                and isinstance(item.get("version"), str)
+                and not (antes and antes.get("state") == dominio.EM_OBSERVACAO and antes.get("version") == item["version"])):
+            auto_teste = self.auto_teste(machine_id, item["version"])
         pausou = False
         if item and item.get("state") == dominio.VOLTOU_PARA_ANTERIOR and isinstance(item.get("version"), str):
             nome = next((m.nome for m in self.repo.maquinas(machine_id)), machine_id)
@@ -292,4 +304,4 @@ class EstadoDesejadoDasMaquinas:
             pausou = self.versoes.pausar(item["version"], f"agent:{agent_id}", motivo, ator="agent")
             if pausou:
                 self.atualizar()
-        return {"guardado": True, "pausou": pausou}
+        return {"guardado": True, "pausou": pausou, **({"auto_teste": auto_teste} if auto_teste is not None else {})}

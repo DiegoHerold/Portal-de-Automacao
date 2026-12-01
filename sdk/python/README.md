@@ -89,7 +89,7 @@ a.email("analista@cliente.com.br", "Folha 10/2026", html="<p>...</p>", cc=["gest
 | Aceito | `{"email_id", "situacao": "enviado"}` ou `"na_fila"` (o Graph falhou por um momento; o Portal tenta de novo sozinho) |
 | Domínio fora da lista do Portal, anexo proibido (.exe...), dados inválidos | `EmailRecusado` com o motivo (fica registrado no Portal) |
 | Anexos acima de 2,5 MB | `EmailRecusado`: entregue com `a.arquivo()` e mande o link |
-| Portal fora do ar, execução encerrada, modo agente | `EmailIndisponivel` |
+| Portal fora do ar, execução encerrada, Agent anterior à 0.7.0 do SDK | `EmailIndisponivel` |
 | Modo desligado (desenvolvimento) | Não manda nada; escreve no log local |
 
 **Itens em atenção com o botão "Continuar processo"**: passe `continuar=[chaves dos itens]`.
@@ -130,7 +130,7 @@ with Automacao.conectar() as a:
 | Não ligado, desativado, vencido ou execução encerrada | `SegredoIndisponivel` com a chave e o motivo (nunca o valor) |
 | Portal fora do ar | `SegredoIndisponivel` ("Portal indisponível"); a automação decide se espera ou encerra |
 | Modo desligado (desenvolvimento) | Lê `PORTAL_SEGREDO_DOMINIO` (JSON com os campos) ou `PORTAL_SEGREDO_DOMINIO__SENHA` (um campo) |
-| Modo agente | `SegredoIndisponivel`: o Agent ainda não entrega segredos |
+| Modo agente (0.7.0) | O SDK pede pelo pipe; o Agent pede ao Portal com o escopo da tentativa e também mascara os campos ocultos em tudo o que sai. Agent anterior: `SegredoIndisponivel` |
 
 - Os campos ocultos viram `***` em todo evento (log, passo, atenção) antes de ir para a fila
   local, e no log local do SDK. O Portal faz o mesmo ao receber. Valores com menos de 4
@@ -173,6 +173,8 @@ Garantias:
 - Arquivo entregue com o Portal fora do ar fica pendente e é tentado de novo até `fechar()`;
   o que não sair até lá é avisado no log local (o arquivo continua no disco). No modo agente,
   o arquivo é copiado para a pasta de artefatos da tentativa e o Agent o envia.
+- Imagem dos passos no modo agente (0.7.0): vai pelo pipe; o Agent guarda cifrada (a chave só existe
+  na memória dele) e apaga depois de enviar. Nenhum print fica em claro no disco.
 
 ## Configuração
 

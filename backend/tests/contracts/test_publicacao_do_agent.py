@@ -76,3 +76,39 @@ def test_versao_assinada_neste_pc_passa_na_conferencia_do_portal(tmp_path) -> No
     with pytest.raises(confianca.PublicacaoRecusada):
         confianca.verificar_publicacao(envelope, (tmp_path / "trocado.zip").read_bytes(), declaracao=declaracao,
                                        raiz=confianca.pem_da_chave(raiz_privada.public_key()))
+
+
+def test_runtime_python_assinado_neste_pc_leva_so_o_que_a_maquina_usa(tmp_path) -> None:
+    """``assinar-runtime`` (Fase 5): confere a versão do python.exe, deixa de fora testes, IDLE, Tk, documentação,
+    Scripts, site-packages e __pycache__, e o envelope (tipo runtime, chave python, piso 0.0.0) passa na conferência."""
+    chave = ec.generate_private_key(ec.SECP256R1())
+    python = tmp_path / "python"
+    for arquivo in ("python.exe", "python312.dll", "DLLs/_ssl.pyd", "Lib/os.py", "Lib/ensurepip/__init__.py",
+                    "Lib/test/test_os.py", "Lib/idlelib/idle.py", "Lib/site-packages/pip/x.py", "Lib/__pycache__/os.cpython-312.pyc",
+                    "Scripts/pip.exe", "Doc/html/index.html", "include/Python.h", "tcl/tcl8.6/init.tcl"):
+        (python / arquivo).parent.mkdir(parents=True, exist_ok=True)
+        (python / arquivo).write_bytes(arquivo.encode())
+
+    with pytest.raises(raiz.Falha, match="3.12.9"):
+        publicacao.assinar_runtime(python, "3.12.10", chave, tmp_path / "saida", versao_do_python=lambda _: "3.12.9")
+    destino = publicacao.assinar_runtime(python, "3.12.10", chave, tmp_path / "saida", versao_do_python=lambda _: "3.12.10")
+    envelope = json.loads(destino.read_text(encoding="utf-8"))
+    manifesto = envelope["manifesto"]
+    assert (manifesto["tipo"], manifesto["chave"], manifesto["versao"], manifesto["versao_minima"]) == ("runtime", "python", "3.12.10", "0.0.0")
+    assert [a["caminho"] for a in manifesto["arquivos"]] == ["DLLs/_ssl.pyd", "Lib/ensurepip/__init__.py", "Lib/os.py", "python.exe", "python312.dll"]
+
+    raiz_privada = ec.generate_private_key(ec.SECP256R1())
+    publica = confianca.pem_da_chave(chave.public_key())
+    corpo = {"formato": confianca.FORMATO_DECLARACAO, "emitida_em": confianca.formatar_data(datetime.now(UTC) - timedelta(minutes=1)),
+             "valida_ate": confianca.formatar_data(datetime.now(UTC) + timedelta(days=30)), "sequencia": 1,
+             "chaves": [{"key_id": confianca.key_id(publica), "papel": "conteudo", "chave_publica": publica}]}
+    declaracao = {"declaracao": corpo, "assinatura": {"key_id": confianca.key_id(raiz_privada.public_key()), "alg": "ES256",
+                                                      "assinatura": confianca.assinar(raiz_privada, corpo)}}
+    verificado = confianca.verificar_publicacao(envelope, tmp_path / "saida" / "runtime.zip", declaracao=declaracao,
+                                                raiz=confianca.pem_da_chave(raiz_privada.public_key()))
+    assert verificado.tipo == "runtime"
+
+    with pytest.raises(raiz.Falha, match="não muda"):
+        publicacao.assinar_runtime(python, "3.12.10", chave, tmp_path / "saida", versao_do_python=lambda _: "3.12.10")
+    with pytest.raises(raiz.Falha, match="python.exe"):
+        publicacao.assinar_runtime(tmp_path / "vazia", "3.12.10", chave, tmp_path / "outra", versao_do_python=lambda _: "3.12.10")

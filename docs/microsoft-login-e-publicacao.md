@@ -9,6 +9,11 @@ Este manual liga duas coisas no Portal:
 Enquanto a configuração não termina, o Portal funciona como hoje, com e-mail, senha e código. Dá para fazer por
 partes: a Parte 1 sozinha já liga o login.
 
+**Sem assinatura do Azure:** a publicação não depende do Key Vault. As chaves podem ficar neste PC, cifradas com
+senha, e "Assinar e publicar" passa a mostrar os passos para assinar aqui (`tools/publicacao/README.md`, que também
+diz como fazer o pedido da declaração). As Partes 2, 3 e 7 e o "Preparar declaração" da Parte 6 são só para o
+caminho do Key Vault.
+
 | Parte | O que é | Onde | Tempo |
 |---|---|---|---|
 | 1 | Registro "Login" | Entra | 15 min |

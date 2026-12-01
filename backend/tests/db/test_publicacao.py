@@ -652,3 +652,188 @@ def test_pacote_sem_assinatura_valida_nao_sai_para_o_agent(cliente, sessao) -> N
     assert [e["modo"] for e in despachar_agora(sessao)["entregues"] if e["job_id"] == job_id] == ["agente"]
     sessao.execute(text("UPDATE task_executions SET status = 'cancelled' WHERE id = :t"), {"t": job_id})
     sessao.commit()
+
+
+# ------------------------------------------------------------------- assinar no PC (sem Key Vault, Fase 5)
+
+
+def _ferramenta_do_pc():
+    caminho = CONTRACTS_ROOT.parent / "tools" / "publicacao" / "publicacao.py"
+    especificacao = importlib.util.spec_from_file_location("ferramenta_publicacao_fase5", caminho)
+    modulo = importlib.util.module_from_spec(especificacao)
+    especificacao.loader.exec_module(modulo)
+    return modulo
+
+
+def _assinar_no_pc(tmp_path, documento: dict, nome: str = "manifesto-assinado.json") -> bytes:
+    """A ferramenta deste PC assina o pedido baixado com a chave de conteúdo DE TESTE (cifrada com senha)."""
+    ferramenta = _ferramenta_do_pc()
+    senha = "senha-da-chave-de-conteudo-de-teste"
+    chave = tmp_path / "chave-conteudo-privada.pem"
+    if not chave.exists():
+        chave.write_bytes(ferramenta.raiz.cifrar_privada(CONTEUDO, senha, iteracoes=1000))
+    pedido = tmp_path / f"pedido-{nome}"
+    pedido.write_text(json.dumps(documento, ensure_ascii=False, indent=2), encoding="utf-8")
+    assert ferramenta.main(["assinar-automacao", "--pedido", str(pedido), "--saida", str(tmp_path / nome), "--chave", str(chave)],
+                           ler_senha=lambda _: senha, perguntar=lambda _: "SIM") == 0
+    return (tmp_path / nome).read_bytes()
+
+
+def _pedido_no_pc(cliente, version_id: int) -> dict:
+    r = cliente.post(f"{API}/versoes/{version_id}/pedido-no-pc")
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def _enviar(cliente, version_id: int, conteudo: bytes, **kwargs):
+    return cliente.post(f"{API}/versoes/{version_id}/assinatura", files={"arquivo": ("manifesto-assinado.json", conteudo)}, **kwargs)
+
+
+def test_assinar_no_pc_sem_key_vault_de_ponta_a_ponta(cliente, sessao, tmp_path) -> None:
+    """Sem Key Vault: baixar o pedido, assinar com a ferramenta do PC (chave de conteúdo) e enviar. O Portal
+    confere a cadeia inteira e grava como o caminho do Key Vault; a versão vai ao Agent."""
+    from modules.catalog.infrastructure.publicacao import montar_publicacao
+
+    sequencia = garantir_declaracao(sessao)
+    automation_id, version_id, pacote_id, conteudo = _versao_com_pacote(sessao)
+    resumo = cliente.get(f"{API}/automacoes/{automation_id}").json()
+    assert resumo["configurada"] is False and resumo["assinar_no_pc"] is True and resumo["pode_publicar"] is True
+    assert resumo["versoes"][str(version_id)]["pode_assinar"] is True
+    assert cliente.get(f"{API}/situacao").json()["assinar_no_pc"] is True
+    assert cliente.post(f"{API}/versoes/{version_id}/pedido").status_code == 404  # o caminho do Key Vault segue desligado
+    assert montar_publicacao(sessao).conferir_versao(version_id) == "SEM_ASSINATURA"
+
+    # O pedido: o mesmo manifesto (com a entrada do automation.yaml), 24 h, e o documento que a tela baixa.
+    previa = _pedido_no_pc(cliente, version_id)
+    documento = previa["documento"]
+    assert validate_document("release/v1/pedido-de-assinatura.schema.json", documento) is None
+    assert documento["manifesto"] == previa["manifesto"] and documento["hash_do_manifesto"] == previa["hash_do_manifesto"]
+    assert documento["pedido"] == previa["pedido"] and documento["versao_id"] == version_id
+    assert previa["entrada"] == previa["manifesto"]["entrada"] == {"modo": "tela", "tipo": "python-module", "modulo": "dominio_folha.cli"}
+    validade = datetime.fromisoformat(previa["expira_em"].replace("Z", "+00:00")) - datetime.now(UTC)
+    assert timedelta(hours=23) < validade <= timedelta(hours=24)
+
+    # Assinado no PC e enviado: publicado, como no caminho do Key Vault.
+    envelope_bytes = _assinar_no_pc(tmp_path, documento)
+    r = _enviar(cliente, version_id, envelope_bytes)
+    assert r.status_code == 201, r.text
+    assert r.json() == {"situacao": "assinada", "automation_id": automation_id, "versao_id": version_id, "key_id": key_id(CONTEUDO),
+                        "hash_do_manifesto": previa["hash_do_manifesto"]}
+    linha = _linha(sessao, "SELECT envelope, key_id, manifesto_sha256, declaracao_sequencia, pedido_id, conta_microsoft_oid"
+                           " FROM catalogo_publicacoes WHERE automation_version_id = :v", v=version_id)
+    assert linha[0] == json.loads(envelope_bytes)
+    assert tuple(linha[1:]) == (key_id(CONTEUDO), previa["hash_do_manifesto"], sequencia, previa["pedido"], None)
+    vigente = _linha(sessao, "SELECT documento FROM catalogo_declaracoes_de_chaves ORDER BY sequencia DESC LIMIT 1")[0]
+    assert confianca.verificar_publicacao(linha[0], conteudo, declaracao=vigente, raiz=RAIZ_PEM).entrada["modulo"] == "dominio_folha.cli"
+    pacote = _linha(sessao, "SELECT signature, signature_algorithm, signing_key_id, status FROM automation_packages WHERE id = :p", p=pacote_id)
+    assert tuple(pacote) == (linha[0]["assinaturas"][0]["assinatura"], "ES256", key_id(CONTEUDO), "published")
+    assert _linha(sessao, "SELECT status FROM automation_versions WHERE id = :v", v=version_id)[0] == "published"
+    assert _linha(sessao, "SELECT resultado FROM catalogo_pedidos_de_assinatura WHERE id = :p", p=previa["pedido"])[0] == "assinada"
+    assinada = _auditoria(sessao, "publicacao.versao_assinada")[-1]
+    assert assinada["origem"] == "pc" and assinada["key_id"] == key_id(CONTEUDO) and "oid" not in assinada
+    assert _estado(cliente, automation_id, version_id)["estado"] == "assinada"
+    assert montar_publicacao(sessao).conferir_versao(version_id) is None  # a fila e a oferta passam a entregar
+    historico = cliente.get(f"{API}/situacao").json()["assinaturas"]
+    assert any(a["versao_id"] == version_id and a["resultado"] == "assinada" for a in historico)
+
+    # O mesmo arquivo de novo: o pedido já foi usado.
+    de_novo = _enviar(cliente, version_id, envelope_bytes)
+    assert de_novo.status_code == 422 and de_novo.json()["motivo"] == "pedido_invalido"
+    assert cliente.post(f"{API}/versoes/{version_id}/pedido-no-pc").status_code == 409  # já assinada
+
+
+def test_assinar_no_pc_recusas_nao_gravam_nada(cliente, sessao, tmp_path) -> None:
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    garantir_declaracao(sessao)
+    _, version_id, pacote_id, _ = _versao_com_pacote(sessao)
+    previa = _pedido_no_pc(cliente, version_id)
+    manifesto = previa["manifesto"]
+
+    def envelope(chave, documento=None, assinatura=None) -> bytes:
+        documento = manifesto if documento is None else documento
+        return json.dumps({"manifesto": documento, "assinaturas": [
+            {"key_id": key_id(chave), "alg": "ES256", "assinatura": assinatura or confianca.assinar(chave, documento)}]}).encode()
+
+    def recusada(conteudo: bytes, motivo: str, codigo: str) -> None:
+        r = _enviar(cliente, version_id, conteudo)
+        assert (r.status_code, r.json().get("motivo"), r.json().get("codigo")) == (422, motivo, codigo), r.text
+
+    outra = ec.generate_private_key(ec.SECP256R1())
+    recusada(envelope(AGENT), "envelope_invalido", "PAPEL_ERRADO")                    # chave do Agent
+    recusada(envelope(outra), "envelope_invalido", "CHAVE_DESCONHECIDA")              # chave fora da declaração
+    recusada(envelope(CONTEUDO, assinatura=confianca.assinar(CONTEUDO, {**manifesto, "versao": "9.9.9"})),
+             "envelope_invalido", "ASSINATURA_INVALIDA")                              # assinatura de outro manifesto
+    recusada(b'{"manifesto": 1.0}', "envelope_invalido", "MANIFESTO_INVALIDO")
+    sem_entrada = {k: v for k, v in manifesto.items() if k != "entrada"}
+    recusada(envelope(CONTEUDO, sem_entrada), "envelope_invalido", "MANIFESTO_INVALIDO")
+    # Assinado certo, mas não é o manifesto que o Portal preparou (outro publicado_em): não há pedido.
+    recusada(envelope(CONTEUDO, {**manifesto, "publicado_em": "2026-01-01T00:00:00Z"}), "pedido_invalido", "PEDIDO_INVALIDO")
+    # Pedido de outra versão.
+    outra_versao = _versao_com_pacote(sessao)[1]
+    alheio = _pedido_no_pc(cliente, outra_versao)
+    recusada(envelope(CONTEUDO, alheio["manifesto"]), "pedido_invalido", "PEDIDO_INVALIDO")
+    # Grande demais.
+    assert _enviar(cliente, version_id, b" " * 70_000).status_code == 413
+
+    # Nada gravado; as recusas ficam na auditoria; o pedido continua aberto.
+    assert _linha(sessao, "SELECT count(*) FROM catalogo_publicacoes WHERE automation_version_id = :v", v=version_id)[0] == 0
+    assert tuple(_linha(sessao, "SELECT signature, status FROM automation_packages WHERE id = :p", p=pacote_id)) == (None, "valid")
+    recusas = [m for m in _auditoria(sessao, "publicacao.assinatura_recusada") if m.get("origem") == "pc"][-7:]
+    assert sorted(m.get("codigo", "") for m in recusas) == sorted(["PAPEL_ERRADO", "CHAVE_DESCONHECIDA", "ASSINATURA_INVALIDA",
+                                                                   "MANIFESTO_INVALIDO", "MANIFESTO_INVALIDO", "", ""])
+    assert _linha(sessao, "SELECT resultado FROM catalogo_pedidos_de_assinatura WHERE id = :p", p=previa["pedido"])[0] is None
+
+    # Pedido vencido: recusado; com um pedido novo, assina.
+    sessao.execute(text("UPDATE catalogo_pedidos_de_assinatura SET expira_em = now() - interval '1 second' WHERE id = :p"),
+                   {"p": previa["pedido"]})
+    sessao.commit()
+    recusada(_assinar_no_pc(tmp_path, {**previa["documento"], "valido_ate": "2099-01-01T00:00:00Z"}, "vencido.json"),
+             "pedido_invalido", "PEDIDO_INVALIDO")
+    novo_pedido = _pedido_no_pc(cliente, version_id)
+    assert _enviar(cliente, version_id, _assinar_no_pc(tmp_path, novo_pedido["documento"], "novo.json")).status_code == 201
+
+    # Quem não publica versões desta automação nem prepara nem envia.
+    _, email = _pessoa(sessao)
+    with com_login(cliente, email) as cabecalho:
+        assert cliente.post(f"{API}/versoes/{outra_versao}/pedido-no-pc", headers=cabecalho).status_code == 403
+        assert _enviar(cliente, outra_versao, envelope(CONTEUDO, alheio["manifesto"]), headers=cabecalho).status_code == 403
+
+
+def test_assinar_no_pc_precisa_da_raiz_da_chave_de_conteudo_e_de_uma_entrada_que_o_agent_roda(cliente, sessao, monkeypatch,
+                                                                                              tmp_path) -> None:
+    garantir_declaracao(sessao)
+    automation_id, version_id, _, _ = _versao_com_pacote(sessao)
+
+    # browser-playwright ainda não roda pelo Portal Biason: o pedido é recusado com o motivo.
+    sessao.execute(text("UPDATE automation_versions SET manifest = jsonb_set(manifest, '{entrypoint}', CAST(:e AS jsonb))"
+                        " WHERE id = :v"), {"e": json.dumps({"type": "browser-playwright", "module": "robo.web"}), "v": version_id})
+    sessao.commit()
+    r = cliente.post(f"{API}/versoes/{version_id}/pedido-no-pc")
+    assert r.status_code == 422 and "browser-playwright ainda não roda" in r.json()["erro"]
+
+    # Sem raiz: nada de pedido nem de envio.
+    pronta = _versao_com_pacote(sessao)[1]
+    envelope_bytes = _assinar_no_pc(tmp_path, _pedido_no_pc(cliente, pronta)["documento"])
+    with monkeypatch.context() as sem_raiz:
+        sem_raiz.setattr(confianca, "CAMINHO_RAIZ", tmp_path / "raiz-que-nao-existe.pem")
+        assert cliente.get(f"{API}/automacoes/{automation_id}").json()["assinar_no_pc"] is False
+        r = cliente.post(f"{API}/versoes/{pronta}/pedido-no-pc")
+        assert r.status_code == 409 and r.json()["codigo"] == "RAIZ_INVALIDA"
+        r = _enviar(cliente, pronta, envelope_bytes)
+        assert (r.status_code, r.json()["motivo"], r.json()["codigo"]) == (422, "raiz_nao_criada", "RAIZ_INVALIDA")
+
+    # Declaração vigente sem chave de conteúdo: não dá para assinar no PC.
+    so_agent = maior_sequencia(sessao) + 1
+    gravar_declaracao(sessao, declaracao(so_agent, chaves=((AGENT, "agent"),)))
+    try:
+        assert cliente.get(f"{API}/automacoes/{automation_id}").json()["assinar_no_pc"] is False
+        r = cliente.post(f"{API}/versoes/{pronta}/pedido-no-pc")
+        assert r.status_code == 409 and r.json()["codigo"] == "CHAVE_DESCONHECIDA"
+        r = _enviar(cliente, pronta, envelope_bytes)
+        assert (r.status_code, r.json()["codigo"]) == (422, "CHAVE_DESCONHECIDA")
+    finally:
+        sessao.execute(text("DELETE FROM catalogo_declaracoes_de_chaves WHERE sequencia = :s"), {"s": so_agent})
+        sessao.commit()
+    # Com a declaração de volta, o mesmo arquivo (o pedido continuou aberto) publica.
+    assert _enviar(cliente, pronta, envelope_bytes).status_code == 201

@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/release/v1/pedido-de-assinatura.schema.json",
+  "title": "Pedido de assinatura de uma versão de automação (assinar no PC)",
+  "description": "O que o Portal gera (Assinar e publicar, sem Key Vault) para a ferramenta tools/publicacao assinar neste PC com a chave de conteúdo. A ferramenta confere o manifesto e o hash, mostra o que vai assinar e grava o manifesto-assinado (envelope), que volta ao Portal. Só o manifesto é assinado; o resto é para a pessoa e para o Portal achar o pedido.",
+  "type": "object",
+  "required": [
+    "formato",
+    "pedido",
+    "versao_id",
+    "automacao",
+    "gerado_em",
+    "valido_ate",
+    "hash_do_manifesto",
+    "manifesto"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "formato": {
+      "const": "biason-pedido-de-assinatura/1"
+    },
+    "pedido": {
+      "description": "Id do pedido no Portal.",
+      "type": "string",
+      "pattern": "^pas_[0-9a-f]{24}$"
+    },
+    "versao_id": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "automacao": {
+      "description": "Nome da automação, só para a pessoa conferir (sem caracteres de controle).",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+    },
+    "gerado_em": {
+      "$ref": "common.schema.json#/$defs/data_hora"
+    },
+    "valido_ate": {
+      "description": "Depois disso o Portal não aceita o envelope deste pedido.",
+      "$ref": "common.schema.json#/$defs/data_hora"
+    },
+    "hash_do_manifesto": {
+      "description": "SHA-256 do JCS do manifesto: o que a tela mostrou. A ferramenta recalcula e recusa se não bater.",
+      "$ref": "common.schema.json#/$defs/sha256"
+    },
+    "manifesto": {
+      "description": "O manifesto a assinar, tipo automacao (com a entrada).",
+      "allOf": [
+        {
+          "$ref": "manifesto.schema.json"
+        },
+        {
+          "properties": {
+            "tipo": {
+              "const": "automacao"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

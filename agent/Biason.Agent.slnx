@@ -5,9 +5,11 @@
     <Project Path="src/Biason.Agent.Core/Biason.Agent.Core.csproj" />
     <Project Path="src/Biason.Agent.Service/Biason.Agent.Service.csproj" />
     <Project Path="src/Biason.Agent.Bandeja/Biason.Agent.Bandeja.csproj" />
+    <Project Path="src/Biason.Agent.Session/Biason.Agent.Session.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Biason.Agent.Confianca.Tests/Biason.Agent.Confianca.Tests.csproj" />
     <Project Path="tests/Biason.Agent.Core.Tests/Biason.Agent.Core.Tests.csproj" />
+    <Project Path="tests/Biason.Agent.Session.Tests/Biason.Agent.Session.Tests.csproj" />
   </Folder>
 </Solution>

@@ -34,7 +34,7 @@ from modules.shared.infrastructure.contracts import CONTRACTS_ROOT, catalog
 PASTA = CONTRACTS_ROOT / "release" / "v1"
 VETORES = json.loads((PASTA / "test-vectors.json").read_text(encoding="utf-8"))
 CODIGOS = json.loads((PASTA / "codigos-de-recusa.json").read_text(encoding="utf-8"))
-SCHEMAS = ("manifesto", "manifesto-assinado", "declaracao-de-chaves", "pedido-de-declaracao")
+SCHEMAS = ("manifesto", "manifesto-assinado", "declaracao-de-chaves", "pedido-de-declaracao", "pedido-de-assinatura")
 
 
 def _data(texto: str) -> datetime:
@@ -254,6 +254,22 @@ ATAQUES_DO_PLANO = {
     "assinatura-de-outra-versao": "ASSINATURA_INVALIDA",
     "assinatura-der": "ASSINATURA_INVALIDA",
 }
+
+
+def test_vetores_cobrem_a_entrada_da_automacao() -> None:
+    # S3: o Agent só aprende a rodar a automação pela entrada assinada.
+    casos = {caso["nome"]: caso for caso in VETORES["cadeia"]["casos"]}
+    for nome in ("automacao-sem-entrada", "entrada-fora-dos-arquivos", "agent-com-entrada"):
+        assert casos[nome]["resultado"] == "recusa" and casos[nome]["codigo"] == "MANIFESTO_INVALIDO", nome
+    for caso in casos.values():
+        if "envelope" in caso and caso["resultado"] == "aceita":
+            manifesto = caso["envelope"]["manifesto"]
+            assert ("entrada" in manifesto) == (manifesto["tipo"] == "automacao"), caso["nome"]
+
+    verificado = _verificar_caso(casos["valido-powershell"])
+    assert verificado.entrada == {"modo": "tela", "tipo": "powershell-script", "caminho": "rodar.ps1",
+                                  "argumentos": ["-Competencia", "2026-11"]}
+    assert verificado.entrada["caminho"] in [arquivo["caminho"] for arquivo in verificado.arquivos]
 
 
 def test_vetores_cobrem_os_ataques_do_plano_e_todos_os_codigos() -> None:

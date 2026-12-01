@@ -18,8 +18,9 @@ Setup).
 |---|---|---|
 | `src/Biason.Agent.Service` | `PortalBiason.Servico.exe` | O **vigia**: o serviço `PortalBiason` (LocalService com SID próprio). Sobe o núcleo num Job Object (se o vigia morrer, o núcleo morre junto) e o reinicia em 1, 5, 15 e 60 s se cair, ou se parar de marcar `estado\vivo` por 90 s. Qual núcleo: o do instalador (`versao-atual.txt`) ou a versão baixada que o ponteiro (`estado\versao.json`) aponta, **conferida antes de cada partida** (assinatura e cada arquivo); versão nova fica em observação (conectar ao Portal em 5 min, 15 min de pé) e volta para a anterior se cair, travar ou não conectar. Comando 200 (`sc control PortalBiason 200`): apaga a chave do TPM (desinstalação). |
 | `src/Biason.Agent.Core` | `PortalBiason.Nucleo.exe` | O **núcleo**: identidade, cadastro, sessão por desafio assinado, WebSocket com o Portal, sinal de vida, capacidades, comandos, a fila local (SQLite) e a atualização: guarda o estado desejado (`agent.desired_state`), baixa a versão pedida, confere com a raiz pinada, o piso e a sequência, prepara em `versoes\` e pede a troca ao vigia (sai com o código 3), contando cada passo ao Portal. |
-| `src/Biason.Agent.Bandeja` | `PortalBiason.Icone.exe` | O **ícone** perto do relógio, para quem entrou no Windows (sem admin). A cor diz a situação (verde conectado, âmbar esperando ou sem conexão, vermelho revogado ou em quarentena, cinza parado); um clique abre a janela com a situação, o **código de conferência** (com Copiar), a máquina, a identidade, o último sinal e **Abrir o Portal**. Avisa quando a máquina fica pendente, é aprovada, revogada ou vai para quarentena. Só lê o `status.json`: não controla o serviço. |
-| `src/Biason.Agent.Comum` | | O que as peças usam igual: registro (JSONL com tamanho e prazo, e o log "Portal Biason" do Windows) e gravação atômica de arquivo. |
+| `src/Biason.Agent.Bandeja` | `PortalBiason.Icone.exe` | O **ícone** perto do relógio, para quem entrou no Windows (sem admin). A cor diz a situação (verde conectado, âmbar esperando ou sem conexão, vermelho revogado ou em quarentena, cinza parado); um clique abre a janela com a situação, o **código de conferência** (com Copiar), a máquina, a identidade, o último sinal e **Abrir o Portal**; **Automações desta máquina** (ou `--janela`) abre a janela da máquina, a página do Portal num WebView2 (só a origem do Portal, certificado pela CA fixada; ADR-033/038, `docs/telas/janela-da-maquina.md`). Avisa quando a máquina fica pendente, é aprovada, revogada ou vai para quarentena. Lê o `status.json` e inicia o host de sessão; não controla o serviço. |
+| `src/Biason.Agent.Session` | `PortalBiason.Sessao.exe` | O **host de sessão** (Fase 5): sobe no logon e roda na sessão da conta que executa (a de quem instalou, ADR-037) e lança cada automação num Job Object, a pedido do núcleo, pelo pipe da sessão. Ver "Host de sessão" abaixo. |
+| `src/Biason.Agent.Comum` | | O que as peças usam igual: registro (JSONL com tamanho e prazo, e o log "Portal Biason" do Windows), gravação atômica de arquivo e o pipe da sessão (`Sessao\`: protocolo e o servidor que o núcleo sobe). |
 | `src/Biason.Agent.Confianca` | | Conferência das publicações assinadas (`contracts/release/v1`) e o código de conferência e a mensagem assinada do cadastro (`contracts/enrollment/v1`). Sem dependência de terceiros. |
 | `installer/Biason.Agent.Msi` | `PortalBiason.msi` | O MSI (WiX 5.0.2). Exige o .NET 10 Desktop Runtime. |
 | `installer/Biason.Agent.Setup` | `PortalBiasonSetup.exe` | Instala o .NET 10 se faltar, depois o MSI, e passa o endereço do Portal. |
@@ -38,12 +39,52 @@ A versão do produto e as regras de compilação (nullable, avisos como erro) fi
 | `C:\ProgramData\Portal Biason\versoes\<v>\` | As versões que o Agent baixou: `nucleo\`, o envelope assinado e a declaração com que foi aceita. Fica a atual e a anterior. Mesma permissão de `estado\`. |
 | `C:\ProgramData\Portal Biason\status\status.json` | Situação, código de conferência, `agent_id`, máquina, instância, último sinal. Qualquer usuário lê. |
 | `C:\ProgramData\Portal Biason\logs\` | `nucleo-AAAAMMDD.jsonl` e `vigia-AAAAMMDD.jsonl` (até 10 MB por arquivo, 100 MB e 14 dias no total) |
-| `HKLM\SOFTWARE\Portal Biason` | `PortalUrl` e, se instalado assim, `Identidade=software` |
-| `HKLM\...\CurrentVersion\Run` | "Portal Biason": o ícone sobe para quem entrar no Windows |
+| `C:\ProgramData\Portal Biason\{automacoes,runtimes}\` | Pacotes, venvs e o Python (Fase 5). O serviço altera; os usuários leem e executam. |
+| `C:\ProgramData\Portal Biason\{execucoes,cifrados}\` | A pasta de cada execução (só o serviço e a conta que executa) e os prints cifrados até o envio (só o serviço). |
+| `HKLM\SOFTWARE\Portal Biason` | `PortalUrl`, `ContaQueExecuta` e, se instalado assim, `Identidade=software` |
+| `HKLM\...\CurrentVersion\Run` | "Portal Biason": o ícone; "Portal Biason Sessao": o host de sessão (`sessao\PortalBiason.Sessao.exe`). Sobem para quem entrar no Windows |
 | Log do Windows "Aplicativo", origem "Portal Biason" | partida, cadastro pendente com o código, conectado, revogado, quarentena, quedas do núcleo |
 
 Situações do `status.json`: `iniciando`, `cadastrando`, `pendente`, `conectando`, `conectado`, `sem_conexao`,
 `recusado`, `quarentena`, `revogado`, `substituido`, `protocolo_incompativel`, `erro`, `parado`, `atualizando`.
+
+## Host de sessão
+
+O núcleo roda no serviço (LocalService) e não consegue abrir processo na sessão de quem executa. O
+`PortalBiason.Sessao.exe` roda nessa sessão, conecta ao pipe `\\.\pipe\PortalBiason.Sessao` e lança por ele.
+
+**Quem executa (ADR-037):** a conta de quem instalou o Portal Biason, sem conta robô nem auto-logon; os certificados já
+estão na máquina e o Agent não mexe neles. O instalador grava `HKLM\SOFTWARE\Portal Biason\ContaQueExecuta` (quem rodou
+o Setup, ou `CONTA_QUE_EXECUTA=DOMINIO\usuario` na linha de comando, que também serve para trocar). O vigia traduz para o
+SID (e guarda a última tradução em `estado\conta-que-executa.sid`, para quando o domínio estiver fora) e passa
+`--contas-que-executam` ao núcleo. O host sobe pelo `HKLM\...\Run` no logon de quem entrar (e o ícone o inicia logo
+depois de instalar); o núcleo só aceita o host dessa conta. Sem a pessoa conectada, automação de tela é recusada
+(`INTERACTIVE_SESSION_UNAVAILABLE`).
+
+- **Pipe** (`Comum\Sessao\ServidorDaSessao`): primeira instância exclusiva, recusa clientes remotos, ACL com controle
+  total só para o dono (em produção, o SID do serviço `NT SERVICE\PortalBiason`), leitura e escrita para as contas
+  permitidas e acesso negado à rede. O núcleo confere quem conectou pelo token (SID permitido; o `ola` tem de bater com
+  o SID e a sessão do token). Um host por sessão do Windows; o novo substitui o antigo.
+- **O host confere o servidor** antes de mandar qualquer coisa: o dono do pipe tem de ser o SID esperado e, se der para
+  abrir o processo do servidor, o token dele também.
+- **Mensagens** (uma linha JSON, até 64 KB): `ola` → `ok`/`erro`; `lancar` → `lancado`/`falhou` (códigos fixos:
+  `FORA_DAS_PASTAS_PERMITIDAS`, `EXECUTAVEL_NAO_ENCONTRADO`, `FALHA_AO_CRIAR`, `LIMITE_INVALIDO`, `PEDIDO_INVALIDO`,
+  `PASTA_DE_TRABALHO_INVALIDA`); `saida` (até 8 KB por linha, 200 linhas/s); `parar`; `terminou` (`normal`, `parado`,
+  `tempo`, `memoria`, `processos`); `vivo` a cada 15 s, 45 s de silêncio derrubam.
+- **Cada lançamento**: o executável tem de estar, depois de resolver junções e links, em `ProgramData\Portal
+  Biason\automacoes`, `ProgramData\Portal Biason\runtimes` ou ser o PowerShell do Windows; sobe suspenso, entra num Job
+  Object (`KILL_ON_JOB_CLOSE`, sem escape, limite de memória e de processos, tempo máximo) e só então anda; ambiente
+  mínimo (nada do host) e só os canos de saída herdados. Parar, estourar um limite ou o principal terminar encerram a
+  árvore inteira. Se a conexão com o núcleo cair, ou o host morrer, todos os jobs morrem junto.
+
+```
+PortalBiason.Sessao.exe [--config PortalBiason.Sessao.json] [--pipe <nome>] [--servidor-esperado <SID>]...
+                        [--pasta-permitida <caminho>]... [--logs <pasta>]
+```
+
+Logs em `%LOCALAPPDATA%\Portal Biason\sessao\logs\sessao-AAAAMMDD.jsonl` (sem argumentos nem valores do ambiente). Os
+testes (`tests/Biason.Agent.Session.Tests`) sobem o servidor e o host de verdade num pipe de nome único, como o
+usuário atual.
 
 ## Instalar
 

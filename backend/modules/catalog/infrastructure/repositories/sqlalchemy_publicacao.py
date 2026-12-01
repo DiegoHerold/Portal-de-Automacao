@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from modules.access.infrastructure.orm.models import AccessUserRecord
 from modules.catalog.application.publicacao import Pacote, VersaoParaAssinar
 from modules.catalog.domain.manifest import ENTRYPOINT_EXTERNA
+from modules.catalog.domain.publicacao import chave_da_automacao
 from modules.catalog.infrastructure.orm.models import (
     AutomationPackageRecord,
     CatalogAutomationRecord,
@@ -52,10 +53,11 @@ class SqlAlchemyPublicacao:
     def _versao(self, linha: CatalogAutomationVersionRecord, automacao: CatalogAutomationRecord) -> VersaoParaAssinar:
         entrada = (linha.manifest or {}).get("entrypoint") if isinstance(linha.manifest, dict) else None
         externa = linha.entrypoint_type == ENTRYPOINT_EXTERNA or (isinstance(entrada, dict) and entrada.get("type") == ENTRYPOINT_EXTERNA)
-        return VersaoParaAssinar(id=linha.id, automation_id=automacao.id, automation_key=automacao.key or automacao.slug,
+        return VersaoParaAssinar(id=linha.id, automation_id=automacao.id, automation_key=chave_da_automacao(automacao.key, linha.manifest if isinstance(linha.manifest, dict) else None, automacao.slug),
                                  automation_nome=automacao.name, versao=linha.version, status=linha.status, externa=externa,
                                  commit=linha.source_commit_sha, exigida=bool(linha.assinatura_exigida),
-                                 pacote=self._pacote(linha.package_id))
+                                 pacote=self._pacote(linha.package_id),
+                                 manifesto=linha.manifest if isinstance(linha.manifest, dict) else None)
 
     def versao(self, version_id: int) -> VersaoParaAssinar | None:
         linha = self.db.get(CatalogAutomationVersionRecord, version_id)
@@ -112,6 +114,14 @@ class SqlAlchemyPublicacao:
 
     def pedido(self, pedido_id: str, travar: bool = False) -> PedidoDeAssinaturaRecord | None:
         consulta = select(PedidoDeAssinaturaRecord).where(PedidoDeAssinaturaRecord.id == pedido_id)
+        return self.db.scalar(consulta.with_for_update() if travar else consulta)
+
+    def pedido_pelo_hash(self, version_id: int, manifesto_sha256: str, travar: bool = False) -> PedidoDeAssinaturaRecord | None:
+        """O pedido desta versão com este manifesto (assinado no PC, o envelope traz só o manifesto)."""
+        consulta = (select(PedidoDeAssinaturaRecord)
+                    .where(PedidoDeAssinaturaRecord.automation_version_id == version_id,
+                           PedidoDeAssinaturaRecord.manifesto_sha256 == manifesto_sha256)
+                    .order_by(PedidoDeAssinaturaRecord.criado_em.desc()).limit(1))
         return self.db.scalar(consulta.with_for_update() if travar else consulta)
 
     def ultimas_assinaturas(self, limite: int) -> list[dict[str, Any]]:

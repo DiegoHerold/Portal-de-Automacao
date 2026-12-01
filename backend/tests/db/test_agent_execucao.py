@@ -659,3 +659,45 @@ def test_event_id_do_agent_vale_dentro_da_tentativa(cliente, sessao) -> None:
     assert len(ids) == 6 and len({i[1] for i in ids}) == 6
     assert all(len(i[1]) <= 80 for i in ids)
     assert f"{tentativas[0]}:evt_0001" in {i[1] for i in ids}
+
+
+def test_pedidos_da_automacao_pelo_agent_so_da_tentativa_ativa(cliente, sessao) -> None:
+    """Fase 5, etapa 3: segredos e e-mail do modo agente, pelo núcleo, com a sessão dele e o escopo da tentativa."""
+    import uuid
+
+    automation_id, version_id, _, _, _ = _automacao_com_pacote(sessao)
+    ag, token = _agent_com_sessao(cliente, sessao)
+    _, token_do_outro = _agent_com_sessao(cliente, sessao, recebe_jobs=False)
+    chave = f"eco.agente_{uuid.uuid4().hex[:6]}"
+    sid = cliente.post("/api/v1/secrets", json={"key": chave, "name": "Senha do teste", "value": "Valor-Do-Agente-1"}).json()["secret"]["id"]
+    assert cliente.post(f"/api/v1/segredos/da-automacao/{automation_id}/{sid}").status_code == 204
+    job_id = _pedir(cliente, version_id, [_item("7501", "7501")])["jobs"][0]["job_id"]
+    oferta = _oferecer(sessao, job_id)
+    tentativa = oferta["execution_attempt_id"]
+    segredos = f"{BASE}/attempts/{tentativa}/segredos"
+    email = {"para": ["x@fora-da-lista.com"], "assunto": "teste", "texto": "oi"}
+
+    assert cliente.post(segredos, json={"chaves": [chave]}).status_code == 401
+    assert cliente.post(segredos, json={"chaves": [chave]}, headers=_cabecalho(token_do_outro)).status_code == 403
+    assert cliente.post(segredos, json={"chaves": [chave]}, headers=_cabecalho(token)).status_code == 409  # só oferecida
+    _aceitar(sessao, ag, oferta)
+    _comecar(sessao, ag, oferta)
+
+    entregue = cliente.post(segredos, json={"chaves": [chave, "nao.ligado"]}, headers=_cabecalho(token))
+    assert entregue.status_code == 200 and entregue.headers["cache-control"] == "no-store", entregue.text
+    assert entregue.json()["segredos"][chave] == {"campos": {"valor": "Valor-Do-Agente-1"}, "ocultos": ["valor"]}
+    assert set(entregue.json()["negados"]) == {"nao.ligado"}
+    quem = sessao.execute(text("SELECT actor_type, actor_id FROM audit_events WHERE action = 'segredo.entregue'"
+                               " AND metadata->>'tentativa' = :a"), {"a": tentativa}).one()
+    assert tuple(quem) == ("agent", ag.agent_id)
+
+    recusado = cliente.post(f"{BASE}/attempts/{tentativa}/emails", json=email, headers=_cabecalho(token))
+    assert recusado.status_code == 422 and "domínio não permitido" in recusado.json()["motivo"], recusado.text
+    registro = cliente.post(f"{BASE}/attempts/{tentativa}/emails/registro", json={**email, "meio": "outlook"}, headers=_cabecalho(token))
+    assert registro.status_code == 201 and registro.json()["situacao"] == "enviado_pela_maquina", registro.text
+
+    _terminar(sessao, ag, tentativa, "execution.completed")
+    assert cliente.post(segredos, json={"chaves": [chave]}, headers=_cabecalho(token)).status_code == 409
+    assert cliente.post(f"{BASE}/attempts/{tentativa}/emails", json=email, headers=_cabecalho(token)).status_code == 409
+    print("\npedidos do modo agente: 401/403/409 fora da tentativa ativa; segredo entregue com o Agent na auditoria;"
+          " e-mail pela mesma regra do modo direto")

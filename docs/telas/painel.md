@@ -47,10 +47,11 @@ de mudança (execução ou fila), com 0,8 s de espera para juntar avisos seguido
   automação".
 - **Abrir uma execução**: clicar no cartão leva a Acompanhar (`/execucoes/{id}`).
 - **Parar** (no cartão, com a permissão "controlar"): pede confirmação e oferece:
-  - "Parar depois do item atual": termina o item em andamento e não começa outro (só no modo
-    direto);
+  - "Parar depois do item atual": termina o item em andamento e não começa outro (nos dois modos;
+    no agente, o Portal manda ao Agent o `execution.cancel` com `mode: apos_item` e o cartão mostra
+    "Para ao terminar o item atual");
   - "Cancelar agora": interrompe o quanto antes; o item em andamento fica interrompido. No modo
-    agente esta é a única opção (o Agent encerra o processo).
+    agente, o Agent pede para a automação parar e, passado o prazo, encerra o processo.
   Job que ainda está na fila é cancelado na hora.
 - **Encerrar no Portal**: só aparece quando o cancelamento ficou 2 min sem resposta. A execução
   fica "cancelada com erro", a máquina é liberada e a automação perde o acesso ao Portal. O

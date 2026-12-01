@@ -69,6 +69,12 @@ public sealed class Atualizador
     /// <summary>Esperando a máquina ficar livre ou já aplicando: ofertas novas são recusadas com <c>AGENT_UPDATING</c>.</summary>
     public bool Atualizando { get; internal set; }
 
+    /// <summary>A troca de versão espera as execuções em andamento terminarem, no máximo por isto.</summary>
+    public static readonly TimeSpan PrazoDaMaquinaLivre = TimeSpan.FromHours(72);
+
+    /// <summary>Há execução em andamento (o núcleo liga ao gerente das execuções).</summary>
+    public Func<bool> MaquinaOcupada { get; set; } = () => false;
+
     /// <summary>A versão que está sendo preparada (para o status público).</summary>
     public string? VersaoEmPreparo { get; private set; }
 
@@ -247,9 +253,16 @@ public sealed class Atualizador
         Preparar(alvo, recebido, envelope, declaracao);
         File.Delete(recebido);
 
-        // Fase 5 põe aqui a espera das execuções em andamento (prazo de 72 h); hoje o Agent não executa nada.
+        // Fase 5: a partir daqui as ofertas são recusadas (AGENT_UPDATING) e a troca espera as execuções em andamento
+        // terminarem, no máximo 72 h (D17: atualiza quando a máquina estiver livre).
         Atualizando = true;
         Contar(contar, revisao, local, "aguardando_maquina_livre", alvo, null, null);
+        DateTimeOffset desde = _relogio.GetUtcNow();
+        while (MaquinaOcupada() && _relogio.GetUtcNow() - desde < PrazoDaMaquinaLivre)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(5), _relogio, cancelamento);
+        }
+
         Contar(contar, revisao, local, "aplicando", alvo, null, null);
         VersoesNoDisco.PedirTroca(Dados, alvo);
         FalharSePedido("pedido");

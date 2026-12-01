@@ -180,7 +180,7 @@ export function AutomationVersionsPanel({ automation }: { automation: Automation
                   </button>
                   <VersionActions
                     version={version}
-                    assinatura={publicacao.data?.configurada && publicacao.data.pode_publicar
+                    assinatura={(publicacao.data?.configurada || publicacao.data?.assinar_no_pc) && publicacao.data.pode_publicar
                       ? publicacao.data.versoes?.[String(version.id)] : undefined}
                     onSign={() => setAssinando(version)}
                     busy={busyVersionId === version.id}
@@ -210,7 +210,7 @@ export function AutomationVersionsPanel({ automation }: { automation: Automation
 
       {assinando && (
         <AssinarVersao versaoId={assinando.id} versao={assinando.version} aberto={Boolean(assinando)}
-          onFechar={() => { setAssinando(null); void refetch(); }} />
+          noPc={!publicacao.data?.configurada} onFechar={() => { setAssinando(null); void refetch(); }} />
       )}
 
       {uploadTarget && (
@@ -250,7 +250,7 @@ function VersionActions({
   onBlock,
 }: {
   version: AutomationVersionResponse;
-  /** Só com a publicação assinada configurada e para quem publica versões desta automação. */
+  /** Só com a publicação assinada ligada (Key Vault ou assinar no PC) e para quem publica versões desta automação. */
   assinatura?: { estado: string; pode_assinar: boolean };
   onSign: () => void;
   busy: boolean;

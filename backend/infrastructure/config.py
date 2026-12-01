@@ -110,6 +110,10 @@ class Settings(BaseSettings):
     # Fase 4: as versões do Portal Biason assinadas no PC de quem monta (agent/versoes/<versao>/, montadas por
     # agent/build/montar.ps1 -Publicar); o Portal confere e distribui pelos anéis. Vazio: a pasta do repositório.
     agent_versoes_dir: str = ""
+    # Fase 5: o Python das automações (agent/runtimes/<chave>/<versao>/, assinado no PC com a chave de conteúdo por
+    # tools/publicacao/publicacao.py assinar-runtime); o Agent baixa na primeira automação que pede. Vazio: a pasta do
+    # repositório.
+    agent_runtimes_dir: str = ""
 
     max_upload_size_mb: int = 200
     import_staging_ttl_seconds: int = 1800
@@ -200,6 +204,12 @@ class Settings(BaseSettings):
         if self.agent_versoes_dir.strip():
             return self.agent_versoes_dir.strip()
         return str(Path(__file__).resolve().parents[2] / "agent" / "versoes")
+
+    @property
+    def pasta_dos_runtimes(self) -> str:
+        if self.agent_runtimes_dir.strip():
+            return self.agent_runtimes_dir.strip()
+        return str(Path(__file__).resolve().parents[2] / "agent" / "runtimes")
 
     @property
     def origins_list(self) -> list[str]:

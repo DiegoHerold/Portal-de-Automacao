@@ -53,6 +53,43 @@ def test_so_assina_o_que_tem_pacote_e_nao_esta_bloqueado() -> None:
     assert not dominio.pode_assinar(dominio.AGUARDANDO, "blocked") and not dominio.pode_assinar(dominio.AGUARDANDO, "deprecated")
 
 
+def _manifesto_da_versao(entrypoint: dict, modo: str = "tela") -> dict:
+    from modules.catalog.domain.manifest import parse_automation_manifest
+
+    manifesto, resultado = parse_automation_manifest(json.dumps({
+        "schema_version": "1.0", "automation": {"id": "dominio.teste", "name": "Teste", "version": "1.0.0"},
+        "runtime": {"id": "python-desktop", "version": "3.12"}, "entrypoint": entrypoint, "execution": {"mode": modo}}))
+    assert resultado.is_valid, resultado.errors
+    return manifesto.normalized
+
+
+@pytest.mark.parametrize("entrypoint,modo,entrada", [
+    ({"type": "python-module", "module": "dominio_folha.cli"}, "tela", {"modo": "tela", "tipo": "python-module", "modulo": "dominio_folha.cli"}),
+    ({"type": "python-function", "module": "automacao.main", "function": "rodar"}, "segundo_plano",
+     {"modo": "segundo_plano", "tipo": "python-function", "modulo": "automacao.main", "funcao": "rodar"}),
+    ({"type": "python-function", "module": "automacao.main", "callable": "rodar"}, "background",
+     {"modo": "segundo_plano", "tipo": "python-function", "modulo": "automacao.main", "funcao": "rodar"}),
+    ({"type": "powershell-script", "path": "scripts/rodar.ps1", "argumentos": ["-Competencia", "2026-11"]}, "navegador",
+     {"modo": "navegador", "tipo": "powershell-script", "caminho": "scripts/rodar.ps1", "argumentos": ["-Competencia", "2026-11"]}),
+    ({"type": "executable", "path": "bin/robo.exe"}, "interactive", {"modo": "tela", "tipo": "executable", "caminho": "bin/robo.exe"}),
+])
+def test_entrada_vem_do_automation_yaml(entrypoint, modo, entrada) -> None:
+    assert dominio.entrada_da_versao(_manifesto_da_versao(entrypoint, modo)) == entrada
+
+
+def test_entrada_recusa_o_que_o_agent_nao_roda() -> None:
+    with pytest.raises(dominio.EntradaInvalida, match="browser-playwright ainda não roda"):
+        dominio.entrada_da_versao(_manifesto_da_versao({"type": "browser-playwright", "module": "a.b"}, "navegador"))
+    with pytest.raises(dominio.EntradaInvalida, match="entrypoint.path"):
+        dominio.entrada_da_versao(_manifesto_da_versao({"type": "executable"}))
+    with pytest.raises(dominio.EntradaInvalida, match="lista de textos"):
+        dominio.entrada_da_versao(_manifesto_da_versao({"type": "executable", "path": "a.exe", "args": "-x -y"}))
+    for vazio in (None, {}, {"entrypoint": {"type": "externa"}, "execution": {"mode": "tela"}},
+                  {"entrypoint": {"type": "python-module", "module": "a"}, "execution": {}}):
+        with pytest.raises(dominio.EntradaInvalida):
+            dominio.entrada_da_versao(vazio)
+
+
 def test_key_vault_le_a_chave_e_assina_a_mesma_versao_com_api_7_4() -> None:
     privada = ec.generate_private_key(ec.SECP256R1())
     pedidos: list[httpx.Request] = []

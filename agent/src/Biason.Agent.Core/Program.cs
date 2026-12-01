@@ -1,5 +1,6 @@
 using Biason.Agent.Comum;
 using Biason.Agent.Core;
+using Biason.Agent.Core.Execucao;
 using Biason.Agent.Core.Identidade;
 
 // O núcleo do Agent. Quem o sobe é o vigia (o serviço "Portal Biason"); nos testes, a linha de comando.
@@ -7,6 +8,7 @@ using Biason.Agent.Core.Identidade;
 //   PortalBiason.Nucleo --portal https://portal --ca portal-ca.pem --dados "C:\ProgramData\Portal Biason"
 //                     [--identidade software] [--nome MAQUINA] [--console] [--log-do-windows]
 //                     [--parar-quando-entrada-fechar] [--espera-depois-de-substituida 600]
+//                     [--contas-que-executam SID[,SID]] [--pipe-da-sessao PortalBiason.Sessao]
 //   PortalBiason.Nucleo --apagar-identidade --dados "C:\ProgramData\Portal Biason"   (desinstalação)
 //   PortalBiason.Nucleo --versao
 
@@ -65,7 +67,14 @@ if (config.PararQuandoEntradaFechar)
 using var registro = new Registro(config.PastaDosLogs, "nucleo", TimeProvider.System, config.LogNoConsole, config.LogDoWindows);
 try
 {
-    var nucleo = new Nucleo(config, TimeProvider.System, registro);
+    // Fase 5: com contas que executam configuradas, o pipe do host de sessão abre e o Agent passa a aceitar ofertas.
+    await using LancadorPeloHost? lancador = config.ContasQueExecutam.Count > 0 ? new LancadorPeloHost(config, registro) : null;
+    if (lancador is not null)
+    {
+        await lancador.IniciarAsync(parar.Token);
+    }
+
+    var nucleo = new Nucleo(config, TimeProvider.System, registro, lancador);
     return await nucleo.ExecutarAsync(parar.Token);
 }
 catch (Exception ex) when (!parar.IsCancellationRequested)

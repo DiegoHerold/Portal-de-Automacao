@@ -136,17 +136,17 @@ export function BotaoParar({ execucaoId, modo, situacao, aoParar, grande = false
   execucaoId: string; modo: string | null; situacao?: SituacaoDoAgora | null; aoParar?: () => void; grande?: boolean;
 }) {
   const [aberto, setAberto] = useState(false);
-  const soAgora = modo === "agent";
+  const doAgent = modo === "agent";
   const jaParando = situacao?.tipo === "parando";
-  const [escolha, setEscolha] = useState<"apos_item" | "agora">(soAgora || jaParando ? "agora" : "apos_item");
+  const [escolha, setEscolha] = useState<"apos_item" | "agora">(jaParando ? "agora" : "apos_item");
   const { rodar, ocupado } = useAcao();
   if (situacao?.tipo === "cancelando" || situacao?.tipo === "cancelamento_sem_resposta") return null;  // já está encerrando
 
   const opcoes = [
     { valor: "apos_item" as const, titulo: "Parar depois do item atual",
-      texto: "Termina o item que está rodando e não começa outro. Nada fica pela metade.", some: soAgora || jaParando },
+      texto: "Termina o item que está rodando e não começa outro. Nada fica pela metade.", some: jaParando },
     { valor: "agora" as const, titulo: "Cancelar agora",
-      texto: soAgora ? "O Agent encerra a automação. O item em andamento fica interrompido."
+      texto: doAgent ? "O Agent pede para a automação parar e, se ela não parar a tempo, encerra. O item em andamento fica interrompido."
         : "A automação interrompe o quanto antes. O item em andamento fica interrompido e pode ser refeito ao continuar.",
       some: false },
   ].filter((o) => !o.some);

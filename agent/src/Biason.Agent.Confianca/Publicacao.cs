@@ -54,7 +54,49 @@ public sealed record Wheel(string Nome, string Sha256);
 
 public sealed record Dependencias(string LockSha256, IReadOnlyList<Wheel> Wheels);
 
-/// <summary>O manifesto de uma versão (<c>manifesto.schema.json</c>). <see cref="Arquivos"/> é null quando o manifesto não lista.</summary>
+/// <summary>Como a automação ocupa a máquina: <c>tela</c> roda sozinha (ADR-019); as outras, ao lado de outras.</summary>
+public enum ModoDaEntrada
+{
+    Tela,
+    Navegador,
+    SegundoPlano,
+}
+
+/// <summary>O que o Agent chama para rodar o pacote.</summary>
+public enum TipoDaEntrada
+{
+    /// <summary>O script em <see cref="Entrada.Caminho"/>.</summary>
+    PowershellScript,
+
+    /// <summary>O <c>.exe</c> em <see cref="Entrada.Caminho"/>.</summary>
+    Executable,
+
+    /// <summary><c>python -m</c> <see cref="Entrada.Modulo"/>.</summary>
+    PythonModule,
+
+    /// <summary>A <see cref="Entrada.Funcao"/> de <see cref="Entrada.Modulo"/>.</summary>
+    PythonFunction,
+}
+
+/// <summary>
+/// Como rodar o pacote de uma automação (<c>entrada</c> do manifesto, só no tipo <c>automacao</c>). O Agent só
+/// aprende a rodar a automação por aqui, assinado: o Portal nunca manda caminho nem linha de comando (regra S3).
+/// <see cref="Caminho"/> (powershell-script e executable) é sempre um dos arquivos do pacote; <see cref="Modulo"/>
+/// (python-module e python-function) e <see cref="Funcao"/> (python-function) só nos tipos deles.
+/// <see cref="Argumentos"/> vem vazio quando o manifesto não traz.
+/// </summary>
+public sealed record Entrada(
+    ModoDaEntrada Modo,
+    TipoDaEntrada Tipo,
+    string? Caminho,
+    string? Modulo,
+    string? Funcao,
+    IReadOnlyList<string> Argumentos);
+
+/// <summary>
+/// O manifesto de uma versão (<c>manifesto.schema.json</c>). <see cref="Arquivos"/> é null quando o manifesto não
+/// lista; <see cref="Entrada"/> só existe (e sempre existe) no tipo <see cref="TipoDePublicacao.Automacao"/>.
+/// </summary>
 public sealed record Manifesto(
     TipoDePublicacao Tipo,
     string Chave,
@@ -64,7 +106,8 @@ public sealed record Manifesto(
     string? Commit,
     PacoteDeclarado Pacote,
     IReadOnlyList<ArquivoDoPacote>? Arquivos,
-    Dependencias? Dependencias);
+    Dependencias? Dependencias,
+    Entrada? Entrada);
 
 /// <summary>Declaração de chaves que passou pela raiz pinada, pela validade e pela sequência.</summary>
 public sealed class DeclaracaoVerificada

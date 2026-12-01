@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 
 import { expect, test, type Page, type Request } from "@playwright/test";
 
@@ -8,6 +8,7 @@ import { API_DE_TESTE } from "../playwright.config";
  * Publicação assinada (27/11/2026). A API e a Microsoft são simuladas aqui: a "Microsoft"
  * (login.microsoftonline.invalid) só redireciona de volta, como o retorno do Portal faria, para
  * /automations/7#tecnico&assinatura=... ou /settings#publicacao&pedido=... (resultado no fragmento).
+ * Sem Key Vault (30/11/2026), assina-se no PC: pedido-no-pc e assinatura são simulados aqui também.
  */
 
 const TELAS = "test-results/telas/publicacao";
@@ -26,9 +27,10 @@ const VERSAO = (id: number, version: string, status: string, extra: Record<strin
 });
 
 async function preparar(page: Page, { eu = { role: "admin", rbac_permissions: [] as string[] }, voltaDaMicrosoft = "",
-  configurada = true, raiz = true } = {}) {
+  configurada = true, raiz = true, noPc = false } = {}) {
   const erros: string[] = [];
   const pedidos: Pedido[] = [];
+  let envios = 0;
   page.on("console", (m) => m.type() === "error" && !/40[0-9]|41[0-9]|422/.test(m.text()) && erros.push(m.text()));
   page.on("pageerror", (e) => erros.push(String(e)));
   await page.addInitScript(() => {
@@ -57,8 +59,8 @@ async function preparar(page: Page, { eu = { role: "admin", rbac_permissions: []
     if (caminho === "/fila") return json({ gerado_em: new Date().toISOString(), jobs: [], perdidos: [], maquinas: [] });
     if (caminho === "/automations/7/versions") return json([VERSAO(12, "2.1.0", "draft"), VERSAO(11, "2.0.0", "published"),
       VERSAO(10, "1.9.0", "deprecated")]);
-    if (caminho === "/publicacao/automacoes/7") return json({ configurada, raiz_criada: raiz, declaracao_valida: raiz, declaracao_codigo: null,
-      pode_publicar: true, versoes: {
+    if (caminho === "/publicacao/automacoes/7") return json({ configurada, assinar_no_pc: noPc, raiz_criada: raiz, declaracao_valida: raiz,
+      declaracao_codigo: null, pode_publicar: true, versoes: {
         12: { estado: "aguardando", pode_assinar: true, assinada_em: null, key_id: null, hash_do_manifesto: null },
         11: { estado: "assinada", pode_assinar: false, assinada_em: "2026-11-27T13:00:00Z", key_id: "a1b2c3d4e5f60718", hash_do_manifesto: HASH },
         10: { estado: "sem_assinatura", pode_assinar: false, assinada_em: null, key_id: null, hash_do_manifesto: null } } });
@@ -69,6 +71,25 @@ async function preparar(page: Page, { eu = { role: "admin", rbac_permissions: []
       chave_do_cofre: "chave-conteudo", chaves_declaradas: ["c0ffee00c0ffee00"], declaracao: 2,
       manifesto: { formato: "biason-release/1", tipo: "automacao", chave: "dominio.ic", versao: "2.1.0" } }, 201);
     if (caminho === "/publicacao/versoes/12/assinar") return json({ url: `${MICROSOFT}/tenant/oauth2/v2.0/authorize?state=st&prompt=login` });
+    if (caminho === "/publicacao/versoes/12/pedido-no-pc") {
+      const manifesto = { formato: "biason-release/1", tipo: "automacao", chave: "dominio.ic", versao: "2.1.0",
+        entrada: { modo: "tela", tipo: "python-module", modulo: "dominio_folha.cli" } };
+      return json({
+        pedido: "pas_2", expira_em: new Date(Date.now() + 86_400_000).toISOString(), versao_id: 12, automacao: "Integração Contábil · Folha",
+        tipo: "automacao", chave: "dominio.ic", versao: "2.1.0", versao_minima: "0.0.0", publicado_em: "2026-11-30T14:00:00Z",
+        commit: "0123456789abcdef0123456789abcdef01234567", pacote: { sha256: SHA, tamanho: 20480 }, arquivos: 14,
+        entrada: manifesto.entrada, hash_do_manifesto: HASH, chave_do_cofre: "", chaves_declaradas: ["c0ffee00c0ffee00"], declaracao: 2,
+        manifesto, documento: { formato: "biason-pedido-de-assinatura/1", pedido: "pas_2", versao_id: 12, automacao: "Integração Contábil · Folha",
+          hash_do_manifesto: HASH, manifesto } }, 201);
+    }
+    if (caminho === "/publicacao/versoes/12/assinatura" && r.method() === "POST") {
+      envios += 1;
+      if (envios === 1) {
+        return json({ erro: "O manifesto assinado enviado não confere. Nada foi gravado. (a chave que assinou não é de conteúdo)",
+          codigo: "PAPEL_ERRADO", motivo: "envelope_invalido" }, 422);
+      }
+      return json({ situacao: "assinada", automation_id: 7, versao_id: 12, key_id: "c0ffee00c0ffee00", hash_do_manifesto: HASH }, 201);
+    }
     if (caminho === "/publicacao/situacao") return json({
       segredos: configurada
         ? { login: { ligado: true, vence_em: "2028-11-30", dias_restantes: 731, data_invalida: false },
@@ -164,6 +185,50 @@ test("Automações › Técnico: assinatura recusada mostra o motivo; sem a publ
   await expect(versoes.getByTestId("assinar-e-publicar")).toHaveCount(0);
   await expect(versoes.getByRole("button", { name: "Publicar", exact: true })).toHaveCount(1);
   expect(desligada.erros).toEqual([]);
+});
+
+test("Automações › Técnico: sem Key Vault, assinar no PC em três passos (baixar pedido, comando, enviar assinatura)", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const { erros, pedidos } = await preparar(page, { configurada: false, noPc: true });
+  await abrir(page, "/automations/7#tecnico");
+  const versoes = page.getByTestId("tecnico-versoes");
+  await expect(versoes.getByTestId("assinar-e-publicar")).toHaveCount(1);
+  await expect(versoes.getByRole("button", { name: "Publicar", exact: true })).toHaveCount(0);
+
+  await versoes.getByTestId("assinar-e-publicar").click();
+  const previa = page.getByTestId("o-que-sera-assinado");
+  await expect(previa.getByTestId("hash-do-manifesto")).toHaveText(HASH);
+  await expect(previa.getByTestId("entrada")).toHaveText("python-module dominio_folha.cli (tela)");
+  await expect(previa).toContainText("Chave de conteúdo");
+  await expect(previa).not.toContainText("Key Vault");
+  await expect(page.getByTestId("ir-assinar")).toHaveCount(0);  // nada de login Microsoft
+  const passos = page.getByTestId("assinar-no-pc");
+  await expect(passos.getByTestId("comando-de-assinar")).toHaveText(
+    "python tools\\publicacao\\publicacao.py assinar-automacao --pedido pedido-de-assinatura.json --saida manifesto-assinado.json");
+  await page.screenshot({ path: `${TELAS}/assinar-no-pc-1920.png`, animations: "disabled" });
+
+  // 1. Baixar pedido: o documento que o Portal preparou, como arquivo.
+  const download = page.waitForEvent("download");
+  await passos.getByTestId("baixar-pedido").click();
+  const baixado = await download;
+  expect(baixado.suggestedFilename()).toBe("pedido-de-assinatura.json");
+  const conteudo = JSON.parse(readFileSync(await baixado.path(), "utf-8"));
+  expect(conteudo).toMatchObject({ formato: "biason-pedido-de-assinatura/1", pedido: "pas_2", hash_do_manifesto: HASH });
+
+  // 3. Enviar assinatura: recusada mostra o motivo; a segunda publica e fecha.
+  const assinado = { name: "manifesto-assinado.json", mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify({ manifesto: conteudo.manifesto, assinaturas: [] })) };
+  await passos.getByTestId("arquivo-da-assinatura").setInputFiles(assinado);
+  await expect(previa.getByRole("alert")).toContainText("a chave que assinou não é de conteúdo");
+  await page.screenshot({ path: `${TELAS}/assinar-no-pc-recusada-1920.png`, animations: "disabled" });
+  await passos.getByTestId("arquivo-da-assinatura").setInputFiles(assinado);
+  await expect(page.getByText("Versão assinada e publicada")).toBeVisible();
+  await expect(page.getByTestId("o-que-sera-assinado")).toHaveCount(0);
+  const envios = pedidos.filter((p) => p.caminho === "/publicacao/versoes/12/assinatura" && p.metodo === "POST");
+  expect(envios).toHaveLength(2);
+  expect(String(envios[1].corpo)).toContain('filename="manifesto-assinado.json"');
+  expect(pedidos.some((p) => p.caminho === "/publicacao/versoes/12/pedido" || p.caminho === "/publicacao/versoes/12/assinar")).toBe(false);
+  expect(erros).toEqual([]);
 });
 
 test("Configurações › Publicação: o que vence, preparar a declaração e enviar a assinada", async ({ page, baseURL }) => {

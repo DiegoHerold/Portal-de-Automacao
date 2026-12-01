@@ -233,8 +233,9 @@ def pedir_execucao_da_automacao(db: Session, automation_id: int, corpo: dict[str
                                 origem: str = "manual") -> dict[str, Any]:
     """O pedido do Executar, sem a checagem de quem pede (a rota confere a pessoa; o webhook, o token).
 
-    ``corpo``: ``{"chaves": [...], "com_filiais": bool, "parametros": {...}, "prioridade": int}``. Recusa
-    com HTTPException 422 (``detail`` em texto ou ``{"campos": {...}}``)."""
+    ``corpo``: ``{"chaves": [...], "com_filiais": bool, "parametros": {...}, "prioridade": int, "maquina_id": str}``.
+    ``maquina_id`` (a janela da máquina): cada job só roda naquela máquina, que precisa poder rodar a automação.
+    Recusa com HTTPException 422 (``detail`` em texto ou ``{"campos": {...}}``)."""
     from modules.catalog.infrastructure.orm.models import CatalogAutomationRecord
     from modules.dispatch.api.fila import _mudou
     from modules.dispatch.infrastructure.adapters.fila import build_fila
@@ -272,6 +273,12 @@ def pedir_execucao_da_automacao(db: Session, automation_id: int, corpo: dict[str
                        .order_by(CatalogAutomationVersionRecord.id.desc()).limit(1))
     if versao is None:
         raise HTTPException(status_code=422, detail="A automação não tem versão publicada.")
+    maquina = corpo.get("maquina_id")
+    if maquina is not None:
+        from modules.telemetry.api.janela import roda_na_maquina
+
+        if not isinstance(maquina, str) or not roda_na_maquina(db, str(maquina), automation_id):
+            raise HTTPException(status_code=422, detail="Esta máquina não roda esta automação agora.")
     itens = [{"chave": r.chave, "rotulo": r.rotulo, "grupo": r.grupo_chave or r.chave, "atributos": dict(r.atributos or {}),
               "configuracao": configuracao_de_trabalho(spec, dict(r.atributos or {}))} for r in escolhidos]
     fila = build_fila(db)
@@ -279,7 +286,7 @@ def pedir_execucao_da_automacao(db: Session, automation_id: int, corpo: dict[str
         resultado = fila.enfileirar.execute(automation_version_id=versao, itens=itens,
                                             parametros=parametros,
                                             prioridade=int(corpo.get("prioridade") or 0), solicitante=solicitante, now=_agora(),
-                                            origem=origem)
+                                            origem=origem, maquina=maquina)
     except FilaError as exc:
         db.rollback()
         raise HTTPException(status_code=422, detail=str(exc)) from exc

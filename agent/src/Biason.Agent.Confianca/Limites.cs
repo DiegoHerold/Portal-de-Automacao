@@ -18,5 +18,8 @@ public static class Limites
 
     public const int Wheels = 2_000;
 
+    /// <summary>Argumentos da entrada de uma automação (cada um até 512 caracteres).</summary>
+    public const int Argumentos = 32;
+
     public static readonly TimeSpan ValidadeMaximaDaDeclaracao = TimeSpan.FromDays(366);
 }

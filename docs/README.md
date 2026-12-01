@@ -28,6 +28,7 @@ arquivos e as rotas da API que ela usa. Mudou uma tela? Atualize o documento del
 
 **Infraestrutura**
 - [Agents](telas/agent.md): o programa que roda nas máquinas e a ligação com o Portal.
+- [Janela da máquina](telas/janela-da-maquina.md): a página que o Portal Biason abre na máquina (só aquela máquina).
 - [Armazenamento](telas/armazenamento.md): arquivos e pacotes guardados.
 
 **Segurança**

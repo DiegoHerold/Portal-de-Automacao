@@ -95,6 +95,91 @@ public class FormaTests
         AssertRecusaDeForma(envelope);
     }
 
+    [Fact]
+    public void Le_a_entrada_da_automacao()
+    {
+        JsonObject envelope = EnvelopeValido();
+        envelope["manifesto"]!["entrada"] = JsonNode.Parse(
+            """{"modo": "tela", "tipo": "executable", "caminho": "main.py", "argumentos": ["--competencia", "2026-11", ""]}""");
+
+        Manifesto manifesto = LeitorDoEnvelope.Ler(JsonEstrito.Ler(Encoding.UTF8.GetBytes(envelope.ToJsonString()), Limites.BytesDoEnvelope)).Manifesto;
+
+        Entrada entrada = manifesto.Entrada!;
+        Assert.Equal(
+            (ModoDaEntrada.Tela, TipoDaEntrada.Executable, "main.py", (string?)null, (string?)null),
+            (entrada.Modo, entrada.Tipo, entrada.Caminho, entrada.Modulo, entrada.Funcao));
+        Assert.Equal(["--competencia", "2026-11", ""], entrada.Argumentos);
+    }
+
+    [Theory]
+    // Automação sem entrada.
+    [InlineData(null)]
+    // Modo e tipo fora da lista.
+    [InlineData("""{"modo": "interativo", "tipo": "python-module", "modulo": "main"}""")]
+    [InlineData("""{"modo": "tela", "tipo": "browser-playwright", "modulo": "main"}""")]
+    // Cada tipo só com os campos dele.
+    [InlineData("""{"modo": "tela", "tipo": "executable"}""")]
+    [InlineData("""{"modo": "tela", "tipo": "executable", "caminho": "main.py", "modulo": "main"}""")]
+    [InlineData("""{"modo": "tela", "tipo": "python-module", "modulo": "main", "funcao": "rodar"}""")]
+    [InlineData("""{"modo": "tela", "tipo": "python-module", "modulo": "main", "caminho": "main.py"}""")]
+    [InlineData("""{"modo": "tela", "tipo": "python-function", "modulo": "main"}""")]
+    [InlineData("""{"modo": "tela", "tipo": "python-function", "modulo": "automacao..etapas", "funcao": "rodar"}""")]
+    [InlineData("""{"modo": "tela", "tipo": "python-function", "modulo": "main", "funcao": "rodar()"}""")]
+    // O caminho é um dos arquivos do pacote e segue a regra dos caminhos.
+    [InlineData("""{"modo": "tela", "tipo": "powershell-script", "caminho": "rodar.ps1"}""")]
+    [InlineData("""{"modo": "tela", "tipo": "executable", "caminho": "../main.py"}""")]
+    // Argumentos: sem controles, até 32, cada um até 512.
+    [InlineData("""{"modo": "tela", "tipo": "executable", "caminho": "main.py", "argumentos": ["a\nb"]}""")]
+    [InlineData("""{"modo": "tela", "tipo": "executable", "caminho": "main.py", "argumentos": ["a\u007f"]}""")]
+    [InlineData("""{"modo": "tela", "tipo": "executable", "caminho": "main.py", "argumentos": "--competencia 2026-11"}""")]
+    [InlineData("""{"modo": "tela", "tipo": "executable", "caminho": "main.py", "argumentos": [1]}""")]
+    // Campo fora do contrato (nada de linha de comando).
+    [InlineData("""{"modo": "tela", "tipo": "executable", "caminho": "main.py", "comando": "cmd /c del"}""")]
+    public void Recusa_entrada_fora_do_contrato(string? entrada)
+    {
+        JsonObject envelope = EnvelopeValido();
+        JsonObject manifesto = envelope["manifesto"]!.AsObject();
+        manifesto.Remove("entrada");
+        if (entrada is not null)
+        {
+            manifesto["entrada"] = JsonNode.Parse(entrada);
+        }
+
+        AssertRecusaDeForma(envelope);
+    }
+
+    [Fact]
+    public void Recusa_argumentos_demais_ou_grandes_demais()
+    {
+        foreach (JsonArray argumentos in new[] { new JsonArray([.. Enumerable.Range(0, 33).Select(_ => (JsonNode?)JsonValue.Create("x"))]), new JsonArray(new string('x', 513)) })
+        {
+            JsonObject envelope = EnvelopeValido();
+            envelope["manifesto"]!["entrada"]!["argumentos"] = argumentos;
+
+            AssertRecusaDeForma(envelope);
+        }
+    }
+
+    [Fact]
+    public void Recusa_entrada_em_quem_nao_e_automacao()
+    {
+        JsonObject envelope = EnvelopeValido();
+        envelope["manifesto"]!["tipo"] = "runtime";
+
+        AssertRecusaDeForma(envelope);
+    }
+
+    [Fact]
+    public void Recusa_caminho_da_entrada_sem_lista_de_arquivos()
+    {
+        JsonObject envelope = EnvelopeValido();
+        JsonObject manifesto = envelope["manifesto"]!.AsObject();
+        manifesto.Remove("arquivos");
+        manifesto["entrada"] = JsonNode.Parse("""{"modo": "tela", "tipo": "executable", "caminho": "main.py"}""");
+
+        AssertRecusaDeForma(envelope);
+    }
+
     [Theory]
     [InlineData("2026-02-30T12:00:00Z")]
     [InlineData("2026-11-26T15:00:00Z\n")]

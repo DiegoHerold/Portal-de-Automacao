@@ -60,13 +60,15 @@ class Auditoria(Protocol):
 
 @dataclass(frozen=True)
 class QuemPede:
-    """Quem pede o segredo: a instância direta do job (vem do token do job, nunca do corpo)."""
+    """Quem pede o segredo: a instância direta do job (vem do token do job) ou o Agent da tentativa (vem da sessão dele),
+    nunca do corpo."""
 
     task_execution_id: str
     execution_attempt_id: str
     instancia_id: str
     ip: str | None = None
     user_agent: str | None = None
+    tipo: str = "direct_instance"  # ou "agent" (instancia_id é o agent_id)
 
 
 def normalizar_chave(valor: Any) -> str:
@@ -227,7 +229,7 @@ class Segredos:
 
     def _auditar(self, quem: QuemPede, acao: str, recurso: str, agora: datetime, **metadados: Any) -> None:
         self.auditoria.append(AuditEvent(
-            id=f"aud_{uuid4().hex}", actor_type="direct_instance", actor_id=quem.instancia_id, action=acao,
+            id=f"aud_{uuid4().hex}", actor_type=quem.tipo, actor_id=quem.instancia_id, action=acao,
             resource_type="secret", resource_id=recurso,
             metadata={**metadados, "job": quem.task_execution_id, "tentativa": quem.execution_attempt_id},
             ip=quem.ip, user_agent=quem.user_agent, occurred_at=agora))

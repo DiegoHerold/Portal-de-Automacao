@@ -1,0 +1,235 @@
+using System.Diagnostics;
+using System.Text;
+using Biason.Agent.Comum;
+using Biason.Agent.Core.Portal;
+
+namespace Biason.Agent.Core.Execucao;
+
+/// <summary>
+/// O Python de cada versão de automação (plano, seções 7.4 e 9.1; ADR-035). Tudo vem do pacote assinado da automação:
+/// <list type="bullet">
+/// <item><c>.python-version</c>: a versão exata do Python (o runtime assinado <c>python</c> dessa versão, baixado do Portal
+/// e conferido como qualquer pacote);</item>
+/// <item><c>requirements.txt</c> com <c>--hash</c> e a pasta <c>wheels\</c>: as dependências, instaladas só dali
+/// (<c>--no-index --require-hashes --only-binary :all:</c>, nada compilado, nada da internet).</item>
+/// </list>
+/// O venv fica em <c>ambientes\&lt;hash&gt;\</c> (curto: ver <see cref="PastaDoAmbiente"/>), montado uma vez por versão (o pip do próprio runtime) e
+/// marcado como pronto só depois do teste de import. O código da automação entra pelo <c>.pth</c> apontando para a pasta
+/// conferida do pacote. A automação roda com <c>-I</c> (nada do PATH, das variáveis PYTHON* nem da pasta do usuário) e
+/// <c>-B</c> (não grava <c>__pycache__</c> na pasta conferida).
+/// </summary>
+public sealed class AmbientesPython
+{
+    public const string ArquivoDaVersao = ".python-version";
+    public const string ArquivoDasDependencias = "requirements.txt";
+    public const string PastaDasWheels = "wheels";
+    public const string ChaveDoRuntime = "python";
+
+    private static readonly TimeSpan PrazoDeCadaPasso = TimeSpan.FromMinutes(10);
+    private const int MaximoDaSaidaNoErro = 1500;
+
+    private readonly PacotesDeAutomacao _pacotes;
+    private readonly Registro _registro;
+    private readonly SemaphoreSlim _umPorVez = new(1, 1);
+
+    public AmbientesPython(PacotesDeAutomacao pacotes, Registro registro)
+    {
+        _pacotes = pacotes;
+        _registro = registro;
+    }
+
+    /// <summary>O <c>python.exe</c> do venv da versão, pronto (monta na primeira vez).</summary>
+    public async Task<string> PrepararAsync(PortalHttps portal, string sessao, PacoteInstalado pacote, string modulo, CancellationToken cancelamento)
+    {
+        string versao = VersaoPedida(pacote.Pasta);
+        string venv = PastaDoAmbiente(pacote);
+        string pronto = venv + ".pronto";
+        string python = Path.Combine(venv, "Scripts", "python.exe");
+        string marca = $"python {versao}";
+
+        await _umPorVez.WaitAsync(cancelamento);
+        try
+        {
+            PacoteInstalado runtime = await _pacotes.PrepararRuntimeAsync(portal, sessao, ChaveDoRuntime, versao, cancelamento);
+            if (File.Exists(python) && File.Exists(pronto) && File.ReadAllText(pronto) == marca)
+            {
+                return python;
+            }
+
+            Directory.CreateDirectory(_pacotes.PastaDosAmbientes); // o instalador cria; sem ele (testes, console), aqui
+            File.Delete(pronto);
+            PacotesDeAutomacao.ApagarPasta(venv);
+            string pythonDoRuntime = Path.Combine(runtime.Pasta, "python.exe");
+            if (!File.Exists(pythonDoRuntime))
+            {
+                throw new FalhaDoPacote("RUNTIME_PREPARATION_FAILED", $"o runtime python {versao} não tem python.exe");
+            }
+
+            var cronometro = Stopwatch.StartNew();
+            await RodarAsync(pythonDoRuntime, ["-B", "-s", "-m", "venv", venv], "criar o venv", cancelamento);
+            string dependencias = Path.Combine(pacote.Pasta, ArquivoDasDependencias);
+            if (File.Exists(dependencias))
+            {
+                string wheels = Path.Combine(pacote.Pasta, PastaDasWheels);
+                if (!Directory.Exists(wheels))
+                {
+                    throw new FalhaDoPacote("RUNTIME_PREPARATION_FAILED", $"o pacote tem {ArquivoDasDependencias} mas não a pasta {PastaDasWheels}");
+                }
+
+                await RodarAsync(
+                    python,
+                    ["-B", "-s", "-m", "pip", "install", "--isolated", "--no-index", "--find-links", wheels, "--require-hashes", "--only-binary", ":all:",
+                     "--no-cache-dir", "--disable-pip-version-check", "--no-input", "--no-warn-script-location", "-r", dependencias],
+                    "instalar as dependências",
+                    cancelamento);
+            }
+
+            string sitePackages = Path.Combine(venv, "Lib", "site-packages");
+            File.WriteAllText(Path.Combine(sitePackages, "biason-pacote.pth"), Path.GetFullPath(pacote.Pasta) + Environment.NewLine, new UTF8Encoding(false));
+            string principal = modulo.Split('.')[0];
+            await RodarAsync(
+                python,
+                ["-B", "-s", "-c", "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec(sys.argv[1]) else 3)", principal],
+                $"achar o módulo {principal}",
+                cancelamento);
+            File.WriteAllText(pronto, marca);
+            _registro.Info("python.venv_pronto", "venv da versão montado", new
+            {
+                chave = pacote.Manifesto.Manifesto.Chave,
+                versao = pacote.Manifesto.Manifesto.Versao,
+                python = versao,
+                com_dependencias = File.Exists(dependencias),
+                segundos = Math.Round(cronometro.Elapsed.TotalSeconds, 1),
+            });
+            return python;
+        }
+        finally
+        {
+            _umPorVez.Release();
+        }
+    }
+
+    /// <summary>
+    /// O venv da versão: <c>ambientes\&lt;12 letras do SHA-256 de chave/versão&gt;</c>, curto de propósito. O Playwright tem
+    /// caminhos de mais de 130 caracteres dentro do <c>site-packages</c>; sob <c>automacoes\&lt;chave&gt;\&lt;versão&gt;\venv</c>
+    /// uma chave longa passava do limite de 260 do Windows e o pip falhava.
+    /// </summary>
+    public string PastaDoAmbiente(PacoteInstalado pacote)
+    {
+        ArgumentNullException.ThrowIfNull(pacote);
+        byte[] resumo = System.Security.Cryptography.SHA256.HashData(
+            Encoding.UTF8.GetBytes($"{pacote.Manifesto.Manifesto.Chave}/{pacote.Manifesto.Manifesto.Versao}"));
+        return Path.Combine(_pacotes.PastaDosAmbientes, Convert.ToHexStringLower(resumo)[..12]);
+    }
+
+    /// <summary>A versão do Python que o pacote assinado pede (<c>.python-version</c>, só <c>x.y.z</c>).</summary>
+    public static string VersaoPedida(string pastaDoPacote)
+    {
+        string arquivo = Path.Combine(pastaDoPacote, ArquivoDaVersao);
+        if (!File.Exists(arquivo))
+        {
+            throw new FalhaDoPacote("RUNTIME_UNAVAILABLE", $"o pacote não diz qual Python usa (falta {ArquivoDaVersao})");
+        }
+
+        string versao = File.ReadLines(arquivo).Select(linha => linha.Trim()).FirstOrDefault(linha => linha.Length > 0 && !linha.StartsWith('#')) ?? "";
+        string[] partes = versao.Split('.');
+        if (partes.Length != 3 || partes.Any(parte => parte.Length is 0 or > 4 || !parte.All(char.IsAsciiDigit)))
+        {
+            throw new FalhaDoPacote("RUNTIME_UNAVAILABLE", $"{ArquivoDaVersao} precisa da versão exata (3.13.9)");
+        }
+
+        return versao;
+    }
+
+    private async Task RodarAsync(string executavel, IReadOnlyList<string> argumentos, string passo, CancellationToken cancelamento)
+    {
+        _registro.Info("python.passo", "preparando o Python da versão", new { passo });
+        var inicio = new ProcessStartInfo(executavel)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            // stdin próprio, fechado logo: herdar o do núcleo (um pipe com leitura pendente, no console) trava o Python na
+            // partida.
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+            WorkingDirectory = Path.GetDirectoryName(executavel)!,
+        };
+        foreach (string argumento in argumentos)
+        {
+            inicio.ArgumentList.Add(argumento);
+        }
+
+        // Nada de configuração de fora: as variáveis PYTHON*, PIP_* e VIRTUAL_ENV não chegam (o pip ainda roda com
+        // --isolated). Sem -I aqui de propósito: os Pythons filhos (o ensurepip do venv, o pip) herdam o
+        // PYTHONDONTWRITEBYTECODE e não gravam __pycache__ na pasta conferida do runtime, que mudaria a lista de arquivos.
+        foreach (string nome in inicio.Environment.Keys.Where(nome => nome.StartsWith("PYTHON", StringComparison.OrdinalIgnoreCase)
+                     || nome.StartsWith("PIP_", StringComparison.OrdinalIgnoreCase) || nome.Equals("VIRTUAL_ENV", StringComparison.OrdinalIgnoreCase)).ToList())
+        {
+            inicio.Environment.Remove(nome);
+        }
+
+        inicio.Environment["PYTHONUTF8"] = "1";
+        inicio.Environment["PYTHONDONTWRITEBYTECODE"] = "1";
+        inicio.Environment["PYTHONNOUSERSITE"] = "1";
+        using var processo = new Process { StartInfo = inicio };
+        var saida = new StringBuilder();
+        processo.OutputDataReceived += (_, linha) => Guardar(saida, linha.Data);
+        processo.ErrorDataReceived += (_, linha) => Guardar(saida, linha.Data);
+        try
+        {
+            processo.Start();
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            throw new FalhaDoPacote("RUNTIME_PREPARATION_FAILED", $"não deu para {passo}: {ex.Message}");
+        }
+
+        processo.StandardInput.Close();
+        processo.BeginOutputReadLine();
+        processo.BeginErrorReadLine();
+        using var prazo = CancellationTokenSource.CreateLinkedTokenSource(cancelamento);
+        prazo.CancelAfter(PrazoDeCadaPasso);
+        try
+        {
+            await processo.WaitForExitAsync(prazo.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            processo.Kill(entireProcessTree: true);
+            cancelamento.ThrowIfCancellationRequested();
+            throw new FalhaDoPacote("RUNTIME_PREPARATION_FAILED", $"{passo}: passou de {PrazoDeCadaPasso.TotalMinutes} min");
+        }
+
+        processo.WaitForExit();
+        if (processo.ExitCode != 0)
+        {
+            string texto;
+            lock (saida)
+            {
+                texto = saida.ToString();
+            }
+
+            texto = texto.Length > MaximoDaSaidaNoErro ? texto[^MaximoDaSaidaNoErro..] : texto;
+            throw new FalhaDoPacote("RUNTIME_PREPARATION_FAILED", $"não deu para {passo} (código {processo.ExitCode}): {texto.Trim()}");
+        }
+    }
+
+    private static void Guardar(StringBuilder saida, string? linha)
+    {
+        if (linha is null)
+        {
+            return;
+        }
+
+        lock (saida)
+        {
+            if (saida.Length < 64_000)
+            {
+                saida.AppendLine(linha);
+            }
+        }
+    }
+}

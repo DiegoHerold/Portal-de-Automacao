@@ -328,7 +328,7 @@ números e a seção "Máquinas" do pé saíram: o que elas mostravam está nas 
   7. Sem sinal há N min (âmbar, depois de 10 minutos)
 - **Parar:** é um botão pequeno no canto do cartão, e só aparece com "Parar e retomar execuções".
   - Abre uma janela com duas escolhas explicadas. "Parar depois do item atual" é o padrão.
-  - No modo agente, a janela só oferece "Cancelar agora".
+  - Vale para os dois modos (no agente, desde a etapa 3 da Fase 5 do Portal Biason).
   - A janela abre no fim da página (portal), por cima de tudo.
 - **O cartão continua clicável inteiro:** um link esticado fica por baixo do conteúdo, e o botão fica por cima.
 - **Continuar:**

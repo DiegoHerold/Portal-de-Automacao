@@ -57,6 +57,8 @@ public static partial class VersoesNoDisco
 
     private static string ArquivoDoConectou(string dados) => Path.Combine(dados, "estado", "conectou");
 
+    private static string ArquivoDoAutoTeste(string dados) => Path.Combine(dados, "estado", "auto-teste");
+
     /// <summary>Versão serve de nome de pasta: SemVer sem <c>+</c> (letras, números, ponto e hífen).</summary>
     public static bool NomeValido(string? versao) => versao is not null && versao.Length <= 64 && Nome().IsMatch(versao) && !versao.Contains("..", StringComparison.Ordinal);
 
@@ -141,6 +143,28 @@ public static partial class VersoesNoDisco
         {
             string[] partes = File.ReadAllText(ArquivoDoConectou(dados)).Trim().Split(' ');
             return partes.Length == 2 && Tempo.Ler(partes[1]) is { } em ? (partes[0], em) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// O resultado do eco (a automação de certificação) que esta versão do núcleo rodou: o vigia volta para a anterior se
+    /// a versão em observação falhou no auto-teste (plano, seção 9.2).
+    /// </summary>
+    public static void MarcarAutoTeste(string dados, string versao, bool ok, DateTimeOffset em)
+    {
+        ArquivoAtomico.GravarTexto(ArquivoDoAutoTeste(dados), $"{NomeSeguro(versao)} {(ok ? "ok" : "falhou")} {Tempo.Formatar(em)}");
+    }
+
+    public static (string Versao, bool Ok, DateTimeOffset Em)? LerAutoTeste(string dados)
+    {
+        try
+        {
+            string[] partes = File.ReadAllText(ArquivoDoAutoTeste(dados)).Trim().Split(' ');
+            return partes.Length == 3 && partes[1] is "ok" or "falhou" && Tempo.Ler(partes[2]) is { } em ? (partes[0], partes[1] == "ok", em) : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

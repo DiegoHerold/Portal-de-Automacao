@@ -155,16 +155,45 @@ def test_cancelar_pela_fila_fecha_a_execucao(cliente, sessao, admin) -> None:
     assert _status(sessao, "orchestration_executions", pedido["execution_id"]) == "cancelled"
 
 
-def test_modo_agente_so_cancela_agora(cliente, sessao, admin) -> None:
+def _dois_jobs_no_agent(cliente, sessao, admin, chaves: tuple[str, str]) -> tuple[str, list[str], list[str]]:
+    """Uma execução com dois itens (dois jobs), cada um com a sua tentativa rodando no mesmo Agent."""
     sessao.execute(text("UPDATE machines SET status = 'inativa' WHERE status = 'ativa'"))
     sessao.commit()
     pedido = cliente.post("/api/v1/fila/execucoes", json={"automation_version_id": admin.version_id,
-                                                         "itens": [{"chave": "9201"}]}).json()
-    job_id = pedido["jobs"][0]["job_id"]
+                                                         "itens": [{"chave": c} for c in chaves]}).json()
+    jobs = [j["job_id"] for j in pedido["jobs"]]
     ag = agente(sessao, maquina(sessao))
-    tentativa_agente(sessao, job_id, ag)
-    sessao.execute(text("UPDATE task_executions SET status = 'running', current_attempt_number = 1 WHERE id = :j"), {"j": job_id})
+    tentativas = [tentativa_agente(sessao, job, ag) for job in jobs]
+    sessao.execute(text("UPDATE task_executions SET status = 'running', current_attempt_number = 1 WHERE id = ANY(:j)"), {"j": jobs})
+    sessao.execute(text("UPDATE orchestration_executions SET status = 'running' WHERE id = :e"), {"e": pedido["execution_id"]})
     sessao.commit()
-    resposta = cliente.post(f"/api/v1/fila/execucoes/{pedido['execution_id']}/parar", json={"modo": "apos_item"})
-    assert resposta.status_code == 409 and "modo agente" in resposta.text, resposta.text
-    assert _status(sessao, "task_executions", job_id) == "running"  # nada mudou
+    return pedido["execution_id"], jobs, tentativas
+
+
+def _cancelamentos(sessao, tentativas: list[str]) -> dict[str, dict]:
+    sessao.expire_all()
+    return {p["execution_attempt_id"]: p for p in sessao.execute(text(
+        "SELECT payload FROM agent_commands WHERE message_type = 'execution.cancel' AND payload->>'execution_attempt_id' = ANY(:a)"),
+        {"a": tentativas}).scalars()}
+
+
+def test_modo_agente_para_depois_do_item_pelo_agent(cliente, sessao, admin) -> None:
+    """Fase 5, etapa 3: o Portal Biason atende "parar depois do item"; vai ao Agent de cada job rodando como
+    execution.cancel apos_item, e nada muda de estado até cada automação declarar o fim."""
+    execucao, jobs, tentativas = _dois_jobs_no_agent(cliente, sessao, admin, ("9201", "9202"))
+    resposta = cliente.post(f"/api/v1/fila/execucoes/{execucao}/parar", json={"modo": "apos_item"})
+    assert resposta.status_code == 200 and resposta.json()["no_agent"] == 2, resposta.text
+    assert [_status(sessao, "task_executions", j) for j in jobs] == ["running", "running"]
+    comandos = _cancelamentos(sessao, tentativas)
+    assert set(comandos) == set(tentativas), comandos
+    assert all(c["mode"] == "apos_item" and "force_after" not in c for c in comandos.values()), comandos
+
+
+def test_modo_agente_cancelar_agora_avisa_cada_job_rodando(cliente, sessao, admin) -> None:
+    execucao, jobs, tentativas = _dois_jobs_no_agent(cliente, sessao, admin, ("9301", "9302"))
+    resposta = cliente.post(f"/api/v1/fila/execucoes/{execucao}/parar", json={"modo": "agora"})
+    assert resposta.status_code == 200, resposta.text
+    comandos = _cancelamentos(sessao, tentativas)
+    assert set(comandos) == set(tentativas) and all(c["mode"] == "agora" and c["force_after"] for c in comandos.values()), comandos
+    assert [_status(sessao, "task_executions", j) for j in jobs] == ["cancelling", "cancelling"]
+    assert [_status(sessao, "execution_attempts", t) for t in tentativas] == ["cancel_requested", "cancel_requested"]

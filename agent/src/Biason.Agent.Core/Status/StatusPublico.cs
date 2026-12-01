@@ -65,6 +65,18 @@ public sealed class StatusPublico
         }
     }
 
+    /// <summary>
+    /// Regrava o mesmo status com a hora de agora. O ícone acha que o Agent morreu se o arquivo fica parado por mais de
+    /// 3 min, e uma espera entre tentativas chega a 5 min: o núcleo renova a cada 15 s, junto da marca de vida.
+    /// </summary>
+    public void Renovar()
+    {
+        lock (_trava)
+        {
+            Gravar();
+        }
+    }
+
     public void Ajustar(Action<Dados> ajustar)
     {
         lock (_trava)

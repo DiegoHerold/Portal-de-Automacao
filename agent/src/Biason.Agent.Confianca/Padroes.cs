@@ -37,4 +37,10 @@ internal static partial class Padroes
 
     [GeneratedRegex(@"\A[A-Za-z0-9_.+-]+\.whl\z")]
     public static partial Regex NomeDaWheel();
+
+    [GeneratedRegex(@"\A[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*\z")]
+    public static partial Regex ModuloPython();
+
+    [GeneratedRegex(@"\A[A-Za-z_][A-Za-z0-9_]*\z")]
+    public static partial Regex FuncaoPython();
 }

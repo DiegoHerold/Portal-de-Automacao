@@ -213,3 +213,76 @@ def test_o_agent_so_baixa_versao_valida_e_com_a_sessao(cliente, sessao, pasta) -
     assert cliente.get(f"{BASE}/agent/versoes/9.9.9/manifesto", headers=cabecalho).status_code == 404
     assert cliente.get(f"{BASE}/agent/versoes/0.40.0/pacote").status_code == 401
     assert _auditoria(sessao, "agent.versao.recusada", "0.41.0")
+
+
+def test_o_agent_so_baixa_runtime_valido_e_com_a_sessao(cliente, sessao, pasta, tmp_path) -> None:
+    """O Python das automações (Fase 5): ``agent/runtimes/<chave>/<versao>/``, assinado com a chave de conteúdo."""
+    import os
+
+    runtimes = Path(os.environ["AGENT_RUNTIMES_DIR"])
+    python = tmp_path / "python"
+    (python / "Lib").mkdir(parents=True)
+    (python / "python.exe").write_bytes(b"MZ python")
+    (python / "Lib" / "os.py").write_bytes(b"# os")
+    valido = publicacao.assinar_runtime(python, "3.99.1", CONTEUDO, runtimes / "python" / "3.99.1",
+                                        versao_do_python=lambda _: "3.99.1").parent
+    # Assinado com a chave do Agent (papel errado) e numa pasta de outra versão: o Portal não entrega.
+    publicacao.assinar_runtime(python, "3.99.2", AGENT, runtimes / "python" / "3.99.2", versao_do_python=lambda _: "3.99.2")
+    publicacao.assinar_runtime(python, "3.99.3", CONTEUDO, tmp_path / "3.99.3", versao_do_python=lambda _: "3.99.3")
+    (runtimes / "python" / "3.99.4").mkdir(parents=True)
+    for nome in ("runtime.zip", "manifesto-assinado.json"):
+        (runtimes / "python" / "3.99.4" / nome).write_bytes((tmp_path / "3.99.3" / nome).read_bytes())
+    m, _ = _maquina(cliente)
+    cabecalho = {"Authorization": f"Bearer {abrir_sessao(cliente, m).json()['token']}"}
+
+    manifesto = cliente.get(f"{BASE}/runtimes/python/3.99.1/manifesto", headers=cabecalho)
+    assert manifesto.status_code == 200 and manifesto.content == (valido / "manifesto-assinado.json").read_bytes()
+    pacote = cliente.get(f"{BASE}/runtimes/python/3.99.1/pacote", headers=cabecalho)
+    assert pacote.status_code == 200 and pacote.content == (valido / "runtime.zip").read_bytes()
+
+    for versao in ("3.99.2", "3.99.4", "9.9.9"):
+        assert cliente.get(f"{BASE}/runtimes/python/{versao}/pacote", headers=cabecalho).status_code == 404, versao
+    assert cliente.get(f"{BASE}/runtimes/..%2F..%2Fsegredo/3.99.1/pacote", headers=cabecalho).status_code == 404
+    assert cliente.get(f"{BASE}/runtimes/python/3.99.1/pacote").status_code == 401
+    assert _auditoria(sessao, "agent.runtime.recusado", "python/3.99.2")
+
+
+def test_maquina_em_observacao_recebe_o_eco_como_auto_teste(cliente, sessao, pasta) -> None:
+    """Plano 9.2 (Fase 5): a máquina conta que entrou em observação com a versão nova; o Portal pede o eco preso a ela,
+    uma vez por versão. Sem o eco publicado e assinado, não pede nada (a observação segue só pela conexão e pelo tempo)."""
+    from modules.fleet.infrastructure.versoes_do_agent import montar_estado_desejado
+    from tests.db.test_agent_execucao import _agent_com_sessao, _automacao_com_pacote
+
+    ag, _ = _agent_com_sessao(cliente, sessao)
+    estado = montar_estado_desejado(sessao)
+    estado.repo.gravar_estado(ag.machine_id, 1, {"revision": 1}, datetime.now(UTC))  # o Portal já mandou o estado desejado
+    sessao.commit()
+
+    def observacao(versao: str) -> dict[str, Any]:
+        return {"revision_applied": 1, "items": [{"kind": "agent", "state": "em_observacao", "version": versao}]}
+
+    sessao.execute(text("UPDATE catalogo_publicacoes SET chave = 'outra.automacao' WHERE chave = 'biason.eco'"))
+    sessao.commit()
+    assert "auto_teste" not in montar_estado_desejado(sessao).receber_andamento(ag.agent_id, observacao("0.50.0"))
+
+    eco, _, _, _, _ = _automacao_com_pacote(sessao)
+    sessao.execute(text("UPDATE catalogo_publicacoes SET chave = 'biason.eco' WHERE automation_version_id IN"
+                        " (SELECT id FROM automation_versions WHERE automation_id = :a)"), {"a": eco})
+    # Como o eco de verdade (agent/eco/automation.yaml): sem cadastro de itens.
+    sessao.execute(text("UPDATE automation_versions SET manifest = manifest - 'items' - 'itens' WHERE automation_id = :a"), {"a": eco})
+    sessao.commit()
+    try:
+        primeiro = montar_estado_desejado(sessao).receber_andamento(ag.agent_id, observacao("0.51.0"))
+        sessao.commit()
+        assert primeiro.get("auto_teste"), primeiro
+        presas = sessao.execute(text(
+            "SELECT t.required_machine_id, e.origin FROM task_executions t JOIN orchestration_executions e ON e.id = t.execution_id"
+            " WHERE t.execution_id = :e"), {"e": primeiro["auto_teste"]}).all()
+        assert presas and all(tuple(p) == (ag.machine_id, "auto_teste") for p in presas), presas
+        # A mesma observação contada de novo (a cada sinal) não pede outro eco.
+        assert "auto_teste" not in montar_estado_desejado(sessao).receber_andamento(ag.agent_id, observacao("0.51.0"))
+    finally:
+        sessao.rollback()
+        sessao.execute(text("UPDATE catalogo_publicacoes SET chave = 'outra.automacao' WHERE chave = 'biason.eco'"))
+        sessao.execute(text("UPDATE task_executions SET status = 'cancelled' WHERE status IN ('queued', 'ready')"))
+        sessao.commit()

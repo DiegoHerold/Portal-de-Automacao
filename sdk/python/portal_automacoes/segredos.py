@@ -11,7 +11,8 @@ Um segredo é um objeto com campos (Domínio: ``usuario``, ``senha``, ``banco``)
   (``{"usuario": "x", "senha": "y"}``) ou um campo por variável,
   ``PORTAL_SEGREDO_<CHAVE>__<CAMPO>`` (``PORTAL_SEGREDO_DOMINIO__SENHA``). A chave fica em
   maiúsculas e o que não é letra ou número vira ``_``.
-- Modo agente: o Agent ainda não entrega segredos; ``segredo()`` avisa com ``SegredoIndisponivel``.
+- Modo agente (0.7.0): o SDK pede pelo pipe ao Agent, que pede ao Portal com o escopo da tentativa e
+  passa a mascarar os campos ocultos em tudo o que a automação manda.
 
 O valor fica só na memória do processo. O SDK troca os campos **ocultos** por ``***`` em todo
 evento antes de gravar na fila local ou enviar, e o Portal faz o mesmo ao receber. Campos

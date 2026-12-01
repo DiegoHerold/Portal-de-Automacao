@@ -43,7 +43,9 @@ Detalhe (`/workers/[id]`), numa página só, sem abas; o Agent relê a cada 5 s:
   Máquinas."; em quarentena ou revogado, ela diz por que ele não conecta.
 - **Versão**: a versão do Portal Biason (`0.2.0 → 0.3.0` enquanto troca), o passo da troca (Em dia, Baixando,
   Conferindo a assinatura, Preparando, Esperando a máquina ficar livre, Trocando de versão, Em observação, Voltou para a
-  anterior, Falhou; com o motivo quando há, ex.: "Voltou para a anterior: a versão nova caiu ao subir") e o anel da
+  anterior, Falhou; com o motivo quando há, ex.: "Voltou para a anterior: a versão nova caiu ao subir"; em observação,
+  o Portal manda o eco preso à máquina como auto-teste, se ele estiver publicado e assinado, e a execução aparece na
+  Fila e no Histórico com origem "auto_teste"; o eco que falha faz a máquina voltar para a anterior) e o anel da
   máquina (**Piloto** ou **Todas**), que muda ao editar a máquina em Máquinas. **Ver as versões** abre o mesmo painel da
   lista. No revogado, só a última versão informada.
 - **Automações nesta máquina** (relê a cada minuto): cada automação ligada à máquina, com a situação (Aprovada,

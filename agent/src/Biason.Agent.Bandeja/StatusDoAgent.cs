@@ -31,6 +31,9 @@ public sealed record StatusDoAgent
 
     public string? Portal { get; init; }
 
+    /// <summary>O Agent no Portal: a janela da máquina abre a página dele.</summary>
+    public string? AgentId { get; init; }
+
     public string? Versao { get; init; }
 
     public DateTimeOffset? UltimoSinal { get; init; }
@@ -56,6 +59,7 @@ public sealed record StatusDoAgent
                 Maquina = Texto(raiz, "nome_da_maquina"),
                 Identidade = Texto(raiz, "identidade"),
                 Portal = Texto(raiz, "portal"),
+                AgentId = Texto(raiz, "agent_id"),
                 Versao = Texto(raiz, "versao"),
                 UltimoSinal = Hora(Texto(raiz, "ultimo_sinal")),
                 ConectadoDesde = Hora(Texto(raiz, "conectado_desde")),

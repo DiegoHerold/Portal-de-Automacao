@@ -5,6 +5,9 @@ import { apiRequest, apiUpload } from "@/lib/api";
  * ser assinado (o pedido fica fixo por 10 minutos), leva ao login Microsoft da conta de publicação
  * (sempre pede a senha de novo) e o Portal assina no Azure Key Vault. A volta chega à aba Técnico com
  * o resultado no fragmento: #tecnico&assinatura=assinada|recusada&motivo=...&versao=...
+ *
+ * Sem Key Vault (30/11/2026, Fase 5): assina-se no PC de quem publica, com a chave de conteúdo cifrada
+ * com senha. A tela baixa o pedido (24 h), mostra o comando da ferramenta e envia o manifesto assinado.
  */
 
 export type EstadoDaAssinatura = "aguardando" | "assinada" | "sem_assinatura" | "nao_se_aplica";
@@ -19,6 +22,8 @@ export type AssinaturaDaVersao = {
 
 export type PublicacaoDaAutomacao = {
   configurada: boolean;
+  /** Dá para assinar no PC: raiz criada e declaração válida com chave de conteúdo (sem Key Vault). */
+  assinar_no_pc?: boolean;
   raiz_criada: boolean;
   declaracao_valida: boolean;
   declaracao_codigo: string | null;
@@ -39,12 +44,40 @@ export type PreviaDaAssinatura = {
   commit: string | null;
   pacote: { sha256: string; tamanho: number };
   arquivos: number;
+  /** Como o Agent roda o pacote (vai assinada no manifesto). */
+  entrada?: EntradaDaAutomacao;
   hash_do_manifesto: string;
   chave_do_cofre: string;
   chaves_declaradas: string[];
   declaracao: number;
   manifesto: Record<string, unknown>;
+  /** Só no pedido para assinar no PC: o pedido-de-assinatura.json que a ferramenta lê. */
+  documento?: Record<string, unknown>;
 };
+
+export type EntradaDaAutomacao = {
+  modo: "tela" | "navegador" | "segundo_plano";
+  tipo: "powershell-script" | "executable" | "python-module" | "python-function";
+  caminho?: string;
+  modulo?: string;
+  funcao?: string;
+  argumentos?: string[];
+};
+
+export type AssinaturaRecebida = { situacao: "assinada"; automation_id: number; versao_id: number; key_id: string; hash_do_manifesto: string };
+
+/** O comando da ferramenta deste PC (tools/publicacao/README.md). */
+export const COMANDO_DE_ASSINAR =
+  "python tools\\publicacao\\publicacao.py assinar-automacao --pedido pedido-de-assinatura.json --saida manifesto-assinado.json";
+
+const MODOS: Record<EntradaDaAutomacao["modo"], string> = { tela: "tela", navegador: "navegador", segundo_plano: "segundo plano" };
+
+/** "python-function automacao.etapas:rodar (tela)": o que o Agent vai chamar, em uma linha. */
+export function descreverEntrada(entrada: EntradaDaAutomacao): string {
+  const alvo = entrada.caminho ?? `${entrada.modulo ?? ""}${entrada.funcao ? `:${entrada.funcao}` : ""}`;
+  const argumentos = entrada.argumentos?.length ? ` ${entrada.argumentos.join(" ")}` : "";
+  return `${entrada.tipo} ${alvo}${argumentos} (${MODOS[entrada.modo] ?? entrada.modo})`;
+}
 
 /** Segredo de um registro do Entra: a data vem do .env (*_SEGREDO_VENCE_EM); dias negativos = já venceu. */
 export type SegredoDoEntra = { ligado: boolean; vence_em: string | null; dias_restantes: number | null; data_invalida: boolean };
@@ -99,6 +132,7 @@ export const MOTIVOS: Record<string, string> = {
   cofre_indisponivel: "O Key Vault recusou ou não respondeu. Confira a permissão da conta na chave.",
   assinatura_invalida: "O Key Vault devolveu uma assinatura que não confere com a chave declarada. Nada foi gravado.",
   nao_publicavel: "A versão não pode ser publicada agora (pacote ou runtime).",
+  envelope_invalido: "O manifesto assinado enviado não confere. Nada foi gravado.",
 };
 
 /** Lê e tira do endereço o resultado que a volta da Microsoft deixou no fragmento (#aba&chave=valor). */
@@ -124,6 +158,29 @@ export function assinar(token: string, versaoId: number, pedido: string) {
   return apiRequest<{ url: string }>(`/publicacao/versoes/${versaoId}/assinar`, {
     method: "POST", token, credentials: "include", body: JSON.stringify({ pedido }),
   });
+}
+
+export function prepararAssinaturaNoPc(token: string, versaoId: number) {
+  return apiRequest<PreviaDaAssinatura>(`/publicacao/versoes/${versaoId}/pedido-no-pc`, { method: "POST", token });
+}
+
+/** O manifesto-assinado.json feito no PC: o Portal confere a cadeia inteira e publica. */
+export function enviarAssinatura(token: string, versaoId: number, arquivo: File) {
+  const dados = new FormData();
+  dados.append("arquivo", arquivo);
+  return apiUpload<AssinaturaRecebida>(`/publicacao/versoes/${versaoId}/assinatura`, dados, token);
+}
+
+/** Baixa um JSON que já está na tela (o pedido de assinatura) como arquivo. */
+export function baixarJson(documento: unknown, nome: string) {
+  const url = URL.createObjectURL(new Blob([`${JSON.stringify(documento, null, 2)}\n`], { type: "application/json" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = nome;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
 }
 
 export function prepararDeclaracao(token: string) {

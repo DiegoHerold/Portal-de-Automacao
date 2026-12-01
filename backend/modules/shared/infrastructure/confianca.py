@@ -477,12 +477,17 @@ def _unicos(valores: Iterable[str], o_que: str) -> None:
 
 
 def _conferir_manifesto(manifesto: Any) -> None:
-    """Forma do manifesto: schema + o que o schema não diz (caminhos e wheels únicos)."""
+    """Forma do manifesto: schema + o que o schema não diz (caminhos e wheels únicos; o ``caminho`` da
+    ``entrada`` é um dos arquivos do pacote)."""
     _conferir_schema(SCHEMA_MANIFESTO, manifesto)
-    _unicos((arquivo["caminho"] for arquivo in manifesto.get("arquivos", [])), "caminho")
+    caminhos = [arquivo["caminho"] for arquivo in manifesto.get("arquivos", [])]
+    _unicos(caminhos, "caminho")
     dependencias = manifesto.get("dependencias")
     if dependencias:
         _unicos((wheel["nome"] for wheel in dependencias["wheels"]), "wheel")
+    caminho_da_entrada = (manifesto.get("entrada") or {}).get("caminho")
+    if caminho_da_entrada is not None and caminho_da_entrada not in caminhos:
+        raise _recusa(Recusa.MANIFESTO_INVALIDO, f"entrada.caminho fora dos arquivos do pacote: {caminho_da_entrada[:80]}")
 
 
 def _conferir_chaves_declaradas(chaves: Iterable[Mapping[str, Any]]) -> dict[str, "ChaveDeclarada"]:
@@ -593,6 +598,11 @@ class ManifestoVerificado:
     @property
     def arquivos(self) -> list[Mapping[str, Any]] | None:
         return self.manifesto.get("arquivos")
+
+    @property
+    def entrada(self) -> Mapping[str, Any] | None:
+        """Como rodar o pacote (só no tipo ``automacao``): ``{modo, tipo, caminho?, modulo?, funcao?, argumentos?}``."""
+        return self.manifesto.get("entrada")
 
 
 def verificar_manifesto(envelope: Any, declaracao: DeclaracaoVerificada, *, piso: str | None = None) -> ManifestoVerificado:
@@ -778,11 +788,12 @@ def montar_manifesto(
     commit: str | None = None,
     listar_arquivos: bool = False,
     dependencias: Mapping[str, Any] | None = None,
+    entrada: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Monta o manifesto de uma versão (o que a chave do Key Vault vai assinar) a partir do pacote.
-    ``listar_arquivos``: o pacote é um ZIP e o manifesto leva cada arquivo. Levanta
-    ``PublicacaoRecusada(MANIFESTO_INVALIDO)`` se o resultado sai do contrato ou se a versão é menor
-    que a mínima."""
+    """Monta o manifesto de uma versão (o que a chave de publicação vai assinar) a partir do pacote.
+    ``listar_arquivos``: o pacote é um ZIP e o manifesto leva cada arquivo. ``entrada``: como rodar o
+    pacote (obrigatória no tipo ``automacao``). Levanta ``PublicacaoRecusada(MANIFESTO_INVALIDO)`` se o
+    resultado sai do contrato ou se a versão é menor que a mínima."""
     sha256, tamanho = _resumo_e_tamanho(pacote)
     manifesto: dict[str, Any] = {
         "formato": FORMATO_MANIFESTO,
@@ -805,6 +816,8 @@ def montar_manifesto(
             "lock_sha256": dependencias["lock_sha256"],
             "wheels": [{"nome": wheel["nome"], "sha256": wheel["sha256"]} for wheel in dependencias["wheels"]],
         }
+    if entrada is not None:
+        manifesto["entrada"] = {campo: (list(valor) if campo == "argumentos" else valor) for campo, valor in entrada.items()}
     _conferir_valores(manifesto)
     _conferir_manifesto(manifesto)
     if comparar_versoes(versao, versao_minima) < 0:

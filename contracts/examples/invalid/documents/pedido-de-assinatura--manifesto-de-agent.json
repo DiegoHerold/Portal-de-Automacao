@@ -1,0 +1,30 @@
+{
+  "descricao": "Pelo Portal só se pede assinatura de automação (o Agent se assina no PC pelo assinar-versao).",
+  "schema": "release/v1/pedido-de-assinatura.schema.json",
+  "documento": {
+    "formato": "biason-pedido-de-assinatura/1",
+    "pedido": "pas_0123456789abcdef01234567",
+    "versao_id": 42,
+    "automacao": "Integração Contábil",
+    "gerado_em": "2026-11-30T12:00:00Z",
+    "valido_ate": "2026-12-01T12:00:00Z",
+    "hash_do_manifesto": "ccbfc702f4c475f096f3b9ce305bafe84a22878c8e91eb3854cfee7cd4a5d4a9",
+    "manifesto": {
+      "formato": "biason-release/1",
+      "tipo": "agent",
+      "chave": "biason-agent",
+      "versao": "0.2.0",
+      "versao_minima": "0.1.0",
+      "publicado_em": "2026-11-26T15:00:00Z",
+      "commit": "3678be0c1f2a9d4e5b6c7d8e9f0a1b2c3d4e5f60",
+      "pacote": {
+        "sha256": "6ec061c393ee28fa2088539d6b32d78ee2a47edf96177e4037ce4f457ed13dae",
+        "tamanho": 52
+      }
+    }
+  },
+  "erro_esperado": {
+    "codigo": "DOCUMENT_INVALID",
+    "caminho": "/manifesto/tipo"
+  }
+}

@@ -73,6 +73,17 @@ public sealed class PortalHttps : IDisposable
         return await EnviarAsync(pedido, cancelamento);
     }
 
+    /// <summary><c>POST</c> de JSON com a sessão (pedidos da automação feitos pelo núcleo: segredos, e-mail).</summary>
+    public async Task<RespostaDoPortal> PostarComSessaoAsync(string rota, string token, JsonObject corpo, CancellationToken cancelamento)
+    {
+        byte[] bytes = Encoding.UTF8.GetBytes(corpo.ToJsonString());
+        using var conteudo = new ByteArrayContent(bytes);
+        conteudo.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        using var pedido = new HttpRequestMessage(HttpMethod.Post, Rota(rota)) { Content = conteudo };
+        pedido.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return await EnviarAsync(pedido, cancelamento);
+    }
+
     /// <summary>
     /// <c>GET</c> com a sessão: o corpo inteiro, até <paramref name="limite"/> bytes (mais que isso é recusado sem ler o
     /// resto). <c>null</c> se o Portal respondeu outra coisa que não 200.
@@ -144,6 +155,17 @@ public sealed class PortalHttps : IDisposable
 
             return true;
         }
+    }
+
+    /// <summary><c>PUT</c> de bytes com a sessão (upload de um artefato para a <c>upload_url</c> que o Portal deu). Só a origem do Portal.</summary>
+    public async Task<HttpStatusCode> EnviarBytesAsync(string rota, string token, Stream conteudo, string tipo, CancellationToken cancelamento)
+    {
+        using var corpo = new StreamContent(conteudo);
+        corpo.Headers.ContentType = new MediaTypeHeaderValue(tipo);
+        using var pedido = new HttpRequestMessage(HttpMethod.Put, Rota(rota)) { Content = corpo };
+        pedido.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        RespostaDoPortal resposta = await EnviarAsync(pedido, cancelamento);
+        return resposta.Status;
     }
 
     private Uri Rota(string rota)

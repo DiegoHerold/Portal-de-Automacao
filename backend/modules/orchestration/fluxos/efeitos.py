@@ -230,7 +230,7 @@ class EfeitosDoPortal:
         from modules.dispatch.infrastructure.adapters.fila import build_parar
         from modules.orchestration.application.use_cases.queue import FilaError
 
-        def cancelar_no_agent(execucao: str, razao: str | None) -> object:
+        def cancelar_no_agent(execucao: str, razao: str | None, modo: str = "agora") -> object:
             from modules.dispatch.infrastructure.adapters import build_dispatch_adapters
             from modules.orchestration.application.dto import ActorDTO
             from modules.orchestration.application.use_cases.resilience import RequestExecutionCancellation
@@ -238,7 +238,7 @@ class EfeitosDoPortal:
             d = build_dispatch_adapters(self.db)
             return RequestExecutionCancellation(d.executions, d.tasks, d.attempts, d.cancellation_requests, d.commands,
                                                 d.reservations, d.locks, d.leases, d.outbox, d.transaction).execute(
-                execucao, actor=ActorDTO(actor_type="system", actor_id="fluxos"), reason=razao or "fluxo cancelado")
+                execucao, actor=ActorDTO(actor_type="system", actor_id="fluxos"), reason=razao or "fluxo cancelado", modo=modo)
 
         paradas = 0
         for execucao_id in espera.get("execucoes") or []:

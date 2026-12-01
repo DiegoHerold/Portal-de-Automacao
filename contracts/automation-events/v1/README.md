@@ -96,13 +96,14 @@ abriu. Nenhuma máquina abre porta de entrada.
 
 O ExecutionHost cria um named pipe por tentativa, com acesso só do usuário que roda a
 automação, e entrega o nome e um token aleatório nas variáveis `AUTOMATION_EVENTS_PIPE`
-e `AUTOMATION_EVENTS_TOKEN`. Mensagens em JSON, uma por linha (UTF-8, máximo 64 KB).
+e `AUTOMATION_EVENTS_TOKEN`. Mensagens em JSON, uma por linha (UTF-8; evento até 64 KB, pedido até 6 MB).
 
 | Automação → ExecutionHost | ExecutionHost → automação |
 |---|---|
 | `{"tipo":"ola","token":"..."}` (primeira mensagem) | `{"tipo":"ok","ultima_sequencia":N}` ou `{"tipo":"erro","motivo":"token_invalido"}` |
 | `{"tipo":"evento","evento":{...}}` | `{"tipo":"ack","sequencia":N}` ou `{"tipo":"erro","motivo":"..."}` |
 | `{"tipo":"ping"}` | comandos pendentes, depois `{"tipo":"pong"}` |
+| `{"tipo":"pedido","id":"...","pedido":"...","dados":{...}}` (SDK 0.7.0) | `{"tipo":"resposta","id":"...","status":N,"corpo":{...}}` |
 | | `{"tipo":"comando","comando":{...}}` (antes de qualquer resposta) |
 
 - É de pergunta e resposta: o SDK lê e escreve na mesma thread, porque no Windows a
@@ -113,8 +114,16 @@ e `AUTOMATION_EVENTS_TOKEN`. Mensagens em JSON, uma por linha (UTF-8, máximo 64
   intacto ao Agent como `automation.event`. O Agent o transporta dentro do
   `execution.event.batch` (`event_type: "automation.event"`), e o Portal valida o
   contrato inteiro.
-- Imagens: o SDK grava `passos/<imagem_id>.jpg` em `AUTOMATION_ARTIFACTS_PATH` e só
-  depois emite o `passo`. Ao ver o `passo`, o Agent registra o arquivo como artefato
+- Pedidos (Portal Biason, Fase 5): `segredos` (`{"chaves": [...]}`), `email` e `email_registro` (o mesmo
+  corpo do modo direto) o Agent pede ao Portal com a sessão dele, nas rotas da tentativa
+  (`/agent-gateway/attempts/{id}/segredos`, `/emails`, `/emails/registro`), e devolve o status e o corpo
+  do Portal (a mesma resposta do modo direto). Os campos ocultos dos segredos entregues passam a ser
+  mascarados pelo Agent em todo evento e linha de saída. `imagem` (`{"imagem_id", "jpeg_base64"}`): o
+  Agent guarda a imagem cifrada (AES-256-GCM, chave só na memória da tentativa) e responde `201`;
+  ao ver o `passo` com esse `imagem_id`, abre na memória, envia e apaga. Agent sem pedidos responde
+  `{"tipo":"erro","motivo":"tipo_desconhecido"}`, e o SDK volta ao arquivo abaixo.
+- Imagens (SDK anterior à 0.7.0 ou Agent sem pedidos): o SDK grava `passos/<imagem_id>.jpg` em
+  `AUTOMATION_ARTIFACTS_PATH` e só depois emite o `passo`. Ao ver o `passo`, o Agent registra o arquivo como artefato
   `passos/<imagem_id>.jpg` e o envia na hora, pelo mesmo caminho dos artefatos (URL
   temporária por HTTPS, nunca pelo WebSocket). O Portal confere a imagem e gera as três
   medidas. O coletor do fim da execução não reenvia a pasta `passos/`.

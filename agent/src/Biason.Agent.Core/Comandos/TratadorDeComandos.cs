@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Biason.Agent.Comum;
+using Biason.Agent.Core.Execucao;
 using Biason.Agent.Core.Fila;
 using Biason.Agent.Core.Versoes;
 using P = Biason.Agent.Core.Protocolo.Protocolo;
@@ -15,8 +16,9 @@ public sealed record ResultadoDoComando(AckGuardado? Ack, bool Repetido, IReadOn
 /// se esta versão não faz aquilo. Comando repetido (mesmo <c>command_id</c>) recebe o mesmo ack e não roda de novo.
 /// </summary>
 /// <remarks>
-/// O Agent ainda não executa automação (Fase 5): a oferta é recusada com <c>CAPABILITY_UNAVAILABLE</c>, ou com
-/// <c>AGENT_UPDATING</c> enquanto troca de versão; nenhuma das duas é falha da automação (o job volta para a fila).
+/// Oferta, commit e cancelar vão para o <see cref="GerenteDeExecucoes"/> (Fase 5), que aceita ou recusa pela capacidade da
+/// máquina. Sem gerente (sem host de sessão configurado), a oferta é recusada com <c>CAPABILITY_UNAVAILABLE</c>, ou com
+/// <c>AGENT_UPDATING</c> enquanto troca de versão; recusar não é falha da automação (o job volta para a fila).
 /// O estado desejado (Fase 4) vai para o <see cref="Atualizador"/>. As ações e o diagnóstico chegam nas próximas
 /// fases; até lá, <c>UNKNOWN_ACTION</c> (também o <c>agent.update.request</c> provisório, que o estado desejado substituiu).
 /// </remarks>
@@ -30,8 +32,6 @@ public sealed class TratadorDeComandos
     {
         // Chega, é confirmado e fica para as próximas fases: nada a aplicar nesta versão.
         "agent.configuration.update",
-        "execution.commit",
-        "execution.cancel",
     };
 
     private static readonly HashSet<string> AindaNao = new(StringComparer.Ordinal)
@@ -45,13 +45,20 @@ public sealed class TratadorDeComandos
     private readonly Func<DateTimeOffset> _agoraNoPortal;
     private readonly Func<JsonObject> _capacidades;
     private readonly Atualizador? _atualizador;
+    private readonly GerenteDeExecucoes? _execucoes;
 
-    public TratadorDeComandos(FilaLocal fila, Func<DateTimeOffset> agoraNoPortal, Func<JsonObject> capacidades, Atualizador? atualizador = null)
+    public TratadorDeComandos(
+        FilaLocal fila,
+        Func<DateTimeOffset> agoraNoPortal,
+        Func<JsonObject> capacidades,
+        Atualizador? atualizador = null,
+        GerenteDeExecucoes? execucoes = null)
     {
         _fila = fila;
         _agoraNoPortal = agoraNoPortal;
         _capacidades = capacidades;
         _atualizador = atualizador;
+        _execucoes = execucoes;
     }
 
     public ResultadoDoComando Tratar(JsonObject envelope)
@@ -97,6 +104,30 @@ public sealed class TratadorDeComandos
         if (AindaNao.Contains(tipo))
         {
             return Recusado("UNKNOWN_ACTION", "esta versão do Agent ainda não faz isso");
+        }
+
+        if (tipo == "execution.offer" && _execucoes is not null)
+        {
+            if (_execucoes.Ofertar(payload) is not { } resposta)
+            {
+                return Recusado("INVALID", "oferta sem os ids");
+            }
+
+            paraAFila.Add(resposta);
+            return Recebido();
+        }
+
+        if (tipo == "execution.commit")
+        {
+            // Sem gerente (versão sem host de sessão) a oferta já foi recusada: o commit não chega a valer.
+            return _execucoes is null || _execucoes.Commit(payload) ? Recebido() : Recusado("INVALID", "commit de uma oferta que esta máquina não aceitou");
+        }
+
+        if (tipo == "execution.cancel")
+        {
+            // Tentativa que esta máquina não tem (já acabou): confirmado, nada a fazer.
+            _execucoes?.Cancelar(payload);
+            return Recebido();
         }
 
         if (tipo == "execution.offer")

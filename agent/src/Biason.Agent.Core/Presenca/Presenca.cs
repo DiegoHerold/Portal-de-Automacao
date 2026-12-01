@@ -1,21 +1,36 @@
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using Biason.Agent.Comum;
+using Biason.Agent.Core.Execucao;
 
 namespace Biason.Agent.Core;
 
 /// <summary>
 /// O que o Agent conta de si: o sinal de vida (<c>agent.heartbeat</c>) e as capacidades
-/// (<c>agent.capabilities.updated</c>). Nesta fase os pools ficam zerados: o Portal não oferece trabalho a quem não tem
-/// lugar, e a capacidade <c>agent.execution</c> vai como indisponível.
+/// (<c>agent.capabilities.updated</c>). Fase 5: com o host de sessão conectado, os pools dizem quanto a máquina aguenta
+/// (tela sozinha, navegador e segundo plano até o limite) e <c>agent.execution</c> fica disponível; sem ele, tudo zerado
+/// e o Portal não oferece trabalho.
 /// </summary>
 public static partial class Presenca
 {
+    /// <summary>O que uma oferta pode exigir desta versão (<c>required_capabilities</c>); outra chave é recusada.</summary>
+    public static readonly IReadOnlySet<string> CapacidadesDeExecucao = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "agent.execution", "agent.background_execution", "windows.desktop", "windows.powershell",
+    };
+
     private static readonly DateTimeOffset InicioDasRevisoes = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
-    public static JsonObject SinalDeVida(DateTimeOffset agoraNoPortal, string versao, TimeSpan noAr, string pastaDeDados)
+    public static JsonObject SinalDeVida(DateTimeOffset agoraNoPortal, string versao, TimeSpan noAr, string pastaDeDados, GerenteDeExecucoes? execucoes = null)
     {
         var pool = () => new JsonObject { ["recommended_total"] = 0, ["used"] = 0, ["reserved"] = 0 };
+        var rodando = new JsonArray();
+        foreach (string tentativa in execucoes?.Rodando.Take(50) ?? [])
+        {
+            rodando.Add(tentativa);
+        }
+
+        bool tela = execucoes?.TemTela == true;
         return new JsonObject
         {
             ["observed_at"] = Tempo.Formatar(agoraNoPortal),
@@ -23,15 +38,17 @@ public static partial class Presenca
             ["uptime_seconds"] = (long)Math.Max(0, noAr.TotalSeconds),
             ["health"] = "healthy",
             ["resources"] = Recursos(pastaDeDados),
-            ["interactive_session"] = new JsonObject { ["available"] = false, ["session_type"] = "none" },
-            ["pools"] = new JsonObject { ["interactive"] = pool(), ["browser"] = pool(), ["background"] = pool() },
-            ["running_attempts"] = new JsonArray(),
+            ["interactive_session"] = tela
+                ? new JsonObject { ["available"] = true, ["locked"] = false, ["session_type"] = "console" }
+                : new JsonObject { ["available"] = false, ["session_type"] = "none" },
+            ["pools"] = execucoes?.Pools() ?? new JsonObject { ["interactive"] = pool(), ["browser"] = pool(), ["background"] = pool() },
+            ["running_attempts"] = rodando,
             ["desired_state_revision_applied"] = 0,
         };
     }
 
     /// <summary>A lista inteira. A revisão cresce com o tempo, então nunca volta atrás quando o núcleo reinicia.</summary>
-    public static JsonObject Capacidades(DateTimeOffset agoraNoPortal, string versao, bool noTpm)
+    public static JsonObject Capacidades(DateTimeOffset agoraNoPortal, string versao, bool noTpm, bool executa = false)
     {
         string agora = Tempo.Formatar(agoraNoPortal);
         long revisao = Math.Max(1, (long)(agoraNoPortal - InicioDasRevisoes).TotalSeconds);
@@ -47,13 +64,15 @@ public static partial class Presenca
                     ["version"] = versao,
                     ["observed_at"] = agora,
                 },
-                new JsonObject
-                {
-                    ["key"] = "agent.execution",
-                    ["status"] = "unavailable",
-                    ["attributes"] = new JsonObject { ["motivo"] = "esta versão ainda não executa automações" },
-                    ["observed_at"] = agora,
-                },
+                executa
+                    ? new JsonObject { ["key"] = "agent.execution", ["status"] = "available", ["observed_at"] = agora }
+                    : new JsonObject
+                    {
+                        ["key"] = "agent.execution",
+                        ["status"] = "unavailable",
+                        ["attributes"] = new JsonObject { ["motivo"] = "nenhuma sessão desta máquina está pronta para executar" },
+                        ["observed_at"] = agora,
+                    },
                 new JsonObject
                 {
                     ["key"] = "agent.identity.tpm",

@@ -7,6 +7,12 @@
   - Program Files\Portal Biason\versions\<v>\   o núcleo desta versão
   - ProgramData\Portal Biason\{estado,recebidos,versoes,logs,status}\  com permissão explícita e sem herança; em
                                                 versoes\ ficam as versões que o Agent baixou sozinho (Fase 4)
+  - ProgramData\Portal Biason\{automacoes,runtimes,ambientes}\  pacotes, Python e venvs (Fase 5): o serviço altera, os usuários
+                                                leem e executam; {execucoes,cifrados}\ só o serviço (a pasta de cada
+                                                execução ganha a permissão da conta que executa)
+  - HKLM\SOFTWARE\Portal Biason\ContaQueExecuta: quem instalou (ou CONTA_QUE_EXECUTA); as automações rodam na conta
+                                                dessa pessoa (ADR-037). O host de sessão sobe no logon de quem entra no
+                                                Windows, e o núcleo só aceita o dessa conta
   - serviço "PortalBiason" como LocalService com SID próprio, partida automática atrasada e recuperação 5/15/60 s
   - HKLM\SOFTWARE\Portal Biason\PortalUrl: o endereço do Portal vem da propriedade PORTAL_URL (não está no MSI)
   - origem "Portal Biason" no log Aplicativo do Windows; o ícone sobe para quem entrar no Windows
@@ -51,6 +57,16 @@
     </Property>
     <SetProperty Id="IDENTIDADE" Value="[IDENTIDADE_GRAVADA]" After="AppSearch" Sequence="both" Condition="NOT IDENTIDADE AND IDENTIDADE_GRAVADA" />
 
+    <!-- Quem executa as automações (ADR-037): a conta de quem instala; na atualização, a gravada. -->
+    <Property Id="CONTA_QUE_EXECUTA" Secure="yes" />
+    <Property Id="CONTA_QUE_EXECUTA_GRAVADA">
+      <RegistrySearch Id="BuscaConta" Root="HKLM" Key="SOFTWARE\Portal Biason" Name="ContaQueExecuta" Type="raw" />
+    </Property>
+    <SetProperty Id="CONTA_QUE_EXECUTA" Action="ContaGravada" Value="[CONTA_QUE_EXECUTA_GRAVADA]" After="AppSearch" Sequence="both"
+                 Condition="NOT CONTA_QUE_EXECUTA AND CONTA_QUE_EXECUTA_GRAVADA" />
+    <SetProperty Id="CONTA_QUE_EXECUTA" Action="ContaDeQuemInstala" Value="[LogonUser]" After="ContaGravada" Sequence="both"
+                 Condition="NOT CONTA_QUE_EXECUTA" />
+
     <Property Id="SERVICO_EXISTENTE">
       <RegistrySearch Id="BuscaServico" Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\PortalBiason" Name="ImagePath" Type="raw" Bitness="always64" />
     </Property>
@@ -75,6 +91,7 @@
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="Portal Biason">
         <Directory Id="PastaDaConfianca" Name="confianca" />
+        <Directory Id="PastaDoHostDeSessao" Name="sessao" />
         <Directory Id="PastaDasVersoes" Name="versions">
           <Directory Id="PastaDaVersao" Name="$(Versao)" />
         </Directory>
@@ -88,6 +105,11 @@
         <Directory Id="DadosVersoes" Name="versoes" />
         <Directory Id="DadosLogs" Name="logs" />
         <Directory Id="DadosStatus" Name="status" />
+        <Directory Id="DadosAutomacoes" Name="automacoes" />
+        <Directory Id="DadosRuntimes" Name="runtimes" />
+        <Directory Id="DadosAmbientes" Name="ambientes" />
+        <Directory Id="DadosExecucoes" Name="execucoes" />
+        <Directory Id="DadosCifrados" Name="cifrados" />
       </Directory>
     </StandardDirectory>
 
@@ -97,6 +119,9 @@
       <ComponentGroupRef Id="Nucleo" />
       <ComponentRef Id="Icone" />
       <ComponentGroupRef Id="ArquivosDoIcone" />
+      <ComponentRef Id="HostDeSessao" />
+      <ComponentGroupRef Id="ArquivosDoHostDeSessao" />
+      <ComponentRef Id="RegistroConta" />
       <ComponentGroupRef Id="PastasDeDados" />
       <ComponentRef Id="Ponteiro" />
       <ComponentRef Id="CaDoPortal" />
@@ -173,6 +198,27 @@
       <RegistryValue Root="HKLM" Key="SOFTWARE\Portal Biason" Name="PortalUrl" Type="string" Value="[PORTAL_URL]" KeyPath="yes" />
     </Component>
 
+    <Component Id="RegistroConta" Directory="INSTALLFOLDER">
+      <RegistryValue Root="HKLM" Key="SOFTWARE\Portal Biason" Name="ContaQueExecuta" Type="string" Value="[CONTA_QUE_EXECUTA]" KeyPath="yes" />
+    </Component>
+
+    <!--
+      O host de sessão (Fase 5, ADR-037): sobe no logon de quem entra no Windows (HKLM Run) e se apresenta ao serviço; o
+      núcleo só aceita o da conta que executa. Lança cada automação num Job Object, só de dentro de ProgramData\Portal
+      Biason\{automacoes,runtimes} e do PowerShell do Windows. Na atualização e na desinstalação, fecha.
+    -->
+    <Component Id="HostDeSessao" Directory="PastaDoHostDeSessao">
+      <File Id="HostDeSessaoExe" Source="$(Publicado)\sessao\PortalBiason.Sessao.exe" KeyPath="yes" />
+      <RegistryValue Root="HKLM" Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Run" Name="Portal Biason Sessao" Type="string"
+                     Value="&quot;[PastaDoHostDeSessao]PortalBiason.Sessao.exe&quot;" />
+    </Component>
+    <ComponentGroup Id="ArquivosDoHostDeSessao" Directory="PastaDoHostDeSessao">
+      <Files Include="$(Publicado)\sessao\**">
+        <Exclude Files="$(Publicado)\sessao\PortalBiason.Sessao.exe" />
+      </Files>
+    </ComponentGroup>
+    <util:CloseApplication Id="FecharHostDeSessao" Target="PortalBiason.Sessao.exe" TerminateProcess="1" RebootPrompt="no" />
+
     <Component Id="RegistroIdentidade" Directory="INSTALLFOLDER" Condition="IDENTIDADE=&quot;software&quot;">
       <RegistryValue Root="HKLM" Key="SOFTWARE\Portal Biason" Name="Identidade" Type="string" Value="software" KeyPath="yes" />
     </Component>
@@ -216,6 +262,35 @@
       <Component Id="PastaStatus" Directory="DadosStatus" Guid="B6E2A958-1C4D-4A73-8F0E-3D9C5B7A2E14">
         <CreateFolder>
           <PermissionEx Sddl="O:SYG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;$(SidDoServico))(A;OICI;0x1200a9;;;BU)" />
+        </CreateFolder>
+      </Component>
+      <!-- Fase 5: pacotes, venvs e o Python. O serviço altera; os usuários (a conta que executa) leem e executam. -->
+      <Component Id="PastaAutomacoes" Directory="DadosAutomacoes" Guid="6C3A8E15-9B2D-4F70-A4E1-0D7B5C3F9A28">
+        <CreateFolder>
+          <PermissionEx Sddl="O:SYG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;$(SidDoServico))(A;OICI;0x1200a9;;;BU)" />
+        </CreateFolder>
+      </Component>
+      <Component Id="PastaRuntimes" Directory="DadosRuntimes" Guid="A8D4F271-3E6B-4C95-B0A2-7F1E9C5D3B46">
+        <CreateFolder>
+          <PermissionEx Sddl="O:SYG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;$(SidDoServico))(A;OICI;0x1200a9;;;BU)" />
+        </CreateFolder>
+      </Component>
+      <!-- Os venvs de cada versão Python (caminho curto: o Playwright tem caminhos longos). Mesma permissão. -->
+      <Component Id="PastaAmbientes" Directory="DadosAmbientes" Guid="D41C7A92-5E3B-4F06-8B19-2A6F0E8C3D57">
+        <CreateFolder>
+          <PermissionEx Sddl="O:SYG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;$(SidDoServico))(A;OICI;0x1200a9;;;BU)" />
+        </CreateFolder>
+      </Component>
+      <!-- Cada execução: o núcleo cria a pasta dela com permissão só do serviço e da conta que executa. -->
+      <Component Id="PastaExecucoes" Directory="DadosExecucoes" Guid="3F7B2D96-C1A5-4E08-9D63-5B8E2A4C7F11">
+        <CreateFolder>
+          <PermissionEx Sddl="$(SoDoServico)" />
+        </CreateFolder>
+      </Component>
+      <!-- Os prints cifrados de cada execução até o envio: só o serviço. -->
+      <Component Id="PastaCifrados" Directory="DadosCifrados" Guid="E2B9C584-7A1F-4D36-8E05-1C6A3F9B2D70">
+        <CreateFolder>
+          <PermissionEx Sddl="$(SoDoServico)" />
         </CreateFolder>
       </Component>
       <!-- Na desinstalação (não na atualização), a pasta de dados inteira sai. -->

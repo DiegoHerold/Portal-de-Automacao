@@ -1,0 +1,24 @@
+schema_version: "1.0"
+id: biason.eco
+name: Eco (certificação do Portal Biason)
+version: 1.0.0
+description: Passa por etapas, itens, print, arquivo, segredo, e-mail e parar depois do item, para provar que a máquina executa direito.
+runtime:
+  id: python
+  version: "3.13"
+entrypoint:
+  type: python-module
+  module: eco
+execution:
+  mode: segundo_plano
+  timeout_seconds: 900
+  graceful_cancellation_seconds: 30
+etapas:
+  - chave: iniciar
+    nome: Iniciar
+    por_item: false
+  - chave: eco
+    nome: Eco do item
+  - chave: entregar
+    nome: Entregar
+    por_item: false

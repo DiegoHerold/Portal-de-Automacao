@@ -51,6 +51,7 @@ from modules.storage.api.routes import router as storage_module_router
 from modules.storage.api.arquivos_da_automacao import router as arquivos_da_automacao_router
 from modules.telemetry.api.acompanhar import router as acompanhar_router
 from modules.telemetry.api.painel import router as painel_router
+from modules.telemetry.api.janela import router as janela_router
 from modules.catalog.api.itens import router as itens_router
 from modules.catalog.api.formulario import router as formulario_router
 from modules.telemetry.api.notificacoes import router as notificacoes_router
@@ -173,6 +174,7 @@ def register_execution_routes(router: APIRouter) -> None:
     router.include_router(telemetry_module_router, tags=["telemetry"])
     router.include_router(acompanhar_router)
     router.include_router(painel_router)
+    router.include_router(janela_router)
     router.include_router(itens_router)
     router.include_router(formulario_router)
     router.include_router(notificacoes_router)

@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    O host de sessão (plano, seções 4 e 7): roda na sessão da conta que executa as automações (a conta robô, subida no
+    logon por tarefa agendada; no assistido, a da pessoa), conecta ao pipe do núcleo e lança cada automação num Job
+    Object. Sem janela.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RootNamespace>Biason.Agent.Session</RootNamespace>
+    <AssemblyName>PortalBiason.Sessao</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <!-- Usa o .NET 10 instalado no Windows (o PortalBiasonSetup.exe instala se faltar): poucos MB. -->
+    <SelfContained>false</SelfContained>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- O LibraryImport (Job Object e CreateProcessW, só de System32) gera código que precisa disto. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Biason.Agent.Comum\Biason.Agent.Comum.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Biason.Agent.Session.Tests" />
+  </ItemGroup>
+
+</Project>

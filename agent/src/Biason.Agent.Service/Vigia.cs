@@ -124,12 +124,17 @@ public sealed class Vigia
                 break;
             }
 
-            if (_versoes.Observar(escolhido) == DecisaoDaObservacao.VoltarNaoConectou)
+            DecisaoDaObservacao decisao = _versoes.Observar(escolhido);
+            if (decisao is DecisaoDaObservacao.VoltarNaoConectou or DecisaoDaObservacao.VoltarAutoTesteFalhou)
             {
-                _registro.Aviso("vigia.nao_conectou", "a versão nova não conectou ao Portal no prazo; voltando para a anterior",
+                bool naoConectou = decisao == DecisaoDaObservacao.VoltarNaoConectou;
+                _registro.Aviso(
+                    naoConectou ? "vigia.nao_conectou" : "vigia.auto_teste_falhou",
+                    naoConectou ? "a versão nova não conectou ao Portal no prazo; voltando para a anterior"
+                        : "a versão nova falhou no auto-teste (eco); voltando para a anterior",
                     new { versao = escolhido.Versao, prazo_s = _versoes.ConectarEm.TotalSeconds });
                 await PararAsync(nucleo);
-                _versoes.VoltarSeEmObservacao(escolhido, VersoesDoVigia.NucleoNaoConectou);
+                _versoes.VoltarSeEmObservacao(escolhido, naoConectou ? VersoesDoVigia.NucleoNaoConectou : VersoesDoVigia.AutoTesteFalhou);
                 return new Rodada(nucleo.HasExited ? nucleo.ExitCode : null, false, true);
             }
 

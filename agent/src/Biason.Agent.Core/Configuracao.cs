@@ -59,6 +59,15 @@ public sealed partial record Configuracao
     /// <summary>Só nos testes: o passo da troca de versão em que o núcleo morre de repente, uma vez (<c>--falhar-em</c>).</summary>
     public string? FalharEm { get; init; }
 
+    /// <summary>
+    /// Fase 5: as contas do Windows que executam automações (SIDs; na máquina dedicada, o robô). Só elas conectam no pipe
+    /// do host de sessão e no canal de cada execução. Vazio: o Agent não executa e recusa as ofertas.
+    /// </summary>
+    public IReadOnlyList<string> ContasQueExecutam { get; init; } = [];
+
+    /// <summary>O nome do pipe do host de sessão (outro só nos testes).</summary>
+    public string PipeDaSessao { get; init; } = "PortalBiason.Sessao";
+
     public string PastaDoEstado => Path.Combine(PastaDeDados, "estado");
 
     public string PastaDoStatus => Path.Combine(PastaDeDados, "status");
@@ -159,6 +168,11 @@ public sealed partial record Configuracao
             CabecalhoXForwardedFor = valores.GetValueOrDefault("--x-forwarded-for"),
             ArquivoDaRaiz = valores.GetValueOrDefault("--raiz"),
             FalharEm = valores.GetValueOrDefault("--falhar-em"),
+            ContasQueExecutam = (valores.GetValueOrDefault("--contas-que-executam") ?? "")
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(sid => new System.Security.Principal.SecurityIdentifier(sid).Value)
+                .ToList(),
+            PipeDaSessao = valores.GetValueOrDefault("--pipe-da-sessao") ?? "PortalBiason.Sessao",
         };
     }
 

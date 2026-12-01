@@ -33,11 +33,16 @@ internal static class LeitorDoEnvelope
     }
 }
 
-/// <summary><c>manifesto.schema.json</c> e as regras que o schema não expressa: caminhos únicos e nomes de wheel únicos.</summary>
+/// <summary>
+/// <c>manifesto.schema.json</c> e as regras que o schema não expressa: caminhos únicos, nomes de wheel únicos e o
+/// caminho da entrada é um dos arquivos do pacote.
+/// </summary>
 internal static class LeitorDoManifesto
 {
     private static readonly string[] Obrigatorios = ["formato", "tipo", "chave", "versao", "versao_minima", "publicado_em", "pacote"];
-    private static readonly string[] Opcionais = ["commit", "arquivos", "dependencias"];
+    private static readonly string[] Opcionais = ["commit", "arquivos", "dependencias", "entrada"];
+    private static readonly string[] ObrigatoriosDaEntrada = ["modo", "tipo"];
+    private static readonly string[] CamposOpcionaisDaEntrada = ["caminho", "modulo", "funcao", "argumentos"];
     private static readonly string[] CamposDoPacote = ["sha256", "tamanho"];
     private static readonly string[] CamposDoArquivo = ["caminho", "sha256", "tamanho"];
     private static readonly string[] CamposDasDependencias = ["lock_sha256", "wheels"];
@@ -73,7 +78,66 @@ internal static class LeitorDoManifesto
             dependencias = LerDependencias(valorDasDependencias, $"{onde}/dependencias");
         }
 
-        return new Manifesto(tipo, chave, versao, versaoMinima, publicadoEm, commit, pacote, arquivos, dependencias);
+        // A entrada: obrigatória na automação, proibida nos outros tipos.
+        Entrada? entrada = null;
+        if (campos.TryGetValue("entrada", out ValorJson? valorDaEntrada))
+        {
+            if (tipo != TipoDePublicacao.Automacao)
+            {
+                throw Forma.Invalido($"{onde}/entrada", "só automação tem entrada");
+            }
+
+            entrada = LerEntrada(valorDaEntrada, $"{onde}/entrada");
+            if (entrada.Caminho is not null && (arquivos is null || !arquivos.Any(arquivo => arquivo.Caminho == entrada.Caminho)))
+            {
+                throw Forma.Invalido($"{onde}/entrada/caminho", "não é um dos arquivos do pacote");
+            }
+        }
+        else if (tipo == TipoDePublicacao.Automacao)
+        {
+            throw Forma.Invalido(onde, "falta entrada (automação)");
+        }
+
+        return new Manifesto(tipo, chave, versao, versaoMinima, publicadoEm, commit, pacote, arquivos, dependencias, entrada);
+    }
+
+    /// <summary>Cada tipo leva só os campos dele: caminho (powershell-script, executable), modulo e funcao (Python).</summary>
+    private static Entrada LerEntrada(ValorJson valor, string onde)
+    {
+        IReadOnlyDictionary<string, ValorJson> campos = Forma.Objeto(valor, onde, ObrigatoriosDaEntrada, CamposOpcionaisDaEntrada);
+        ModoDaEntrada modo = Forma.ModoDaEntrada(campos["modo"], $"{onde}/modo");
+        TipoDaEntrada tipo = Forma.TipoDaEntrada(campos["tipo"], $"{onde}/tipo");
+
+        string[] exigidos = tipo switch
+        {
+            TipoDaEntrada.PowershellScript or TipoDaEntrada.Executable => ["caminho"],
+            TipoDaEntrada.PythonModule => ["modulo"],
+            _ => ["modulo", "funcao"],
+        };
+        foreach (string campo in CamposOpcionaisDaEntrada.Where(campo => campo != "argumentos"))
+        {
+            bool exigido = exigidos.Contains(campo);
+            if (exigido != campos.ContainsKey(campo))
+            {
+                throw Forma.Invalido(onde, exigido ? $"falta {campo}" : $"{campo} não vale neste tipo de entrada");
+            }
+        }
+
+        string? caminho = campos.TryGetValue("caminho", out ValorJson? valorDoCaminho) ? Forma.Caminho(valorDoCaminho, $"{onde}/caminho") : null;
+        string? modulo = campos.TryGetValue("modulo", out ValorJson? valorDoModulo) ? Forma.ModuloPython(valorDoModulo, $"{onde}/modulo") : null;
+        string? funcao = campos.TryGetValue("funcao", out ValorJson? valorDaFuncao) ? Forma.FuncaoPython(valorDaFuncao, $"{onde}/funcao") : null;
+
+        var argumentos = new List<string>();
+        if (campos.TryGetValue("argumentos", out ValorJson? valorDosArgumentos))
+        {
+            IReadOnlyList<ValorJson> itens = Forma.Lista(valorDosArgumentos, $"{onde}/argumentos", minimo: 0, maximo: Limites.Argumentos);
+            for (int i = 0; i < itens.Count; i++)
+            {
+                argumentos.Add(Forma.Argumento(itens[i], $"{onde}/argumentos/{i}"));
+            }
+        }
+
+        return new Entrada(modo, tipo, caminho, modulo, funcao, argumentos);
     }
 
     private static PacoteDeclarado LerPacote(ValorJson valor, string onde)

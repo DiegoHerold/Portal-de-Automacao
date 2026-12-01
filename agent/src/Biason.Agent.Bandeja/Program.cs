@@ -5,7 +5,8 @@ namespace Biason.Agent.Bandeja;
 /// <list type="bullet">
 /// <item><c>PortalBiason.Icone.exe</c>: só o ícone;</item>
 /// <item><c>PortalBiason.Icone.exe --mostrar</c>: o ícone e a janela (o fim do instalador abre assim, para mostrar o
-/// código).</item>
+/// código);</item>
+/// <item><c>PortalBiason.Icone.exe --janela</c>: o ícone e a janela da máquina (ADR-033).</item>
 /// </list>
 /// Uma cópia por sessão: a segunda só pede para a primeira abrir a janela.
 /// </summary>
@@ -16,8 +17,10 @@ internal static class Program
     private static void Main(string[] args)
     {
         bool mostrar = args.Contains("--mostrar");
+        bool janela = args.Contains("--janela");
         using var unico = new Mutex(initiallyOwned: true, @"Local\PortalBiasonIcone", out bool primeiraCopia);
         using var pedidoParaMostrar = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\PortalBiasonIcone.Mostrar");
+        using var pedidoDaJanela = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\PortalBiasonIcone.Janela");
         if (!primeiraCopia)
         {
             if (mostrar)
@@ -25,11 +28,39 @@ internal static class Program
                 pedidoParaMostrar.Set();
             }
 
+            if (janela)
+            {
+                pedidoDaJanela.Set();
+            }
+
             return;
         }
 
+        IniciarHostDeSessao();
         ApplicationConfiguration.Initialize();
-        Application.Run(new ContextoDaBandeja(pedidoParaMostrar, mostrar));
+        Application.Run(new ContextoDaBandeja(pedidoParaMostrar, pedidoDaJanela, mostrar, janela));
         GC.KeepAlive(unico);
+    }
+
+    /// <summary>
+    /// O host de sessão (ADR-037) sobe no logon pelo HKLM Run; logo depois de instalar não houve logon, então o ícone
+    /// (que o instalador abre) também o inicia. Já rodando nesta sessão, a segunda cópia sai sozinha.
+    /// </summary>
+    private static void IniciarHostDeSessao()
+    {
+        string host = Path.Combine(AppContext.BaseDirectory, "sessao", "PortalBiason.Sessao.exe");
+        if (!File.Exists(host))
+        {
+            return;
+        }
+
+        try
+        {
+            using var processo = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(host) { UseShellExecute = false, CreateNoWindow = true });
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            // Sem o host, a máquina só não executa automações; o ícone segue mostrando a situação.
+        }
     }
 }

@@ -71,9 +71,11 @@ class EnfileirarExecucao:
 
     def execute(self, *, automation_version_id: int, itens: list[dict[str, Any]], parametros: dict[str, Any],
                 prioridade: int, solicitante: str | None, now: datetime, continua_de: str | None = None,
-                origem: str = "manual", agrupamento: list[list[str]] | None = None) -> dict[str, Any]:
+                origem: str = "manual", agrupamento: list[list[str]] | None = None,
+                maquina: str | None = None) -> dict[str, Any]:
         """``agrupamento`` (fluxos, "Dividir automação" por itens): as chaves de cada job, no lugar do
-        agrupamento padrão (um job por grupo). Cada item entra em exatamente um job."""
+        agrupamento padrão (um job por grupo). Cada item entra em exatamente um job. ``maquina``: cada job só
+        roda nela (a janela da máquina, ADR-033)."""
         versao = self.versions.get_published_snapshot(automation_version_id)
         if versao is None:
             raise FilaError("A versão não está publicada com pacote e runtime: não pode entrar na fila.")
@@ -118,6 +120,7 @@ class EnfileirarExecucao:
                 requirements_snapshot=_requirements_snapshot(versao, execution_id, prioridade, None),
                 group_key=str(grupo[0].get("grupo") or grupo[0]["chave"]) if grupo else None,
                 dedup_key=dedup, enqueue_batch_id=execution_id, enqueued_at=now, pool=versao.execution_mode,
+                required_machine_id=maquina,
             )
             job_id, criado = self.store.add_job_or_existing(tarefa)
             if criado and grupo:
@@ -184,8 +187,9 @@ class PararExecucao:
     - Job rodando no modo direto: o comando vai para ``direct_commands`` e a automação o recebe
       pela consulta que ela mesma faz (nenhuma máquina abre porta). ``agora`` deixa o job em
       ``cancelling`` até a automação declarar o fim.
-    - Job rodando no modo agente: só ``agora``, pelo cancelamento que já existia (o Agent encerra
-      o processo).
+    - Job rodando no modo agente: ``agora`` pelo cancelamento que já existia (o Agent encerra o
+      processo); ``apos_item`` manda o ``execution.cancel`` com esse modo, e a automação termina o
+      item atual e para (Fase 5, etapa 3).
     """
 
     def __init__(self, executions: Any, tasks: Any, store: QueueStore, comandos_diretos: Any, locks: Any,
@@ -208,8 +212,6 @@ class PararExecucao:
             raise FilaError("Esta execução já terminou.")
         tentativas = {t.id: self.store.last_attempt(t.id) for t in ativas if t.status in ("running", "cancelling", "ready")}
         no_agent = [t for t in ativas if tentativas.get(t.id) is not None and tentativas[t.id].executor_type != "direct"]
-        if no_agent and modo == "apos_item":
-            raise FilaError("No modo agente só dá para cancelar agora.")
 
         resultado = {"execution_id": execution_id, "modo": modo, "canceladas_na_fila": 0, "avisadas": 0, "no_agent": 0}
         for tarefa in ativas:
@@ -239,7 +241,7 @@ class PararExecucao:
         fechar_execucao(self.executions, self.tasks, execution_id, now)
         if no_agent:
             # O cancelamento do modo agente faz o próprio commit.
-            self.cancelar_no_agent(execution_id, motivo)
+            self.cancelar_no_agent(execution_id, motivo, modo)
             resultado["no_agent"] = len(no_agent)
         return resultado
 

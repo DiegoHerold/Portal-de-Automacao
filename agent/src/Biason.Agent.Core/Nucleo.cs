@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using Biason.Agent.Comum;
 using Biason.Agent.Core.Comandos;
 using Biason.Agent.Core.Conexao;
+using Biason.Agent.Core.Execucao;
 using Biason.Agent.Core.Fila;
 using Biason.Agent.Core.Identidade;
 using Biason.Agent.Core.Portal;
@@ -43,11 +44,14 @@ public sealed class Nucleo
     private readonly EsperaCrescente _esperaDeRede = new(TimeSpan.FromSeconds(2), TimeSpan.FromMinutes(5));
     private readonly EsperaCrescente _esperaDaAprovacao = new(TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(1));
     private readonly Atualizador _atualizador;
+    private readonly GerenteDeExecucoes? _gerente;
+    private SaidaDoNucleo? _saida;
     private TimeSpan _diferencaDoRelogio = TimeSpan.Zero;
     private CancellationTokenSource? _encerrar;
     private int _codigoDeSaida;
 
-    public Nucleo(Configuracao config, TimeProvider relogio, Registro registro)
+    /// <param name="lancador">O host de sessão (Fase 5). Sem ele, o Agent não executa automações e recusa as ofertas.</param>
+    public Nucleo(Configuracao config, TimeProvider relogio, Registro registro, ILancador? lancador = null)
     {
         _config = config;
         _relogio = relogio;
@@ -55,6 +59,11 @@ public sealed class Nucleo
         _iniciadoEm = relogio.GetUtcNow();
         _status = new StatusPublico(config.PastaDoStatus, relogio, Versao, config.Portal);
         _atualizador = new Atualizador(config, registro, relogio, Versao);
+        if (lancador is not null)
+        {
+            _gerente = new GerenteDeExecucoes(lancador, new PacotesDeAutomacao(config, relogio, registro), config, registro, relogio, () => _atualizador.Atualizando);
+            _atualizador.MaquinaOcupada = () => _gerente.Executando;
+        }
     }
 
     public string Instancia => _instancia;
@@ -82,6 +91,8 @@ public sealed class Nucleo
             using ConfiancaTls confianca = ConfiancaTls.LerArquivo(_config.ArquivoDaCa);
             using PortalHttps portal = new(_config.Portal, confianca, _agenteHttp, _config.CabecalhoXForwardedFor);
             var rotas = new RotasDoCadastro(portal);
+            _saida = new SaidaDoNucleo(fila, portal, AgoraNoPortal, _relogio);
+            _gerente?.Ligar(_saida);
             _status.Ajustar(d =>
             {
                 d.CodigoDeConferencia = identidade.Chave.CodigoDeConferencia;
@@ -104,7 +115,7 @@ public sealed class Nucleo
                 catch (PortalInalcancavel ex)
                 {
                     espera = _esperaDeRede.Proxima();
-                    Falha(Situacao.SemConexao, "portal.inalcancavel", $"Sem conexão com o Portal; nova tentativa em {Segundos(espera)} s", ex.Message);
+                    Falha(Situacao.SemConexao, "portal.inalcancavel", $"Sem conexão com o Portal; nova tentativa às {Hora(espera)}", ex.Message);
                 }
                 catch (RecusaDoPortal ex)
                 {
@@ -188,7 +199,7 @@ public sealed class Nucleo
         if (recusa.Status == HttpStatusCode.TooManyRequests)
         {
             TimeSpan espera = TimeSpan.FromMinutes(1) + _esperaDeRede.Proxima();
-            Falha(Situacao.SemConexao, "portal.limite", $"O Portal pediu para esperar; nova tentativa em {Segundos(espera)} s", recusa.Message);
+            Falha(Situacao.SemConexao, "portal.limite", $"O Portal pediu para esperar; nova tentativa às {Hora(espera)}", recusa.Message);
             return espera;
         }
 
@@ -229,7 +240,7 @@ public sealed class Nucleo
         catch (ConexaoRecusada ex)
         {
             TimeSpan espera = _esperaDeRede.Proxima();
-            Falha(Situacao.SemConexao, "conexao.recusada", $"O Portal não aceitou a conexão; nova tentativa em {Segundos(espera)} s", ex.Message);
+            Falha(Situacao.SemConexao, "conexao.recusada", $"O Portal não aceitou a conexão; nova tentativa às {Hora(espera)}", ex.Message);
             return espera;
         }
 
@@ -237,7 +248,8 @@ public sealed class Nucleo
         {
             using var fim = CancellationTokenSource.CreateLinkedTokenSource(parar);
             var contexto = new ContextoDaConexao(conexao, agentId, fila, fim.Token) { Token = sessao.Token };
-            var tratador = new TratadorDeComandos(fila, AgoraNoPortal, () => Presenca.Capacidades(AgoraNoPortal(), Versao, identidade.Chave.NoTpm), _atualizador);
+            var tratador = new TratadorDeComandos(fila, AgoraNoPortal, () => Capacidades(identidade), _atualizador, _gerente);
+            _saida?.Conectar(contexto.Avisar, () => contexto.Token);
             Task leitura = LerAsync(contexto, tratador);
 
             JsonObject? conectado = await ApresentarAsync(contexto);
@@ -253,7 +265,7 @@ public sealed class Nucleo
                 }
 
                 TimeSpan espera = _esperaDeRede.Proxima();
-                Falha(Situacao.SemConexao, "conexao.sem_handshake", $"O Portal não confirmou a conexão; nova tentativa em {Segundos(espera)} s", contexto.ErroDoHandshake);
+                Falha(Situacao.SemConexao, "conexao.sem_handshake", $"O Portal não confirmou a conexão; nova tentativa às {Hora(espera)}", contexto.ErroDoHandshake);
                 return espera;
             }
 
@@ -268,15 +280,16 @@ public sealed class Nucleo
             _registro.Importante(Nivel.Info, 1002, "conexao.conectado", "Conectado ao Portal", new { agent_id = agentId, instancia = _instancia, intervalo });
             MarcarConectou(conectadoEm);
 
-            fila.Enfileirar("agent.capabilities.updated", Presenca.Capacidades(AgoraNoPortal(), Versao, identidade.Chave.NoTpm));
+            fila.Enfileirar("agent.capabilities.updated", Capacidades(identidade));
             contexto.Avisar();
 
-            Task batidas = BaterAsync(contexto, TimeSpan.FromSeconds(intervalo));
+            Task batidas = BaterAsync(contexto, TimeSpan.FromSeconds(intervalo), identidade);
             Task envio = EsvaziarFilaAsync(contexto);
             Task renovacao = RenovarSessaoAsync(identidade, rotas, agentId, sessao, contexto);
             Task atualizacao = AtualizarAsync(contexto, portal);
             await Task.WhenAny(leitura, batidas, envio, renovacao, atualizacao);
             fim.Cancel();
+            _saida?.Desconectar();
             await Silenciar(leitura, batidas, envio, renovacao, atualizacao);
 
             if (_relogio.GetUtcNow() - conectadoEm > TimeSpan.FromMinutes(1))
@@ -379,9 +392,17 @@ public sealed class Nucleo
                 contexto.Handshake.TrySetResult(mensagem);
                 return;
             case "portal.ack":
-                if (P.Texto(payload, "message_id") is { } confirmada && contexto.Fila.Confirmar(confirmada))
+                if (P.Texto(payload, "message_id") is { } confirmada)
                 {
-                    _status.Ajustar(d => d.MensagensNaFila = contexto.Fila.Pendentes().Count);
+                    if (contexto.Fila.Confirmar(confirmada))
+                    {
+                        _status.Ajustar(d => d.MensagensNaFila = contexto.Fila.Pendentes().Count);
+                    }
+
+                    if (payload is not null)
+                    {
+                        _saida?.Confirmada(confirmada, payload);
+                    }
                 }
 
                 return;
@@ -444,15 +465,25 @@ public sealed class Nucleo
         if (correlacao is not null && !repetivel)
         {
             contexto.Fila.PorEmQuarentena(correlacao, codigo);
+            _saida?.Recusada(correlacao, codigo, P.Texto(erro, "message") ?? codigo);
         }
     }
 
-    private async Task BaterAsync(ContextoDaConexao contexto, TimeSpan intervalo)
+    private async Task BaterAsync(ContextoDaConexao contexto, TimeSpan intervalo, IdentidadeLocal identidade)
     {
         using var relogio = new PeriodicTimer(intervalo, _relogio);
+        bool? podiaExecutar = _gerente?.PodeExecutar;
         do
         {
-            JsonObject sinal = Presenca.SinalDeVida(AgoraNoPortal(), Versao, _relogio.GetUtcNow() - _iniciadoEm, _config.PastaDeDados);
+            if (_gerente is not null && _gerente.PodeExecutar != podiaExecutar)
+            {
+                // O host de sessão entrou ou saiu: o Portal precisa saber antes de oferecer trabalho.
+                podiaExecutar = _gerente.PodeExecutar;
+                contexto.Fila.Enfileirar("agent.capabilities.updated", Capacidades(identidade));
+                contexto.Avisar();
+            }
+
+            JsonObject sinal = Presenca.SinalDeVida(AgoraNoPortal(), Versao, _relogio.GetUtcNow() - _iniciadoEm, _config.PastaDeDados, _gerente);
             await EnviarAsync(contexto, "agent.heartbeat", sinal, P.NovoMessageId());
             _status.Ajustar(d => d.UltimoSinal = Tempo.Formatar(_relogio.GetUtcNow()));
         }
@@ -550,7 +581,7 @@ public sealed class Nucleo
                 TimeSpan espera = _config.EsperaDepoisDeSubstituida;
                 MudarSeDiferente(
                     Situacao.Substituido,
-                    $"Outra conexão com a identidade desta máquina entrou no lugar desta. Nova tentativa em {Segundos(espera)} s.",
+                    $"Outra conexão com a identidade desta máquina entrou no lugar desta. Nova tentativa às {Hora(espera)}.",
                     1004);
                 return espera;
             case CodigosDeFechamento.RevogadoOuQuarentena:
@@ -564,7 +595,7 @@ public sealed class Nucleo
         }
 
         TimeSpan volta = reconectarDepois ?? _esperaDeRede.Proxima();
-        Falha(Situacao.SemConexao, "conexao.caiu", $"A conexão com o Portal caiu; nova tentativa em {Segundos(volta)} s", $"{codigo} {motivo}");
+        Falha(Situacao.SemConexao, "conexao.caiu", $"A conexão com o Portal caiu; nova tentativa às {Hora(volta)}", $"{codigo} {motivo}");
         return volta;
     }
 
@@ -609,6 +640,9 @@ public sealed class Nucleo
         }
     }
 
+    private JsonObject Capacidades(IdentidadeLocal identidade) =>
+        Presenca.Capacidades(AgoraNoPortal(), Versao, identidade.Chave.NoTpm, _gerente?.PodeExecutar == true);
+
     /// <summary>A versão nova em observação só é confirmada pelo vigia depois de conectar ao Portal.</summary>
     private void MarcarConectou(DateTimeOffset quando)
     {
@@ -632,6 +666,7 @@ public sealed class Nucleo
             try
             {
                 ArquivoAtomico.GravarTexto(caminho, $"{Environment.ProcessId} {Tempo.Formatar(_relogio.GetUtcNow())}");
+                _status.Renovar();
             }
             catch (IOException)
             {
@@ -706,7 +741,9 @@ public sealed class Nucleo
         }
     }
 
-    private static string Segundos(TimeSpan espera) => Math.Ceiling(espera.TotalSeconds).ToString(System.Globalization.CultureInfo.InvariantCulture);
+    /// <summary>A hora local da próxima tentativa (o status.json é lido por quem está na máquina; "em 257 s" ficava parado).</summary>
+    private string Hora(TimeSpan espera) =>
+        TimeZoneInfo.ConvertTime(_relogio.GetUtcNow() + espera, TimeZoneInfo.Local).ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
 
     private static string LerVersao()
     {

@@ -97,9 +97,10 @@ def test_modo_desligado_le_do_ambiente(tmp_path: Path, monkeypatch: pytest.Monke
         a.segredo("erp")
 
 
-def test_modo_agente_avisa_que_ainda_nao_entrega(tmp_path: Path) -> None:
+def test_modo_agente_sem_o_agent_avisa(tmp_path: Path) -> None:
+    """0.7.0: o modo agente pede pelo pipe (tests/test_transporte_agente.py); sem o Agent, avisa e não trava."""
     a = _automacao(tmp_path, TransporteAgente("pipe-teste", "token", tmp_path))
-    with pytest.raises(SegredoIndisponivel, match="modo agente"):
+    with pytest.raises(SegredoIndisponivel, match="sem conexão com o Agent"):
         a.segredo("dominio")
 
 

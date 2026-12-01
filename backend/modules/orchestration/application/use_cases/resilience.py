@@ -120,11 +120,13 @@ class RequestExecutionCancellation:
         self.outbox = outbox
         self.transaction = transaction
 
-    def execute(self, execution_id: str, *, actor: ActorDTO, reason: str | None = None) -> dict[str, Any]:
+    def execute(self, execution_id: str, *, actor: ActorDTO, reason: str | None = None, modo: str = "agora") -> dict[str, Any]:
         execution = _require_execution(self.executions, execution_id)
         if execution.status in TERMINAL_EXECUTION_STATUSES:
             self.transaction.commit()
             return {"execution_id": execution.id, "status": execution.status, "idempotent": True}
+        if modo == "apos_item":
+            return self._apos_item(execution, actor=actor, reason=reason)
         current = self.cancellation_requests.current_for_execution(execution_id)
         if current is not None:
             self.transaction.commit()
@@ -187,6 +189,21 @@ class RequestExecutionCancellation:
         self.executions.save(replace(execution, status="cancelling", started_at=execution.started_at or now))
         self.tasks.save(replace(task, status="cancelling", started_at=task.started_at or now))
         self.attempts.save(replace(active_attempt, status="cancel_requested", error_code="CANCEL_REQUESTED", error_message=reason))
+        # Uma execução com vários jobs (um por item) pode ter outras tentativas rodando ao mesmo tempo no modo agente:
+        # cada uma recebe o mesmo pedido (o fim de cada uma chega como sempre).
+        por_tarefa = {item.id: item for item in tasks}
+        por_tarefa[task.id] = replace(task, status="cancelling", started_at=task.started_at or now)
+        if (do_ativo := por_tarefa.get(active_attempt.task_execution_id)) is not None and do_ativo.status not in TERMINAL_TASK_STATUSES                 and do_ativo.status != "cancelling":
+            self.tasks.save(replace(do_ativo, status="cancelling", started_at=do_ativo.started_at or now))
+            por_tarefa[do_ativo.id] = replace(do_ativo, status="cancelling")
+        for outra in _agent_attempts_running(attempts, excluir=active_attempt.id):
+            self.commands.create(outra.agent_id, "execution.cancel", {**payload, "task_execution_id": outra.task_execution_id,
+                                                                      "execution_attempt_id": outra.id},
+                                 expires_at=force_after, agent_instance_id=outra.agent_instance_id)
+            self.attempts.save(replace(outra, status="cancel_requested", error_code="CANCEL_REQUESTED", error_message=reason))
+            if (sua := por_tarefa.get(outra.task_execution_id)) is not None and sua.status not in TERMINAL_TASK_STATUSES                     and sua.status != "cancelling":
+                self.tasks.save(replace(sua, status="cancelling", started_at=sua.started_at or now))
+                por_tarefa[sua.id] = replace(sua, status="cancelling")
         request = self.cancellation_requests.add(
             CancellationRequestDTO(
                 id=new_id("can"),
@@ -205,6 +222,27 @@ class RequestExecutionCancellation:
         self.outbox.append_event("execution.cancel_requested", "execution", execution.id, {"execution_id": execution.id, "execution_attempt_id": active_attempt.id, "command_id": command.id})
         self.transaction.commit()
         return {"execution_id": execution.id, "status": "cancelling", "cancellation_request_id": request.id, "command_id": command.id}
+
+    def _apos_item(self, execution: Any, *, actor: ActorDTO, reason: str | None) -> dict[str, Any]:
+        """Parar depois do item (Fase 5, etapa 3): só o ``execution.cancel`` com ``mode: apos_item`` ao Agent de cada
+        tentativa em andamento (um job por item: várias podem rodar juntas). Nada muda de estado aqui: a automação termina o item atual, não começa outro e declara o fim, que
+        chega como sempre. Sem tentativa rodando, não há o que avisar."""
+        avisadas = []
+        for tentativa in _agent_attempts_running(self.attempts.list_for_execution(execution.id)):
+            payload = {
+                "execution_id": execution.id,
+                "task_execution_id": tentativa.task_execution_id,
+                "execution_attempt_id": tentativa.id,
+                "mode": "apos_item",
+                "reason": (reason or "parar depois do item")[:200],
+            }
+            if actor.actor_id:
+                payload["requested_by"] = str(actor.actor_id)[:128]
+            avisadas.append(self.commands.create(tentativa.agent_id, "execution.cancel", payload,
+                                                 expires_at=utcnow() + timedelta(hours=12),
+                                                 agent_instance_id=tentativa.agent_instance_id).id)
+        self.transaction.commit()
+        return {"execution_id": execution.id, "status": execution.status, "avisadas": len(avisadas), "command_ids": avisadas}
 
 
 class ForceCancelExecutionAttempt:
@@ -325,6 +363,12 @@ class DetectLostAttempts:
             lost += 1
         self.transaction.commit()
         return {"lost": lost, "retried": retried}
+
+
+def _agent_attempts_running(attempts: list[ExecutionAttemptDTO], excluir: str | None = None) -> list[ExecutionAttemptDTO]:
+    """As tentativas do modo agente que já passaram do commit e ainda não terminaram (cada job da execução tem a sua)."""
+    return [a for a in attempts if a.id != excluir and a.status in {"committed", "preparing", "running"} and a.agent_id
+            and a.executor_type != "direct"]
 
 
 def _current_active_attempt(attempts: list[ExecutionAttemptDTO]) -> ExecutionAttemptDTO | None:

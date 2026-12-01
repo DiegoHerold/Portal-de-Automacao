@@ -105,8 +105,10 @@ $comum = @('-c', 'Release', '-r', 'win-x64', '--self-contained', 'false', '-p:De
 Invoke-Comando dotnet (@('publish', (Join-Path $agent 'src\Biason.Agent.Core\Biason.Agent.Core.csproj'), '-o', (Join-Path $publicado 'nucleo')) + $comum)
 Invoke-Comando dotnet (@('publish', (Join-Path $agent 'src\Biason.Agent.Service\Biason.Agent.Service.csproj'), '-o', (Join-Path $publicado 'vigia')) + $comum)
 Invoke-Comando dotnet (@('publish', (Join-Path $agent 'src\Biason.Agent.Bandeja\Biason.Agent.Bandeja.csproj'), '-o', (Join-Path $publicado 'icone')) + $comum)
+# Fase 5 (ADR-037): o host de sessão, que sobe no logon de quem usa o computador e lança as automações na conta dela.
+Invoke-Comando dotnet (@('publish', (Join-Path $agent 'src\Biason.Agent.Session\Biason.Agent.Session.csproj'), '-o', (Join-Path $publicado 'sessao')) + $comum)
 # Os executáveis que o Produto.wxs instala com nome (o resto de cada pasta entra junto).
-foreach ($exe in 'nucleo\PortalBiason.Nucleo.exe', 'vigia\PortalBiason.Servico.exe', 'icone\PortalBiason.Icone.exe') {
+foreach ($exe in 'nucleo\PortalBiason.Nucleo.exe', 'vigia\PortalBiason.Servico.exe', 'icone\PortalBiason.Icone.exe', 'sessao\PortalBiason.Sessao.exe') {
     if (-not (Test-Path (Join-Path $publicado $exe))) { throw "faltou $exe na publicação" }
 }
 Set-Content -Path (Join-Path $publicado 'versao-atual.txt') -Value $versao -NoNewline -Encoding ascii
