@@ -118,6 +118,8 @@ class AuthenticateToken:
             raise AuthenticationFailed("Could not validate credentials.")
         # O que os times ativos dão por categoria vale junto com o da pessoa (só nesta requisição).
         user.team_category_permissions = self.access.categorias_pelos_times(user.id)
+        # Sessão da janela da máquina (Fase 5c): as rotas que a aceitam conferem a máquina com isto.
+        user.janela = payload.get("janela")
         return user
 
 

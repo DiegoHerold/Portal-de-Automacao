@@ -5,6 +5,7 @@ import { createContext, useEffect, useMemo, useState } from "react";
 
 import { SESSAO_EXPIRADA } from "@/lib/api";
 import { clearStoredToken, fetchCurrentUser, getStoredToken, login, setStoredToken } from "@/lib/auth";
+import { naCasca, pedirACasca } from "@/lib/casca";
 
 /** Para onde voltar depois de entrar de novo, e o aviso de sessão vencida (sessionStorage). */
 export const VOLTAR_PARA = "portal.voltar_para";
@@ -17,7 +18,7 @@ type AuthContextValue = {
   loading: boolean;
   signIn: (input: LoginInput) => Promise<CurrentUser>;
   /** Fim do login em dois passos (13/11/2026): guarda o token e carrega a pessoa. */
-  concluirLogin: (accessToken: string) => Promise<CurrentUser>;
+  concluirLogin: (accessToken: string, lembrete?: string) => Promise<CurrentUser>;
   signOut: () => void;
 };
 
@@ -66,8 +67,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener(SESSAO_EXPIRADA, expirou);
   }, []);
 
-  async function concluirLogin(accessToken: string) {
+  async function concluirLogin(accessToken: string, lembrete?: string) {
     setStoredToken(accessToken);
+    // ADR-044: na janela da máquina, o lembrete fica com a janela (cifrado pela conta do Windows), não na página.
+    if (lembrete && naCasca()) await pedirACasca("lembrar_sessao", { lembrete }).catch(() => undefined);
     const currentUser = await fetchCurrentUser(accessToken);
     setToken(accessToken);
     setUser(currentUser);

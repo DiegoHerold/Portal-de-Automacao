@@ -22,8 +22,14 @@ SUPPORTED_ENTRYPOINT_TYPES = {
     # Automação externa (ADR-018, modo direto): já instalada na máquina dela, fala com o
     # Portal pelo SDK. Não tem pacote para o Agent baixar nem runtime fornecido pelo Portal.
     "externa",
+    # Pasta local (Fase 5b): o código está numa pasta de uma máquina, sem assinatura; roda só pela janela da máquina,
+    # na conta de quem está nela, nunca por ordem do Portal (S1).
+    "local",
 }
 ENTRYPOINT_EXTERNA = "externa"
+ENTRYPOINT_LOCAL = "local"
+# Sem pacote nem runtime do Portal: a externa (modo direto) e a pasta local.
+SEM_PACOTE = frozenset({ENTRYPOINT_EXTERNA, ENTRYPOINT_LOCAL})
 SUPPORTED_EXECUTION_MODES = {"interactive", "background", "browser"}
 # Modo de execução (decisão 10): obrigatório. Nomes em português ou os do pool.
 EXECUTION_MODE_ALIASES = {

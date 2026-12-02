@@ -192,9 +192,13 @@ def vagas_livres(maquina: Maquina, pool: str) -> int:
     return capacidade - sum(1 for r in maquina.rodando if r.pool == pool)
 
 
-def chave_de_duplicata(automation_id: int, itens: Iterable[str], parametros: dict[str, Any]) -> str:
-    """Mesma automação, mesmos itens e mesmos parâmetros = mesmo pedido."""
-    texto = json.dumps({"a": automation_id, "i": sorted(set(itens)), "p": parametros},
+def chave_de_duplicata(automation_id: int, itens: Iterable[str], parametros: dict[str, Any],
+                       *, maquina: str | None = None) -> str:
+    """A deduplicação considera a automação, os itens, os parâmetros e o destino."""
+    pedido = {"a": automation_id, "i": sorted(set(itens)), "p": parametros}
+    if maquina is not None:
+        pedido["m"] = maquina
+    texto = json.dumps(pedido,
                        sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
     return hashlib.sha256(texto.encode("utf-8")).hexdigest()
 

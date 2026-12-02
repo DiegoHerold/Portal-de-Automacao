@@ -371,3 +371,63 @@ def test_limite_por_ip_e_microsoft_fora_do_ar(cliente, sessao, microsoft) -> Non
         # 20 trocas por minuto por IP.
         trocas = [cliente.post("/api/v1/auth/microsoft/troca", json={"c": "x"}).status_code for _ in range(21)]
         assert trocas == [410] * 20 + [429]
+
+
+AGENT_CLIENT = "12345678-aaaa-bbbb-cccc-1234567890ab"
+
+
+def test_janela_entra_com_a_conta_do_windows_e_sai_com_a_sessao_so_da_maquina(cliente, sessao, microsoft, monkeypatch) -> None:
+    """Fase 5c: a janela do Portal Biason traz o id_token do registro do Agent (conta do Windows ou navegador). O Portal
+    confere assinatura, emissor, destinatário e validade, acha a pessoa pela conta ligada e devolve a sessão da janela."""
+    import time
+
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from jose import jwk, jwt
+
+    import modules.access.api.login_microsoft as api
+    from infrastructure.config import get_settings
+    from modules.access.infrastructure.microsoft.id_token import ValidadorDeIdToken
+    from tests.db.test_agent_execucao import _agent_com_sessao
+
+    monkeypatch.setenv("MICROSOFT_AGENT_CLIENT_ID", AGENT_CLIENT)
+    get_settings.cache_clear()
+    privada = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem = privada.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+    publica = privada.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+    jwks = {"keys": [{**jwk.construct(publica.decode(), "RS256").to_dict(), "kid": "k1", "use": "sig"}]}
+    monkeypatch.setattr(api, "validador_do_id_token", lambda: ValidadorDeIdToken(TENANT, AGENT_CLIENT, buscar_chaves=lambda t: jwks))
+
+    ag, _ = _agent_com_sessao(cliente, sessao)
+    uid, email = _pessoa(sessao)
+    oid = str(uuid.uuid4())
+    sessao.execute(text("UPDATE users SET microsoft_tenant_id = :t, microsoft_object_id = :o, microsoft_ligado_em = now() WHERE id = :u"),
+                   {"t": TENANT, "o": oid, "u": uid})
+    sessao.commit()
+
+    def token(**muda) -> str:
+        agora = int(time.time())
+        claims = {"iss": f"https://login.microsoftonline.com/{TENANT}/v2.0", "aud": AGENT_CLIENT, "tid": TENANT, "oid": oid,
+                  "iat": agora, "nbf": agora, "exp": agora + 3600, "name": "Pessoa", "preferred_username": email, **muda}
+        return jwt.encode(claims, pem.decode(), algorithm="RS256", headers={"kid": "k1"})
+
+    opcoes = cliente.get("/api/v1/auth/opcoes").json()
+    assert opcoes["janela_microsoft"] == {"tenant": TENANT, "client_id": AGENT_CLIENT}
+
+    entrar = lambda corpo: cliente.post("/api/v1/auth/microsoft/janela", json=corpo)  # noqa: E731
+    with _sem_usuario_injetado(cliente):
+        ok = entrar({"id_token": token(), "janela": ag.agent_id})
+        assert ok.status_code == 200, ok.text
+        assert ok.json()["janela"] == ag.agent_id
+        assert jwt.get_unverified_claims(ok.json()["access_token"])["janela"] == ag.agent_id
+        cabecalho = {"Authorization": f"Bearer {ok.json()['access_token']}"}
+        assert cliente.get("/api/v1/auth/me", headers=cabecalho).json()["id"] == uid
+        assert cliente.get("/api/v1/automations", headers=cabecalho).status_code == 403  # só a janela desta máquina
+
+        for errado in (token(aud="outro-aplicativo"), token(exp=int(time.time()) - 600), token(iss="https://login.microsoftonline.com/x/v2.0"),
+                       token()[:-4] + "AAAA", "nao-e-um-jwt"):
+            r = entrar({"id_token": errado, "janela": ag.agent_id})
+            assert r.status_code == 401, r.text
+        sem_vinculo = entrar({"id_token": token(oid=str(uuid.uuid4()), preferred_username="ninguem@teste.invalid"), "janela": ag.agent_id})
+        assert sem_vinculo.status_code == 403 and sem_vinculo.json()["motivo"] == "sem_vinculo"
+        assert entrar({"id_token": token(), "janela": "agt_nao_existe"}).status_code == 422

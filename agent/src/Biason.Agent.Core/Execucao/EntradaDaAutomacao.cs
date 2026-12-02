@@ -14,7 +14,24 @@ public sealed record EntradaDaAutomacao(string Modo, string Tipo, string? Caminh
     public static string PowerShell => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe");
 
     /// <summary>Python fala com o Agent pelo canal (SDK); PowerShell e <c>.exe</c>, pela saída (cada linha vira um log).</summary>
-    public bool UsaOCanal => Tipo is "python-module" or "python-function";
+    public bool UsaOCanal => Tipo is "python-module" or "python-function" or "local";
+
+    /// <summary>
+    /// Pasta local (Fase 5b): sem manifesto assinado; o comando é o que a pessoa confirmou na janela (Python, com o SDK
+    /// pelo canal). Aqui só o modo, que vem da oferta.
+    /// </summary>
+    public static EntradaDaAutomacao Local(string? modoDaOferta) => new(
+        GerenteDeExecucoes.ModoDa(modoDaOferta) switch
+        {
+            GerenteDeExecucoes.ModoDaVaga.Tela => "tela",
+            GerenteDeExecucoes.ModoDaVaga.Navegador => "navegador",
+            _ => "segundo_plano",
+        },
+        "local",
+        null,
+        null,
+        null,
+        []);
 
     public static EntradaDaAutomacao Do(Manifesto manifesto)
     {
@@ -43,6 +60,8 @@ public sealed record EntradaDaAutomacao(string Modo, string Tipo, string? Caminh
     {
         switch (Tipo)
         {
+            case "local":
+                return ("", []); // a janela lança o comando que a pessoa confirmou
             case "powershell-script":
                 return (PowerShell, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", NoPacote(pastaDoPacote), .. Argumentos]);
             case "executable":

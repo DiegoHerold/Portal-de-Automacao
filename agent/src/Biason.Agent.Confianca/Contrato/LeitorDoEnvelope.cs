@@ -39,8 +39,8 @@ internal static class LeitorDoEnvelope
 /// </summary>
 internal static class LeitorDoManifesto
 {
-    private static readonly string[] Obrigatorios = ["formato", "tipo", "chave", "versao", "versao_minima", "publicado_em", "pacote"];
-    private static readonly string[] Opcionais = ["commit", "arquivos", "dependencias", "entrada"];
+    private static readonly string[] Obrigatorios = ["formato", "tipo", "chave", "versao", "versao_minima", "publicado_em"];
+    private static readonly string[] Opcionais = ["commit", "pacote", "arquivos", "dependencias", "entrada"];
     private static readonly string[] ObrigatoriosDaEntrada = ["modo", "tipo"];
     private static readonly string[] CamposOpcionaisDaEntrada = ["caminho", "modulo", "funcao", "argumentos"];
     private static readonly string[] CamposDoPacote = ["sha256", "tamanho"];
@@ -58,7 +58,21 @@ internal static class LeitorDoManifesto
         string versao = Forma.Versao(campos["versao"], $"{onde}/versao");
         string versaoMinima = Forma.Versao(campos["versao_minima"], $"{onde}/versao_minima");
         DateTimeOffset publicadoEm = Forma.DataHora(campos["publicado_em"], $"{onde}/publicado_em");
-        PacoteDeclarado pacote = LerPacote(campos["pacote"], $"{onde}/pacote");
+        // Pasta (Fase 5c): sem pacote, sempre com os arquivos; os outros tipos, sempre com pacote.
+        PacoteDeclarado? pacote = null;
+        if (campos.TryGetValue("pacote", out ValorJson? valorDoPacote))
+        {
+            if (tipo == TipoDePublicacao.Pasta)
+            {
+                throw Forma.Invalido($"{onde}/pacote", "pasta não tem pacote");
+            }
+
+            pacote = LerPacote(valorDoPacote, $"{onde}/pacote");
+        }
+        else if (tipo != TipoDePublicacao.Pasta)
+        {
+            throw Forma.Invalido(onde, "falta pacote");
+        }
 
         string? commit = null;
         if (campos.TryGetValue("commit", out ValorJson? valorDoCommit))
@@ -75,16 +89,27 @@ internal static class LeitorDoManifesto
         Dependencias? dependencias = null;
         if (campos.TryGetValue("dependencias", out ValorJson? valorDasDependencias))
         {
+            if (tipo == TipoDePublicacao.Pasta)
+            {
+                throw Forma.Invalido($"{onde}/dependencias", "pasta não tem dependências no manifesto");
+            }
+
             dependencias = LerDependencias(valorDasDependencias, $"{onde}/dependencias");
         }
 
-        // A entrada: obrigatória na automação, proibida nos outros tipos.
+        if (tipo == TipoDePublicacao.Pasta && arquivos is null)
+        {
+            throw Forma.Invalido(onde, "falta arquivos (pasta)");
+        }
+
+        // A entrada: obrigatória na automação e na pasta, proibida nos outros tipos.
+        bool comEntrada = tipo is TipoDePublicacao.Automacao or TipoDePublicacao.Pasta;
         Entrada? entrada = null;
         if (campos.TryGetValue("entrada", out ValorJson? valorDaEntrada))
         {
-            if (tipo != TipoDePublicacao.Automacao)
+            if (!comEntrada)
             {
-                throw Forma.Invalido($"{onde}/entrada", "só automação tem entrada");
+                throw Forma.Invalido($"{onde}/entrada", "só automação e pasta têm entrada");
             }
 
             entrada = LerEntrada(valorDaEntrada, $"{onde}/entrada");
@@ -93,9 +118,9 @@ internal static class LeitorDoManifesto
                 throw Forma.Invalido($"{onde}/entrada/caminho", "não é um dos arquivos do pacote");
             }
         }
-        else if (tipo == TipoDePublicacao.Automacao)
+        else if (comEntrada)
         {
-            throw Forma.Invalido(onde, "falta entrada (automação)");
+            throw Forma.Invalido(onde, "falta entrada (automação ou pasta)");
         }
 
         return new Manifesto(tipo, chave, versao, versaoMinima, publicadoEm, commit, pacote, arquivos, dependencias, entrada);

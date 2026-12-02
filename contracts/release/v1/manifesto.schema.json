@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://portal-automacoes.local/contracts/release/v1/manifesto.schema.json",
   "title": "Manifesto de uma versão publicada",
-  "description": "O que a chave do Key Vault assina: ES256 sobre SHA-256 do JCS (RFC 8785) deste objeto. Só strings, inteiros, booleanos, null, listas e objetos; número com casa decimal ou expoente é recusado. Tipo automacao exige entrada (como rodar o pacote); os outros tipos não podem ter entrada.",
+  "description": "O que a chave do Key Vault assina: ES256 sobre SHA-256 do JCS (RFC 8785) deste objeto. Só strings, inteiros, booleanos, null, listas e objetos; número com casa decimal ou expoente é recusado. Tipo automacao exige entrada (como rodar o pacote); tipo pasta (Fase 5c: o código de uma pasta local, sem pacote) exige entrada e arquivos e não tem pacote; os outros tipos não podem ter entrada.",
   "type": "object",
   "required": [
     "formato",
@@ -10,8 +10,7 @@
     "chave",
     "versao",
     "versao_minima",
-    "publicado_em",
-    "pacote"
+    "publicado_em"
   ],
   "additionalProperties": false,
   "properties": {
@@ -19,10 +18,11 @@
       "const": "biason-release/1"
     },
     "tipo": {
-      "description": "agent exige assinatura de uma chave de papel agent; automacao, runtime e navegador, de papel conteudo.",
+      "description": "agent exige assinatura de uma chave de papel agent; automacao, pasta, runtime e navegador, de papel conteudo. pasta: o código de uma pasta local, assinado no PC de quem publica; roda só nas máquinas cuja pasta bate arquivo por arquivo com arquivos.",
       "enum": [
         "agent",
         "automacao",
+        "pasta",
         "runtime",
         "navegador"
       ]
@@ -68,7 +68,7 @@
       }
     },
     "entrada": {
-      "description": "Só no tipo automacao (e obrigatória nele): como o Agent roda o pacote. O Agent só aprende a rodar a automação por aqui, assinado (regra S3: o Portal nunca manda caminho nem linha de comando). caminho, quando há, precisa ser um dos arquivos[].caminho. Cada tipo leva só os campos dele.",
+      "description": "Só nos tipos automacao e pasta (e obrigatória neles): como o Agent roda o pacote. O Agent só aprende a rodar a automação por aqui, assinado (regra S3: o Portal nunca manda caminho nem linha de comando). caminho, quando há, precisa ser um dos arquivos[].caminho. Cada tipo leva só os campos dele.",
       "type": "object",
       "required": [
         "modo",
@@ -190,7 +190,7 @@
       ]
     },
     "arquivos": {
-      "description": "Quando há: o pacote é um ZIP e a lista é exatamente a dos arquivos dele (pastas não entram). Caminhos únicos.",
+      "description": "Quando há: o pacote é um ZIP e a lista é exatamente a dos arquivos dele (pastas não entram); no tipo pasta, a lista é exatamente a dos arquivos da pasta (sem .git, ambientes, caches e .env). Caminhos únicos.",
       "type": "array",
       "minItems": 1,
       "maxItems": 5000,
@@ -261,7 +261,10 @@
         ],
         "properties": {
           "tipo": {
-            "const": "automacao"
+            "enum": [
+              "automacao",
+              "pasta"
+            ]
           }
         }
       },
@@ -274,6 +277,32 @@
         "properties": {
           "entrada": false
         }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "tipo"
+        ],
+        "properties": {
+          "tipo": {
+            "const": "pasta"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "arquivos"
+        ],
+        "properties": {
+          "pacote": false,
+          "dependencias": false
+        }
+      },
+      "else": {
+        "required": [
+          "pacote"
+        ]
       }
     }
   ],

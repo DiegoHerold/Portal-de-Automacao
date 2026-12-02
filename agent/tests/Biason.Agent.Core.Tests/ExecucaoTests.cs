@@ -215,6 +215,18 @@ public sealed class ExecucaoTests : IDisposable
     }
 
     [Fact]
+    public void Dependencias_exigem_versoes_e_hashes_sem_urls()
+    {
+        string arquivo = Path.Combine(_pasta.Caminho, "requirements.txt");
+        string hash = new('a', 64);
+        File.WriteAllText(arquivo, $"wheel-demo==1.0 ; python_version >= '3.12' \\\n    --hash=sha256:{hash}\n");
+        AmbientesPython.ConferirDependencias(arquivo);
+
+        File.WriteAllText(arquivo, $"wheel-demo @ https://exemplo.invalid/demo.whl --hash=sha256:{hash}");
+        Assert.Equal("RUNTIME_PREPARATION_FAILED", Assert.Throws<FalhaDoPacote>(() => AmbientesPython.ConferirDependencias(arquivo)).Codigo);
+    }
+
+    [Fact]
     public async Task Canal_atende_pedidos_pelo_nucleo_e_recusa_evento_grande()
     {
         var pedidos = new List<(string Nome, JsonObject Dados)>();

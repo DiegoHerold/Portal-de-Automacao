@@ -11,6 +11,7 @@ from sqlalchemy import text
 
 from api import health
 from api.errors import http_error, install_error_handlers
+from modules.access.api.sessao_da_janela import SessaoDaJanelaMiddleware
 from gateway.bootstrap import router as agent_gateway_router
 from gateway.direct_gateway import router as direct_gateway_router
 from infrastructure.config import get_settings
@@ -76,6 +77,8 @@ def create_api_application() -> FastAPI:
 
     app = FastAPI(title=settings.app_name)
     install_error_handlers(app)
+    # Sessão da janela da máquina (Fase 5c): negada fora das rotas dela. Antes do CORS (o CORS fica por fora).
+    app.add_middleware(SessaoDaJanelaMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.origins_list,

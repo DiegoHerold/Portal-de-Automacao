@@ -7,6 +7,9 @@ namespace Biason.Agent.Core.Execucao;
 /// <param name="Id">A tentativa (<c>execution_attempt_id</c>).</param>
 /// <param name="Executavel">Caminho absoluto, sempre dentro das pastas conferidas do Agent (ou o PowerShell do Windows).</param>
 /// <param name="Janela">Automação de tela: o processo tem janela; nas outras, não.</param>
+/// <param name="PastaLocal">Pasta local (Fase 5b): a automação local; quem lança é a janela, com o que a pessoa confirmou.</param>
+/// <param name="PastaAssinada">Pasta assinada (Fase 5c): <c>{arquivos, entrada}</c> do manifesto conferido; a janela confere
+/// cada arquivo da pasta e roda a entrada assinada, sem pedir confirmação.</param>
 public sealed record PedidoDeLancamento(
     string Id,
     string Executavel,
@@ -17,7 +20,9 @@ public sealed record PedidoDeLancamento(
     int Processos,
     int TempoMaximoSegundos,
     bool CapturarSaida,
-    bool Janela);
+    bool Janela,
+    string? PastaLocal = null,
+    System.Text.Json.Nodes.JsonObject? PastaAssinada = null);
 
 public enum MotivoDoTermino
 {

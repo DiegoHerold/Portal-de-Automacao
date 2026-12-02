@@ -294,6 +294,7 @@ class PedidoDeAssinaturaRecord(Base):
     codigo: Mapped[str | None] = mapped_column(String(40))
     conta_microsoft_oid: Mapped[str | None] = mapped_column(String(36))
     ip: Mapped[str | None] = mapped_column(String(80))
+    destinos: Mapped[list | None] = mapped_column(JSONB)
 
 
 class PublicacaoRecord(Base):
@@ -304,7 +305,8 @@ class PublicacaoRecord(Base):
     id: Mapped[str] = mapped_column(String(40), primary_key=True)
     automation_version_id: Mapped[int] = mapped_column(ForeignKey("automation_versions.id", ondelete="CASCADE"),
                                                        nullable=False, unique=True)
-    package_id: Mapped[str] = mapped_column(ForeignKey("automation_packages.id"), nullable=False)
+    # Nulo no tipo pasta (Fase 5c): o código fica na pasta da máquina, sem pacote.
+    package_id: Mapped[str | None] = mapped_column(ForeignKey("automation_packages.id"), nullable=True)
     tipo: Mapped[str] = mapped_column(String(20), nullable=False)
     chave: Mapped[str] = mapped_column(String(120), nullable=False)
     versao: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -347,3 +349,18 @@ class PedidoDeDeclaracaoRecord(Base):
     criado_por: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     conta_microsoft_oid: Mapped[str | None] = mapped_column(String(36))
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class AutomacaoLocalRecord(Base):
+    """Pasta local (Fase 5b): a automação que veio de uma pasta de uma máquina, sem assinatura. Só roda pela janela
+    daquela máquina; o caminho fica só na máquina (aqui, o nome da pasta, para mostrar)."""
+
+    __tablename__ = "automacoes_locais"
+    __table_args__ = (UniqueConstraint("machine_id", "chave_da_pasta", name="uq_automacao_local_maquina_chave"),)
+
+    automation_id: Mapped[int] = mapped_column(ForeignKey("automations.id", ondelete="CASCADE"), primary_key=True)
+    machine_id: Mapped[str] = mapped_column(ForeignKey("machines.id", ondelete="CASCADE"), nullable=False, index=True)
+    chave_da_pasta: Mapped[str] = mapped_column(String(180), nullable=False)
+    pasta: Mapped[str] = mapped_column(String(255), nullable=False)
+    registrada_por: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    registrada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

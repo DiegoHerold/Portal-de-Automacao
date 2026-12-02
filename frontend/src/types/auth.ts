@@ -6,6 +6,8 @@ export type LoginInput = {
 export type TokenResponse = {
   access_token: string;
   token_type: string;
+  /** Só no login da janela da máquina (ADR-044): a janela guarda e entra sozinha da próxima vez. */
+  lembrete?: string;
 };
 
 export type CurrentUser = {

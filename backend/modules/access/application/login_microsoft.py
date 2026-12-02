@@ -386,6 +386,31 @@ class LoginMicrosoft:
         sessao = self.acesso.abrir_sessao(user, ip, user_agent, {"via": "microsoft"})
         return {**sessao, "destino": troca.destino}
 
+    # -- a janela da máquina (Fase 5c) ----------------------------------------------------------
+    def entrar_pela_janela(self, identidade: IdentidadeMicrosoft, janela: str, ip: str | None = None,
+                           user_agent: str | None = None) -> dict[str, Any]:
+        """A janela do Portal Biason entrou na Microsoft (conta do Windows ou navegador) e trouxe a identidade já
+        conferida. A mesma regra do login web (locatário, a conta ligada à pessoa, pessoa ativa); a sessão sai só
+        daquela máquina. Recusa com ``TrocaInvalida`` (o motivo é o mesmo da tela de login)."""
+        quem = {"microsoft_email": identidade.email, "oid": identidade.object_id, "via": "janela", "janela": janela}
+        if str(identidade.tenant_id or "").strip().lower() != self.tenant_id:
+            self._recusa("entrar", TENANT_ERRADO, None, ip, user_agent, {**quem, "tid": identidade.tenant_id})
+            raise TrocaInvalida(TENANT_ERRADO)
+        if not _GUID.fullmatch(str(identidade.object_id or "")):
+            self._recusa("entrar", PROVEDOR_INDISPONIVEL, None, ip, user_agent, {**quem, "etapa": "oid"})
+            raise TrocaInvalida(PROVEDOR_INDISPONIVEL)
+        tid, oid = self.tenant_id, identidade.object_id.lower()
+        user = self.repo.usuario_por_microsoft(tid, oid)
+        if user is None and self.ligar_pelo_email:
+            user = self._ligar_pelo_upn(tid, oid, identidade.upn, quem, ip, user_agent)
+        if user is None:
+            self._recusa("entrar", SEM_VINCULO, None, ip, user_agent, quem)
+            raise TrocaInvalida(SEM_VINCULO)
+        if not pessoa_ativa(user) or self.repo.e_tecnico(user.id):
+            self._recusa("entrar", CONTA_INATIVA, user.id, ip, user_agent, quem)
+            raise TrocaInvalida(CONTA_INATIVA)
+        return self.acesso.abrir_sessao(user, ip, user_agent, {"via": "microsoft_janela"}, janela=janela)
+
     # -- a conta da pessoa e desligar ------------------------------------------------------------
     def conta(self, user_id: int) -> dict[str, Any]:
         user = self.repo.usuario(user_id)

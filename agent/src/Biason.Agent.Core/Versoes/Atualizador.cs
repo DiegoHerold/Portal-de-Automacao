@@ -54,16 +54,19 @@ public sealed class Atualizador
     private readonly Registro _registro;
     private readonly TimeProvider _relogio;
     private readonly string _versao;
+    private readonly PreparoAntecipado? _preparo;
     private readonly SemaphoreSlim _mudou = new(0);
     private readonly object _trava = new();
-    private (string Estado, string Versao, string? Codigo, DateTimeOffset Desde)? _contado;
+    private (long Revisao, long Aplicada, string Estado, string Versao, string? Codigo)? _contado;
 
-    public Atualizador(Configuracao config, Registro registro, TimeProvider relogio, string versaoDesteNucleo)
+    public Atualizador(Configuracao config, Registro registro, TimeProvider relogio, string versaoDesteNucleo,
+                       PreparoAntecipado? preparo = null)
     {
         _config = config;
         _registro = registro;
         _relogio = relogio;
         _versao = versaoDesteNucleo;
+        _preparo = preparo;
     }
 
     /// <summary>Esperando a máquina ficar livre ou já aplicando: ofertas novas são recusadas com <c>AGENT_UPDATING</c>.</summary>
@@ -152,16 +155,19 @@ public sealed class Atualizador
 
         if (VersaoSemVer.Comparar(alvo, _versao) <= 0)
         {
-            local = Aplicada(local, revisao);
+            bool pronto = await PrepararConteudoAsync(desejado, revisao, portal, token, contar, local, "ok", _versao, null, null, cancelamento);
+            if (pronto) local = Aplicada(local, revisao);
             Contar(contar, revisao, local, "ok", _versao, null, null);
-            return DesfechoDaAtualizacao.Nada;
+            return pronto ? DesfechoDaAtualizacao.Nada : DesfechoDaAtualizacao.TentarDepois;
         }
 
         if (ponteiro.Ruim(alvo) is { } ruim)
         {
-            local = Aplicada(local, revisao);
+            bool pronto = await PrepararConteudoAsync(desejado, revisao, portal, token, contar, local, "voltou_para_anterior",
+                alvo, ruim.Codigo, ruim.Em, cancelamento);
+            if (pronto) local = Aplicada(local, revisao);
             Contar(contar, revisao, local, "voltou_para_anterior", alvo, ruim.Codigo, ruim.Em);
-            return DesfechoDaAtualizacao.Nada;
+            return pronto ? DesfechoDaAtualizacao.Nada : DesfechoDaAtualizacao.TentarDepois;
         }
 
         if (local.Falha is { } falha && falha.Versao == alvo && falha.Revisao == revisao && _relogio.GetUtcNow() - falha.Em < EsperaDepoisDeRecusa)
@@ -239,7 +245,7 @@ public sealed class Atualizador
         string recebido = Path.Combine(recebidos, $"{alvo}.zip");
         await using (var arquivo = new FileStream(recebido, FileMode.Create, FileAccess.Write, FileShare.None))
         {
-            if (!await portal.BaixarAsync($"{baseDaVersao}/pacote", sessao, arquivo, manifesto.Manifesto.Pacote.Tamanho, cancelamento))
+            if (!await portal.BaixarAsync($"{baseDaVersao}/pacote", sessao, arquivo, manifesto.Manifesto.Pacote!.Tamanho, cancelamento))
             {
                 throw new FalhaDaAtualizacao("VERSAO_INDISPONIVEL", "o Portal não entregou o pacote");
             }
@@ -357,16 +363,29 @@ public sealed class Atualizador
     }
 
     /// <summary>Põe o andamento na fila só quando muda (ou quando <c>contarDeNovo</c> zerou a memória, numa conexão nova).</summary>
+    private Task<bool> PrepararConteudoAsync(JsonObject desejado, long revisao, PortalHttps portal, Func<string?> token,
+        Action<JsonObject> contar, EstadoLocal local, string estado, string versao, string? codigo, DateTimeOffset? desde,
+        CancellationToken cancelamento)
+    {
+        return _preparo?.ConvergirAsync(revisao, desejado["automations"] as JsonArray, desejado["runtimes"] as JsonArray, portal, token,
+            () => Revisao(LerDesejado()) == revisao, () =>
+            {
+                _contado = null;
+                Contar(contar, revisao, local, estado, versao, codigo, desde);
+            }, cancelamento) ?? Task.FromResult(true);
+    }
+
     private void Contar(Action<JsonObject> contar, long revisao, EstadoLocal local, string estado, string versao, string? codigo, DateTimeOffset? desde)
     {
         DateTimeOffset agora = _relogio.GetUtcNow();
-        if (_contado is { } anterior && anterior.Estado == estado && anterior.Versao == versao && anterior.Codigo == codigo)
+        var atual = (revisao, local.RevisaoAplicada, estado, versao, codigo);
+        if (_contado == atual)
         {
             return;
         }
 
         DateTimeOffset inicio = desde ?? agora;
-        _contado = (estado, versao, codigo, inicio);
+        _contado = atual;
         var item = new JsonObject
         {
             ["kind"] = "agent",
@@ -380,12 +399,17 @@ public sealed class Atualizador
             item["error_code"] = codigo;
         }
 
+        var itens = new JsonArray(item);
+        if (_preparo is not null)
+        {
+            foreach (JsonObject andamento in _preparo.Itens(revisao)) itens.Add(andamento.DeepClone());
+        }
         contar(new JsonObject
         {
             ["revision_applied"] = local.RevisaoAplicada,
             ["revision_target"] = revisao,
             ["observed_at"] = Tempo.Formatar(agora),
-            ["items"] = new JsonArray(item),
+            ["items"] = itens,
         });
     }
 

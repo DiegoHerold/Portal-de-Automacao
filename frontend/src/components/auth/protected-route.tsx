@@ -20,7 +20,9 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
       } catch {
         /* sem armazenamento: só vai para o login */
       }
-      router.push("/login");
+      // Da janela da máquina (o Portal Biason): o login compacto dela.
+      const naJanela = /^\/janela\/([\w-]{1,80})$/.exec(window.location.pathname);
+      router.push(naJanela ? `/login?janela=${encodeURIComponent(naJanela[1])}` : "/login");
     }
   }, [loading, router, user]);
 

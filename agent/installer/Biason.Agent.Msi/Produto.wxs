@@ -49,6 +49,14 @@
       <RegistrySearch Id="BuscaPortalUrl" Root="HKLM" Key="SOFTWARE\Portal Biason" Name="PortalUrl" Type="raw" Bitness="always64" />
     </Property>
     <SetProperty Id="PORTAL_URL" Value="[PORTAL_URL_GRAVADO]" After="AppSearch" Sequence="both" Condition="NOT PORTAL_URL AND PORTAL_URL_GRAVADO" />
+    <!--
+      Trocar de Portal com o mesmo instalador (ex.: do Portal deste PC para o do servidor): o MSI já instalado entra em
+      manutenção e não regravaria nada. Com outro endereço, reinstala tudo: grava o endereço novo e reinicia o serviço
+      (o Agent pede cadastro novo ao Portal novo, que não o conhece).
+    -->
+    <SetProperty Id="REINSTALL" Value="ALL" After="AppSearch" Sequence="both"
+                 Condition="Installed AND NOT REMOVE AND NOT REINSTALL AND PORTAL_URL AND PORTAL_URL_GRAVADO AND PORTAL_URL &lt;&gt; PORTAL_URL_GRAVADO" />
+    <SetProperty Id="REINSTALLMODE" Value="vamus" After="SetREINSTALL" Sequence="both" Condition="REINSTALL = &quot;ALL&quot; AND NOT REMOVE" />
 
     <!-- IDENTIDADE=software: chave fora do TPM (identidade fraca, D7). Sem ela, TPM quando houver. -->
     <Property Id="IDENTIDADE" Secure="yes" />
@@ -171,6 +179,8 @@
     <ComponentGroup Id="ArquivosDoIcone" Directory="INSTALLFOLDER">
       <Files Include="$(Publicado)\icone\**">
         <Exclude Files="$(Publicado)\icone\PortalBiason.Icone.exe" />
+        <!-- A janela e o vigia usam a mesma biblioteca de confiança, no mesmo lugar: vai uma vez só (com o vigia). -->
+        <Exclude Files="$(Publicado)\icone\Biason.Agent.Confianca.dll" />
       </Files>
     </ComponentGroup>
     <util:CloseApplication Id="FecharIcone" Target="PortalBiason.Icone.exe" CloseMessage="yes" ElevatedCloseMessage="yes"

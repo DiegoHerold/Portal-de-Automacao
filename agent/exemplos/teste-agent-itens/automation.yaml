@@ -1,0 +1,18 @@
+schema_version: 1
+id: teste-agent-itens
+name: Teste do Agent - seleção de itens
+description: Confere quais itens o Portal enviou em cada pedido.
+version: 1.0.0
+runtime:
+  id: powershell
+  version: 5.1.0
+entrypoint:
+  type: powershell-script
+  path: application/rodar.ps1
+execution:
+  mode: segundo_plano
+  timeout_seconds: 60
+itens:
+  nome: Empresa de teste
+  chave: codigo
+  rotulo: nome

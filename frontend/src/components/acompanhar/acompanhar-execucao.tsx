@@ -43,6 +43,14 @@ import { PendenciasDaExecucao } from "@/components/pendencias/pendencias";
 
 const MAX_LINHAS = 1000;
 
+/** Outra execução: no Portal, a tela dela; na janela da máquina, abre no lugar. */
+function LinkDaExecucao({ id, naJanela, children }: { id: string; naJanela?: { abrir: (execucao: string) => void }; children: React.ReactNode }) {
+  if (naJanela) {
+    return <button type="button" onClick={() => naJanela.abrir(id)} className="font-medium text-primary hover:underline">{children}</button>;
+  }
+  return <Link href={`/execucoes/${id}`} className="font-medium text-primary hover:underline">{children}</Link>;
+}
+
 /** Segundos passados desde `gerado_em`, para os relógios andarem entre um aviso e outro. */
 function useRelogio(ativo: boolean): number {
   const [agora, setAgora] = useState(() => Date.now());
@@ -54,7 +62,11 @@ function useRelogio(ativo: boolean): number {
   return agora;
 }
 
-export function AcompanharExecucao({ id }: { id: string }) {
+/**
+ * ``naJanela`` (a janela da máquina, Fase 5c): sem as saídas para outras telas do Portal (detalhes técnicos,
+ * pendências); "continuada" e "continua de" abrem a outra execução no lugar.
+ */
+export function AcompanharExecucao({ id, naJanela }: { id: string; naJanela?: { abrir: (execucao: string) => void } }) {
   const { token } = useAuth();
   const caminho = `/execucoes/${id}/acompanhar`;
   const { data, error, refetch } = useApi<Acompanhamento>(caminho, { pollMs: 30000 });
@@ -137,27 +149,29 @@ export function AcompanharExecucao({ id }: { id: string }) {
                 modo={data.jobs.find((j) => j.status === "running" || j.status === "cancelling")?.modo ?? null} />
             )}
             {data.pode.controlar && !data.rodando && data.execucao.status === "cancelled" && !data.execucao.continuada_em && (
-              <BotaoContinuar execucaoId={data.execucao.id} size="md" />
+              <BotaoContinuar execucaoId={data.execucao.id} size="md" aoContinuar={naJanela?.abrir} />
             )}
-            <Button variant="outline" size="sm" asChild>
-              <Link href={`/executions/${data.execucao.id}`}>Detalhes técnicos</Link>
-            </Button>
+            {!naJanela && (
+              <Button variant="outline" size="sm" asChild>
+                <Link href={`/executions/${data.execucao.id}`}>Detalhes técnicos</Link>
+              </Button>
+            )}
           </div>
         }
       />
 
       <Faixa data={data} passou={passou} situacao={situacao} />
 
-      {!data.rodando && <PendenciasDaExecucao execucaoId={data.execucao.id} />}
+      {!data.rodando && !naJanela && <PendenciasDaExecucao execucaoId={data.execucao.id} />}
 
       {data.situacao && data.situacao.tipo !== "pausa" && <LinhaDaSituacao situacao={data.situacao} className="py-2.5 text-base" />}
       {(data.execucao.continua_de || data.execucao.continuada_em) && (
         <p className="flex flex-wrap gap-x-4 text-sm text-muted-foreground" data-testid="continuacao">
           {data.execucao.continua_de && (
-            <span>Continua a execução <Link href={`/execucoes/${data.execucao.continua_de}`} className="font-medium text-primary hover:underline">que foi cancelada</Link>: só com o que faltava.</span>
+            <span>Continua a execução <LinkDaExecucao id={data.execucao.continua_de} naJanela={naJanela}>que foi cancelada</LinkDaExecucao>: só com o que faltava.</span>
           )}
           {data.execucao.continuada_em && (
-            <span>Esta execução foi <Link href={`/execucoes/${data.execucao.continuada_em}`} className="font-medium text-primary hover:underline">continuada numa nova</Link>.</span>
+            <span>Esta execução foi <LinkDaExecucao id={data.execucao.continuada_em} naJanela={naJanela}>continuada numa nova</LinkDaExecucao>.</span>
           )}
         </p>
       )}

@@ -185,7 +185,8 @@ internal static class Forma
         "automacao" => TipoDePublicacao.Automacao,
         "runtime" => TipoDePublicacao.Runtime,
         "navegador" => TipoDePublicacao.Navegador,
-        _ => throw Invalido(onde, "tipo fora de agent, automacao, runtime e navegador"),
+        "pasta" => TipoDePublicacao.Pasta,
+        _ => throw Invalido(onde, "tipo fora de agent, automacao, pasta, runtime e navegador"),
     };
 
     public static Papel Papel(ValorJson valor, string onde) => Texto(valor, onde) switch

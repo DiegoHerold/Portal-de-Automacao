@@ -19,7 +19,7 @@ type ListaDeItens = { itens: ItemLista[]; contagem: { ativos: number; total: num
  * Acionar a automação: escolher os itens (quando ela tem itens) e preencher as informações
  * do pedido, geradas pelos campos da automação. O Portal confere tudo antes de pôr na fila.
  */
-export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = [], pedido, maquinaId }: {
+export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = [], pedido, maquinaId, confirmarLocal }: {
   id: string;
   nome: string;
   aberto: boolean;
@@ -28,10 +28,18 @@ export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = []
   pedido?: () => void;
   /** A janela da máquina (ADR-033): cada job só roda nesta máquina. */
   maquinaId?: string;
+  /**
+   * Pasta local (Fase 5b): antes de pedir, a janela da máquina mostra a pasta e o comando e a pessoa confirma lá (o Agent
+   * só aceita a execução confirmada). ``false``: não confirmou, nada é pedido.
+   */
+  confirmarLocal?: () => Promise<boolean>;
 }) {
   const { token } = useAuth();
   const { toast } = useToast();
   const form = useApi<Formulario>(aberto ? `/automations/${id}/formulario` : null);
+  const destinos = useApi<Array<{ id: string; nome: string }>>(
+    aberto && !maquinaId && !confirmarLocal ? `/automations/${id}/itens/destinos` : null);
+  const [destino, setDestino] = useState("");
   const temItens = !!form.data?.item;
   const lista = useApi<ListaDeItens>(aberto && temItens ? `/automations/${id}/itens?ativos=true&limite=500` : null);
   const [escolhidos, setEscolhidos] = useState<Set<string>>(new Set(preEscolhidos));
@@ -45,6 +53,7 @@ export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = []
   useEffect(() => {
     if (aberto) {
       setEscolhidos(new Set(preEscolhidos));
+      setDestino("");
       setErros({});
       setGeral(null);
     }
@@ -77,8 +86,11 @@ export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = []
     setErros({});
     setGeral(null);
     try {
+      if (confirmarLocal && !(await confirmarLocal())) return;
+      const maquina = maquinaId || destino;
       const r = await enviar<{ jobs: Array<{ existente: boolean }> }>(`/automations/${id}/itens/pedir-execucao`, "POST", {
-        chaves: [...escolhidos], com_filiais: comFiliais, parametros: valores, ...(maquinaId ? { maquina_id: maquinaId } : {}) }, token);
+        chaves: [...escolhidos], com_filiais: comFiliais, parametros: valores, ...(maquina ? { maquina_id: maquina } : {}),
+        ...(confirmarLocal ? { local: true } : {}) }, token);
       const repetidos = r.jobs.filter((j) => j.existente).length;
       toast({ title: `${nome}: na fila`, kind: "success",
         description: repetidos ? `${repetidos} pedido(s) igual(is) já estava(m) na fila e não foi(ram) repetido(s).` : undefined });
@@ -98,18 +110,32 @@ export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = []
 
   const faltaItem = temItens && escolhidos.size === 0;
   return (
-    <Modal open={aberto} onClose={fechar} title={`Executar ${nome}`} className="max-w-3xl"
+    <Modal open={aberto} onClose={fechar} title={`${confirmarLocal ? "Rodar" : "Executar"} ${nome}`} className="max-w-3xl"
       description={temItens ? `Escolha ${nomeItem.toLowerCase()}s e confira as informações do pedido.` : "Confira as informações do pedido."}
       footer={<>
         <Button variant="ghost" onClick={fechar}>Cancelar</Button>
         <Button onClick={() => void acionar()} disabled={enviando || faltaItem || !form.data}>
-          <Play className="h-4 w-4" /> {enviando ? "Pedindo…" : temItens ? `Executar ${escolhidos.size + comAsFiliais} ${nomeItem.toLowerCase()}(s)` : "Executar"}
+          <Play className="h-4 w-4" /> {enviando ? (confirmarLocal ? "Confirme na janela…" : "Pedindo…") : temItens ? `${confirmarLocal ? "Rodar" : "Executar"} ${escolhidos.size + comAsFiliais} ${nomeItem.toLowerCase()}(s)` : confirmarLocal ? "Rodar" : "Executar"}
         </Button>
       </>}>
       {!form.data ? (
         <div className="skeleton h-48 rounded-xl" />
       ) : (
         <div className="space-y-6" data-testid="executar">
+          {!maquinaId && !confirmarLocal && (
+            <div className="space-y-2">
+              <label className="block space-y-2 text-sm font-medium">
+                <span>Máquina de destino</span>
+                <select value={destino} onChange={(e) => setDestino(e.target.value)}
+                  disabled={enviando || destinos.loading || Boolean(destinos.error)}
+                  className="h-10 w-full rounded-md border border-input bg-background px-3">
+                  <option value="">Seleção automática pelo Portal</option>
+                  {destinos.data?.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
+                </select>
+              </label>
+              {destinos.error && <p role="status" className="text-sm text-muted-foreground">Não foi possível carregar as máquinas de destino.</p>}
+            </div>
+          )}
           {temItens && (
             <section className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">

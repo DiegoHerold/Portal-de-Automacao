@@ -1,185 +1,330 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
-import { LogOut, Play, Search } from "lucide-react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { Bot, History, LayoutDashboard, LogOut } from "lucide-react";
 
 import { useApi } from "@/hooks/use-api";
 import { useAuth } from "@/hooks/use-auth";
 import { useAvisos } from "@/hooks/use-avisos";
-import { duracao, horario } from "@/lib/fila";
-import type { ExecucaoAoVivo, JobEsperando } from "@/lib/painel";
+import { apiRequest } from "@/lib/api";
+import { naCasca, pedirACasca, type PastaEscolhida, type PastaLigada } from "@/lib/casca";
 import { cn } from "@/lib/utils";
 import { ExecutarAutomacao } from "@/components/automacao/executar-automacao";
-import { BotaoParar, LinhaDaSituacao } from "@/components/painel/controle-da-execucao";
+import { PublicarPasta } from "@/components/janela/publicar-pasta";
+import type { AutomacaoDaMaquina, AutomacaoLocal, Janela } from "@/components/janela/pecas";
+import { DetalheDaAutomacao, ExecucaoAberta, Execucoes, Inicio, ListaDeAutomacoes } from "@/components/janela/vistas";
 import { ErrorState } from "@/components/shared/error-state";
-import { Button } from "@/components/ui/button";
+import { useToast } from "@/components/ui/toast";
 
-/** A sessão da janela vale 15 minutos sem uso (ADR-033): depois, sai e pede o login de novo. */
-const OCIOSO_MS = 15 * 60 * 1000;
+export type { Janela } from "@/components/janela/pecas";
 
-type AutomacaoDaMaquina = {
-  id: number;
-  nome: string;
-  descricao: string | null;
-  pode_executar: boolean;
-  pode_controlar: boolean;
-  pode_ver_telas_e_logs: boolean;
+export type Vista =
+  | { nome: "inicio" }
+  | { nome: "automacoes" }
+  | { nome: "automacao"; id: number }
+  | { nome: "execucoes" }
+  | { nome: "execucao"; id: string };
+
+/** A vista vem do "#" do endereço: a janela só abre a página desta máquina, então as telas dela vivem aqui dentro. */
+function lerVista(hash: string): Vista {
+  const [nome, valor] = hash.replace(/^#/, "").split("/");
+  if (nome === "automacoes") return { nome: "automacoes" };
+  if (nome === "automacao" && /^\d+$/.test(valor ?? "")) return { nome: "automacao", id: Number(valor) };
+  if (nome === "execucoes") return { nome: "execucoes" };
+  if (nome === "execucao" && /^[\w-]{1,80}$/.test(valor ?? "")) return { nome: "execucao", id: valor };
+  return { nome: "inicio" };
+}
+
+function escreverVista(v: Vista): string {
+  return v.nome === "automacao" || v.nome === "execucao" ? `#${v.nome}/${v.id}` : `#${v.nome}`;
+}
+
+type Contexto = {
+  agentId: string;
+  data: Janela;
+  refetch: () => Promise<unknown> | void;
+  casca: boolean;
+  ligadas: Map<number, PastaLigada>;
+  ocupado: boolean;
+  vista: Vista;
+  ir: (v: Vista) => void;
+  voltar: () => void;
+  primeiroNome: string;
+  locais: AutomacaoLocal[];
+  local: (id: number) => AutomacaoLocal | undefined;
+  todas: AutomacaoDaMaquina[];
+  podeControlar: (automationId: number) => boolean;
+  executar: (a: AutomacaoDaMaquina, terminal?: boolean) => void;
+  apontarPasta: () => Promise<void>;
+  atualizarPasta: (l: AutomacaoLocal) => Promise<void>;
+  tirarPasta: (l: AutomacaoLocal) => Promise<void>;
+  publicar: (l: AutomacaoLocal) => void;
+  abrirPasta: (l: AutomacaoLocal) => void;
+  cancelarNaFila: (execucaoId: string, nome: string) => Promise<void>;
+  assinarPasta: (l: AutomacaoLocal) => Promise<void>;
 };
 
-export type Janela = {
-  gerado_em: string;
-  maquina: { id: string; nome: string; online: boolean; agent_id: string; executa: boolean };
-  automacoes: AutomacaoDaMaquina[];
-  rodando: ExecucaoAoVivo[];
-  fila: JobEsperando[];
-};
+const JanelaContexto = createContext<Contexto | null>(null);
 
-function useSairQuandoOcioso() {
-  const { signOut } = useAuth();
-  const ultimo = useRef(Date.now());
-  useEffect(() => {
-    const mexeu = () => { ultimo.current = Date.now(); };
-    const eventos = ["pointerdown", "keydown", "wheel"] as const;
-    eventos.forEach((e) => window.addEventListener(e, mexeu, { passive: true }));
-    const relogio = window.setInterval(() => {
-      if (Date.now() - ultimo.current > OCIOSO_MS) signOut();
-    }, 30_000);
-    return () => {
-      eventos.forEach((e) => window.removeEventListener(e, mexeu));
-      window.clearInterval(relogio);
-    };
-  }, [signOut]);
+export function useJanela(): Contexto {
+  const c = useContext(JanelaContexto);
+  if (!c) throw new Error("useJanela fora da janela da máquina");
+  return c;
+}
+
+function iniciais(nome?: string | null) {
+  const partes = (nome ?? "").trim().split(/\s+/).filter(Boolean);
+  return ((partes[0]?.[0] ?? "") + (partes.length > 1 ? partes[partes.length - 1][0] : "")).toUpperCase() || "?";
 }
 
 /**
- * A janela da máquina (ADR-033): o que a pessoa vê, dispara e controla **nesta máquina**, numa página estreita que o
- * Portal Biason abre na própria máquina. Tudo é pedido ao Portal com o login e as permissões dela.
+ * A janela da máquina (ADR-033, Fase 5c): o aplicativo do Portal Biason na própria máquina. Menu à esquerda (Início,
+ * Automações, Execuções) e a vista à direita; tudo só desta máquina, com a sessão da janela (o Portal nega o resto).
  */
 export function JanelaDaMaquina({ agentId }: { agentId: string }) {
-  const { user, signOut } = useAuth();
-  const { data, error, refetch } = useApi<Janela>(`/janela/${encodeURIComponent(agentId)}`, { pollMs: 15000 });
-  useAvisos("/painel/avisos", () => void refetch(), 800);
-  useSairQuandoOcioso();
-  const [busca, setBusca] = useState("");
-  const [executar, setExecutar] = useState<AutomacaoDaMaquina | null>(null);
-  const campoDeBusca = useRef<HTMLInputElement>(null);
+  const { user, signOut, token } = useAuth();
 
-  useEffect(() => {
-    function atalho(e: KeyboardEvent) {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        campoDeBusca.current?.focus();
+  /** "Sair" (ADR-044): a janela esquece o lembrete (no Portal e no PC) e volta ao login. */
+  async function sair() {
+    if (naCasca()) {
+      try {
+        const guardado = await pedirACasca<{ lembrete: string } | null>("sessao_lembrada");
+        if (guardado?.lembrete) {
+          await apiRequest("/auth/janela/esquecer", { method: "POST", body: JSON.stringify({ lembrete: guardado.lembrete }) })
+            .catch(() => undefined);
+        }
+        await pedirACasca("esquecer_sessao");
+      } catch {
+        /* sem lembrete: só sai */
       }
     }
-    window.addEventListener("keydown", atalho);
-    return () => window.removeEventListener("keydown", atalho);
-  }, []);
+    signOut();
+  }
+  const { toast } = useToast();
+  const { data, error, refetch } = useApi<Janela>(`/janela/${encodeURIComponent(agentId)}`, { pollMs: 15000 });
+  useAvisos("/painel/avisos", () => void refetch(), 800);
+  const [vista, setVista] = useState<Vista>({ nome: "inicio" });
+  const [executando, setExecutando] = useState<{ a: AutomacaoDaMaquina; terminal: boolean } | null>(null);
+  const [publicando, setPublicando] = useState<AutomacaoLocal | null>(null);
+  const [casca, setCasca] = useState(false);
+  const [ligadas, setLigadas] = useState<Map<number, PastaLigada>>(new Map());
+  const [ocupado, setOcupado] = useState(false);
 
-  const automacoes = useMemo(() => {
-    const termo = busca.trim().toLowerCase();
-    const todas = data?.automacoes ?? [];
-    return termo ? todas.filter((a) => a.nome.toLowerCase().includes(termo)) : todas;
-  }, [data, busca]);
+  useEffect(() => {
+    const ler = () => setVista(lerVista(window.location.hash));
+    ler();
+    window.addEventListener("hashchange", ler);
+    return () => window.removeEventListener("hashchange", ler);
+  }, []);
+  const ir = useCallback((v: Vista) => {
+    const alvo = escreverVista(v);
+    if (window.location.hash === alvo) setVista(v);
+    else window.location.hash = alvo;
+    document.querySelector("main")?.scrollTo({ top: 0 });
+  }, []);
+  const voltar = useCallback(() => {
+    if (window.history.length > 1) window.history.back();
+    else ir({ nome: "inicio" });
+  }, [ir]);
+
+  const lerLigadas = useCallback(async () => {
+    if (!naCasca()) return;
+    try {
+      const lista = await pedirACasca<PastaLigada[]>("pastas");
+      setLigadas(new Map((lista ?? []).map((p) => [p.automation_id, p])));
+    } catch {
+      /* a janela antiga não tem pastas: segue sem */
+    }
+  }, []);
+  useEffect(() => {
+    setCasca(naCasca());
+    void lerLigadas();
+  }, [lerLigadas]);
+
+  const locais = useMemo(() => data?.locais ?? [], [data]);
+  const todas = useMemo(() => [...(data?.automacoes ?? []), ...locais], [data, locais]);
+
+  async function apontarPasta() {
+    setOcupado(true);
+    try {
+      const escolhida = await pedirACasca<PastaEscolhida | null>("escolher_pasta", {}, 600_000);
+      if (!escolhida) return;
+      const r = await apiRequest<{ automation_id: number; nome: string; nova: boolean }>(
+        `/janela/${encodeURIComponent(agentId)}/pastas`,
+        { method: "POST", token, body: JSON.stringify({ pasta: escolhida.nome, manifesto: escolhida.manifesto }) });
+      await pedirACasca("lembrar_pasta", { selecao: escolhida.selecao, automation_id: r.automation_id });
+      toast({ title: r.nova ? `${r.nome}: pasta adicionada` : `${r.nome}: pasta atualizada`, kind: "success" });
+      await Promise.all([refetch(), lerLigadas()]);
+      ir({ nome: "automacao", id: r.automation_id });
+    } catch (err) {
+      toast({ title: "Não deu para adicionar a pasta", description: err instanceof Error ? err.message : undefined, kind: "error" });
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  async function atualizarPasta(local: AutomacaoLocal) {
+    setOcupado(true);
+    try {
+      const lida = await pedirACasca<{ nome: string; manifesto: string }>("ler_pasta", { automation_id: local.id });
+      await apiRequest(`/janela/${encodeURIComponent(agentId)}/pastas`,
+        { method: "POST", token, body: JSON.stringify({ pasta: lida.nome, manifesto: lida.manifesto }) });
+      toast({ title: `${local.nome}: atualizada do automation.yaml`, kind: "success" });
+      await refetch();
+    } catch (err) {
+      toast({ title: "Não deu para atualizar", description: err instanceof Error ? err.message : undefined, kind: "error" });
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  async function tirarPasta(local: AutomacaoLocal) {
+    if (!window.confirm(`Tirar ${local.nome} desta máquina? A pasta continua no computador; o histórico fica no Portal.`)) return;
+    setOcupado(true);
+    try {
+      await apiRequest(`/janela/${encodeURIComponent(agentId)}/pastas/${local.id}`, { method: "DELETE", token });
+      if (naCasca()) await pedirACasca("esquecer_pasta", { automation_id: local.id }).catch(() => undefined);
+      ir({ nome: "automacoes" });
+      await Promise.all([refetch(), lerLigadas()]);
+    } catch (err) {
+      toast({ title: "Não deu para tirar a pasta", description: err instanceof Error ? err.message : undefined, kind: "error" });
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  async function cancelarNaFila(execucaoId: string, nome: string) {
+    if (!window.confirm(`Cancelar ${nome}? Ela sai da fila desta máquina e não roda.`)) return;
+    try {
+      await apiRequest(`/fila/execucoes/${encodeURIComponent(execucaoId)}/parar`, { method: "POST", token, body: JSON.stringify({ modo: "agora" }) });
+      toast({ title: `${nome}: cancelada na fila`, kind: "success" });
+      await refetch();
+    } catch (err) {
+      toast({ title: "Não deu para cancelar", description: err instanceof Error ? err.message : undefined, kind: "error" });
+    }
+  }
+
+  /**
+   * "Assinar esta pasta" (Fase 5c): a janela lê a pasta; o Portal monta o manifesto (cada arquivo e a entrada); a janela
+   * confere com a pasta, pede a senha da chave numa caixa dela e assina; o Portal confere a cadeia e publica. A senha nunca
+   * passa por aqui.
+   */
+  async function assinarPasta(local: AutomacaoLocal) {
+    setOcupado(true);
+    try {
+      // ADR-043: na primeira vez (ou perto de vencer), a janela cria a raiz e as chaves com a senha de assinatura e a
+      // raiz assina a declaração; o Portal guarda as duas. Depois, a janela só responde "pronto".
+      const assinatura = `/janela/${encodeURIComponent(agentId)}/assinatura`;
+      const situacao = await apiRequest<Record<string, unknown>>(assinatura, { token });
+      const preparo = await pedirACasca<{ pronto?: boolean; raiz_pem?: string; declaracao?: unknown } | null>(
+        "preparar_assinatura", { situacao }, 600_000);
+      if (!preparo) return; // a pessoa cancelou na caixa da janela
+      if (!preparo.pronto) {
+        await apiRequest(assinatura, { method: "POST", token, body: JSON.stringify({ raiz_pem: preparo.raiz_pem, declaracao: preparo.declaracao }) });
+      }
+      const lida = await pedirACasca<{ arquivos: unknown[]; manifesto: string }>("arquivos_da_pasta", { automation_id: local.id });
+      const base = `/janela/${encodeURIComponent(agentId)}/pastas/${local.id}/assinatura`;
+      const pedido = await apiRequest<{ versao_id: number; versao: string; manifesto: Record<string, unknown>; hash_do_manifesto: string;
+        chaves_declaradas: string[] }>(`${base}/pedido`, { method: "POST", token, body: JSON.stringify(lida) });
+      const envelope = await pedirACasca<Record<string, unknown> | null>("assinar_pasta", {
+        automation_id: local.id, nome: local.nome, manifesto: pedido.manifesto, hash_do_manifesto: pedido.hash_do_manifesto,
+        chaves_declaradas: pedido.chaves_declaradas }, 600_000);
+      if (!envelope) return; // a pessoa cancelou na caixa da janela
+      await apiRequest(base, { method: "POST", token, body: JSON.stringify({ versao_id: pedido.versao_id, envelope }) });
+      toast({ title: `${local.nome}: pasta assinada (${pedido.versao})`, kind: "success",
+        description: "O Portal já pode mandar esta pasta rodar nesta máquina, enquanto os arquivos forem estes." });
+      await refetch();
+    } catch (err) {
+      toast({ title: "Não deu para assinar a pasta", description: err instanceof Error ? err.message : undefined, kind: "error" });
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  /** Rodar uma pasta local: a janela mostra a pasta e o comando numa caixa do Windows; só com o "Sim" o Agent aceita. */
+  async function confirmarRodar(a: AutomacaoDaMaquina, terminal: boolean): Promise<boolean> {
+    const r = await pedirACasca<{ confirmado: boolean } | null>("rodar_pasta", { automation_id: a.id, nome: a.nome, terminal }, 600_000);
+    return !!r?.confirmado;
+  }
 
   if (error) return <div className="p-4"><ErrorState message={error} onRetry={() => void refetch()} /></div>;
   if (!data) return <div className="space-y-3 p-4"><div className="skeleton h-10 rounded-lg" /><div className="skeleton h-40 rounded-lg" /></div>;
 
-  const rodandoPorAutomacao = new Map(data.rodando.map((r) => [r.automation_id, r]));
+  const contexto: Contexto = {
+    agentId, data, refetch, casca, ligadas, ocupado, vista, ir, voltar, locais, todas,
+    primeiroNome: (user?.name ?? "").trim().split(/\s+/)[0] ?? "",
+    local: (id) => locais.find((l) => l.id === id),
+    podeControlar: (id) => Boolean(todas.find((a) => a.id === id)?.pode_controlar),
+    executar: (a, terminal = false) => setExecutando({ a, terminal }),
+    apontarPasta, atualizarPasta, tirarPasta, cancelarNaFila, assinarPasta,
+    publicar: (l) => setPublicando(l),
+    abrirPasta: (l) => void pedirACasca("abrir_pasta", { automation_id: l.id }),
+  };
+
+  const menu = [
+    { nome: "inicio" as const, texto: "Início", icone: LayoutDashboard, extra: null },
+    { nome: "automacoes" as const, texto: "Automações", icone: Bot, extra: todas.length ? String(todas.length) : null },
+    { nome: "execucoes" as const, texto: "Execuções", icone: History, extra: data.rodando.length ? String(data.rodando.length) : null },
+  ];
+  const ativo = vista.nome === "automacao" ? "automacoes" : vista.nome === "execucao" ? "execucoes" : vista.nome;
+
   return (
-    <div className="mx-auto flex min-h-screen max-w-xl flex-col gap-5 px-4 py-4" data-testid="janela">
-      <header className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="flex items-center gap-2 text-lg font-semibold">
-            <span className={cn("h-2.5 w-2.5 shrink-0 rounded-full", data.maquina.online ? "bg-emerald-500" : "bg-zinc-400")} aria-hidden />
-            <span className="truncate">{data.maquina.nome}</span>
-          </p>
-          <p className="truncate text-sm text-muted-foreground">{user?.name}</p>
-        </div>
-        <Button variant="ghost" size="sm" onClick={signOut} aria-label="Sair"><LogOut className="h-4 w-4" /> Sair</Button>
-      </header>
-
-      {!data.maquina.executa && (
-        <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
-          O Agent desta máquina não está habilitado no Portal: ela não executa agora.
-        </p>
-      )}
-
-      <section aria-labelledby="rodando" className="space-y-2">
-        <h2 id="rodando" className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Rodando agora</h2>
-        {data.rodando.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Nada rodando nesta máquina.</p>
-        ) : data.rodando.map((r) => (
-          <div key={r.execucao_id} className="space-y-1.5 rounded-xl border p-3" data-testid="rodando">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <p className="truncate text-base font-medium">{r.automacao}</p>
-                <p className="truncate text-sm text-muted-foreground">
-                  {r.etapa?.etapa ?? "começando"}{r.item ? ` · ${r.item.rotulo ?? r.item.item}` : ""}
-                  {r.progresso ? ` · ${r.progresso.atual}/${r.progresso.total}` : ""}
-                </p>
-              </div>
-              {data.automacoes.find((a) => a.id === r.automation_id)?.pode_controlar && (
-                <BotaoParar execucaoId={r.execucao_id} modo={r.modo} situacao={r.situacao} aoParar={() => void refetch()} />
-              )}
-            </div>
-            <LinhaDaSituacao situacao={r.situacao} />
-            <p className="text-xs text-muted-foreground">
-              há {duracao(r.decorrido_s ?? 0)}{r.termino_previsto ? ` · termina perto de ${horario(r.termino_previsto)}` : ""}
-              {" · "}<Link href={`/execucoes/${r.execucao_id}`} className="underline">Acompanhar</Link>
-            </p>
-          </div>
-        ))}
-      </section>
-
-      {data.fila.length > 0 && (
-        <section aria-labelledby="fila" className="space-y-2">
-          <h2 id="fila" className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Na fila desta máquina</h2>
-          {data.fila.map((j) => (
-            <p key={j.job_id} className="flex justify-between gap-2 rounded-lg border px-3 py-2 text-sm">
-              <span className="truncate">{j.automacao}</span>
-              <span className="shrink-0 text-muted-foreground">{j.inicio_previsto ? `perto de ${horario(j.inicio_previsto)}` : "esperando"}</span>
-            </p>
-          ))}
-        </section>
-      )}
-
-      <section aria-labelledby="automacoes" className="space-y-2">
-        <h2 id="automacoes" className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Automações desta máquina</h2>
-        <label className="flex items-center gap-2 rounded-lg border px-3 py-2">
-          <Search className="h-4 w-4 text-muted-foreground" aria-hidden />
-          <input ref={campoDeBusca} value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar (Ctrl+K)"
-            className="w-full bg-transparent text-sm outline-none" aria-label="Buscar automação" />
-        </label>
-        {data.automacoes.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Você não tem automações liberadas nesta máquina.</p>
-        ) : (
-          <ul className="divide-y rounded-xl border">
-            {automacoes.map((a) => {
-              const rodando = rodandoPorAutomacao.get(a.id);
-              return (
-                <li key={a.id} className="flex items-center justify-between gap-3 px-3 py-2" data-testid="automacao-da-maquina">
-                  <span className="flex min-w-0 items-center gap-2">
-                    <span className={cn("h-2 w-2 shrink-0 rounded-full", rodando ? "bg-sky-500" : "bg-zinc-300 dark:bg-zinc-600")} aria-hidden />
-                    <span className="truncate text-sm">{a.nome}</span>
+    <JanelaContexto.Provider value={contexto}>
+      <div className="flex h-screen min-h-0 bg-background" data-testid="janela">
+        {/* O menu, no marinho da faixa de cima da janela; no estreito, só os ícones. */}
+        <nav className="flex w-16 shrink-0 flex-col bg-sidebar text-sidebar-foreground md:w-56" aria-label="Menu da janela">
+          <div className="flex-1 space-y-1 p-2 pt-4 md:p-3 md:pt-5">
+            {menu.map(({ nome, texto, icone: Icone, extra }) => (
+              <button key={nome} type="button" onClick={() => ir({ nome })} aria-current={ativo === nome ? "page" : undefined}
+                title={texto} data-testid={`menu-${nome}`}
+                className={cn("relative flex w-full items-center justify-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors md:justify-start",
+                  ativo === nome ? "bg-sidebar-accent text-white" : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-white")}>
+                {ativo === nome && <span className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-nevoa" aria-hidden />}
+                <Icone className="h-5 w-5 shrink-0" />
+                <span className="hidden md:inline">{texto}</span>
+                {extra && (
+                  <span title={nome === "execucoes" ? `${extra} rodando agora` : undefined}
+                    className={cn("ml-auto hidden items-center gap-1.5 rounded-full px-2 py-0.5 text-xs md:inline-flex",
+                      nome === "execucoes" ? "bg-info text-info-foreground" : "bg-white/10 text-sidebar-foreground")}>
+                    {nome === "execucoes" && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" aria-hidden />}
+                    {extra}
                   </span>
-                  {a.pode_executar && data.maquina.executa && (
-                    <Button size="sm" variant="outline" className="h-8 shrink-0 px-2.5" onClick={() => setExecutar(a)}
-                      aria-label={`Executar ${a.nome} nesta máquina`}>
-                      <Play className="h-3.5 w-3.5" /> Executar
-                    </Button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
+                )}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-3 border-t border-white/10 p-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-nevoa text-xs font-bold text-sidebar" title={user?.name ?? ""}>
+              {iniciais(user?.name)}
+            </span>
+            <span className="hidden min-w-0 flex-1 md:block">
+              <span className="block truncate text-sm text-white">{user?.name}</span>
+              <span className="block truncate text-xs text-sidebar-foreground/60">{user?.email}</span>
+            </span>
+            <button type="button" onClick={() => void sair()} aria-label="Sair" title="Sair"
+              className="hidden rounded-lg p-2 text-sidebar-foreground/75 hover:bg-sidebar-accent hover:text-white md:block">
+              <LogOut className="h-4 w-4" />
+            </button>
+          </div>
+        </nav>
 
-      {executar && (
-        <ExecutarAutomacao id={String(executar.id)} nome={executar.nome} aberto fechar={() => setExecutar(null)}
-          maquinaId={data.maquina.id} pedido={() => void refetch()} />
-      )}
-    </div>
+        <main className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto max-w-5xl space-y-7 p-6 md:p-8">
+            {vista.nome === "inicio" && <Inicio />}
+            {vista.nome === "automacoes" && <ListaDeAutomacoes />}
+            {vista.nome === "automacao" && <DetalheDaAutomacao id={vista.id} />}
+            {vista.nome === "execucoes" && <Execucoes />}
+            {vista.nome === "execucao" && <ExecucaoAberta id={vista.id} />}
+          </div>
+        </main>
+
+        {publicando && <PublicarPasta automationId={publicando.id} nome={publicando.nome} fechar={() => setPublicando(null)} />}
+        {executando && (
+          <ExecutarAutomacao id={String(executando.a.id)} nome={executando.a.nome} aberto fechar={() => setExecutando(null)}
+            maquinaId={data.maquina.id} pedido={() => void refetch()}
+            confirmarLocal={locais.some((l) => l.id === executando.a.id) ? () => confirmarRodar(executando.a, executando.terminal) : undefined} />
+        )}
+      </div>
+    </JanelaContexto.Provider>
   );
 }

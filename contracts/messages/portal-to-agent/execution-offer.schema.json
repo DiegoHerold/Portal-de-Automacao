@@ -12,13 +12,21 @@
     "automation",
     "execution_mode",
     "runtime",
-    "package",
     "input_summary",
     "resource_locks",
     "timeouts",
     "expires_at"
   ],
   "additionalProperties": false,
+  "if": {
+    "properties": { "automation": { "required": ["local"] } }
+  },
+  "then": {
+    "not": { "required": ["package"] }
+  },
+  "else": {
+    "required": ["package"]
+  },
   "properties": {
     "execution_offer_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
     "execution_attempt_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
@@ -33,7 +41,15 @@
         "key": { "$ref": "../../protocol/v1/common.schema.json#/$defs/automation_key" },
         "name": { "type": "string", "minLength": 1, "maxLength": 200 },
         "version": { "$ref": "../../protocol/v1/common.schema.json#/$defs/semver" },
-        "version_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" }
+        "version_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+        "local": {
+          "description": "Pasta local (Fase 5b): sem pacote e sem assinatura. O Agent só aceita se a pessoa confirmou o Rodar na janela desta máquina (senão, LOCAL_NOT_CONFIRMED), e quem lança é a janela, com o código da pasta.",
+          "const": true
+        },
+        "pasta_assinada": {
+          "description": "Pasta local assinada (Fase 5c): sem confirmação na janela; o Agent busca o manifesto assinado (attempts/{id}/pasta/manifesto), confere a cadeia e cada arquivo da pasta antes de rodar.",
+          "const": true
+        }
       }
     },
     "execution_mode": {

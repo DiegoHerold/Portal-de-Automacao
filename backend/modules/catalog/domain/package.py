@@ -117,14 +117,16 @@ def build_package(
     output_zip_path: Path,
     raw_manifest_yaml: str,
     package_metadata: dict,
+    preservar_layout: bool = False,
 ) -> PackageBuildResult:
     manifest_path = source_root / MANIFEST_FILENAME
     if not manifest_path.is_file():
         raise ValueError(f"{MANIFEST_FILENAME} not found in {source_root}")
 
     already_packaged = (source_root / "application").is_dir()
+    preservar_layout = preservar_layout or (source_root / ".python-version").is_file()
     application_type = "source"
-    application_path = "application"
+    application_path = "." if preservar_layout else "application"
 
     output_zip_path.parent.mkdir(parents=True, exist_ok=True)
     if output_zip_path.exists():
@@ -133,7 +135,11 @@ def build_package(
     with zipfile.ZipFile(output_zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr(MANIFEST_FILENAME, raw_manifest_yaml)
 
-        if already_packaged:
+        if preservar_layout:
+            for path, rel in _iter_included_files(source_root):
+                if rel.as_posix() not in {MANIFEST_FILENAME, PACKAGE_METADATA_FILENAME} and path != output_zip_path:
+                    zf.write(path, arcname=rel.as_posix())
+        elif already_packaged:
             app_dir = source_root / "application"
             wheel_files = list(app_dir.glob("*.whl"))
             application_type = "wheel" if wheel_files else "source"
@@ -146,13 +152,13 @@ def build_package(
                 for path, rel in _iter_included_files(src_dir):
                     zf.write(path, arcname=str(Path("application") / rel))
 
-        for extra_name in ("pyproject.toml", "README.md", "requirements.txt"):
+        for extra_name in ("pyproject.toml", "README.md", "requirements.txt") if not preservar_layout else ():
             extra_path = source_root / extra_name
             if extra_path.is_file():
                 zf.write(extra_path, arcname=extra_name)
 
         resources_dir = source_root / "resources"
-        if resources_dir.is_dir():
+        if not preservar_layout and resources_dir.is_dir():
             for path, rel in _iter_included_files(resources_dir):
                 zf.write(path, arcname=str(Path("resources") / rel))
 

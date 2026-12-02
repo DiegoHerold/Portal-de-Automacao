@@ -115,7 +115,7 @@ Regras:
 
 ## Por dentro
 
-- Tela: `frontend/src/app/login/page.tsx`, `frontend/src/app/esqueci-senha/page.tsx`, `frontend/src/app/redefinir-senha/page.tsx`, `frontend/src/components/auth/login-form.tsx`, `frontend/src/components/auth/senha.tsx`, `frontend/src/components/auth/tela-de-acesso.tsx`
+- Tela: `frontend/src/app/login/page.tsx`, `frontend/src/app/esqueci-senha/page.tsx`, `frontend/src/app/redefinir-senha/page.tsx`, `frontend/src/components/auth/login-form.tsx`, `frontend/src/components/auth/senha.tsx`, `frontend/src/components/auth/tela-de-acesso.tsx`; com `?janela=1` (quem vem da janela da máquina), o mesmo formulário no cartão compacto `frontend/src/components/auth/acesso-da-janela.tsx`
 - Sessão no navegador: `frontend/src/lib/auth.ts` (token e navegador confiável no armazenamento local), `frontend/src/components/auth/auth-provider.tsx` (sessão vencida e para onde voltar), `frontend/src/components/auth/protected-route.tsx` (sem login, guarda o endereço e vai ao login), `frontend/src/lib/api.ts` (resposta 401 = sessão vencida)
 - API:
   - `POST /auth/login` (`{email, password, dispositivo?}`) — devolve a sessão ou pede o código.

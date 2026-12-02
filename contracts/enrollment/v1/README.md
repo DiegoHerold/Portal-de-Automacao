@@ -38,6 +38,8 @@ chave nova.
 | GET | `/api/v1/agent-gateway/attempts/{attempt_id}/input` | → `200 attempt-input` | `401` sem sessão, `403` tentativa de outro Agent ou instância, `409` tentativa fora de committed, preparing ou running |
 | GET | `/api/v1/agent-gateway/attempts/{attempt_id}/package` | → `200` o arquivo, ou `302` para uma URL do armazenamento válida por 60 s | `401`, `403`, `409` fora do estado, arquivo indisponível ou publicação recusada (`{"erro", "codigo"}`, abaixo) |
 | GET | `/api/v1/agent-gateway/attempts/{attempt_id}/package/manifesto` | → `200` o envelope assinado (`release/v1/manifesto-assinado`) | `401`, `403`, `409` fora do estado ou sem envelope (`"codigo": "SEM_ASSINATURA"`) |
+| GET | `/api/v1/agent-gateway/preparos/{chave}/{versao}/manifesto` | → `200` o envelope assinado da versão vinculada à máquina | `401` sem sessão, `404` versão indisponível para a máquina, `409` sem envelope |
+| GET | `/api/v1/agent-gateway/preparos/{chave}/{versao}/pacote` | → `200` o arquivo, ou `302` para a URL temporária do armazenamento | `401`, `404` versão indisponível para a máquina, `409` arquivo indisponível ou publicação recusada |
 | GET | `/api/v1/agent-gateway/confianca/declaracao` | → `200` a declaração de chaves vigente (`release/v1/declaracao-de-chaves`), como foi recebida | `401`, `404` nenhuma declaração recebida |
 | PUT | `/api/v1/agent-gateway/uploads/{upload_session_id}` | bytes do artefato → `200` | `401`, `403` outro Agent ou instância, `409` artefato já disponível, `413`, `422` sessão de upload vencida |
 

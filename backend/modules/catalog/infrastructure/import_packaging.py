@@ -74,6 +74,7 @@ class CatalogImportPackagingService:
                     output_zip_path=package_zip_path,
                     raw_manifest_yaml=raw_manifest_yaml,
                     package_metadata={"source": "manual_upload", "original_filename": upload.filename, "created_by": getattr(user, "email", None)},
+                    preservar_layout=manifest.entrypoint_type in {"powershell-script", "executable"},
                 )
                 package_validation = ZipPackageValidator().validate_zip_package(package_result.zip_path, max_bytes)
                 errors.extend(_issue_to_message(issue) for issue in package_validation["issues"])
@@ -165,6 +166,7 @@ class CatalogImportPackagingService:
                     source_root=tmp_dir,
                     output_zip_path=package_zip_path,
                     raw_manifest_yaml=raw_manifest_yaml,
+                    preservar_layout=manifest.entrypoint_type in {"powershell-script", "executable"},
                     package_metadata={
                         "source": "github",
                         "repository": f"{owner}/{repository}",

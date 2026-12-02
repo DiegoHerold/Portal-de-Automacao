@@ -22,7 +22,7 @@ class PasswordHasher(Protocol):
 
 
 class TokenIssuer(Protocol):
-    def create_access_token(self, subject: str) -> str:
+    def create_access_token(self, subject: str, janela: str | None = None) -> str:
         raise NotImplementedError
 
     def decode_access_token(self, token: str) -> dict:

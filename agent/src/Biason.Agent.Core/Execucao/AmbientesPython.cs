@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using System.Text.RegularExpressions;
 using Biason.Agent.Comum;
 using Biason.Agent.Core.Portal;
 
@@ -27,6 +28,9 @@ public sealed class AmbientesPython
 
     private static readonly TimeSpan PrazoDeCadaPasso = TimeSpan.FromMinutes(10);
     private const int MaximoDaSaidaNoErro = 1500;
+    private static readonly Regex DependenciaFixada = new(
+        @"\A[A-Za-z0-9][A-Za-z0-9._-]*(?:\[[A-Za-z0-9,._-]+\])?\s*==\s*[A-Za-z0-9][A-Za-z0-9.!+_-]*(?:\s*;[A-Za-z0-9 ._()'<>=!""\t-]+)?(?:\s+--hash=sha256:[a-fA-F0-9]{64})+\z",
+        RegexOptions.NonBacktracking | RegexOptions.CultureInvariant);
 
     private readonly PacotesDeAutomacao _pacotes;
     private readonly Registro _registro;
@@ -76,20 +80,25 @@ public sealed class AmbientesPython
                     throw new FalhaDoPacote("RUNTIME_PREPARATION_FAILED", $"o pacote tem {ArquivoDasDependencias} mas não a pasta {PastaDasWheels}");
                 }
 
+                ConferirDependencias(dependencias);
                 await RodarAsync(
                     python,
                     ["-B", "-s", "-m", "pip", "install", "--isolated", "--no-index", "--find-links", wheels, "--require-hashes", "--only-binary", ":all:",
-                     "--no-cache-dir", "--disable-pip-version-check", "--no-input", "--no-warn-script-location", "-r", dependencias],
+                     "--no-deps", "--no-cache-dir", "--disable-pip-version-check", "--no-input", "--no-warn-script-location", "-r", dependencias],
                     "instalar as dependências",
                     cancelamento);
             }
 
             string sitePackages = Path.Combine(venv, "Lib", "site-packages");
-            File.WriteAllText(Path.Combine(sitePackages, "biason-pacote.pth"), Path.GetFullPath(pacote.Pasta) + Environment.NewLine, new UTF8Encoding(false));
+            string raiz = Path.GetFullPath(pacote.Pasta);
+            string application = Path.Combine(raiz, "application");
+            File.WriteAllLines(Path.Combine(sitePackages, "biason-pacote.pth"), [raiz, application], new UTF8Encoding(false));
             string principal = modulo.Split('.')[0];
             await RodarAsync(
                 python,
-                ["-B", "-s", "-c", "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec(sys.argv[1]) else 3)", principal],
+                ["-B", "-I", "-S", "-c",
+                 "import sys; from importlib.machinery import PathFinder; sys.exit(0 if PathFinder.find_spec(sys.argv[1], sys.argv[2:]) else 3)",
+                 principal, raiz, application, sitePackages],
                 $"achar o módulo {principal}",
                 cancelamento);
             File.WriteAllText(pronto, marca);
@@ -106,6 +115,20 @@ public sealed class AmbientesPython
         finally
         {
             _umPorVez.Release();
+        }
+    }
+
+    internal static void ConferirDependencias(string arquivo)
+    {
+        string texto = Regex.Replace(File.ReadAllText(arquivo), @"\\[ \t]*\r?\n", " ");
+        foreach (string linha in texto.Split('\n'))
+        {
+            string requisito = linha.Split('#', 2)[0].Trim();
+            if (requisito.Length != 0 && !DependenciaFixada.IsMatch(requisito))
+            {
+                throw new FalhaDoPacote("RUNTIME_PREPARATION_FAILED",
+                    "requirements.txt deve listar apenas versões exatas e hashes SHA-256 das wheels locais");
+            }
         }
     }
 
@@ -174,6 +197,7 @@ public sealed class AmbientesPython
         inicio.Environment["PYTHONUTF8"] = "1";
         inicio.Environment["PYTHONDONTWRITEBYTECODE"] = "1";
         inicio.Environment["PYTHONNOUSERSITE"] = "1";
+        inicio.Environment["PIP_CONFIG_FILE"] = "nul";
         using var processo = new Process { StartInfo = inicio };
         var saida = new StringBuilder();
         processo.OutputDataReceived += (_, linha) => Guardar(saida, linha.Data);

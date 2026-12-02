@@ -608,6 +608,13 @@ def _execution_offer_payload(offer, task: TaskExecutionDTO, requirements: dict[s
     capabilities = [_capability_da_oferta(item) for item in _required_capabilities(requirements)]
     if capabilities:
         payload["required_capabilities"] = capabilities
+    if requirements.get("local"):
+        # Pasta local (Fase 5b): não há pacote; o Agent só aceita com a confirmação da janela, ou (Fase 5c) assinada:
+        # o Agent confere a assinatura e cada arquivo da pasta antes de rodar.
+        payload["automation"]["local"] = True
+        if requirements.get("pasta_assinada"):
+            payload["automation"]["pasta_assinada"] = True
+        payload.pop("package")
     return payload
 
 

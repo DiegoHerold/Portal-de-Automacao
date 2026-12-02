@@ -39,6 +39,11 @@ class AutomationVersionSnapshotDTO:
     timeout_policy: dict[str, Any] = field(default_factory=dict)
     # Automação externa: só roda pela fila, entregue a uma instância direta (nunca a um Agent).
     externa: bool = False
+    # Pasta local (Fase 5b): sem pacote, roda só pela janela da máquina dela (entregue ao Agent de lá).
+    local: bool = False
+    # Pasta local assinada (Fase 5c): a versão tem o manifesto tipo pasta assinado; o Portal pode pedir, só na máquina dela.
+    pasta_assinada: bool = False
+    maquina_da_pasta: str | None = None
 
 
 @dataclass(frozen=True)

@@ -20,7 +20,8 @@
     "PACKAGE_UNAVAILABLE",
     "RUNTIME_PREPARATION_FAILED",
     "PACKAGE_PREPARATION_FAILED",
-    "PROTOCOL_INCOMPATIBLE"
+    "PROTOCOL_INCOMPATIBLE",
+    "LOCAL_NOT_CONFIRMED"
   ],
   "x-descricao": {
     "INSUFFICIENT_MEMORY": "Memória livre abaixo do que a automação pede.",
@@ -38,6 +39,7 @@
     "PACKAGE_UNAVAILABLE": "O pacote da automação não pôde ser obtido.",
     "RUNTIME_PREPARATION_FAILED": "Falhou ao preparar o runtime.",
     "PACKAGE_PREPARATION_FAILED": "Falhou ao preparar o pacote (download, assinatura, hash ou venv).",
-    "PROTOCOL_INCOMPATIBLE": "A oferta usa algo que esta versão do Agent não entende."
+    "PROTOCOL_INCOMPATIBLE": "A oferta usa algo que esta versão do Agent não entende.",
+    "LOCAL_NOT_CONFIRMED": "Pasta local (Fase 5b): ninguém confirmou o Rodar na janela desta máquina; o Portal não manda rodar código sem assinatura."
   }
 }

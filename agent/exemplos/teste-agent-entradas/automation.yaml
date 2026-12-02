@@ -1,0 +1,29 @@
+schema_version: 1
+id: teste-agent-entradas
+name: Teste do Agent - entradas
+description: Confere o formulário e os parâmetros enviados à execução.
+version: 1.0.0
+runtime:
+  id: powershell
+  version: 5.1.0
+entrypoint:
+  type: powershell-script
+  path: application/rodar.ps1
+execution:
+  mode: segundo_plano
+  timeout_seconds: 60
+parametros:
+  - chave: mensagem
+    rotulo: Mensagem de teste
+    tipo: texto
+    obrigatorio: true
+    ajuda: Digite apenas texto fictício. A mensagem aparece no log.
+  - chave: quantidade
+    rotulo: Quantidade
+    tipo: inteiro
+    padrao: 3
+  - chave: formato
+    rotulo: Formato da mensagem
+    tipo: lista
+    opcoes: [original, maiusculas]
+    padrao: original

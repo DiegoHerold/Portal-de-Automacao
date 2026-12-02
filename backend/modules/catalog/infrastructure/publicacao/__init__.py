@@ -59,7 +59,7 @@ def montar_publicacao(db: Session, *, com_cofre: bool = False) -> PublicacaoAssi
         SqlAlchemyPublicacao(db), adapters.audit, config_da_publicacao(settings),
         cofre=montar_cofre(settings) if com_cofre and settings.publicacao_ativa else None,
         ler_pacote=_ler_pacote(settings), conferir_publicavel=publicar_versao.conferir, publicar=publicar,
-        transacao=adapters.transaction)
+        transacao=adapters.transaction, conferir_python=lambda versao: montar_runtimes(db).conferir("python", versao).valido)
 
 
 def conferencia_da_publicacao(db: Session) -> Callable[[int], str | None]:

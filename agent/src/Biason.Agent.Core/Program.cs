@@ -8,7 +8,7 @@ using Biason.Agent.Core.Identidade;
 //   PortalBiason.Nucleo --portal https://portal --ca portal-ca.pem --dados "C:\ProgramData\Portal Biason"
 //                     [--identidade software] [--nome MAQUINA] [--console] [--log-do-windows]
 //                     [--parar-quando-entrada-fechar] [--espera-depois-de-substituida 600]
-//                     [--contas-que-executam SID[,SID]] [--pipe-da-sessao PortalBiason.Sessao]
+//                     [--contas-que-executam SID[,SID]] [--pipe-da-sessao PortalBiason.Sessao] [--pipe-da-janela PortalBiason.Janela]
 //   PortalBiason.Nucleo --apagar-identidade --dados "C:\ProgramData\Portal Biason"   (desinstalação)
 //   PortalBiason.Nucleo --versao
 
@@ -74,7 +74,19 @@ try
         await lancador.IniciarAsync(parar.Token);
     }
 
-    var nucleo = new Nucleo(config, TimeProvider.System, registro, lancador);
+    // Fase 5b: a janela do Portal Biason roda as pastas locais que a pessoa confirmou; as mesmas contas.
+    await using ServidorDaJanela? janela = lancador is null ? null : new ServidorDaJanela(
+        config.PipeDaJanela,
+        config.ContasQueExecutam.Select(sid => new System.Security.Principal.SecurityIdentifier(sid)),
+        LancadorPeloHost.DonoDosPipes(),
+        registro,
+        TimeProvider.System);
+    if (janela is not null)
+    {
+        await janela.IniciarAsync(parar.Token);
+    }
+
+    var nucleo = new Nucleo(config, TimeProvider.System, registro, lancador, janela);
     return await nucleo.ExecutarAsync(parar.Token);
 }
 catch (Exception ex) when (!parar.IsCancellationRequested)

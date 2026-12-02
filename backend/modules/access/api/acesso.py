@@ -76,16 +76,58 @@ def _responder(db: Session, acao: Any, status: int = 200) -> JSONResponse:
     return JSONResponse(status_code=status, content=jsonable_encoder(resultado), headers=SEM_CACHE)
 
 
+def _janela(db: Session, corpo: dict[str, Any]) -> str | None:
+    """``janela``: o login vem da janela de uma máquina (Fase 5c). Só restringe a sessão; o Agent precisa existir."""
+    from modules.access.api.sessao_da_janela import maquina_do_agent
+
+    janela = corpo.get("janela")
+    if janela is None:
+        return None
+    if not isinstance(janela, str) or len(janela) > 80 or maquina_do_agent(db, janela) is None:
+        raise ValueError("Esta máquina não está cadastrada no Portal.")
+    return janela
+
+
 @router.post("/auth/login")
 def entrar(request: Request, corpo: dict[str, Any] = Body(...), db: Session = Depends(get_db)) -> JSONResponse:
+    try:
+        janela = _janela(db, corpo)
+    except ValueError as exc:
+        return JSONResponse(status_code=422, content={"erro": str(exc)}, headers=SEM_CACHE)
     return _responder(db, lambda: acesso(db).entrar(str(corpo.get("email") or ""), str(corpo.get("password") or ""),
-                                                    corpo.get("dispositivo") or None, _ip(request), request.headers.get("user-agent")))
+                                                    corpo.get("dispositivo") or None, _ip(request), request.headers.get("user-agent"),
+                                                    janela=janela))
 
 
 @router.post("/auth/codigo")
 def confirmar_codigo(request: Request, corpo: dict[str, Any] = Body(...), db: Session = Depends(get_db)) -> JSONResponse:
+    try:
+        janela = _janela(db, corpo)
+    except ValueError as exc:
+        return JSONResponse(status_code=422, content={"erro": str(exc)}, headers=SEM_CACHE)
     return _responder(db, lambda: acesso(db).confirmar_codigo(str(corpo.get("desafio") or ""), str(corpo.get("codigo") or ""),
-                                                              bool(corpo.get("confiar")), _ip(request), request.headers.get("user-agent")))
+                                                              bool(corpo.get("confiar")), _ip(request), request.headers.get("user-agent"),
+                                                              janela=janela))
+
+
+@router.post("/auth/janela/renovar")
+def renovar_janela(request: Request, corpo: dict[str, Any] = Body(...), db: Session = Depends(get_db)) -> JSONResponse:
+    """ADR-044: ``{lembrete, janela}`` guardado pela janela da máquina → uma sessão nova desta máquina (e outro lembrete)."""
+    try:
+        janela = _janela(db, corpo)
+    except ValueError as exc:
+        return JSONResponse(status_code=422, content={"erro": str(exc)}, headers=SEM_CACHE)
+    if not janela:
+        return JSONResponse(status_code=422, content={"erro": "Falta a máquina."}, headers=SEM_CACHE)
+    return _responder(db, lambda: acesso(db).renovar_janela(str(corpo.get("lembrete") or ""), janela, _ip(request),
+                                                            request.headers.get("user-agent")))
+
+
+@router.post("/auth/janela/esquecer", status_code=204, response_model=None)
+def esquecer_janela(corpo: dict[str, Any] = Body(...), db: Session = Depends(get_db)) -> None:
+    """"Sair" na janela: o lembrete guardado deixa de valer."""
+    acesso(db).esquecer_janela(str(corpo.get("lembrete") or ""))
+    db.commit()
 
 
 @router.post("/auth/codigo/reenviar")

@@ -41,6 +41,7 @@ from infrastructure.storage import get_package_storage
 from modules.dispatch.application.use_cases.entrega_agent import (
     ESTADO,
     EntradaDaTentativa,
+    PacoteDaTentativa,
     PacoteDaTentativaDoAgent,
     TentativaRecusada,
 )
@@ -120,25 +121,61 @@ def pacote_da_tentativa(attempt_id: str, request: Request, agente: AgentAutentic
         except TentativaRecusada as exc:
             auditar_recusa(db, request, agente, acao="agent.tentativa.recusada", recurso=attempt_id, motivo=exc.motivo)
             return _recusa(exc)
-        armazenamento = get_package_storage()
-        s3 = get_settings().storage_backend == "s3"
-        caminho = None if s3 else armazenamento.open_local_path(pacote.bucket, pacote.object_key)
-        if caminho is not None and not caminho.is_file():
-            auditar_recusa(db, request, agente, acao="agent.tentativa.recusada", recurso=attempt_id,
-                           motivo=f"arquivo do pacote {pacote.package_id} não está no armazenamento")
-            return _erro(409, "pacote indisponível")
-        # Só sai pacote com a publicação válida pela cadeia inteira (o Agent confere de novo).
-        codigo = _conferir_publicacao(db, pacote, caminho if caminho is not None else
-                                      (lambda: armazenamento.read_bytes(pacote.bucket, pacote.object_key)))
-        if codigo is not None:
-            auditar_recusa(db, request, agente, acao="agent.tentativa.recusada", recurso=attempt_id,
-                           motivo=f"publicação do pacote {pacote.package_id} recusada: {codigo[0]} ({codigo[1]})"[:500])
-            return JSONResponse(status_code=409, content={"erro": "pacote sem publicação assinada válida", "codigo": codigo[0]})
-        if s3:
-            url = armazenamento.get_download_url(pacote.bucket, pacote.object_key, VALIDADE_DA_URL_DO_PACOTE_S)
-            return RedirectResponse(url, status_code=302)
+        return _servir_pacote(db, request, agente, pacote, "agent.tentativa.recusada", attempt_id)
+
+
+def _servir_pacote(db: Any, request: Request, agente: AgentAutenticado, pacote: PacoteDaTentativa,
+                   acao: str, recurso: str) -> Any:
+    armazenamento = get_package_storage()
+    s3 = get_settings().storage_backend == "s3"
+    caminho = None if s3 else armazenamento.open_local_path(pacote.bucket, pacote.object_key)
+    if caminho is not None and not caminho.is_file():
+        auditar_recusa(db, request, agente, acao=acao, recurso=recurso,
+                       motivo=f"arquivo do pacote {pacote.package_id} não está no armazenamento")
+        return _erro(409, "pacote indisponível")
+    codigo = _conferir_publicacao(db, pacote, caminho if caminho is not None else
+                                  (lambda: armazenamento.read_bytes(pacote.bucket, pacote.object_key)))
+    if codigo is not None:
+        auditar_recusa(db, request, agente, acao=acao, recurso=recurso,
+                       motivo=f"publicação do pacote {pacote.package_id} recusada: {codigo[0]} ({codigo[1]})"[:500])
+        return JSONResponse(status_code=409, content={"erro": "pacote sem publicação assinada válida", "codigo": codigo[0]})
+    if s3:
+        url = armazenamento.get_download_url(pacote.bucket, pacote.object_key, VALIDADE_DA_URL_DO_PACOTE_S)
+        return RedirectResponse(url, status_code=302)
     cabecalhos = {"X-Content-SHA256": pacote.sha256} if pacote.sha256 else {}
     return FileResponse(caminho, media_type="application/zip", filename=f"{pacote.package_id}.zip", headers=cabecalhos)
+
+
+def _pacote_do_preparo(db: Any, agente: AgentAutenticado, chave: str, versao: str) -> PacoteDaTentativa | None:
+    from modules.fleet.infrastructure.preparos import pacote_atribuido
+
+    if not agente.machine_id or len(chave) > 100 or len(versao) > 64:
+        return None
+    package_id = pacote_atribuido(db, agente.machine_id, agente.agent_id, chave, versao)
+    return SqlAlchemyAgentAttemptReader(db).pacote(package_id) if package_id else None
+
+
+@router.get("/preparos/{chave}/{versao}/manifesto")
+def manifesto_do_preparo(chave: str, versao: str, agente: AgentAutenticado = Depends(agent_autenticado),
+                         fabrica: Any = Depends(get_session_factory)) -> Any:
+    from modules.catalog.infrastructure.publicacao import montar_publicacao
+
+    with fabrica() as db:
+        pacote = _pacote_do_preparo(db, agente, chave, versao)
+        if pacote is None:
+            return _erro(404, "versão indisponível para esta máquina")
+        envelope, _, _ = montar_publicacao(db).para_o_agent(pacote.package_id)
+        return JSONResponse(envelope, headers={"Cache-Control": "no-store"}) if envelope else _erro(409, "publicação indisponível")
+
+
+@router.get("/preparos/{chave}/{versao}/pacote")
+def pacote_do_preparo(chave: str, versao: str, request: Request, agente: AgentAutenticado = Depends(agent_autenticado),
+                     fabrica: Any = Depends(get_session_factory)) -> Any:
+    with fabrica() as db:
+        pacote = _pacote_do_preparo(db, agente, chave, versao)
+        if pacote is None:
+            return _erro(404, "versão indisponível para esta máquina")
+        return _servir_pacote(db, request, agente, pacote, "agent.preparo.recusado", pacote.package_id)
 
 
 def _conferir_publicacao(db: Any, pacote: Any, conteudo: Any) -> tuple[str, str] | None:
@@ -178,6 +215,34 @@ def manifesto_do_pacote(attempt_id: str, request: Request, agente: AgentAutentic
             auditar_recusa(db, request, agente, acao="agent.tentativa.recusada", recurso=attempt_id,
                            motivo=f"pacote {pacote.package_id} sem envelope assinado")
             return JSONResponse(status_code=409, content={"erro": "pacote sem publicação assinada", "codigo": SEM_ENVELOPE})
+    return JSONResponse(content=envelope)
+
+
+@router.get("/attempts/{attempt_id}/pasta/manifesto")
+def manifesto_da_pasta(attempt_id: str, request: Request, agente: AgentAutenticado = Depends(agent_autenticado),
+                       fabrica: Any = Depends(get_session_factory)) -> Any:
+    """Pasta local assinada (Fase 5c): o envelope da versão da tentativa (tipo ``pasta``), com as regras da tentativa.
+    O Agent confere a cadeia e, na pasta da máquina, cada arquivo antes de rodar."""
+    from sqlalchemy import text
+
+    from modules.catalog.domain.publicacao import SEM_ENVELOPE
+    from modules.catalog.infrastructure.publicacao import montar_publicacao
+    from modules.dispatch.application.use_cases.entrega_agent import ESTADOS_DO_PACOTE, conferir_tentativa
+
+    with fabrica() as db:
+        try:
+            tentativa = conferir_tentativa(SqlAlchemyAgentAttemptReader(db).tentativa(attempt_id), agent_id=agente.agent_id,
+                                           agent_instance_id=agente.agent_instance_id, estados=ESTADOS_DO_PACOTE)
+        except TentativaRecusada as exc:
+            auditar_recusa(db, request, agente, acao="agent.tentativa.recusada", recurso=attempt_id, motivo=exc.motivo)
+            return _recusa(exc)
+        versao = db.execute(text("SELECT automation_version_id FROM task_executions WHERE id = :t"),
+                            {"t": tentativa.task_execution_id}).scalar()
+        envelope = montar_publicacao(db).envelope_da_pasta(int(versao)) if versao is not None else None
+        if envelope is None:
+            auditar_recusa(db, request, agente, acao="agent.tentativa.recusada", recurso=attempt_id,
+                           motivo="versão da tentativa sem pasta assinada")
+            return JSONResponse(status_code=409, content={"erro": "pasta sem publicação assinada", "codigo": SEM_ENVELOPE})
     return JSONResponse(content=envelope)
 
 

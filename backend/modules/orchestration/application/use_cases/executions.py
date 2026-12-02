@@ -752,6 +752,8 @@ def _requirements_snapshot(version: AutomationVersionSnapshotDTO, execution_id: 
         "required_pools": version.required_pools,
         "manifest_content_hash": version.manifest.get("content_hash") if isinstance(version.manifest, dict) else None,
         "externa": version.externa,
+        **({"local": True} if getattr(version, "local", False) else {}),
+        **({"pasta_assinada": True} if getattr(version, "pasta_assinada", False) else {}),
     }
 
 

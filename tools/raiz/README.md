@@ -10,6 +10,19 @@ uma vez por ano (para renovar a declaração) e numa emergência. Contrato: `con
 - Copie `raiz.py` para o pendrive. Não precisa do resto do repositório.
 - A senha tem 16 caracteres ou mais e não aparece enquanto você digita. Guarde-a separada do pendrive.
 
+## O jeito simples: a janela do Portal Biason (ADR-043)
+
+Na janela da máquina, **Assinar esta pasta** faz tudo na primeira vez com uma senha só (a pessoa digita duas vezes): cria
+a raiz e as chaves `agent` e `conteudo` cifradas com ela em `%USERPROFILE%\Portal Biason - chaves\`, assina a declaração e
+o Portal grava `contracts/release/v1/raiz/raiz.pem` (faça o commit) e a declaração. Depois, monte o instalador de novo (ele
+leva a raiz para as máquinas). A ferramenta abaixo continua valendo para quem prefere a raiz num pendrive, fora do PC.
+
+## Tudo de uma vez (PC de quem publica, com o repositório)
+
+`.\tools\raiz\configurar-assinatura.ps1 -Pendrive E:\` faz os passos abaixo e os de `tools/publicacao` em sequência
+(raiz no pendrive, `raiz.pem` no repositório, chaves `agent` e `conteudo` neste PC, pedido e declaração assinada), pula
+o que já existe e nunca sobrescreve. Depois, envie o `declaracao.json` no Portal e monte o instalador de novo.
+
 ## Criar a raiz (uma vez)
 
 ```

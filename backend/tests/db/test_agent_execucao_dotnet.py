@@ -95,6 +95,7 @@ class Maquina:
     def __init__(self, nucleo_exe: Path, sessao_exe: Path, portal: Any, gestor: Any, pasta: Path, raiz: Path) -> None:
         self.sid = _meu_sid()
         self.pipe = f"PortalBiason.Sessao.Teste.{os.urandom(4).hex()}"
+        self.pipe_da_janela = f"PortalBiason.Janela.Teste.{os.urandom(4).hex()}"
         self.nome = _nome()
         # Pasta curta, como a de produção (ProgramData\Portal Biason): o Playwright tem caminhos longos dentro do venv,
         # e sob a pasta do pytest passaria do limite de 260 do Windows.
@@ -102,7 +103,8 @@ class Maquina:
 
         self.dados = Path(tempfile.mkdtemp(prefix="pb"))
         self.nucleo = Nucleo(nucleo_exe, portal, self.dados, self.nome, ip_de_maquina(), "--identidade", "software",
-                             "--raiz", str(raiz), "--contas-que-executam", self.sid, "--pipe-da-sessao", self.pipe)
+                             "--raiz", str(raiz), "--contas-que-executam", self.sid, "--pipe-da-sessao", self.pipe,
+                             "--pipe-da-janela", self.pipe_da_janela)
         status = self.nucleo.esperar("pendente")
         _aprovar(gestor, self.nucleo, status)
         self.nucleo.esperar("conectado")
@@ -235,8 +237,26 @@ def _logs(sessao, tentativa: str) -> list[str]:
     return textos
 
 
+def _preparar_na_maquina(cliente, sessao, maquina, version_id: int, python: str | None = None) -> None:
+    from modules.fleet.infrastructure.preparos import gravar_destinos
+    from modules.fleet.infrastructure.versoes_do_agent import avisar, montar_estado_desejado
+
+    machine_id = sessao.scalar(text("SELECT machine_id FROM agents WHERE id = :a"),
+                               {"a": maquina.nucleo.status()["agent_id"]})
+    gravar_destinos(sessao, version_id, [machine_id], python=python)
+    desejado = montar_estado_desejado(sessao)
+    desejado.atualizar(machine_id)
+    sessao.commit()
+    avisar(desejado.agents_avisar)
+    destinos = f"/api/v1/publicacao/versoes/{version_id}/destinos"
+    esperar(lambda: any(m["id"] == machine_id and m["estado"] == "ok" for m in cliente.get(destinos).json()), 180,
+            lambda: f"o Agent não preparou o pacote: {cliente.get(destinos).text}\n{maquina.nucleo.final_do_log()}")
+    assert "execucao.iniciada" not in {e["evento"] for e in maquina.nucleo.eventos_do_log()}
+
+
 def test_automacao_powershell_assinada_roda_de_ponta_a_ponta(cliente, sessao, maquina) -> None:
     version_id = _automacao_powershell(sessao, RODAR_OK)
+    _preparar_na_maquina(cliente, sessao, maquina, version_id)
     _, tentativa = _pedir_e_ofertar(cliente, sessao, version_id)
 
     esperar(lambda: _estado(sessao, tentativa)[2] == "succeeded", 90,
@@ -252,6 +272,7 @@ def test_automacao_powershell_assinada_roda_de_ponta_a_ponta(cliente, sessao, ma
     maquina.nucleo.conferir_contrato()
     eventos = [e["evento"] for e in maquina.nucleo.eventos_do_log()]
     assert {"execucao.oferta_aceita", "pacote.preparado", "execucao.iniciada", "execucao.fim"} <= set(eventos), eventos
+    assert eventos.count("pacote.preparado") == 1, eventos
     print(f"\nPowerShell assinado: oferta aceita -> pacote conferido -> host de sessão -> {len(logs)} logs -> resultado.txt"
           " no Portal -> succeeded; pasta da tentativa apagada")
 
@@ -301,6 +322,117 @@ def test_cancelar_derruba_a_arvore_inteira(cliente, sessao, maquina, portal_real
     assert str(pid) not in vivo, vivo
     maquina.nucleo.conferir_contrato()
     print(f"\ncancelar agora: tentativa {_estado(sessao, tentativa)} e o neto (ping {pid}) morreu junto")
+
+
+# ------------------------------------------------------------------------------- pasta local (Fase 5b, etapa 3)
+
+class JanelaFalsa:
+    """O lado da janela do Portal Biason no pipe dela (``ConexaoComONucleo``): linhas JSON, uma pergunta por vez (o
+    arquivo do pipe é síncrono: ler e escrever ao mesmo tempo travaria)."""
+
+    def __init__(self, nome: str) -> None:
+        caminho = rf"\\.\pipe\{nome}"
+        self.arquivo = esperar(lambda: self._abrir(caminho), 20, lambda: f"o pipe da janela {nome} não abriu")
+        self._resto = b""
+
+    @staticmethod
+    def _abrir(caminho: str):
+        try:
+            return open(caminho, "r+b", buffering=0)  # noqa: SIM115 - fechado em fechar()
+        except OSError:
+            return None
+
+    def enviar(self, mensagem: dict[str, Any]) -> None:
+        self.arquivo.write((json.dumps(mensagem) + "\n").encode("utf-8"))
+
+    def ler(self) -> dict[str, Any]:
+        while b"\n" not in self._resto:
+            pedaco = self.arquivo.read(65536)
+            if not pedaco:
+                raise EOFError("o núcleo fechou o pipe da janela")
+            self._resto += pedaco
+        linha, self._resto = self._resto.split(b"\n", 1)
+        return json.loads(linha)
+
+    def fechar(self) -> None:
+        self.arquivo.close()
+
+
+def test_pasta_local_roda_so_com_a_confirmacao_da_janela(cliente, sessao, maquina) -> None:
+    """O Portal manda a oferta local; o núcleo recusa sem a confirmação da janela (LOCAL_NOT_CONFIRMED) e, confirmada,
+    aceita, não baixa pacote, pede à janela que rode com o canal e o job, e fecha a tentativa pelo fim que ela devolve."""
+    from modules.dispatch.api.fila import despachar_agora
+
+    agent_id = maquina.nucleo.status()["agent_id"]
+    eco = (REPOSITORIO / "agent" / "eco" / "automation.yaml").read_text(encoding="utf-8")
+    registrada = cliente.post(f"/api/v1/janela/{agent_id}/pastas", json={"pasta": "eco-dev", "manifesto": eco})
+    assert registrada.status_code == 201, registrada.text
+    automacao = registrada.json()["automation_id"]
+    machine_id = cliente.get(f"/api/v1/janela/{agent_id}").json()["maquina"]["id"]
+
+    def pedir() -> str:
+        pedido = cliente.post(f"/api/v1/automations/{automacao}/itens/pedir-execucao",
+                              json={"chaves": [], "parametros": {}, "local": True, "maquina_id": machine_id})
+        assert pedido.status_code == 201, pedido.text
+        return pedido.json()["execution_id"]
+
+    def recusa(execucao: str) -> str | None:
+        despachar_agora(sessao)
+        ofertar_agora(sessao)
+        sessao.expire_all()
+        return sessao.execute(text(
+            "SELECT o.rejection_code FROM execution_offers o JOIN execution_attempts a ON a.id = o.execution_attempt_id"
+            " JOIN task_executions t ON t.id = a.task_execution_id WHERE t.execution_id = :e AND o.rejection_code IS NOT NULL"),
+            {"e": execucao}).scalar()
+
+    janela = JanelaFalsa(maquina.pipe_da_janela)
+    try:
+        janela.enviar({"tipo": "ola", "versao": 1})
+        assert janela.ler() == {"tipo": "ok"}
+
+        # 1. Sem a confirmação da pessoa na janela, o Agent recusa: o Portal sozinho não faz rodar a pasta.
+        primeira = pedir()
+        codigo = esperar(lambda: recusa(primeira), 90, lambda: f"sem recusa\n{maquina.nucleo.final_do_log()}")
+        assert codigo == "LOCAL_NOT_CONFIRMED"
+        sessao.execute(text("UPDATE task_executions SET status = 'cancelled' WHERE execution_id = :e"), {"e": primeira})
+        sessao.commit()
+
+        # 2. Confirmada: aceita, sem pacote; a janela recebe o rodar com o canal e o job e devolve o fim.
+        janela.enviar({"tipo": "confirmar", "automation_id": str(automacao)})
+        assert janela.ler() == {"tipo": "confirmado", "automation_id": str(automacao)}
+        segunda = pedir()
+        import threading
+
+        rodar: dict[str, Any] = {}
+        leitor = threading.Thread(target=lambda: rodar.update(janela.ler()), daemon=True)
+        leitor.start()
+
+        def chegou() -> bool:
+            despachar_agora(sessao)
+            ofertar_agora(sessao)
+            return not leitor.is_alive()
+
+        esperar(chegou, 120, lambda: f"a janela não recebeu o rodar\n{maquina.nucleo.final_do_log()}")
+        assert rodar["tipo"] == "rodar" and rodar["automation_id"] == str(automacao), rodar
+        ambiente = rodar["ambiente"]
+        assert ambiente["PORTAL_MODO"] == "agente" and ambiente["AUTOMATION_EVENTS_PIPE"] and ambiente["AUTOMATION_EVENTS_TOKEN"]
+        job = json.loads(Path(ambiente["PORTAL_JOB_ARQUIVO"]).read_text(encoding="utf-8"))
+        assert job["execucao_id"] == segunda and job["tentativa"] == rodar["id"]
+        processo = subprocess.Popen(["cmd.exe", "/c", "exit 0"], env={**os.environ, **ambiente})
+        janela.enviar({"tipo": "lancado", "id": rodar["id"], "pid": processo.pid})
+        janela.enviar({"tipo": "terminou", "id": rodar["id"], "codigo": processo.wait(timeout=30), "motivo": "normal"})
+
+        esperar(lambda: _estado(sessao, rodar["id"])[2] == "succeeded", 60,
+                lambda: f"a tentativa local não terminou: {_estado(sessao, rodar['id'])}\n{maquina.nucleo.final_do_log()}")
+        assert _estado(sessao, rodar["id"]) == ("succeeded", "succeeded", "succeeded")
+        assert not (maquina.dados / "execucoes" / rodar["id"]).exists()
+        eventos = [e["evento"] for e in maquina.nucleo.eventos_do_log()]
+        assert "pacote.preparado" not in eventos and {"janela.confirmado", "janela.lancado", "execucao.fim"} <= set(eventos), eventos
+        maquina.nucleo.conferir_contrato()
+    finally:
+        janela.fechar()
+    print("\npasta local: recusada sem a confirmação (LOCAL_NOT_CONFIRMED); confirmada -> rodar na janela com o canal"
+          " -> succeeded, sem pacote")
 
 
 # ------------------------------------------------------------------------------------------- Python (etapa 2)
@@ -374,6 +506,8 @@ def _pacote_python(wheels: Path, versao: str) -> dict[str, bytes]:
 def test_automacao_python_roda_isolada_no_venv_da_versao(cliente, sessao, maquina, wheels_do_sdk, python_assinado) -> None:
     version_id = _automacao_com_pacote(sessao, {"type": "python-module", "module": "eco_teste"},
                                        _pacote_python(wheels_do_sdk, python_assinado))
+    _preparar_na_maquina(cliente, sessao, maquina, version_id, python_assinado)
+    assert list((maquina.dados / "ambientes").glob("*.pronto"))
     _, tentativa = _pedir_e_ofertar(cliente, sessao, version_id)
 
     esperar(lambda: _estado(sessao, tentativa)[2] in ("succeeded", "failed"), 300,
@@ -642,3 +776,60 @@ def test_chromium_do_playwright_roda_no_job_object_e_cancelar_derruba_todos(clie
             lambda: f"processos do Chromium escaparam do job: {set(_chromiums()) & do_teste}")
     maquina.nucleo.conferir_contrato()
     print(f"\nChromium do Playwright no Job Object: {len(do_teste)} processos, print no Portal; cancelar agora derrubou todos")
+
+
+def test_pasta_assinada_o_portal_aciona_sem_confirmacao_e_a_janela_recebe_o_assinado(cliente, sessao, maquina) -> None:
+    """Fase 5c: assinada a pasta (chave de conteúdo da cadeia de teste), o próprio Portal pede a execução; o núcleo de
+    verdade confere o envelope pela raiz dele e manda a janela rodar com os arquivos e a entrada assinados, sem pedir
+    confirmação. A janela (simulada) confere e lança; a tentativa fecha pelo fim que ela devolve."""
+    import hashlib
+    import threading
+
+    from modules.dispatch.api.fila import despachar_agora
+    from modules.shared.infrastructure import confianca
+    from tests.db.confianca_de_teste import CONTEUDO, garantir_declaracao, key_id
+
+    garantir_declaracao(sessao)
+    sessao.commit()
+    agent_id = maquina.nucleo.status()["agent_id"]
+    eco = (REPOSITORIO / "agent" / "eco" / "automation.yaml").read_text(encoding="utf-8")
+    automacao = cliente.post(f"/api/v1/janela/{agent_id}/pastas", json={"pasta": "eco-dev", "manifesto": eco}).json()["automation_id"]
+    arquivos = [{"caminho": "automation.yaml", "sha256": hashlib.sha256(eco.encode()).hexdigest(), "tamanho": len(eco.encode())}]
+    base = f"/api/v1/janela/{agent_id}/pastas/{automacao}/assinatura"
+    pedido = cliente.post(f"{base}/pedido", json={"manifesto": eco, "arquivos": arquivos})
+    assert pedido.status_code == 201, pedido.text
+    manifesto = pedido.json()["manifesto"]
+    envelope = confianca.montar_envelope(manifesto, [{"key_id": key_id(CONTEUDO), "assinatura": confianca.assinar(CONTEUDO, manifesto)}])
+    assert cliente.post(base, json={"versao_id": pedido.json()["versao_id"], "envelope": envelope}).status_code == 201
+
+    janela = JanelaFalsa(maquina.pipe_da_janela)
+    try:
+        janela.enviar({"tipo": "ola", "versao": 1})
+        assert janela.ler() == {"tipo": "ok"}
+        # O Portal pede (Executar do Portal, sem máquina e sem "local"): nenhuma confirmação na janela.
+        pedir = cliente.post(f"/api/v1/automations/{automacao}/itens/pedir-execucao", json={"chaves": [], "parametros": {}})
+        assert pedir.status_code == 201, pedir.text
+        rodar: dict[str, Any] = {}
+        leitor = threading.Thread(target=lambda: rodar.update(janela.ler()), daemon=True)
+        leitor.start()
+
+        def chegou() -> bool:
+            despachar_agora(sessao)
+            ofertar_agora(sessao)
+            return not leitor.is_alive()
+
+        esperar(chegou, 120, lambda: f"a janela não recebeu o rodar\n{maquina.nucleo.final_do_log()}")
+        assert rodar["tipo"] == "rodar" and rodar["automation_id"] == str(automacao), rodar
+        assert rodar["assinada"]["arquivos"] == manifesto["arquivos"]
+        assert rodar["assinada"]["entrada"] == {"modo": "segundo_plano", "tipo": "python-module", "modulo": "eco"}
+        processo = subprocess.Popen(["cmd.exe", "/c", "exit 0"], env={**os.environ, **rodar["ambiente"]})
+        janela.enviar({"tipo": "lancado", "id": rodar["id"], "pid": processo.pid})
+        janela.enviar({"tipo": "terminou", "id": rodar["id"], "codigo": processo.wait(timeout=30), "motivo": "normal"})
+        esperar(lambda: _estado(sessao, rodar["id"])[2] == "succeeded", 60,
+                lambda: f"a tentativa não terminou: {_estado(sessao, rodar['id'])}\n{maquina.nucleo.final_do_log()}")
+        eventos = [e["evento"] for e in maquina.nucleo.eventos_do_log()]
+        assert "execucao.pasta_assinada" in eventos and "janela.confirmado" not in eventos, eventos
+        maquina.nucleo.conferir_contrato()
+    finally:
+        janela.fechar()
+    print("\npasta assinada: o Portal pediu, o núcleo conferiu a cadeia, a janela recebeu os arquivos e a entrada assinados -> succeeded")

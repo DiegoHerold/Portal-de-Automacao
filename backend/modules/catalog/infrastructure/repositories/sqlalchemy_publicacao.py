@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from modules.access.infrastructure.orm.models import AccessUserRecord
 from modules.catalog.application.publicacao import Pacote, VersaoParaAssinar
-from modules.catalog.domain.manifest import ENTRYPOINT_EXTERNA
+from modules.catalog.domain.manifest import SEM_PACOTE
 from modules.catalog.domain.publicacao import chave_da_automacao
 from modules.catalog.infrastructure.orm.models import (
     AutomationPackageRecord,
@@ -52,7 +52,7 @@ class SqlAlchemyPublicacao:
 
     def _versao(self, linha: CatalogAutomationVersionRecord, automacao: CatalogAutomationRecord) -> VersaoParaAssinar:
         entrada = (linha.manifest or {}).get("entrypoint") if isinstance(linha.manifest, dict) else None
-        externa = linha.entrypoint_type == ENTRYPOINT_EXTERNA or (isinstance(entrada, dict) and entrada.get("type") == ENTRYPOINT_EXTERNA)
+        externa = linha.entrypoint_type in SEM_PACOTE or (isinstance(entrada, dict) and entrada.get("type") in SEM_PACOTE)
         return VersaoParaAssinar(id=linha.id, automation_id=automacao.id, automation_key=chave_da_automacao(automacao.key, linha.manifest if isinstance(linha.manifest, dict) else None, automacao.slug),
                                  automation_nome=automacao.name, versao=linha.version, status=linha.status, externa=externa,
                                  commit=linha.source_commit_sha, exigida=bool(linha.assinatura_exigida),
@@ -86,7 +86,7 @@ class SqlAlchemyPublicacao:
             .where(CatalogAutomationVersionRecord.automation_id == automation_id)).all()
         return {linha.automation_version_id: linha for linha in linhas}
 
-    def criar_publicacao(self, *, id: str, version_id: int, package_id: str, tipo: str, chave: str, versao: str,
+    def criar_publicacao(self, *, id: str, version_id: int, package_id: str | None, tipo: str, chave: str, versao: str,
                          envelope: dict[str, Any], manifesto_sha256: str, key_id: str, declaracao_sequencia: int,
                          pedido_id: str | None, assinada_por: int | None, oid: str | None, agora: datetime) -> PublicacaoRecord:
         linha = PublicacaoRecord(id=id, automation_version_id=version_id, package_id=package_id, tipo=tipo, chave=chave,

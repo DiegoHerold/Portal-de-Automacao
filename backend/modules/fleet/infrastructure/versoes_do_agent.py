@@ -22,10 +22,12 @@ def montar_versoes(db: Session) -> VersoesDoAgent:
 
 def montar_estado_desejado(db: Session) -> EstadoDesejadoDasMaquinas:
     from modules.fleet.infrastructure.adapters import build_fleet_adapters
+    from modules.fleet.infrastructure.preparos import itens_desejados
 
     versoes = montar_versoes(db)
     return EstadoDesejadoDasMaquinas(versoes.repo, versoes, build_fleet_adapters(db).commands,
-                                     auto_teste=lambda machine_id, versao: pedir_eco(db, machine_id, versao))
+                                     auto_teste=lambda machine_id, versao: pedir_eco(db, machine_id, versao),
+                                     conteudo=lambda machine_id: itens_desejados(db, machine_id))
 
 
 CHAVE_DO_ECO = "biason.eco"

@@ -29,8 +29,9 @@ import logging
 from datetime import date
 from typing import Any
 from urllib.parse import quote, urlparse
+from uuid import uuid4
 
-from fastapi import APIRouter, Body, Depends, File, Request, UploadFile, status
+from fastapi import APIRouter, Body, Depends, File, HTTPException, Request, UploadFile, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
@@ -38,13 +39,15 @@ from sqlalchemy.orm import Session
 from api.errors import http_error
 from infrastructure.config import Settings, get_settings
 from infrastructure.database import get_db
-from modules.access.api.authorization import ensure_automation_action
+from modules.access.api.authorization import ensure_automation_action, ensure_permission
 from modules.access.api.dependencies import get_current_user
 from modules.access.application.login_microsoft import FLUXO, LimitePorOrigem, ProvedorIndisponivel
 from modules.access.application.reautenticacao_microsoft import DECLARAR, PUBLICAR, ReautenticacaoMicrosoft
 from modules.access.domain import AccessResourceNotFound, AuthorizationDenied, RoleSlug
 from modules.catalog.application.publicacao import CofreIndisponivel, PublicacaoRecusadaNoPortal
 from modules.catalog.domain import publicacao as dominio
+from modules.fleet.infrastructure import preparos
+from modules.governance.domain.audit import AuditEvent
 from modules.shared.infrastructure.confianca import LIMITE_DECLARACAO
 
 router = APIRouter(tags=["publicacao"])
@@ -206,10 +209,14 @@ def _vencimento(ligado: bool, valor: str) -> dict[str, Any]:
 # -- assinar uma versão --------------------------------------------------------------------------------
 @router.post("/publicacao/versoes/{version_id}/pedido", dependencies=LIGADA)
 def preparar_pedido(version_id: int, request: Request, db: Session = Depends(get_db),
-                    user: Any = Depends(get_current_user)) -> JSONResponse:
+                    user: Any = Depends(get_current_user), revisar_envio: bool = False) -> JSONResponse:
     ensure_automation_action(db, user, _automacao_da_versao(db, version_id), "can_approve")
     try:
-        previa = publicacao(db).preparar(version_id, int(user.id), _ip(request), _ua(request))
+        caso = publicacao(db)
+        previa = caso.preparar(version_id, int(user.id), _ip(request), _ua(request))
+        if revisar_envio:
+            ensure_permission(db, user, "maquinas.gerenciar")
+            previa["python_revisado"] = caso.revisar_para_envio(version_id, previa["manifesto"])
         db.commit()
     except PublicacaoRecusadaNoPortal as exc:
         db.rollback()
@@ -256,7 +263,11 @@ def assinar(version_id: int, request: Request, corpo: dict[str, Any] = Body(...)
         return _json({"erro": MUITAS_TENTATIVAS}, 429)
     settings = get_settings()
     try:
-        referencia = publicacao(db).iniciar(str(corpo.get("pedido") or ""), version_id, int(user.id))
+        destinos = []
+        if "maquinas" in corpo and corpo["maquinas"] != []:
+            ensure_permission(db, user, "maquinas.gerenciar")
+            destinos = _destinos_confirmados(db, version_id, corpo)
+        referencia = publicacao(db).iniciar(str(corpo.get("pedido") or ""), version_id, int(user.id), destinos=destinos)
         inicio = reautenticacao(db).iniciar(PUBLICAR, int(user.id), referencia, _ip(request), _ua(request))
         db.commit()
     except PublicacaoRecusadaNoPortal as exc:
@@ -268,6 +279,71 @@ def assinar(version_id: int, request: Request, corpo: dict[str, Any] = Body(...)
     return _com_cookie(inicio.url, inicio.vinculo, settings)
 
 
+def _destinos_confirmados(db: Session, version_id: int, corpo: dict[str, Any], *, travar: bool = False) -> list[str]:
+    if corpo.get("revisado") is not True:
+        raise PublicacaoRecusadaNoPortal("Confirme a revisão da versão e das máquinas selecionadas.")
+    try:
+        return preparos.conferir_destinos(db, corpo.get("maquinas"), version_id, travar=travar)
+    except ValueError as exc:
+        raise PublicacaoRecusadaNoPortal(str(exc)) from exc
+
+
+def _gravar_envio(db: Session, version_id: int, user_id: int, destinos: list[str], python: str | None) -> set[str]:
+    from modules.governance.infrastructure.adapters import build_governance_adapters
+
+    antes = preparos.gravar_destinos(db, version_id, destinos, python)
+    if antes != set(destinos):
+        build_governance_adapters(db).audit.append(AuditEvent(
+            id=f"aud_{uuid4().hex}", actor_type="user", actor_id=str(user_id), action="maquina.preparo_alterado",
+            resource_type="automation_version", resource_id=str(version_id),
+            before={"maquinas": sorted(antes)}, after={"maquinas": destinos}))
+    return antes | set(destinos)
+
+
+def _avisar_destinos(db: Session, destinos: set[str]) -> None:
+    """Após confirmar o envio. Se houver falha aqui, a reconciliação periódica lê os vínculos persistidos."""
+    from modules.fleet.infrastructure.versoes_do_agent import avisar, montar_estado_desejado
+
+    if destinos:
+        try:
+            estado = montar_estado_desejado(db)
+            for machine_id in sorted(destinos):
+                estado.atualizar(machine_id)
+            db.commit()
+            avisar(estado.agents_avisar)
+        except Exception:
+            db.rollback()
+            log.exception("preparo antecipado: erro ao avisar o Agent")
+
+
+@router.get("/publicacao/versoes/{version_id}/destinos")
+def destinos_da_versao(version_id: int, db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> JSONResponse:
+    ensure_automation_action(db, user, _automacao_da_versao(db, version_id), "can_approve")
+    ensure_permission(db, user, "maquinas.gerenciar")
+    return _json(preparos.visao_dos_destinos(db, version_id))
+
+
+@router.put("/publicacao/versoes/{version_id}/destinos")
+def enviar_versao(version_id: int, corpo: dict[str, Any] = Body(...), db: Session = Depends(get_db),
+                 user: Any = Depends(get_current_user)) -> JSONResponse:
+    from modules.catalog.infrastructure.orm.models import CatalogAutomationVersionRecord
+
+    automation_id = _automacao_da_versao(db, version_id)
+    ensure_automation_action(db, user, automation_id, "can_approve")
+    ensure_permission(db, user, "maquinas.gerenciar")
+    db.get(CatalogAutomationVersionRecord, version_id, with_for_update=True)
+    try:
+        destinos = _destinos_confirmados(db, version_id, corpo, travar=True)
+        python = publicacao(db).conferir_envio_assinado(version_id) if destinos else None
+        afetadas = _gravar_envio(db, version_id, int(user.id), destinos, python)
+        db.commit()
+    except PublicacaoRecusadaNoPortal as exc:
+        db.rollback()
+        return _recusa(exc)
+    _avisar_destinos(db, afetadas)
+    return _json(preparos.visao_dos_destinos(db, version_id))
+
+
 # -- a volta da Microsoft ------------------------------------------------------------------------------
 @router.get("/publicacao/microsoft/retorno", dependencies=LIGADA)
 def retorno(request: Request, db: Session = Depends(get_db)) -> RedirectResponse:
@@ -275,38 +351,56 @@ def retorno(request: Request, db: Session = Depends(get_db)) -> RedirectResponse
     frontend = settings.frontend_url.rstrip("/")
     if not _permitido("retorno", request):
         return _redirecionar(f"{frontend}/automations", settings, apagar_cookie=False)
+    afetadas: set[str] = set()
     try:
         volta = reautenticacao(db).retorno(dict(request.query_params), request.cookies.get(COOKIE), _ip(request), _ua(request))
         if volta.finalidade == DECLARAR:
             destino = _declarar(db, volta, request, frontend)
         else:
-            destino = _assinar(db, volta, request, frontend)
+            destino = _assinar(db, volta, request, frontend, afetadas)
         db.commit()
     except Exception as exc:  # noqa: BLE001 - a pessoa volta para a tela com um motivo, nunca vê um erro cru
         db.rollback()
         log.error("publicação: falha inesperada no retorno (%s)", type(exc).__name__)
         destino = f"{frontend}/automations"
+    else:
+        _avisar_destinos(db, afetadas)
     return _redirecionar(destino, settings)
 
 
-def _assinar(db: Session, volta: Any, request: Request, frontend: str) -> str:
+def _assinar(db: Session, volta: Any, request: Request, frontend: str, afetadas: set[str]) -> str:
     caso = publicacao(db, com_cofre=volta.aceita)
     if not volta.aceita:
         resultado = caso.login_recusado(volta.referencia, volta.user_id, volta.motivo)
     else:
         pedido = caso.repo.pedido(volta.referencia) if volta.referencia else None
         automation_id = _automacao_do_pedido(db, pedido)
-        if automation_id is not None and not _pode_publicar(db, _pessoa(db, volta.user_id), automation_id):
+        pessoa = _pessoa(db, volta.user_id)
+        if automation_id is not None and not _pode_publicar(db, pessoa, automation_id):
             resultado = caso.login_recusado(volta.referencia, volta.user_id, SEM_PERMISSAO)
         else:
-            # O access token do Key Vault só passa ao cofre, dentro desta requisição; nada o guarda.
-            resultado = caso.concluir(volta.referencia, volta.user_id, volta.token, volta.identidade.object_id,
-                                      _ip(request), _ua(request))
+            gravar = None
+            try:
+                if pedido and pedido.destinos:
+                    ensure_permission(db, pessoa, "maquinas.gerenciar")
+                    destinos = _destinos_confirmados(db, pedido.automation_version_id,
+                                                     {"maquinas": pedido.destinos, "revisado": True}, travar=True)
+                    gravar = lambda python: afetadas.update(
+                        _gravar_envio(db, pedido.automation_version_id, volta.user_id, destinos, python))
+            except HTTPException:
+                resultado = caso.login_recusado(volta.referencia, volta.user_id, SEM_PERMISSAO)
+            except PublicacaoRecusadaNoPortal:
+                resultado = caso.login_recusado(volta.referencia, volta.user_id, "destino_indisponivel")
+            else:
+                # O access token do Key Vault só passa ao cofre, dentro desta requisição.
+                resultado = caso.concluir(volta.referencia, volta.user_id, volta.token, volta.identidade.object_id,
+                                          _ip(request), _ua(request), gravar_envio=gravar)
     if resultado.automation_id is None:
         return f"{frontend}/automations"
     situacao = "assinada" if resultado.assinada else "recusada"
     return (f"{frontend}/automations/{resultado.automation_id}#tecnico&"
-            + _fragmento(assinatura=situacao, motivo=resultado.motivo, codigo=resultado.codigo, versao=resultado.version_id))
+            + _fragmento(assinatura=situacao, motivo=resultado.motivo, codigo=resultado.codigo, versao=resultado.version_id,
+                         maquinas=len(afetadas) if resultado.assinada and afetadas else None))
 
 
 def _automacao_do_pedido(db: Session, pedido: Any) -> int | None:

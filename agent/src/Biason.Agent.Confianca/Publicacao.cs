@@ -16,6 +16,9 @@ public enum TipoDePublicacao
     Automacao,
     Runtime,
     Navegador,
+
+    /// <summary>O código de uma pasta local (Fase 5c): sem pacote; os arquivos da pasta e a entrada, assinados.</summary>
+    Pasta,
 }
 
 public static class TextosDoContrato
@@ -33,6 +36,7 @@ public static class TextosDoContrato
         TipoDePublicacao.Automacao => "automacao",
         TipoDePublicacao.Runtime => "runtime",
         TipoDePublicacao.Navegador => "navegador",
+        TipoDePublicacao.Pasta => "pasta",
         _ => throw new ArgumentOutOfRangeException(nameof(tipo), tipo, "tipo desconhecido"),
     };
 
@@ -95,7 +99,8 @@ public sealed record Entrada(
 
 /// <summary>
 /// O manifesto de uma versão (<c>manifesto.schema.json</c>). <see cref="Arquivos"/> é null quando o manifesto não
-/// lista; <see cref="Entrada"/> só existe (e sempre existe) no tipo <see cref="TipoDePublicacao.Automacao"/>.
+/// lista; <see cref="Entrada"/> só existe (e sempre existe) nos tipos <see cref="TipoDePublicacao.Automacao"/> e
+/// <see cref="TipoDePublicacao.Pasta"/>. <see cref="Pacote"/> só é null no tipo pasta (que sempre lista os arquivos).
 /// </summary>
 public sealed record Manifesto(
     TipoDePublicacao Tipo,
@@ -104,7 +109,7 @@ public sealed record Manifesto(
     string VersaoMinima,
     DateTimeOffset PublicadoEm,
     string? Commit,
-    PacoteDeclarado Pacote,
+    PacoteDeclarado? Pacote,
     IReadOnlyList<ArquivoDoPacote>? Arquivos,
     Dependencias? Dependencias,
     Entrada? Entrada);

@@ -332,6 +332,15 @@ class AgentVersaoRecord(Base):
     motivo_da_pausa: Mapped[str | None] = mapped_column(Text)
 
 
+class PreparoDeAutomacaoRecord(Base):
+    __tablename__ = "preparos_de_automacao"
+
+    machine_id: Mapped[str] = mapped_column(ForeignKey("machines.id", ondelete="CASCADE"), primary_key=True)
+    automation_version_id: Mapped[int] = mapped_column(
+        ForeignKey("automation_versions.id", ondelete="CASCADE"), primary_key=True)
+    python: Mapped[str | None] = mapped_column(String(20))
+
+
 class EstadoDesejadoRecord(Base):
     """Estado desejado de cada máquina (``contracts/desired-state/v1``) e o último andamento que ela contou.
     ``documento`` vai sem ``revision`` e ``issued_at``: é o que se compara para saber se mudou."""

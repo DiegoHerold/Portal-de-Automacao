@@ -795,9 +795,11 @@ Ainda não executa automação.
 4. Publicar esta pasta: empacota e manda como versão nova, que espera a assinatura.
 
 - **Aceite:** uma pasta deste PC aparece na janela e no Portal, roda pelo botão com as entradas dela, e o Portal
-  não consegue mandá-la rodar; publicada e assinada, passa a rodar pelo Portal na conta robô.
-- **Precisa de você:** autorizar a conta robô e o auto-logon aqui. No fim da fase, o auto-logon é desligado e a conta
-  removida, salvo se você pedir para manter.
+  não consegue mandá-la rodar; publicada e assinada, passa a rodar pelo Portal na conta de quem usa o computador
+  (ADR-037: sem conta robô nem auto-logon).
+- **Feita em 01/12/2026, esperando aprovação (ADR-040):** a janela virou uma área de trabalho só; as quatro partes
+  acima, com o Rodar também num terminal. A pasta local só roda Python (com o SDK). Testado de ponta a ponta com o
+  núcleo de verdade e uma janela simulada no pipe; falta instalar neste PC e rodar com a janela de verdade.
 
 ### Fase 6 — PCs de funcionários
 
@@ -819,6 +821,8 @@ Ainda não executa automação.
   - o assistido roda só para você e só com segredo marcado.
 
 ### Fase 7 — Automações que se atualizam e plano B
+
+**Preparo de pacote e runtime:** o Portal vincula a versão assinada às máquinas selecionadas e distribui o estado desejado. O Agent informa o andamento por versão. Para Python, prepara o runtime assinado e o venv antes de receber uma execução da automação.
 
 1. Estado desejado por máquina: automações, runtimes e navegadores.
 2. Preparo antecipado.

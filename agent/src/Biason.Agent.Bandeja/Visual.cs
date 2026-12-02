@@ -74,6 +74,27 @@ internal static partial class Visual
         return icone;
     }
 
+    /// <summary>Só o "P" do Portal Biason, sem o ponto da situação (a faixa da janela mostra a situação ao lado).</summary>
+    public static Bitmap Marca(int lado = 64)
+    {
+        var imagem = new Bitmap(lado, lado);
+        using Graphics g = Graphics.FromImage(imagem);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+        g.Clear(Color.Transparent);
+        using (GraphicsPath quadrado = Arredondado(new Rectangle(1, 1, lado - 2, lado - 2), lado / 5))
+        using (var fundo = new SolidBrush(Marinho))
+        {
+            g.FillPath(fundo, quadrado);
+        }
+
+        using var fonte = new Font("Segoe UI", lado * 0.56F, FontStyle.Bold, GraphicsUnit.Pixel);
+        using var branco = new SolidBrush(Color.White);
+        using var centro = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+        g.DrawString("P", fonte, branco, new RectangleF(0, -lado / 32F, lado, lado), centro);
+        return imagem;
+    }
+
     public static GraphicsPath Arredondado(Rectangle area, int raio)
     {
         var caminho = new GraphicsPath();

@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import zipfile
+from io import BytesIO
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -54,10 +55,11 @@ RESERVED_WINDOWS_NAMES = {
 class ZipPackageValidator:
     def validate_zip_package(self, file_path, max_size_bytes: int) -> dict[str, Any]:
         issues: list[dict[str, Any]] = []
-        if file_path.stat().st_size > max_size_bytes:
+        size = len(file_path) if isinstance(file_path, bytes) else file_path.stat().st_size
+        if size > max_size_bytes:
             issues.append(_issue("PACKAGE_TOO_LARGE", "", "Package exceeds the configured maximum size."))
         try:
-            with zipfile.ZipFile(file_path) as zf:
+            with zipfile.ZipFile(BytesIO(file_path) if isinstance(file_path, bytes) else file_path) as zf:
                 infos = zf.infolist()
                 if len(infos) > MAX_FILES:
                     issues.append(_issue("PACKAGE_TOO_MANY_FILES", "", "Package contains too many files."))

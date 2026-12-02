@@ -13,7 +13,7 @@ from modules.catalog.domain.errors import (
     RuntimeCompatibilityError,
 )
 from modules.catalog.domain.events import automation_version_event
-from modules.catalog.domain.manifest import ENTRYPOINT_EXTERNA, parse_automation_manifest
+from modules.catalog.domain.manifest import SEM_PACOTE, parse_automation_manifest
 from modules.catalog.domain.states import AutomationPackageStatus, RuntimeVersionStatus
 from modules.catalog.domain.value_objects import SemVer
 from modules.governance.domain.audit import AuditEvent
@@ -167,7 +167,7 @@ class PublishAutomationVersion:
         if not version.manifest_id:
             raise CatalogValidationError("Version requires a valid manifest before publication.")
         # Automação externa roda instalada na máquina dela (modo direto): sem pacote nem runtime do Portal.
-        externa = version.entrypoint_type == ENTRYPOINT_EXTERNA
+        externa = version.entrypoint_type in SEM_PACOTE  # externa (modo direto) ou pasta local
         package = runtime_version = None
         if not externa:
             if not version.package_id:
@@ -179,7 +179,9 @@ class PublishAutomationVersion:
             if runtime_version is None and version.runtime_version_id:
                 runtime_version = self.catalog.get_runtime_version(version.runtime_version_id)
             if runtime_version is None or runtime_version.status != RuntimeVersionStatus.PUBLISHED:
-                raise RuntimeCompatibilityError("RuntimeVersion must exist and be published before publishing an AutomationVersion.")
+                raise RuntimeCompatibilityError(
+                    f"Publique o runtime {version.runtime_id} {version.runtime_version or ''}".rstrip()
+                    + " em Runtimes antes de publicar a automação.")
         return version, package, runtime_version
 
     def execute(self, automation_id: int, version_id: int, actor: ActorDTO) -> AutomationVersionDTO:

@@ -38,6 +38,7 @@ CODIGO = timedelta(minutes=10)
 TENTATIVAS_DO_CODIGO = 5
 REENVIOS_POR_MINUTO = 3
 DISPOSITIVO = timedelta(days=30)
+JANELA_LEMBRADA = timedelta(days=30)  # a janela da máquina fica conectada (ADR-044)
 REDEFINIR = timedelta(hours=1)
 CONVITE = timedelta(hours=48)
 FALHAS_PARA_TRAVAR = 10
@@ -104,7 +105,8 @@ class Acesso:
 
     # -- entrar ---------------------------------------------------------------------------------
     def entrar(self, email: str, senha: str, dispositivo: str | None = None, ip: str | None = None,
-               user_agent: str | None = None) -> dict[str, Any]:
+               user_agent: str | None = None, janela: str | None = None) -> dict[str, Any]:
+        """``janela``: login feito na janela da máquina; a sessão sai só daquela máquina (Fase 5c)."""
         agora = self._agora()
         normal = str(email or "").strip().lower()
         user = self.repo.usuario_por_email(normal)
@@ -133,10 +135,11 @@ class Acesso:
         user.falhas_login, user.bloqueado_ate = 0, None
         self.repo.salvar()
         if dispositivo and self._dispositivo_valido(user.id, dispositivo, agora):
-            return self._sessao(user, ip, user_agent, {"via": "navegador_confiavel"})
+            return self._sessao(user, ip, user_agent, {"via": "navegador_confiavel"}, janela=janela)
         if self.enviar is None or not recebe_email(user.email):
             motivo = "envio de e-mail desligado" if self.enviar is None else "o e-mail da conta não recebe mensagens"
-            return self._sessao(user, ip, user_agent, {"via": "sem_codigo", "motivo": motivo}, aviso=f"Entrou sem código: {motivo}.")
+            return self._sessao(user, ip, user_agent, {"via": "sem_codigo", "motivo": motivo}, aviso=f"Entrou sem código: {motivo}.",
+                                janela=janela)
         desafio = secrets.token_urlsafe(32)
         registro = self.repo.criar(user_id=user.id, tipo="desafio", hash=self._hash("desafio", desafio), expira_em=agora + DESAFIO,
                                    agora=agora, ip=ip)
@@ -157,7 +160,7 @@ class Acesso:
             raise AuthenticationFailed("Não foi possível mandar o código por e-mail agora. Tente de novo em instantes.")
 
     def confirmar_codigo(self, desafio: str, codigo: str, confiar: bool = False, ip: str | None = None,
-                         user_agent: str | None = None) -> dict[str, Any]:
+                         user_agent: str | None = None, janela: str | None = None) -> dict[str, Any]:
         agora = self._agora()
         registro = self.repo.por_hash("desafio", self._hash("desafio", str(desafio or "")), travar=True)
         if registro is None or registro.usado_em is not None or registro.expira_em <= agora:
@@ -180,7 +183,7 @@ class Acesso:
                                  restantes=restantes)
         self.repo.usar(atual, agora)
         self.repo.usar(registro, agora)
-        resposta = self._sessao(user, ip, user_agent, {"via": "codigo", "confiar": bool(confiar)})
+        resposta = self._sessao(user, ip, user_agent, {"via": "codigo", "confiar": bool(confiar)}, janela=janela)
         if confiar:
             dispositivo = secrets.token_urlsafe(32)
             self.repo.criar(user_id=user.id, tipo="dispositivo", hash=self._hash("dispositivo", dispositivo),
@@ -204,16 +207,46 @@ class Acesso:
         registro = self.repo.por_hash("dispositivo", self._hash("dispositivo", dispositivo))
         return registro is not None and registro.user_id == user_id and registro.usado_em is None and registro.expira_em > agora
 
-    def abrir_sessao(self, user: Any, ip: str | None, user_agent: str | None, detalhes: dict[str, Any]) -> dict[str, Any]:
+    def abrir_sessao(self, user: Any, ip: str | None, user_agent: str | None, detalhes: dict[str, Any],
+                     janela: str | None = None) -> dict[str, Any]:
         """A mesma sessão do login por senha, para quem já provou quem é por outro caminho (login
         Microsoft, 27/11/2026). Audita ``login_succeeded`` com o ``via``."""
-        return self._sessao(user, ip, user_agent, detalhes)
+        return self._sessao(user, ip, user_agent, detalhes, janela=janela)
 
-    def _sessao(self, user: Any, ip: str | None, user_agent: str | None, detalhes: dict[str, Any], aviso: str | None = None) -> dict[str, Any]:
-        user.last_login_at = self._agora()
+    def _sessao(self, user: Any, ip: str | None, user_agent: str | None, detalhes: dict[str, Any], aviso: str | None = None,
+                janela: str | None = None) -> dict[str, Any]:
+        agora = self._agora()
+        user.last_login_at = agora
         self.repo.salvar()
-        self._auditar("login_succeeded", user.id, ip, user_agent, {"email": user.email, **detalhes})
-        return {"access_token": self.jwt.create_access_token(str(user.id)), "token_type": "bearer", **({"aviso": aviso} if aviso else {})}
+        self._auditar("login_succeeded", user.id, ip, user_agent, {"email": user.email, **detalhes, **({"janela": janela} if janela else {})})
+        resposta = {"access_token": self.jwt.create_access_token(str(user.id), janela=janela), "token_type": "bearer",
+                    **({"janela": janela} if janela else {}), **({"aviso": aviso} if aviso else {})}
+        if janela:
+            # ADR-044: a janela guarda este lembrete (cifrado pela conta do Windows) e entra sozinha da próxima vez.
+            lembrete = secrets.token_urlsafe(32)
+            self.repo.criar(user_id=user.id, tipo="janela", hash=self._hash("janela", lembrete), expira_em=agora + JANELA_LEMBRADA,
+                            agora=agora, ip=ip, dados={"janela": janela})
+            resposta["lembrete"] = lembrete
+        return resposta
+
+    def renovar_janela(self, lembrete: str, janela: str, ip: str | None = None, user_agent: str | None = None) -> dict[str, Any]:
+        """ADR-044: a janela da máquina entra sozinha com o lembrete que guardou (vale uma vez; sai um novo)."""
+        agora = self._agora()
+        registro = self.repo.por_hash("janela", self._hash("janela", str(lembrete or "")), travar=True)
+        if registro is None or registro.usado_em is not None or registro.expira_em <= agora \
+                or (registro.dados or {}).get("janela") != janela:
+            raise AuthenticationFailed("Entre de novo nesta máquina.")
+        user = self.repo.usuario(registro.user_id)
+        self.repo.usar(registro, agora)
+        if user is None or not user.is_active or self.repo.e_tecnico(user.id):
+            raise AuthenticationFailed("Entre de novo nesta máquina.")
+        return self._sessao(user, ip, user_agent, {"via": "janela_lembrada"}, janela=janela)
+
+    def esquecer_janela(self, lembrete: str) -> None:
+        """"Sair" na janela: o lembrete deixa de valer."""
+        registro = self.repo.por_hash("janela", self._hash("janela", str(lembrete or "")), travar=True)
+        if registro is not None and registro.usado_em is None:
+            self.repo.usar(registro, self._agora())
 
     # -- senha ------------------------------------------------------------------------------------
     def esqueci(self, email: str, ip: str | None = None) -> None:
@@ -264,7 +297,7 @@ class Acesso:
         user.password_hash = self.senhas.hash(senha)
         user.falhas_login, user.bloqueado_ate = 0, None
         self.repo.usar(registro, agora)
-        self.repo.invalidar(user.id, ("redefinir", "convite", "codigo", "desafio", "dispositivo"), agora)
+        self.repo.invalidar(user.id, ("redefinir", "convite", "codigo", "desafio", "dispositivo", "janela"), agora)
         self._auditar("senha.criada" if registro.tipo == "convite" else "senha.redefinida", user.id, ip, None, {})
         if registro.tipo == "redefinir":
             self._enviar(user.email, "Sua senha foi alterada · Portal de Automações", _email(
@@ -302,7 +335,7 @@ class Acesso:
         conferir_senha(nova, user.email)
         agora = self._agora()
         user.password_hash = self.senhas.hash(nova)
-        self.repo.invalidar(user.id, ("redefinir", "convite", "dispositivo"), agora)
+        self.repo.invalidar(user.id, ("redefinir", "convite", "dispositivo", "janela"), agora)
         self.repo.salvar()
         self._auditar("senha.trocada", user.id, ip, None, {})
         self._enviar(user.email, "Sua senha foi alterada · Portal de Automações", _email(

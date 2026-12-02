@@ -221,11 +221,28 @@ def descartar_proposta(automation_id: int, db: Session = Depends(get_db), user: 
     db.commit()
 
 
+@router.get("/destinos")
+def destinos(automation_id: int, db: Session = Depends(get_db),
+             user: Any = Depends(get_current_user)) -> list[dict[str, str]]:
+    from modules.fleet.infrastructure.orm.models import MachineRecord
+    from modules.telemetry.api.janela import destinos_da_automacao
+
+    ensure_automation_grant(db, user, automation_id, EXECUTAR)
+    consulta = destinos_da_automacao(db, automation_id).order_by(MachineRecord.name, MachineRecord.id)
+    return [{"id": chave, "nome": nome} for chave, nome in db.execute(consulta)]
+
+
 @router.post("/pedir-execucao", status_code=201)
 def pedir_execucao(automation_id: int, corpo: dict[str, Any] = Body(...), db: Session = Depends(get_db),
                    user: Any = Depends(get_current_user)) -> dict[str, Any]:
     """Itens escolhidos do cadastro (com as filiais, se pedido) -> fila, com a versão publicada mais recente."""
     ensure_automation_grant(db, user, automation_id, EXECUTAR)
+    if janela := getattr(user, "janela", None):
+        # Sessão da janela da máquina (Fase 5c): só pede para a própria máquina.
+        from modules.access.api.sessao_da_janela import maquina_do_agent
+
+        if corpo.get("maquina_id") != maquina_do_agent(db, janela):
+            raise HTTPException(status_code=403, detail="Pela janela, só dá para executar nesta máquina.")
     return pedir_execucao_da_automacao(db, automation_id, corpo, solicitante=_quem(user))
 
 
@@ -274,7 +291,17 @@ def pedir_execucao_da_automacao(db: Session, automation_id: int, corpo: dict[str
     if versao is None:
         raise HTTPException(status_code=422, detail="A automação não tem versão publicada.")
     maquina = corpo.get("maquina_id")
-    if maquina is not None:
+    local = corpo.get("local") is True
+    if local and origem != "manual":
+        # Webhook e pendência nunca rodam pasta local: só a pessoa, na janela da máquina.
+        raise HTTPException(status_code=422, detail="Pasta local roda só pelo Rodar da janela da máquina.")
+    if local:
+        # Pasta local (Fase 5b): só pela janela da máquina dela; o Agent de lá só aceita com a confirmação na janela.
+        from modules.telemetry.api.janela import roda_local_na_maquina
+
+        if not isinstance(maquina, str) or not roda_local_na_maquina(db, maquina, automation_id):
+            raise HTTPException(status_code=422, detail="Esta pasta local não é desta máquina, ou a máquina não executa agora.")
+    elif maquina is not None:
         from modules.telemetry.api.janela import roda_na_maquina
 
         if not isinstance(maquina, str) or not roda_na_maquina(db, str(maquina), automation_id):
@@ -286,7 +313,7 @@ def pedir_execucao_da_automacao(db: Session, automation_id: int, corpo: dict[str
         resultado = fila.enfileirar.execute(automation_version_id=versao, itens=itens,
                                             parametros=parametros,
                                             prioridade=int(corpo.get("prioridade") or 0), solicitante=solicitante, now=_agora(),
-                                            origem=origem, maquina=maquina)
+                                            origem="local" if local else origem, maquina=maquina, local=local)
     except FilaError as exc:
         db.rollback()
         raise HTTPException(status_code=422, detail=str(exc)) from exc

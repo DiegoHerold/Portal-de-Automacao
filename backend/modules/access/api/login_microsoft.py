@@ -37,6 +37,7 @@ from modules.access.application.login_microsoft import (
     FLUXO,
     PROVEDOR_INDISPONIVEL,
     SEM_VINCULO,
+    TENANT_ERRADO,
     DestinoInvalido,
     Inicio,
     JaLigada,
@@ -58,6 +59,12 @@ MENSAGENS = {
     ESTADO_INVALIDO: "O login com a Microsoft venceu ou já foi usado. Entre de novo.",
     SEM_VINCULO: "Esta conta Microsoft não está ligada a ninguém no Portal. Entre com e-mail e senha e ligue a conta em Configurações.",
     CONTA_INATIVA: "Sua conta no Portal está inativa. Fale com quem gerencia os usuários.",
+}
+# A janela da máquina (Fase 5c) recusa direto, sem passar pela tela de login web: mensagens dos outros motivos também.
+MENSAGENS_DA_JANELA = {
+    **MENSAGENS,
+    PROVEDOR_INDISPONIVEL: "Não deu para conferir o login com a Microsoft agora. Tente de novo ou entre com e-mail e senha.",
+    TENANT_ERRADO: "Esta conta Microsoft não é da Biason. Entre com a sua conta da empresa.",
 }
 
 
@@ -140,7 +147,53 @@ def _iniciar(request: Request, db: Session, acao: Any) -> JSONResponse:
 
 @router.get("/auth/opcoes")
 def opcoes() -> JSONResponse:
-    return _json({"microsoft": get_settings().microsoft_login_ativo})
+    settings = get_settings()
+    # A janela da máquina (Fase 5c) entra pela conta do Windows com o registro público do Agent (ids não são segredo).
+    janela = ({"tenant": settings.microsoft_tenant_id.strip().lower(), "client_id": settings.microsoft_agent_client_id.strip()}
+              if settings.microsoft_janela_ativo else None)
+    return _json({"microsoft": settings.microsoft_login_ativo, **({"janela_microsoft": janela} if janela else {})})
+
+
+_validador: Any = None
+
+
+def validador_do_id_token() -> Any:
+    """Um por processo (guarda as chaves públicas da Microsoft por 1 hora). Os testes trocam esta função."""
+    global _validador
+    from modules.access.infrastructure.microsoft.id_token import ValidadorDeIdToken
+
+    settings = get_settings()
+    if _validador is None or _validador.client_id != settings.microsoft_agent_client_id.strip():
+        _validador = ValidadorDeIdToken(settings.microsoft_tenant_id, settings.microsoft_agent_client_id)
+    return _validador
+
+
+@router.post("/auth/microsoft/janela", dependencies=LIGADO)
+def entrar_pela_janela(request: Request, corpo: dict[str, Any] = Body(...), db: Session = Depends(get_db)) -> JSONResponse:
+    """A janela do Portal Biason (Fase 5c) entrou na Microsoft e traz o ``id_token`` do registro do Agent: confere tudo
+    e devolve a sessão só daquela máquina (``janela`` = o ``agent_id``)."""
+    from modules.access.api.sessao_da_janela import maquina_do_agent
+    from modules.access.infrastructure.microsoft.id_token import IdTokenInvalido
+
+    if not get_settings().microsoft_janela_ativo:
+        return _json({"erro": "Entrar com a conta do Windows não está configurado neste Portal."}, 404)
+    if not _permitido("troca", request):
+        return _json({"erro": MUITAS_TENTATIVAS}, 429)
+    janela = corpo.get("janela")
+    if not isinstance(janela, str) or len(janela) > 80 or maquina_do_agent(db, janela) is None:
+        return _json({"erro": "Esta máquina não está cadastrada no Portal."}, 422)
+    try:
+        identidade = validador_do_id_token().validar(str(corpo.get("id_token") or ""))
+    except IdTokenInvalido as exc:
+        log.warning("login pela janela: token recusado (%s)", exc)
+        return _json({"erro": MENSAGENS_DA_JANELA[PROVEDOR_INDISPONIVEL], "motivo": PROVEDOR_INDISPONIVEL}, 401)
+    try:
+        sessao = login_microsoft(db).entrar_pela_janela(identidade, janela, _ip(request), request.headers.get("user-agent"))
+        db.commit()
+    except TrocaInvalida as exc:
+        db.commit()  # a recusa fica na auditoria
+        return _json({"erro": MENSAGENS_DA_JANELA[exc.motivo], "motivo": exc.motivo}, 403)
+    return _json(sessao)
 
 
 @router.post("/auth/microsoft/inicio", dependencies=LIGADO)

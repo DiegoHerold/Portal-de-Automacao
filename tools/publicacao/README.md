@@ -97,8 +97,9 @@ As automações Python rodam num Python assinado, nunca no da máquina. Ele vem 
    A ferramenta roda o `python.exe` para conferir a versão, deixa de fora o que a máquina não usa (testes, IDLE, Tk,
    documentação, cabeçalhos, `Scripts`, `site-packages` e `__pycache__`) e grava `agent\runtimes\python\3.13.9\`
    (`runtime.zip` e `manifesto-assinado.json`).
-3. Leve a pasta ao servidor do Portal (`agent/runtimes/` do projeto, ou a pasta de `AGENT_RUNTIMES_DIR`). A primeira
-   automação que pedir essa versão baixa o Python na máquina; as próximas já o encontram.
+3. Leve a pasta ao servidor do Portal (`agent/runtimes/` do projeto, ou a pasta de `AGENT_RUNTIMES_DIR`). O Agent
+   baixa e confere o Python quando prepara uma versão enviada para aquela máquina ou quando recebe a primeira
+   execução que o usa. As próximas aproveitam o runtime em cache.
 
 O pacote de cada automação Python diz qual Python usa e leva as dependências, tudo dentro da assinatura dela:
 

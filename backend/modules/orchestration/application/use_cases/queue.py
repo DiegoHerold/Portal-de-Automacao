@@ -72,13 +72,28 @@ class EnfileirarExecucao:
     def execute(self, *, automation_version_id: int, itens: list[dict[str, Any]], parametros: dict[str, Any],
                 prioridade: int, solicitante: str | None, now: datetime, continua_de: str | None = None,
                 origem: str = "manual", agrupamento: list[list[str]] | None = None,
-                maquina: str | None = None) -> dict[str, Any]:
+                maquina: str | None = None, local: bool = False) -> dict[str, Any]:
         """``agrupamento`` (fluxos, "Dividir automação" por itens): as chaves de cada job, no lugar do
         agrupamento padrão (um job por grupo). Cada item entra em exatamente um job. ``maquina``: cada job só
-        roda nela (a janela da máquina, ADR-033)."""
+        roda nela (a janela da máquina, ADR-033). ``local`` (Fase 5b): o Rodar de uma pasta local, pela janela da
+        máquina dela; vai ao Agent de lá, que só aceita se a pessoa confirmou na janela."""
         versao = self.versions.get_published_snapshot(automation_version_id)
         if versao is None:
             raise FilaError("A versão não está publicada com pacote e runtime: não pode entrar na fila.")
+        entrada = (versao.manifest or {}).get("entrypoint") if isinstance(versao.manifest, dict) else None
+        e_local = isinstance(entrada, dict) and entrada.get("type") == "local"
+        if e_local and not local and getattr(versao, "pasta_assinada", False):
+            # Pasta assinada (Fase 5c): o Portal pode pedir, mas só na máquina da pasta (o Agent confere cada arquivo).
+            da_pasta = getattr(versao, "maquina_da_pasta", None)
+            if maquina is not None and maquina != da_pasta:
+                raise FilaError("Esta pasta assinada roda só na máquina dela.")
+            maquina = da_pasta
+        elif e_local and not (local and maquina):
+            # Pasta local (Fase 5b, S1): o Portal nunca manda rodar código sem assinatura.
+            raise FilaError("Esta automação é uma pasta local: roda só pela janela da máquina dela (Rodar). "
+                            "Para rodar pelo Portal, assine a pasta na janela da máquina.")
+        if local and not e_local:
+            raise FilaError("Só uma pasta local roda pelo Rodar da janela.")
         chaves = [str(i.get("chave") or "").strip() for i in itens]
         if any(not c for c in chaves) or len(set(chaves)) != len(chaves):
             raise FilaError("Cada item precisa de uma chave, sem repetição.")
@@ -98,7 +113,7 @@ class EnfileirarExecucao:
         execucao_criada = False
         for grupo in grupos:
             chaves_grupo = [str(i["chave"]) for i in grupo]
-            dedup = chave_de_duplicata(versao.automation_id, chaves_grupo, parametros)
+            dedup = chave_de_duplicata(versao.automation_id, chaves_grupo, parametros, maquina=maquina)
             if not execucao_criada:
                 self.executions.add(ExecutionDTO(
                     id=execution_id, type="automation", origin=origem, status="queued", requested_by=solicitante,

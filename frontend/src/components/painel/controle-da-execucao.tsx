@@ -199,7 +199,11 @@ const SITUACAO_DO_ITEM: Record<string, string> = {
 };
 
 /** "Continuar": abre a prévia (o que roda de novo e o que é pulado) e cria a execução nova. */
-export function BotaoContinuar({ execucaoId, size = "sm" }: { execucaoId: string; size?: "sm" | "md" }) {
+export function BotaoContinuar({ execucaoId, size = "sm", aoContinuar }: {
+  execucaoId: string; size?: "sm" | "md";
+  /** A janela da máquina abre a execução nova no lugar (sem ir para outra tela do Portal). */
+  aoContinuar?: (execucaoNova: string) => void;
+}) {
   const router = useRouter();
   const [aberto, setAberto] = useState(false);
   const previa = useApi<Previa>(aberto ? `/fila/execucoes/${execucaoId}/continuar` : null);
@@ -218,7 +222,10 @@ export function BotaoContinuar({ execucaoId, size = "sm" }: { execucaoId: string
             const r = await rodar<{ execution_id: string | null }>(`/fila/execucoes/${execucaoId}/continuar`, {}, "Execução continuada: entrou na fila");
             if (r) {
               setAberto(false);
-              if (r.execution_id) router.push(`/execucoes/${r.execution_id}`);
+              if (r.execution_id) {
+                if (aoContinuar) aoContinuar(r.execution_id);
+                else router.push(`/execucoes/${r.execution_id}`);
+              }
             }
           }}>Continuar</Button>
         </>}>

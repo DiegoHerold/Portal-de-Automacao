@@ -13,6 +13,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Biason.Agent.Core.Tests" />
+    <!-- O pipe da janela (Fase 5b) usa a mesma segurança e a mesma identificação de cliente do pipe da sessão. -->
+    <InternalsVisibleTo Include="PortalBiason.Nucleo" />
   </ItemGroup>
 
 </Project>

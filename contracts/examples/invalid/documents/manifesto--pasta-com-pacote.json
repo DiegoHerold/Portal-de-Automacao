@@ -1,0 +1,37 @@
+{
+  "descricao": "Pasta não tem pacote: o código fica na pasta da máquina.",
+  "schema": "release/v1/manifesto.schema.json",
+  "documento": {
+    "formato": "biason-release/1",
+    "tipo": "pasta",
+    "chave": "dominio.integracao_contabil-local-maq65",
+    "versao": "0.1.0-pasta.1",
+    "versao_minima": "0.0.0",
+    "publicado_em": "2026-12-01T18:00:00Z",
+    "arquivos": [
+      {
+        "caminho": "automation.yaml",
+        "sha256": "2cc199ce6731a2caf8409ab2d64c4615b9f1eabc255cd861a2cf1da648825d77",
+        "tamanho": 45
+      },
+      {
+        "caminho": "src/dominio_folha/pela_janela.py",
+        "sha256": "b709a48421a7ba5afc42304d05f646f4b69c13b2d921f31baada9a367c68fbfb",
+        "tamanho": 56
+      }
+    ],
+    "entrada": {
+      "modo": "tela",
+      "tipo": "python-module",
+      "modulo": "dominio_folha.pela_janela"
+    },
+    "pacote": {
+      "sha256": "f8f22cb278ad6f1a7ae2ac7d763019de3409c588e2d8e732a63732e8590d272d",
+      "tamanho": 669
+    }
+  },
+  "erro_esperado": {
+    "codigo": "DOCUMENT_INVALID",
+    "caminho": ""
+  }
+}

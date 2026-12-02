@@ -61,14 +61,27 @@ public sealed class PacotesDeAutomacao
         string sha256DaOferta,
         CancellationToken cancelamento)
     {
+        string rota = $"{PortalHttps.Base}/attempts/{Uri.EscapeDataString(tentativa)}/package";
+        return PrepararAutomacaoAsync(portal, sessao, chave, versao, $"{rota}/manifesto", rota, sha256DaOferta, cancelamento);
+    }
+
+    public Task<PacoteInstalado> PrepararAntecipadoAsync(PortalHttps portal, string sessao, string chave, string versao,
+                                                       CancellationToken cancelamento)
+    {
+        string rota = $"{PortalHttps.Base}/preparos/{Uri.EscapeDataString(chave)}/{Uri.EscapeDataString(versao)}";
+        return PrepararAutomacaoAsync(portal, sessao, chave, versao, $"{rota}/manifesto", $"{rota}/pacote", null, cancelamento);
+    }
+
+    private Task<PacoteInstalado> PrepararAutomacaoAsync(PortalHttps portal, string sessao, string chave, string versao,
+        string rotaManifesto, string rotaPacote, string? sha256Esperado, CancellationToken cancelamento)
+    {
         if (!VersoesNoDisco.NomeValido(versao) || !NomeValido(chave))
         {
             throw new FalhaDoPacote("PACKAGE_PREPARATION_FAILED", "chave ou versão fora do formato");
         }
 
-        string rota = $"{PortalHttps.Base}/attempts/{Uri.EscapeDataString(tentativa)}/package";
         return PrepararAsync(
-            new Pedido(portal, sessao, $"{rota}/manifesto", rota, TipoDePublicacao.Automacao, chave, versao, sha256DaOferta,
+            new Pedido(portal, sessao, rotaManifesto, rotaPacote, TipoDePublicacao.Automacao, chave, versao, sha256Esperado,
                 Path.Combine(PastaDasAutomacoes, chave, versao), PastaDoPacote, "PACKAGE_PREPARATION_FAILED", "PACKAGE_UNAVAILABLE"),
             cancelamento);
     }
@@ -89,6 +102,46 @@ public sealed class PacotesDeAutomacao
             new Pedido(portal, sessao, $"{rota}/manifesto", $"{rota}/pacote", TipoDePublicacao.Runtime, chave, versao, null,
                 Path.Combine(PastaDosRuntimes, chave, versao), "", "RUNTIME_PREPARATION_FAILED", "RUNTIME_UNAVAILABLE"),
             cancelamento);
+    }
+
+    /// <summary>
+    /// Pasta local assinada (Fase 5c): o envelope da versão da tentativa, conferido pela cadeia inteira (raiz embutida,
+    /// declaração, chave de conteúdo, assinatura) e pela identidade (tipo pasta, chave e versão da oferta). Os arquivos,
+    /// quem confere é a janela, na pasta da máquina, antes de rodar (o núcleo não lê a pasta da pessoa).
+    /// </summary>
+    public async Task<ManifestoVerificado> VerificarPastaAsync(PortalHttps portal, string sessao, string tentativa, string chave, string versao,
+        CancellationToken cancelamento)
+    {
+        string rota = $"{PortalHttps.Base}/attempts/{Uri.EscapeDataString(tentativa)}/pasta/manifesto";
+        byte[] envelope = await portal.ObterAsync(rota, sessao, Limites.BytesDoEnvelope, cancelamento)
+            ?? throw new FalhaDoPacote("PACKAGE_UNAVAILABLE", $"o Portal não entregou o manifesto assinado da pasta {chave} {versao}");
+        byte[] declaracao = await portal.ObterAsync($"{PortalHttps.Base}/confianca/declaracao", sessao, Limites.BytesDaDeclaracao, cancelamento)
+            ?? throw new FalhaDoPacote("PACKAGE_UNAVAILABLE", "o Portal não tem declaração de chaves");
+        await _umPorVez.WaitAsync(cancelamento);
+        try
+        {
+            EstadoDoConteudo estado = Ler();
+            ManifestoVerificado manifesto;
+            DeclaracaoVerificada declarada;
+            try
+            {
+                var verificador = new VerificadorDePublicacao(LerRaiz(), _relogio);
+                declarada = verificador.VerificarDeclaracao(declaracao, estado.SequenciaVista);
+                manifesto = VerificadorDePublicacao.VerificarManifesto(envelope, declarada, null);
+                VersaoInstalada.ConferirIdentidade(manifesto.Manifesto, TipoDePublicacao.Pasta, chave, versao);
+            }
+            catch (PublicacaoRecusada ex)
+            {
+                throw new FalhaDoPacote("PACKAGE_PREPARATION_FAILED", $"pasta assinada recusada ({ex.Codigo.ParaContrato()}): {ex.Message}");
+            }
+
+            Gravar(estado with { SequenciaVista = Math.Max(estado.SequenciaVista, declarada.Sequencia) });
+            return manifesto;
+        }
+        finally
+        {
+            _umPorVez.Release();
+        }
     }
 
     /// <summary>Antes de cada lançamento: cada arquivo da pasta ainda é o do manifesto (S7: na dúvida, não roda).</summary>
@@ -147,7 +200,7 @@ public sealed class PacotesDeAutomacao
                 throw new FalhaDoPacote(pedido.CodigoDeFalha, $"publicação recusada ({ex.Codigo.ParaContrato()}): {ex.Message}");
             }
 
-            if (pedido.Sha256Esperado is { } esperado && !string.Equals(manifesto.Manifesto.Pacote.Sha256, esperado, StringComparison.OrdinalIgnoreCase))
+            if (pedido.Sha256Esperado is { } esperado && !string.Equals(manifesto.Manifesto.Pacote!.Sha256, esperado, StringComparison.OrdinalIgnoreCase))
             {
                 throw new FalhaDoPacote(pedido.CodigoDeFalha, "o manifesto assinado é de outro pacote que não o da oferta");
             }
@@ -202,7 +255,7 @@ public sealed class PacotesDeAutomacao
         {
             await using (var arquivo = new FileStream(recebido, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                if (!await pedido.Portal.BaixarAsync(pedido.RotaDoPacote, pedido.Sessao, arquivo, manifesto.Manifesto.Pacote.Tamanho, cancelamento))
+                if (!await pedido.Portal.BaixarAsync(pedido.RotaDoPacote, pedido.Sessao, arquivo, manifesto.Manifesto.Pacote!.Tamanho, cancelamento))
                 {
                     throw new FalhaDoPacote(pedido.CodigoIndisponivel, $"o Portal não entregou o pacote de {pedido.Chave} {pedido.Versao}");
                 }

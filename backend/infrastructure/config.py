@@ -87,6 +87,9 @@ class Settings(BaseSettings):
     # Portal funciona igual, mas nada assinado vai ao Agent. Usa o MICROSOFT_TENANT_ID do login.
     # A URI de retorno é {BACKEND_PUBLIC_URL}{API_V1_PREFIX}/publicacao/microsoft/retorno.
     microsoft_publicacao_client_id: str = ""
+    # Fase 5c: o registro de aplicativo público "Portal Biason (Agent)", com que a janela da máquina entra na
+    # Microsoft pela conta do Windows (WAM) ou pelo navegador do sistema. Sem ele, a janela entra só por e-mail e senha.
+    microsoft_agent_client_id: str = ""
     microsoft_publicacao_client_secret: SecretStr = SecretStr("")
     publicacao_keyvault_url: str = ""
     publicacao_chave_agent: str = ""
@@ -150,6 +153,11 @@ class Settings(BaseSettings):
         tenant = self.microsoft_tenant_id.strip()
         return bool(self.microsoft_login_ligado and _GUID.fullmatch(tenant) and self.microsoft_login_client_id.strip()
                     and self.microsoft_login_client_secret.get_secret_value().strip())
+
+    @property
+    def microsoft_janela_ativo(self) -> bool:
+        """O login Microsoft ligado e o registro do Agent configurado: a janela da máquina oferece a conta do Windows."""
+        return self.microsoft_login_ativo and bool(_GUID.fullmatch(self.microsoft_agent_client_id.strip()))
 
     @property
     def microsoft_login_retorno(self) -> str:

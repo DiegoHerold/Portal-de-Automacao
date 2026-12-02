@@ -227,13 +227,15 @@ class VersoesDoAgent:
 class EstadoDesejadoDasMaquinas:
     def __init__(self, repo: Any, versoes: VersoesDoAgent, comandos: Any,
                  agora: Callable[[], datetime] = lambda: datetime.now(UTC),
-                 auto_teste: Callable[[str, str], Any] | None = None) -> None:
+                 auto_teste: Callable[[str, str], Any] | None = None,
+                 conteudo: Callable[[str], tuple[list[dict[str, Any]], list[dict[str, str]]]] = lambda _: ([], [])) -> None:
         self.repo = repo
         self.versoes = versoes
         self.comandos = comandos
         self._agora = agora
         # O eco (a automação de certificação) na máquina que entrou em observação com uma versão nova (plano, 9.2).
         self.auto_teste = auto_teste
+        self.conteudo = conteudo
         self.agents_avisar: set[str] = set()
 
     def atualizar(self, machine_id: str | None = None, alvos: dict[str, str | None] | None = None) -> int:
@@ -243,7 +245,8 @@ class EstadoDesejadoDasMaquinas:
         for maquina in self.repo.maquinas(machine_id):
             atual = self.repo.estado(maquina.id, travar=True)
             alvo = alvos.get(maquina.anel)
-            if alvo is None and atual is None:
+            automacoes, runtimes = self.conteudo(maquina.id) if maquina.agent_id is not None else ([], [])
+            if alvo is None and atual is None and not automacoes:
                 continue  # nenhuma versão no anel e nada pedido antes: o Portal não manda estado desejado
             anterior = (atual.documento.get("agent") or {}).get("version") if atual else None
             desejada = dominio.versao_desejada(alvo, maquina.versao_atual or anterior)
@@ -252,7 +255,7 @@ class EstadoDesejadoDasMaquinas:
             documento = dominio.documento_do_estado_desejado(
                 machine_id=maquina.id, tipo=maquina.tipo, anel=maquina.anel, versao=desejada,
                 minimo=alvos.get("piso") or dominio.PISO_INICIAL, horario=maquina.horario_da_pessoa,
-                simultaneas=simultaneas_de(maquina.capacidade))
+                simultaneas=simultaneas_de(maquina.capacidade), automacoes=automacoes, runtimes=runtimes)
             if atual is not None and atual.documento == documento:
                 continue
             revisao = (atual.revisao if atual else 0) + 1

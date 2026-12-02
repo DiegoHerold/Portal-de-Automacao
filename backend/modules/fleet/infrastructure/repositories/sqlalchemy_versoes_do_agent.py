@@ -118,7 +118,8 @@ class SqlAlchemyVersoesDoAgent:
         if maquinas:
             for agente in self.db.scalars(select(AgentRecord).where(
                     AgentRecord.machine_id.in_([m.id for m in maquinas]), AgentRecord.identity_status == "aprovada",
-                    AgentRecord.enabled.is_(True)).order_by(AgentRecord.approved_at)):
+                    AgentRecord.enabled.is_(True), AgentRecord.revoked_at.is_(None),
+                    AgentRecord.administrative_status.in_(("enabled", "active"))).order_by(AgentRecord.approved_at)):
                 agents[agente.machine_id] = agente  # o aprovado mais recente fica
         return [MaquinaParaOEstado(id=m.id, nome=m.name, tipo=m.tipo, anel=m.anel, horario_da_pessoa=m.horario_da_pessoa,
                                    capacidade=m.pool_capacity, agent_id=agents[m.id].id if m.id in agents else None,
@@ -130,6 +131,10 @@ class SqlAlchemyVersoesDoAgent:
 
     def estado(self, machine_id: str, *, travar: bool = False) -> EstadoGravado | None:
         linha = self.db.get(EstadoDesejadoRecord, machine_id, with_for_update=travar or None)
+        if linha is None and travar:
+            # A primeira revisão ainda não tem linha para travar.
+            self.db.execute(select(MachineRecord.id).where(MachineRecord.id == machine_id).with_for_update())
+            linha = self.db.get(EstadoDesejadoRecord, machine_id, with_for_update=True)
         return _estado(linha) if linha else None
 
     def estados(self) -> dict[str, EstadoGravado]:
@@ -147,7 +152,7 @@ class SqlAlchemyVersoesDoAgent:
 
     def gravar_andamento(self, machine_id: str, andamento: dict[str, Any], revisao_aplicada: int, agora: datetime) -> None:
         linha = self.db.get(EstadoDesejadoRecord, machine_id, with_for_update=True)
-        if linha is None:
+        if linha is None or int(andamento.get("revision_target", linha.revisao)) != linha.revisao:
             return  # a máquina contou o andamento de uma revisão que o Portal não tem mais: nada a guardar
         linha.andamento, linha.andamento_em = andamento, agora
         linha.revisao_aplicada = min(max(int(revisao_aplicada), 0), linha.revisao)

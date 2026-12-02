@@ -32,6 +32,7 @@ export type PublicacaoDaAutomacao = {
 };
 
 export type PreviaDaAssinatura = {
+  python_revisado?: string | null;
   pedido: string;
   expira_em: string;
   versao_id: number;
@@ -132,6 +133,7 @@ export const MOTIVOS: Record<string, string> = {
   cofre_indisponivel: "O Key Vault recusou ou não respondeu. Confira a permissão da conta na chave.",
   assinatura_invalida: "O Key Vault devolveu uma assinatura que não confere com a chave declarada. Nada foi gravado.",
   nao_publicavel: "A versão não pode ser publicada agora (pacote ou runtime).",
+  destino_indisponivel: "Uma das máquinas selecionadas ficou indisponível. Selecione os destinos novamente.",
   envelope_invalido: "O manifesto assinado enviado não confere. Nada foi gravado.",
 };
 
@@ -149,14 +151,15 @@ export function resultadoNoEndereco(aba: string): Record<string, string> | null 
   return lido;
 }
 
-export function prepararAssinatura(token: string, versaoId: number) {
-  return apiRequest<PreviaDaAssinatura>(`/publicacao/versoes/${versaoId}/pedido`, { method: "POST", token });
+export function prepararAssinatura(token: string, versaoId: number, revisarEnvio = false) {
+  return apiRequest<PreviaDaAssinatura>(
+    `/publicacao/versoes/${versaoId}/pedido${revisarEnvio ? "?revisar_envio=true" : ""}`, { method: "POST", token });
 }
 
 /** ``credentials: include``: o cookie do fluxo vale também com a API em outra porta. */
-export function assinar(token: string, versaoId: number, pedido: string) {
+export function assinar(token: string, versaoId: number, pedido: string, maquinas: string[] = [], revisado = false) {
   return apiRequest<{ url: string }>(`/publicacao/versoes/${versaoId}/assinar`, {
-    method: "POST", token, credentials: "include", body: JSON.stringify({ pedido }),
+    method: "POST", token, credentials: "include", body: JSON.stringify({ pedido, maquinas, revisado }),
   });
 }
 

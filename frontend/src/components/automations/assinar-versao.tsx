@@ -3,11 +3,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Download, KeyRound, ShieldAlert, ShieldCheck, Upload } from "lucide-react";
 
+import { caminhoDosDestinos, EscolherDestinos, type DestinoDaVersao } from "@/components/automations/destinos-da-versao";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Spinner } from "@/components/ui/spinner";
 import { useToast } from "@/components/ui/toast";
+import { useApi } from "@/hooks/use-api";
 import { useAuth } from "@/hooks/use-auth";
 import { formatBytes } from "@/lib/catalog-utils";
 import {
@@ -70,9 +72,10 @@ function Passo({ numero, titulo, children }: { numero: number; titulo: string; c
 const TIPOS: Record<string, string> = { automacao: "Automação", agent: "Agent", runtime: "Runtime", navegador: "Navegador" };
 const NOME_DO_PEDIDO = "pedido-de-assinatura.json";
 
-export function AssinarVersao({ versaoId, versao, aberto, noPc = false, onFechar }: { versaoId: number; versao: string; aberto: boolean;
+export function AssinarVersao({ versaoId, versao, aberto, noPc = false, podeEnviar = false, onFechar }: { versaoId: number; versao: string; aberto: boolean;
   /** Sem Key Vault: assinar neste PC (baixar o pedido, rodar a ferramenta, enviar). */
   noPc?: boolean;
+  podeEnviar?: boolean;
   onFechar: () => void }) {
   const { token } = useAuth();
   const { toast } = useToast();
@@ -80,6 +83,9 @@ export function AssinarVersao({ versaoId, versao, aberto, noPc = false, onFechar
   const [erro, setErro] = useState<string | null>(null);
   const [indo, setIndo] = useState(false);
   const [baixado, setBaixado] = useState(false);
+  const [maquinas, setMaquinas] = useState<string[]>([]);
+  const [revisado, setRevisado] = useState(false);
+  const destinos = useApi<DestinoDaVersao[]>(aberto && !noPc && podeEnviar ? caminhoDosDestinos(versaoId) : null);
   const arquivo = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -89,18 +95,18 @@ export function AssinarVersao({ versaoId, versao, aberto, noPc = false, onFechar
     setErro(null);
     setIndo(false);
     setBaixado(false);
-    (noPc ? prepararAssinaturaNoPc(token, versaoId) : prepararAssinatura(token, versaoId))
+    (noPc ? prepararAssinaturaNoPc(token, versaoId) : prepararAssinatura(token, versaoId, podeEnviar))
       .then((p) => vivo && setPrevia(p))
       .catch((e) => vivo && setErro(e instanceof Error ? e.message : "Não foi possível preparar a assinatura."));
     return () => { vivo = false; };
-  }, [aberto, token, versaoId, noPc]);
+  }, [aberto, token, versaoId, noPc, podeEnviar]);
 
   async function irParaAMicrosoft() {
     if (!token || !previa) return;
     setIndo(true);
     setErro(null);
     try {
-      const { url } = await assinar(token, versaoId, previa.pedido);
+      const { url } = await assinar(token, versaoId, previa.pedido, maquinas, revisado);
       window.location.assign(url);
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível falar com a Microsoft agora.");
@@ -136,8 +142,9 @@ export function AssinarVersao({ versaoId, versao, aberto, noPc = false, onFechar
   ) : (
     <>
       <Button variant="ghost" onClick={onFechar} disabled={indo}>Cancelar</Button>
-      <Button onClick={() => void irParaAMicrosoft()} disabled={!previa || indo} data-testid="ir-assinar">
-        {indo ? <Spinner /> : <KeyRound className="h-4 w-4" />} Entrar com a conta de publicação e assinar
+      <Button onClick={() => void irParaAMicrosoft()} disabled={!previa || indo || (maquinas.length > 0 && !revisado)} data-testid="ir-assinar">
+        {indo ? <Spinner /> : <KeyRound className="h-4 w-4" />}
+        {maquinas.length > 0 ? "Confirmar envio e assinar com a Microsoft" : "Entrar com a conta de publicação e assinar"}
       </Button>
     </>
   );
@@ -205,6 +212,21 @@ export function AssinarVersao({ versaoId, versao, aberto, noPc = false, onFechar
               <summary className="cursor-pointer px-4 py-2 text-sm text-muted-foreground">Ver o manifesto inteiro (JSON)</summary>
               <pre className="max-h-72 overflow-auto bg-muted p-4 text-xs">{JSON.stringify(previa.manifesto, null, 2)}</pre>
             </details>
+            {!noPc && podeEnviar && (
+              <div className="space-y-3">
+                <p className="text-sm text-muted-foreground">
+                  O Portal conferiu a estrutura e os hashes do ZIP{previa.python_revisado ? ` e verificou o runtime Python ${previa.python_revisado}` : ""}.
+                </p>
+                {destinos.data && <EscolherDestinos maquinas={destinos.data} marcadas={maquinas} desabilitado={indo}
+                  mudar={(ids) => { setMaquinas(ids); setRevisado(false); }} />}
+                {destinos.loading && <p className="text-sm text-muted-foreground">Carregando máquinas…</p>}
+                {destinos.error && <p role="alert" className="text-sm text-destructive">{destinos.error}</p>}
+                {maquinas.length > 0 && <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" checked={revisado} onChange={(e) => setRevisado(e.target.checked)} />
+                  Revisei a origem e o conteúdo do pacote e confirmo o envio para as máquinas selecionadas.
+                </label>}
+              </div>
+            )}
           </>
         )}
       </div>

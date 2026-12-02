@@ -42,8 +42,10 @@ from __future__ import annotations
 
 import hashlib
 import re
+import zipfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from io import BytesIO
 from pathlib import Path
 from typing import Any, Callable, Protocol
 from uuid import uuid4
@@ -143,21 +145,28 @@ def _iso(momento: datetime | None) -> str | None:
     return momento.astimezone(UTC).isoformat().replace("+00:00", "Z") if momento else None
 
 
+TIPO_PASTA = "pasta"
+
+
 class PublicacaoAssinada:
     def __init__(self, repo: Any, auditoria: Any, config: ConfigDaPublicacao, *, cofre: CofreDeChaves | None = None,
                  raiz: Callable[[], str | None] = confianca.carregar_raiz,
+                 gravar_raiz: Callable[[str], str] = confianca.gravar_raiz,
                  ler_pacote: Callable[[str, str], Path | bytes] | None = None,
                  conferir_publicavel: Callable[[int, int], Any] | None = None,
                  publicar: Callable[[int, int, int], Any] | None = None,
-                 transacao: Any = None, agora: Callable[[], datetime] | None = None) -> None:
+                 transacao: Any = None, agora: Callable[[], datetime] | None = None,
+                 conferir_python: Callable[[str], bool] | None = None) -> None:
         self.repo = repo
         self.auditoria = auditoria
         self.config = config
         self.cofre = cofre
         self._raiz = raiz
+        self._gravar_raiz = gravar_raiz
         self._ler_pacote = ler_pacote
         self._conferir_publicavel = conferir_publicavel
         self._publicar = publicar
+        self._conferir_python = conferir_python
         self.transacao = transacao
         self._agora = agora or (lambda: datetime.now(UTC))
         self._declaracao_lida: tuple[Any, str | None, str | None] | None = None
@@ -310,7 +319,56 @@ class PublicacaoAssinada:
         return manifesto
 
     # -- 2. a pessoa confirma e vai à Microsoft ---------------------------------------------------------
-    def iniciar(self, pedido_id: str, version_id: int, user_id: int) -> str:
+    def revisar_para_envio(self, version_id: int, manifesto: dict[str, Any]) -> str | None:
+        """Valida a estrutura do ZIP e confere os bytes com a prévia ou publicação assinada."""
+        from modules.catalog.infrastructure.package_validation import ZipPackageValidator
+
+        versao = self.repo.versao(version_id)
+        pacote = versao.pacote if versao else None
+        if pacote is None or not pacote.bucket or not pacote.object_key:
+            raise PublicacaoRecusadaNoPortal("O pacote desta versão está indisponível.", 409)
+        try:
+            arquivo = self._ler_pacote(pacote.bucket, pacote.object_key)
+            confianca.verificar_pacote(manifesto, arquivo)
+            validacao = ZipPackageValidator().validate_zip_package(arquivo, max_size_bytes=pacote.tamanho)
+        except (OSError, ValueError) as exc:
+            raise PublicacaoRecusadaNoPortal("O ZIP não confere com o manifesto revisado.", 409) from exc
+        if not validacao["valid"]:
+            erro = validacao["issues"][0]
+            raise PublicacaoRecusadaNoPortal(f"O ZIP foi recusado na conferência ({erro['code']}).")
+        if (manifesto.get("entrada") or {}).get("tipo") not in {"python-module", "python-function"}:
+            return None
+        try:
+            with zipfile.ZipFile(BytesIO(arquivo) if isinstance(arquivo, bytes) else arquivo) as zip_:
+                with zip_.open(".python-version") as marcador:
+                    linhas = marcador.read(1024).decode("utf-8-sig").splitlines()
+                python = next((l.strip() for l in linhas if l.strip() and not l.lstrip().startswith("#")), "")
+                nomes = zip_.namelist()
+                if "requirements.txt" in nomes and not any(n.startswith("wheels/") and n.endswith(".whl") for n in nomes):
+                    raise PublicacaoRecusadaNoPortal("Inclua as wheels locais das dependências no pacote Python.")
+        except (KeyError, UnicodeError) as exc:
+            raise PublicacaoRecusadaNoPortal("O pacote precisa declarar o Python em .python-version.") from exc
+        if not re.fullmatch(r"[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}", python):
+            raise PublicacaoRecusadaNoPortal("Informe uma versão exata do Python em .python-version.")
+        if self._conferir_python and not self._conferir_python(python):
+            raise PublicacaoRecusadaNoPortal(f"O runtime assinado python {python} está indisponível no Portal.")
+        return python
+
+    def conferir_envio_assinado(self, version_id: int) -> str | None:
+        versao = self.repo.versao(version_id)
+        publicacao = self.repo.publicacao_da_versao(version_id)
+        if versao is None or versao.status != "published" or publicacao is None or publicacao.tipo != dominio.TIPO_DA_AUTOMACAO:
+            raise PublicacaoRecusadaNoPortal("O envio exige uma versão publicada com pacote assinado.")
+        try:
+            self._conferir_publicavel(versao.automation_id, version_id)
+        except CatalogError as exc:
+            raise PublicacaoRecusadaNoPortal(str(exc)) from exc
+        codigo = self.conferir_versao(version_id)
+        if codigo:
+            raise PublicacaoRecusadaNoPortal("A assinatura da versão foi recusada.", codigo=codigo)
+        return self.revisar_para_envio(version_id, publicacao.envelope["manifesto"])
+
+    def iniciar(self, pedido_id: str, version_id: int, user_id: int, *, destinos: list[str] | None = None) -> str:
         """O pedido passa a esperar a volta da Microsoft. Devolve a referência que vai no fluxo."""
         self._exigir_ativa()
         pedido = self.repo.pedido(pedido_id, travar=True) if pedido_id else None
@@ -320,6 +378,9 @@ class PublicacaoAssinada:
             raise PublicacaoRecusadaNoPortal("Este pedido de assinatura já foi usado. Prepare de novo.", 409)
         if pedido.expira_em <= self._agora():
             raise PublicacaoRecusadaNoPortal("O pedido de assinatura venceu (10 minutos). Prepare de novo.", 410)
+        if destinos:
+            self.revisar_para_envio(version_id, pedido.manifesto)
+            pedido.destinos = destinos
         pedido.iniciado_em = self._agora()
         self.repo.salvar()
         return pedido.id
@@ -335,7 +396,8 @@ class PublicacaoAssinada:
         return ResultadoDaAssinatura(versao.automation_id if versao else None, pedido.automation_version_id, motivo)
 
     def concluir(self, pedido_id: str | None, user_id: int | None, token: str, oid: str,
-                 ip: str | None = None, user_agent: str | None = None) -> ResultadoDaAssinatura:
+                 ip: str | None = None, user_agent: str | None = None,
+                 *, gravar_envio: Callable[[str | None], None] | None = None) -> ResultadoDaAssinatura:
         agora = self._agora()
         pedido = self.repo.pedido(pedido_id, travar=True) if pedido_id else None
         if pedido is None:
@@ -367,8 +429,11 @@ class PublicacaoAssinada:
             return recusar(dominio.DECLARACAO_INVALIDA, codigo, detalhe)
         try:
             self._conferir_publicavel(versao.automation_id, versao.id)  # antes de gastar uma assinatura no cofre
+            python = self.revisar_para_envio(versao.id, manifesto) if gravar_envio is not None else None
         except CatalogError as exc:
             return recusar(dominio.NAO_PUBLICAVEL, None, str(exc)[:200])
+        except PublicacaoRecusadaNoPortal as exc:
+            return recusar(dominio.VERSAO_MUDOU, None, str(exc)[:200])
 
         try:
             chave = self.cofre.chave(token, self.config.chave_conteudo)
@@ -399,6 +464,8 @@ class PublicacaoAssinada:
                                    declaracao_sequencia=declaracao.sequencia, pedido_id=pedido.id, assinada_por=user_id,
                                    oid=oid, agora=agora)
         self.repo.marcar_pacote_assinado(versao.pacote.id, assinatura=assinatura, key_id=key_id)
+        if gravar_envio is not None:
+            gravar_envio(python)
         self._fechar_pedido(pedido, "assinada", None, None, oid)
         self._auditar("publicacao.versao_assinada", user_id, versao.id, ip, user_agent,
                       {"pedido": pedido.id, "automacao": versao.automation_key, "versao": versao.versao, "key_id": key_id,
@@ -574,6 +641,65 @@ class PublicacaoAssinada:
         return {"situacao": "recebida", "sequencia": verificada.sequencia, "valida_ate": _iso(verificada.valida_ate),
                 "chaves": chaves}
 
+    # -- a assinatura configurada pela janela da máquina (ADR-043) -----------------------------------------
+    def situacao_para_a_janela(self) -> dict[str, Any]:
+        """O que a janela precisa para decidir se já dá para assinar ou se configura antes (só dados públicos): a raiz,
+        a declaração vigente (com as chaves públicas, para a próxima manter as que já valem) e a próxima sequência."""
+        raiz = self._raiz()
+        try:
+            raiz_key_id = confianca.key_id(raiz) if raiz else None
+        except ValueError:
+            raiz_key_id = None
+        vigente = self.repo.declaracao_vigente()
+        declaracao, codigo, _ = self._declaracao()
+        resumo = None
+        if vigente is not None:
+            documento = confianca.ler_json(vigente.documento, limite=confianca.LIMITE_DECLARACAO)
+            resumo = {"sequencia": vigente.sequencia, "valida_ate": _iso(vigente.valida_ate),
+                      "dias_restantes": max((vigente.valida_ate - self._agora()).days, 0),
+                      "valida": declaracao is not None, "codigo": codigo,
+                      "raiz_key_id": documento["assinatura"]["key_id"],
+                      "chaves": [{"key_id": c["key_id"], "papel": c["papel"], "chave_publica": c["chave_publica"]}
+                                 for c in documento["declaracao"]["chaves"]]}
+        return {"raiz": {"key_id": raiz_key_id, "pem": raiz} if raiz_key_id else None, "declaracao": resumo,
+                "proxima_sequencia": self.repo.maior_sequencia() + 1}
+
+    def configurar_pela_janela(self, raiz_pem: str | None, conteudo: bytes, user_id: int, ip: str | None = None,
+                               user_agent: str | None = None) -> dict[str, Any]:
+        """A primeira configuração (ou a renovação) feita na janela com uma senha só: sem raiz no Portal, a raiz que a
+        janela criou passa a valer, mas só depois de conferir que a declaração enviada é dela (confiança no primeiro
+        uso, só para administrador). Com raiz, ela não muda: a declaração segue o caminho de sempre."""
+        atual = self._raiz()
+        if atual is None:
+            def recusar(detalhe: str, mensagem: str, status: int = 422) -> PublicacaoRecusadaNoPortal:
+                self._auditar("publicacao.raiz_recusada", user_id, None, ip, user_agent, {"detalhe": detalhe[:300]})
+                return PublicacaoRecusadaNoPortal(mensagem, status, Recusa.RAIZ_INVALIDA.value)
+
+            try:
+                raiz_key_id = confianca.key_id(confianca.carregar_chave_publica(raiz_pem or ""))
+                confianca.verificar_declaracao(conteudo, raiz=raiz_pem, agora=self._agora(),
+                                               sequencia_vista=self.repo.maior_sequencia())
+            except ValueError as exc:
+                raise recusar(str(exc), "A raiz enviada não é uma chave ECDSA P-256.") from None
+            except PublicacaoRecusada as exc:
+                raise recusar(exc.detalhe, "A declaração enviada não confere com a raiz enviada.") from None
+            try:
+                self._gravar_raiz(raiz_pem or "")
+            except (ValueError, OSError) as exc:
+                raise recusar(str(exc), "Não deu para gravar a raiz no Portal (outra raiz chegou antes?).", 409) from None
+            self._declaracao_lida = None
+            self._auditar("publicacao.raiz_criada", user_id, None, ip, user_agent,
+                          {"raiz": raiz_key_id, "origem": "janela da máquina"})
+        elif raiz_pem:
+            try:
+                mesma = confianca.key_id(confianca.carregar_chave_publica(raiz_pem)) == confianca.key_id(atual)
+            except ValueError:
+                mesma = False
+            if not mesma:
+                raise PublicacaoRecusadaNoPortal("O Portal já tem outra raiz: a deste PC não vale aqui.", 409,
+                                                 Recusa.RAIZ_INVALIDA.value)
+        return self.receber_declaracao(conteudo, user_id, ip, user_agent)
+
     # -- situação (Configurações > Publicação) ----------------------------------------------------------
     def situacao(self) -> dict[str, Any]:
         raiz = self._raiz()
@@ -605,7 +731,8 @@ class PublicacaoAssinada:
     # -- o que vai ao Agent ----------------------------------------------------------------------------
     def conferir_versao(self, version_id: int) -> str | None:
         """``None`` se a versão pode ir ao Agent (envelope válido pela cadeia e o pacote registrado igual
-        ao do manifesto); senão, o código. Os bytes do pacote são conferidos no gateway, ao servir."""
+        ao do manifesto); senão, o código. Os bytes do pacote são conferidos no gateway, ao servir. Pasta
+        (Fase 5c): sem pacote; os arquivos o Agent confere na pasta da máquina, antes de rodar."""
         publicacao = self.repo.publicacao_da_versao(version_id)
         if publicacao is None:
             return dominio.SEM_ENVELOPE
@@ -616,12 +743,93 @@ class PublicacaoAssinada:
             manifesto = confianca.verificar_manifesto(publicacao.envelope, declaracao)
         except PublicacaoRecusada as exc:
             return exc.codigo.value
+        if manifesto.tipo == TIPO_PASTA:
+            return None if publicacao.package_id is None else Recusa.MANIFESTO_INVALIDO.value
         pacote = self.repo.pacote(publicacao.package_id)
         if pacote is None or pacote.tamanho != manifesto.pacote_tamanho:
             return Recusa.TAMANHO_DIFERENTE.value
         if (pacote.sha256 or "").lower() != manifesto.pacote_sha256:
             return Recusa.HASH_DIFERENTE.value
         return None
+
+    # -- pasta local assinada na janela da máquina (Fase 5c) ------------------------------------------
+    def preparar_pasta(self, version_id: int, manifesto: dict[str, Any], user_id: int, ip: str | None = None,
+                       user_agent: str | None = None) -> dict[str, Any]:
+        """O pedido de assinatura da versão de pasta (o manifesto já montado com os arquivos e a entrada), válido 24 h.
+        A janela confere o manifesto com a pasta antes de assinar; aqui só a cadeia (raiz e declaração com chave de
+        conteúdo) e o pedido."""
+        declaracao = self._exigir_cadeia()
+        agora = self._agora()
+        resumo = confianca.digest(manifesto).hex()
+        pedido = self.repo.criar_pedido(id=f"pas_{uuid4().hex[:24]}", version_id=version_id, manifesto=manifesto,
+                                        manifesto_sha256=resumo, criado_por=user_id, agora=agora,
+                                        expira_em=agora + dominio.PEDIDO_NO_PC_VALE, ip=ip)
+        self._auditar("publicacao.pedido_criado", user_id, version_id, ip, user_agent,
+                      {"pedido": pedido.id, "automacao": manifesto["chave"], "versao": manifesto["versao"],
+                       "hash_do_manifesto": resumo, "origem": "janela", "tipo": TIPO_PASTA,
+                       "arquivos": len(manifesto["arquivos"])})
+        return {"pedido": pedido.id, "expira_em": _iso(pedido.expira_em), "versao_id": version_id, "manifesto": manifesto,
+                "hash_do_manifesto": resumo, "chaves_declaradas": [c.key_id for c in declaracao.chaves_do_papel("conteudo")],
+                "declaracao": declaracao.sequencia}
+
+    def receber_assinatura_da_pasta(self, version_id: int, conteudo: bytes, user_id: int, ip: str | None = None,
+                                    user_agent: str | None = None) -> dict[str, Any]:
+        """O envelope que a janela assinou: a mesma conferência do PC (cadeia inteira, pedido aberto desta versão com
+        este manifesto), sem pacote. Grava a publicação e publica a versão: o Portal passa a poder acionar a pasta."""
+        agora = self._agora()
+        versao = self.repo.versao(version_id)
+        if versao is None:
+            raise PublicacaoRecusadaNoPortal("Versão não encontrada.", 404)
+
+        def recusar(motivo: str, codigo: str | None, detalhe: str, mensagem: str | None = None,
+                    pedido_id: str | None = None) -> PublicacaoRecusadaNoPortal:
+            self._auditar("publicacao.assinatura_recusada", user_id, version_id, ip, user_agent,
+                          {"pedido": pedido_id, "motivo": motivo, "codigo": codigo, "detalhe": detalhe[:300], "origem": "janela"})
+            return PublicacaoRecusadaNoPortal(mensagem or dominio.TEXTOS[motivo], 422, codigo or motivo.upper(), motivo)
+
+        if self._raiz() is None:
+            raise recusar(dominio.RAIZ_NAO_CRIADA, Recusa.RAIZ_INVALIDA.value, "raiz não criada")
+        declaracao, codigo, detalhe = self._declaracao()
+        if declaracao is None:
+            raise recusar(dominio.DECLARACAO_INVALIDA, codigo, detalhe or "")
+        try:
+            verificado = confianca.verificar_manifesto(conteudo, declaracao)
+        except PublicacaoRecusada as exc:
+            raise recusar(dominio.ENVELOPE_INVALIDO, exc.codigo.value, exc.detalhe,
+                          f"{dominio.TEXTOS[dominio.ENVELOPE_INVALIDO]} ({_MENSAGEM_DO_ENVELOPE.get(exc.codigo, exc.codigo.value)})") from None
+        pedido = self.repo.pedido_pelo_hash(version_id, verificado.digest_hex, travar=True)
+        if (pedido is None or pedido.resultado is not None or pedido.usado_em is not None or pedido.expira_em <= agora
+                or confianca.digest(pedido.manifesto).hex() != pedido.manifesto_sha256):
+            raise recusar(dominio.PEDIDO_INVALIDO, None, "nenhum pedido aberto desta versão com este manifesto",
+                          pedido_id=pedido.id if pedido is not None else None)
+        manifesto = pedido.manifesto
+        if verificado.tipo != TIPO_PASTA or versao.versao != manifesto.get("versao") or self.repo.publicacao_da_versao(versao.id) is not None:
+            raise recusar(dominio.VERSAO_MUDOU, None, "a versão mudou depois do pedido ou já está assinada", pedido_id=pedido.id)
+        envelope = confianca.ler_json(conteudo)
+        self.repo.criar_publicacao(id=f"pub_{uuid4().hex[:24]}", version_id=versao.id, package_id=None,
+                                   tipo=TIPO_PASTA, chave=manifesto["chave"], versao=manifesto["versao"],
+                                   envelope=envelope, manifesto_sha256=pedido.manifesto_sha256, key_id=verificado.assinado_por,
+                                   declaracao_sequencia=declaracao.sequencia, pedido_id=pedido.id, assinada_por=user_id,
+                                   oid=None, agora=agora)
+        self._fechar_pedido(pedido, "assinada", None, None, None)
+        self._auditar("publicacao.versao_assinada", user_id, versao.id, ip, user_agent,
+                      {"pedido": pedido.id, "automacao": versao.automation_key, "versao": versao.versao, "tipo": TIPO_PASTA,
+                       "key_id": verificado.assinado_por, "hash_do_manifesto": pedido.manifesto_sha256,
+                       "declaracao": declaracao.sequencia, "origem": "janela"})
+        if versao.status != "published":
+            try:
+                self._publicar(versao.automation_id, versao.id, user_id)  # faz o commit de tudo
+            except CatalogError as exc:
+                if self.transacao is not None:
+                    self.transacao.rollback()
+                raise recusar(dominio.NAO_PUBLICAVEL, None, str(exc)[:200]) from None
+        return {"situacao": "assinada", "automation_id": versao.automation_id, "versao_id": versao.id, "versao": versao.versao,
+                "key_id": verificado.assinado_por, "hash_do_manifesto": pedido.manifesto_sha256}
+
+    def envelope_da_pasta(self, version_id: int) -> dict[str, Any] | None:
+        """O envelope assinado da versão de pasta (o Agent confere a cadeia e, na pasta, cada arquivo)."""
+        publicacao = self.repo.publicacao_da_versao(version_id)
+        return publicacao.envelope if publicacao is not None and publicacao.tipo == TIPO_PASTA else None
 
     def para_o_agent(self, package_id: str) -> tuple[dict[str, Any] | None, str | None, int]:
         """(envelope do pacote, texto da declaração vigente, sequência dela)."""

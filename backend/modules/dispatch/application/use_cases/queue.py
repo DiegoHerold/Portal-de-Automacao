@@ -268,8 +268,12 @@ class DespacharFila:
     def _entregar(self, job: JobNaFila, maquina: Maquina, lida: Any, detalhe: dict[str, Any], agora: datetime):
         tarefa = self.tasks.get(job.id)
         # Automação externa roda só na instância direta dela: um Agent na máquina não a recebe.
-        externa = bool((tarefa.requirements_snapshot or {}).get("externa"))
-        assinada = externa or sem_assinatura(self.conferir_publicacao, tarefa) is None
+        # Pasta local (Fase 5b): sem pacote; vai ao Agent da máquina, que só aceita com a confirmação da janela.
+        local = bool((tarefa.requirements_snapshot or {}).get("local"))
+        pasta_assinada = bool((tarefa.requirements_snapshot or {}).get("pasta_assinada"))
+        externa = bool((tarefa.requirements_snapshot or {}).get("externa")) and not local
+        # Pasta assinada (Fase 5c): a assinatura vale como a de um pacote (cadeia inteira); pasta sem assinatura, pela janela.
+        assinada = externa or (local and not pasta_assinada) or sem_assinatura(self.conferir_publicacao, tarefa) is None
         agente = None if externa or not assinada else next(
             (a for a in lida.agentes if a["online"] and a["habilitado"] and not a["bloqueada"]), None)
         if agente is not None:

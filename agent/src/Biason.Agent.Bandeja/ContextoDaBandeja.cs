@@ -9,7 +9,7 @@ internal sealed class ContextoDaBandeja : ApplicationContext
     private static readonly TimeSpan Intervalo = TimeSpan.FromSeconds(3);
 
     private readonly NotifyIcon _icone = new() { Visible = true };
-    private readonly JanelaDoStatus _janela = new();
+    private readonly AreaDeTrabalho _janela = new();
     private readonly System.Windows.Forms.Timer _relogio = new();
     private readonly ToolStripMenuItem _copiarCodigo = new("Copiar o código de conferência");
     private readonly RegisteredWaitHandle _esperaDoPedido;
@@ -25,9 +25,8 @@ internal sealed class ContextoDaBandeja : ApplicationContext
         menu.Items.AddRange(
         [
             abrir,
-            new ToolStripMenuItem("Automações desta máquina", null, (_, _) => AbrirAutomacoes()),
             _copiarCodigo,
-            new ToolStripMenuItem("Abrir o Portal", null, (_, _) => JanelaDoStatus.AbrirPortal(_status.Portal)),
+            new ToolStripMenuItem("Abrir o Portal no navegador", null, (_, _) => AreaDeTrabalho.AbrirPortal(_status.Portal)),
             new ToolStripSeparator(),
             new ToolStripMenuItem("Fechar o ícone", null, (_, _) => Sair()),
         ]);
@@ -51,7 +50,7 @@ internal sealed class ContextoDaBandeja : ApplicationContext
         // E "--janela" (o atalho "Portal Biason · esta máquina"): abre a janela da máquina.
         _esperaDaJanela = ThreadPool.RegisterWaitForSingleObject(
             pedidoDaJanela,
-            (_, _) => _janela.BeginInvoke(AbrirAutomacoes),
+            (_, _) => _janela.BeginInvoke(MostrarJanela),
             null,
             Timeout.Infinite,
             executeOnlyOnce: false);
@@ -66,17 +65,10 @@ internal sealed class ContextoDaBandeja : ApplicationContext
             MostrarJanela();
         }
 
-        if (janelaAgora)
+        if (janelaAgora && !mostrarAgora)
         {
-            AbrirAutomacoes();
+            MostrarJanela();
         }
-    }
-
-    /// <summary>A janela da máquina (ADR-033), com a situação mais recente.</summary>
-    private void AbrirAutomacoes()
-    {
-        _janela.Mostrar(_status);
-        _janela.AbrirAutomacoes();
     }
 
     private void Atualizar(bool avisar)

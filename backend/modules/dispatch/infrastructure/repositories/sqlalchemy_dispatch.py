@@ -203,7 +203,8 @@ class SqlAlchemyAutomationVersionReader:
         if automation is None:
             return None
         manifest = self._manifest(version)
-        externa = (manifest.get("entrypoint") or {}).get("type") == "externa" or version.entrypoint_type == "externa"
+        local = (manifest.get("entrypoint") or {}).get("type") == "local" or version.entrypoint_type == "local"
+        externa = local or (manifest.get("entrypoint") or {}).get("type") == "externa" or version.entrypoint_type == "externa"
         package = self._package(version)
         runtime_version = self._runtime_version(version)
         if not externa and (package is None or runtime_version is None or runtime_version.status != "published"):
@@ -236,6 +237,9 @@ class SqlAlchemyAutomationVersionReader:
             package_sha256=package.sha256 if package is not None else None,
             package_size_bytes=package.size_bytes if package is not None else None,
             externa=externa,
+            local=local,
+            pasta_assinada=local and self._pasta_assinada(version.id),
+            maquina_da_pasta=self._maquina_da_pasta(automation.id) if local else None,
             manifest=manifest,
             execution_mode=mode,
             timeout_seconds=timeout_seconds,
@@ -250,6 +254,18 @@ class SqlAlchemyAutomationVersionReader:
             retry_policy=retry_policy,
             timeout_policy=timeout_policy,
         )
+
+    def _pasta_assinada(self, version_id: int) -> bool:
+        from modules.catalog.infrastructure.orm.models import PublicacaoRecord
+
+        return self.db.scalar(select(PublicacaoRecord.id).where(PublicacaoRecord.automation_version_id == version_id,
+                                                                 PublicacaoRecord.tipo == "pasta")) is not None
+
+    def _maquina_da_pasta(self, automation_id: int) -> str | None:
+        from modules.catalog.infrastructure.orm.models import AutomacaoLocalRecord
+
+        ligacao = self.db.get(AutomacaoLocalRecord, automation_id)
+        return ligacao.machine_id if ligacao is not None else None
 
     def _package(self, version: AutomationVersion) -> AutomationPackageRecord | None:
         if version.package_id:

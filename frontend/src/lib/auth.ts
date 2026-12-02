@@ -10,17 +10,18 @@ export type RespostaDoLogin =
   | (TokenResponse & { aviso?: string })
   | { precisa_codigo: true; desafio: string; email: string; codigo_vale_ate: string; tentativas: number };
 
-export async function login(input: LoginInput): Promise<RespostaDoLogin> {
+/** ``janela``: o ``agent_id`` da máquina, quando o login é na janela dela (Fase 5c): a sessão sai só daquela máquina. */
+export async function login(input: LoginInput, janela?: string): Promise<RespostaDoLogin> {
   return apiRequest<RespostaDoLogin>("/auth/login", {
     method: "POST",
-    body: JSON.stringify({ ...input, dispositivo: dispositivoDe(input.email) }),
+    body: JSON.stringify({ ...input, dispositivo: dispositivoDe(input.email), ...(janela ? { janela } : {}) }),
   });
 }
 
-export async function confirmarCodigo(desafio: string, codigo: string, confiar: boolean, email: string): Promise<TokenResponse> {
+export async function confirmarCodigo(desafio: string, codigo: string, confiar: boolean, email: string, janela?: string): Promise<TokenResponse> {
   const r = await apiRequest<TokenResponse & { dispositivo?: string }>("/auth/codigo", {
     method: "POST",
-    body: JSON.stringify({ desafio, codigo, confiar }),
+    body: JSON.stringify({ desafio, codigo, confiar, ...(janela ? { janela } : {}) }),
   });
   if (r.dispositivo) guardarDispositivo(email, r.dispositivo);
   return r;

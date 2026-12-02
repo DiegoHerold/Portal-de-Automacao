@@ -56,9 +56,10 @@ FORMATO_MANIFESTO = "biason-release/1"
 FORMATO_DECLARACAO = "biason-chaves/1"
 FORMATO_PEDIDO = "biason-pedido-de-chaves/1"
 ALG = "ES256"
-TIPOS = ("agent", "automacao", "runtime", "navegador")
+TIPOS = ("agent", "automacao", "pasta", "runtime", "navegador")
 PAPEIS = ("agent", "conteudo")
-PAPEL_DO_TIPO = MappingProxyType({"agent": "agent", "automacao": "conteudo", "runtime": "conteudo", "navegador": "conteudo"})
+PAPEL_DO_TIPO = MappingProxyType({"agent": "agent", "automacao": "conteudo", "pasta": "conteudo", "runtime": "conteudo",
+                                  "navegador": "conteudo"})
 
 VALIDADE_MAXIMA = timedelta(days=366)
 LIMITE_ENVELOPE = 1_048_576
@@ -323,6 +324,22 @@ def carregar_raiz(caminho: Path | None = None) -> str | None:
 
 def raiz_criada(caminho: Path | None = None) -> bool:
     return carregar_raiz(caminho) is not None
+
+
+def gravar_raiz(pem: str, caminho: Path | None = None) -> str:
+    """Grava a raiz pública (PEM SPKI P-256, normalizado) só se ainda não houver nenhuma (ADR-043: a primeira
+    configuração pela janela da máquina). A mesma raiz de novo: nada muda. Outra: ``ValueError``. Devolve o key_id."""
+    chave = carregar_chave_publica(pem)
+    arquivo = CAMINHO_RAIZ if caminho is None else Path(caminho)
+    arquivo.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with open(arquivo, "x", encoding="ascii", newline="\n") as saida:
+            saida.write(pem_da_chave(chave))
+    except FileExistsError:
+        atual = carregar_raiz(arquivo)
+        if atual is None or key_id(atual) != key_id(chave):
+            raise ValueError("já existe outra raiz") from None
+    return key_id(chave)
 
 
 # --------------------------------------------------------------------------- assinaturas
@@ -590,8 +607,8 @@ class ManifestoVerificado:
     chave: str
     versao: str
     versao_minima: str
-    pacote_sha256: str
-    pacote_tamanho: int
+    pacote_sha256: str | None  # None no tipo pasta (Fase 5c): o código fica na pasta da máquina
+    pacote_tamanho: int | None
     assinado_por: str
     digest_hex: str
 
@@ -601,7 +618,7 @@ class ManifestoVerificado:
 
     @property
     def entrada(self) -> Mapping[str, Any] | None:
-        """Como rodar o pacote (só no tipo ``automacao``): ``{modo, tipo, caminho?, modulo?, funcao?, argumentos?}``."""
+        """Como rodar (tipos ``automacao`` e ``pasta``): ``{modo, tipo, caminho?, modulo?, funcao?, argumentos?}``."""
         return self.manifesto.get("entrada")
 
 
@@ -649,8 +666,8 @@ def verificar_manifesto(envelope: Any, declaracao: DeclaracaoVerificada, *, piso
         chave=manifesto["chave"],
         versao=manifesto["versao"],
         versao_minima=manifesto["versao_minima"],
-        pacote_sha256=manifesto["pacote"]["sha256"],
-        pacote_tamanho=manifesto["pacote"]["tamanho"],
+        pacote_sha256=(manifesto.get("pacote") or {}).get("sha256"),
+        pacote_tamanho=(manifesto.get("pacote") or {}).get("tamanho"),
         assinado_por=assinado_por,
         digest_hex=digest(manifesto).hex(),
     )
@@ -775,6 +792,35 @@ def arquivos_do_zip(pacote: bytes | bytearray | Path | str) -> list[dict[str, An
             # Portal aceitaria um nome que o Agent (que lê o nome cru) recusa.
             arquivos.append({"caminho": info.orig_filename, "sha256": resumo.hexdigest(), "tamanho": info.file_size})
     return sorted(arquivos, key=lambda arquivo: arquivo["caminho"])
+
+
+def montar_manifesto_da_pasta(
+    *,
+    chave: str,
+    versao: str,
+    versao_minima: str,
+    publicado_em: datetime,
+    arquivos: list[Mapping[str, Any]],
+    entrada: Mapping[str, Any],
+) -> dict[str, Any]:
+    """O manifesto de uma pasta local (Fase 5c, tipo ``pasta``): sem pacote; cada arquivo da pasta com o seu SHA-256
+    e tamanho (em ordem de caminho) e a entrada. O que a chave de conteúdo assina, no PC de quem publica, pela janela."""
+    manifesto: dict[str, Any] = {
+        "formato": FORMATO_MANIFESTO,
+        "tipo": "pasta",
+        "chave": chave,
+        "versao": versao,
+        "versao_minima": versao_minima,
+        "publicado_em": formatar_data(publicado_em),
+        "arquivos": [{"caminho": a["caminho"], "sha256": str(a["sha256"]).lower(), "tamanho": a["tamanho"]}
+                     for a in sorted(arquivos, key=lambda a: a["caminho"])],
+        "entrada": {campo: (list(valor) if campo == "argumentos" else valor) for campo, valor in entrada.items()},
+    }
+    _conferir_valores(manifesto)
+    _conferir_manifesto(manifesto)
+    if comparar_versoes(versao, versao_minima) < 0:
+        raise _recusa(Recusa.MANIFESTO_INVALIDO, f"versão {versao} abaixo da mínima {versao_minima}")
+    return manifesto
 
 
 def montar_manifesto(

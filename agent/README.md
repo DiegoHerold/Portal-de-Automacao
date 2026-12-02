@@ -18,7 +18,7 @@ Setup).
 |---|---|---|
 | `src/Biason.Agent.Service` | `PortalBiason.Servico.exe` | O **vigia**: o serviço `PortalBiason` (LocalService com SID próprio). Sobe o núcleo num Job Object (se o vigia morrer, o núcleo morre junto) e o reinicia em 1, 5, 15 e 60 s se cair, ou se parar de marcar `estado\vivo` por 90 s. Qual núcleo: o do instalador (`versao-atual.txt`) ou a versão baixada que o ponteiro (`estado\versao.json`) aponta, **conferida antes de cada partida** (assinatura e cada arquivo); versão nova fica em observação (conectar ao Portal em 5 min, 15 min de pé) e volta para a anterior se cair, travar ou não conectar. Comando 200 (`sc control PortalBiason 200`): apaga a chave do TPM (desinstalação). |
 | `src/Biason.Agent.Core` | `PortalBiason.Nucleo.exe` | O **núcleo**: identidade, cadastro, sessão por desafio assinado, WebSocket com o Portal, sinal de vida, capacidades, comandos, a fila local (SQLite) e a atualização: guarda o estado desejado (`agent.desired_state`), baixa a versão pedida, confere com a raiz pinada, o piso e a sequência, prepara em `versoes\` e pede a troca ao vigia (sai com o código 3), contando cada passo ao Portal. |
-| `src/Biason.Agent.Bandeja` | `PortalBiason.Icone.exe` | O **ícone** perto do relógio, para quem entrou no Windows (sem admin). A cor diz a situação (verde conectado, âmbar esperando ou sem conexão, vermelho revogado ou em quarentena, cinza parado); um clique abre a janela com a situação, o **código de conferência** (com Copiar), a máquina, a identidade, o último sinal e **Abrir o Portal**; **Automações desta máquina** (ou `--janela`) abre a janela da máquina, a página do Portal num WebView2 (só a origem do Portal, certificado pela CA fixada; ADR-033/038, `docs/telas/janela-da-maquina.md`). Avisa quando a máquina fica pendente, é aprovada, revogada ou vai para quarentena. Lê o `status.json` e inicia o host de sessão; não controla o serviço. |
+| `src/Biason.Agent.Bandeja` | `PortalBiason.Icone.exe` | O **ícone** perto do relógio, para quem entrou no Windows (sem admin). A cor diz a situação (verde conectado, âmbar esperando ou sem conexão, vermelho revogado ou em quarentena, cinza parado); um clique (ou `--janela`) abre a **área de trabalho** da máquina: uma janela só, com a faixa da situação, do **código de conferência** (com Copiar) e da versão, e embaixo a página do Portal num WebView2 (só a origem do Portal, certificado pela CA fixada) ou, sem conexão ou aprovação, o cartão da situação (ADR-033/038/040, `docs/telas/janela-da-maquina.md`). Nela ficam as **pastas locais** (ver "Janela e pastas locais"). `--captura <arquivo.png> [--status <status.json>]` desenha a janela sem a página, para os testes de tela. Avisa quando a máquina fica pendente, é aprovada, revogada ou vai para quarentena. Lê o `status.json` e inicia o host de sessão; não controla o serviço. |
 | `src/Biason.Agent.Session` | `PortalBiason.Sessao.exe` | O **host de sessão** (Fase 5): sobe no logon e roda na sessão da conta que executa (a de quem instalou, ADR-037) e lança cada automação num Job Object, a pedido do núcleo, pelo pipe da sessão. Ver "Host de sessão" abaixo. |
 | `src/Biason.Agent.Comum` | | O que as peças usam igual: registro (JSONL com tamanho e prazo, e o log "Portal Biason" do Windows), gravação atômica de arquivo e o pipe da sessão (`Sessao\`: protocolo e o servidor que o núcleo sobe). |
 | `src/Biason.Agent.Confianca` | | Conferência das publicações assinadas (`contracts/release/v1`) e o código de conferência e a mensagem assinada do cadastro (`contracts/enrollment/v1`). Sem dependência de terceiros. |
@@ -86,6 +86,36 @@ Logs em `%LOCALAPPDATA%\Portal Biason\sessao\logs\sessao-AAAAMMDD.jsonl` (sem ar
 testes (`tests/Biason.Agent.Session.Tests`) sobem o servidor e o host de verdade num pipe de nome único, como o
 usuário atual.
 
+## Janela e pastas locais
+
+A página da janela pede à janela um catálogo fechado de coisas da máquina (`AreaDeTrabalho.cs`, só da origem do
+Portal): escolher, ler, ligar, abrir e tirar uma pasta (`PastasLocais.cs`; os caminhos ficam só em
+`%LOCALAPPDATA%\Portal Biason\pastas.json`, por Agent), rodar e empacotar.
+
+**Rodar uma pasta local (ADR-040):** a janela mostra numa caixa do Windows a pasta e o comando, tirado do `entrypoint` do
+`automation.yaml` (só Python, com o `.venv` da pasta ou o Python do computador), e só com o **Sim** passa a
+confirmação ao núcleo pelo pipe `\\.\pipe\PortalBiason.Janela` (`ConexaoComONucleo.cs`; as mesmas contas e a mesma
+conferência pelo token do pipe da sessão). O núcleo (`ServidorDaJanela.cs`) aceita a oferta local (`automation.local`
+na oferta, sem pacote) só com essa confirmação, que vale uma vez por 2 minutos; sem ela recusa com
+`LOCAL_NOT_CONFIRMED`. Depois do commit, a tentativa corre como as outras (lease, entrada, pasta da tentativa, canal do
+SDK, prints, fim), mas quem lança é a janela, com o comando confirmado, na conta de quem usa o computador
+(`RodadasLocais.cs`): `rodar` → `lancado`/`falhou` → `saida` → `terminou`; `parar` derruba a árvore. "No terminal" abre
+um console na pasta. O pipe da janela tem outro nome nos testes: `--pipe-da-janela`.
+
+**Assinar esta pasta (ADR-042):** a janela lista a pasta (`PastasLocais.ListarArquivos`, a mesma regra para assinar e
+para conferir), confere o manifesto que o Portal montou com a pasta e o `automation.yaml`, e assina com a chave de
+conteúdo deste PC (`AssinaturaDaPasta`: `%USERPROFILE%\Portal Biason - chaves\chave-conteudo-privada.pem`, PKCS#8 PBES2
+como a `tools/publicacao`; a senha só na caixa da janela). Antes, `ConfiguracaoDaAssinatura` (ADR-043) olha a situação do
+Portal: sem raiz, sem a chave deste PC declarada ou faltando 30 dias para vencer, pede a senha de assinatura (na primeira
+vez, cria) e cria com ela o que falta (`raiz-privada.pem`/`raiz.pem`, `chave-agent-*`, `chave-conteudo-*`, o formato da
+`tools/raiz`), e a raiz assina a declaração (as chaves que ela já declarava mais as deste PC). A chave de conteúdo aberta
+fica na memória por 5 minutos, para a assinatura logo em seguida. Para uma oferta `pasta_assinada`, o núcleo busca o envelope
+(`attempts/{id}/pasta/manifesto`), confere a cadeia com a raiz embutida e manda à janela `{arquivos, entrada}`; a janela
+confere cada arquivo e roda a entrada assinada, sem confirmação.
+
+**Publicar esta pasta:** a janela zipa a pasta (sem `.git`, ambientes, caches e `.env`, até 50 MB) e a página manda pelo
+Importar .zip do Catálogo: vira uma versão nova, que só roda pelo Portal depois de assinada.
+
 ## Instalar
 
 ```
@@ -98,6 +128,14 @@ O instalador também se baixa no Portal, em **Máquinas → Instalar o Portal Bi
 que está em `agent/instalador/`, gerado por `montar.ps1 -ParaOProjeto`. No fim do `PortalBiasonSetup.exe`, **Abrir**
 mostra a janela com o código de conferência. Depois, a máquina aparece em **Máquinas → pedidos de cadastro**: confira o
 código (na janela do ícone, no `status.json` ou no log do Windows) e aprove.
+
+**Trocar de Portal** (por exemplo, do Portal de um PC para o do servidor): rode o instalador de novo com o endereço
+novo (`msiexec /i PortalBiason.msi PORTAL_URL=https://...` ou `PortalBiasonSetup.exe PortalUrl=https://...`). Com o
+mesmo instalador já instalado, o MSI reinstala sozinho quando o endereço muda: grava o novo e reinicia o serviço. Sem
+`PORTAL_URL`, a atualização mantém o endereço gravado. O Portal novo que não conhece a máquina responde 401 e o Agent
+pede cadastro novo com a mesma chave (aprove o código em Máquinas). O certificado do Portal precisa valer pelo Windows ou
+pela CA do instalador. Portal fora do ar ou reiniciando (HTTP 5xx, inclusive do nginx) é tratado como sem conexão: o
+Agent tenta de novo em segundos, não em 15 minutos.
 
 A mesma versão ou uma maior por cima é atualização (mantém a identidade). O MSI recusa se faltar o .NET 10, ou se já
 houver um serviço `PortalBiason` ou a pasta `ProgramData\Portal Biason` que ele não criou. A desinstalação apaga a

@@ -58,11 +58,18 @@ Exemplos válidos e inválidos de cada schema: `contracts/examples/*/documents/`
 
 ### Manifesto
 
-`formato` (`biason-release/1`), `tipo` (`agent`, `automacao`, `runtime`, `navegador`), `chave`, `versao`,
+`formato` (`biason-release/1`), `tipo` (`agent`, `automacao`, `pasta`, `runtime`, `navegador`), `chave`, `versao`,
 `versao_minima`, `publicado_em`, `commit` (opcional), `pacote {sha256, tamanho}`, `arquivos` (opcional:
 `[{caminho, sha256, tamanho}]`, o pacote é um ZIP e a lista é exatamente a dos arquivos dele, sem as
-pastas), `dependencias` (opcional: `{lock_sha256, wheels: [{nome, sha256}]}`) e `entrada` (obrigatória no
-tipo `automacao` e proibida nos outros). Tipo `agent` exige chave de papel `agent`; os outros, `conteudo`.
+pastas), `dependencias` (opcional: `{lock_sha256, wheels: [{nome, sha256}]}`) e `entrada` (obrigatória nos
+tipos `automacao` e `pasta` e proibida nos outros). Tipo `agent` exige chave de papel `agent`; os outros, `conteudo`.
+
+**Tipo `pasta` (Fase 5c, ADR-042):** o código de uma pasta local, assinado na janela da máquina com a chave de conteúdo
+do PC de quem publica. Não tem `pacote` nem `dependencias`; `arquivos` é obrigatório e é exatamente a lista dos
+arquivos da pasta (sem `.git`, `.venv`/`venv`, caches, `node_modules`, `*.pyc`, `.env`, `desktop.ini` e `Thumbs.db`).
+O Portal serve o envelope em `GET /agent-gateway/attempts/{id}/pasta/manifesto`; o Agent confere a cadeia e a janela
+confere, na pasta da máquina, cada arquivo contra a lista antes de rodar a `entrada` (só Python). Arquivo a mais, a
+menos ou mudado: não roda.
 
 #### Entrada (como rodar a automação)
 

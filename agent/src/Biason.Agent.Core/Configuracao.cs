@@ -68,6 +68,9 @@ public sealed partial record Configuracao
     /// <summary>O nome do pipe do host de sessão (outro só nos testes).</summary>
     public string PipeDaSessao { get; init; } = "PortalBiason.Sessao";
 
+    /// <summary>O nome do pipe da janela (Fase 5b: o Rodar das pastas locais; outro só nos testes).</summary>
+    public string PipeDaJanela { get; init; } = "PortalBiason.Janela";
+
     public string PastaDoEstado => Path.Combine(PastaDeDados, "estado");
 
     public string PastaDoStatus => Path.Combine(PastaDeDados, "status");
@@ -173,6 +176,7 @@ public sealed partial record Configuracao
                 .Select(sid => new System.Security.Principal.SecurityIdentifier(sid).Value)
                 .ToList(),
             PipeDaSessao = valores.GetValueOrDefault("--pipe-da-sessao") ?? "PortalBiason.Sessao",
+            PipeDaJanela = valores.GetValueOrDefault("--pipe-da-janela") ?? "PortalBiason.Janela",
         };
     }
 

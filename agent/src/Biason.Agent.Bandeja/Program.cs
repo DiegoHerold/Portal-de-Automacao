@@ -18,6 +18,15 @@ internal static class Program
     {
         bool mostrar = args.Contains("--mostrar");
         bool janela = args.Contains("--janela");
+        int captura = Array.IndexOf(args, "--captura");
+        if (captura >= 0 && captura + 1 < args.Length)
+        {
+            // Só para conferir o visual (testes, documentação): desenha a janela numa imagem e sai, sem ícone.
+            int status = Array.IndexOf(args, "--status");
+            Capturar(args[captura + 1], status >= 0 && status + 1 < args.Length ? args[status + 1] : StatusDoAgent.Arquivo);
+            return;
+        }
+
         using var unico = new Mutex(initiallyOwned: true, @"Local\PortalBiasonIcone", out bool primeiraCopia);
         using var pedidoParaMostrar = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\PortalBiasonIcone.Mostrar");
         using var pedidoDaJanela = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\PortalBiasonIcone.Janela");
@@ -40,6 +49,18 @@ internal static class Program
         ApplicationConfiguration.Initialize();
         Application.Run(new ContextoDaBandeja(pedidoParaMostrar, pedidoDaJanela, mostrar, janela));
         GC.KeepAlive(unico);
+    }
+
+    private static void Capturar(string arquivo, string status)
+    {
+        ApplicationConfiguration.Initialize();
+        using var janela = new AreaDeTrabalho { StartPosition = FormStartPosition.Manual, Location = new Point(-4000, -4000), ShowInTaskbar = false };
+        janela.Mostrar(StatusDoAgent.Ler(status) with { AgentId = null }); // sem a página do Portal: só a casca nativa
+        janela.Show();
+        Application.DoEvents();
+        using var imagem = new Bitmap(janela.Width, janela.Height);
+        janela.DrawToBitmap(imagem, new Rectangle(Point.Empty, janela.Size));
+        imagem.Save(arquivo, System.Drawing.Imaging.ImageFormat.Png);
     }
 
     /// <summary>

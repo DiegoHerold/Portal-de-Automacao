@@ -28,6 +28,7 @@ public sealed class GerenteDeExecucoes
     private readonly Registro _registro;
     private readonly TimeProvider _relogio;
     private readonly Func<bool> _atualizando;
+    private readonly IJanelaLocal? _janela;
     private readonly ConcurrentDictionary<string, Vaga> _vagas = new(StringComparer.Ordinal);
     private ISaidaParaOPortal? _saida;
 
@@ -37,11 +38,14 @@ public sealed class GerenteDeExecucoes
         Configuracao config,
         Registro registro,
         TimeProvider relogio,
-        Func<bool> atualizando)
+        Func<bool> atualizando,
+        IJanelaLocal? janela = null,
+        AmbientesPython? python = null)
     {
         _lancador = lancador;
+        _janela = janela;
         _pacotes = pacotes;
-        _python = new AmbientesPython(pacotes, registro);
+        _python = python ?? new AmbientesPython(pacotes, registro);
         _config = config;
         _registro = registro;
         _relogio = relogio;
@@ -169,7 +173,8 @@ public sealed class GerenteDeExecucoes
             }
 
             ISaidaParaOPortal saida = _saida ?? throw new InvalidOperationException("commit sem conexão");
-            var execucao = new Tentativa(vaga.Oferta, (JsonObject)commit.DeepClone(), _lancador, _pacotes, _python, saida, _config, _registro, _relogio);
+            ILancador lancador = EhLocal(vaga.Oferta) && _janela is not null ? _janela : _lancador;
+            var execucao = new Tentativa(vaga.Oferta, (JsonObject)commit.DeepClone(), lancador, _pacotes, _python, saida, _config, _registro, _relogio);
             vaga.Tentativa = execucao;
             _ = Task.Run(async () =>
             {
@@ -215,10 +220,13 @@ public sealed class GerenteDeExecucoes
             return ("AGENT_UPDATING", "o Agent desta máquina está trocando de versão");
         }
 
-        ContaDeExecucao? conta = _lancador.Conta;
+        bool local = EhLocal(oferta);
+        ContaDeExecucao? conta = local ? _janela?.Conta : _lancador.Conta;
         if (conta is null)
         {
-            return ("CAPABILITY_UNAVAILABLE", "nenhuma sessão desta máquina está pronta para executar (host de sessão desconectado)");
+            return local
+                ? ("LOCAL_NOT_CONFIRMED", "a janela do Portal Biason não está aberta nesta máquina")
+                : ("CAPABILITY_UNAVAILABLE", "nenhuma sessão desta máquina está pronta para executar (host de sessão desconectado)");
         }
 
         if (oferta["required_capabilities"] is JsonArray exigidas)
@@ -249,8 +257,23 @@ public sealed class GerenteDeExecucoes
             return ("AGENT_OVERLOADED", $"a máquina já roda {LimiteSimultaneas} automações");
         }
 
+        // Pasta local (Fase 5b): só com a confirmação da pessoa na janela; gasta por último, quando nada mais recusa.
+        // Pasta assinada (Fase 5c): sem confirmação; a tentativa confere a assinatura e a janela, cada arquivo.
+        if (local && !EhPastaAssinada(oferta) && !_janela!.UsarConfirmacao(P.Texto(oferta["automation"], "id") ?? ""))
+        {
+            return ("LOCAL_NOT_CONFIRMED", "ninguém confirmou o Rodar desta pasta local na janela desta máquina");
+        }
+
         return null;
     }
+
+    /// <summary>Pasta local assinada (Fase 5c): <c>automation.pasta_assinada</c> verdadeiro (só junto de <c>local</c>).</summary>
+    internal static bool EhPastaAssinada(JsonObject? oferta) =>
+        EhLocal(oferta) && oferta?["automation"]?["pasta_assinada"] is JsonValue valor && valor.TryGetValue(out bool assinada) && assinada;
+
+    /// <summary>A oferta é de uma pasta local (Fase 5b): <c>automation.local</c> verdadeiro.</summary>
+    internal static bool EhLocal(JsonObject? oferta) =>
+        oferta?["automation"]?["local"] is JsonValue valor && valor.TryGetValue(out bool local) && local;
 
     private void Limpar()
     {

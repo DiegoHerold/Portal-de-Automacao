@@ -51,17 +51,20 @@ public sealed class Nucleo
     private int _codigoDeSaida;
 
     /// <param name="lancador">O host de sessão (Fase 5). Sem ele, o Agent não executa automações e recusa as ofertas.</param>
-    public Nucleo(Configuracao config, TimeProvider relogio, Registro registro, ILancador? lancador = null)
+    /// <param name="janela">O pipe da janela (Fase 5b): o Rodar das pastas locais.</param>
+    public Nucleo(Configuracao config, TimeProvider relogio, Registro registro, ILancador? lancador = null, IJanelaLocal? janela = null)
     {
         _config = config;
         _relogio = relogio;
         _registro = registro;
         _iniciadoEm = relogio.GetUtcNow();
         _status = new StatusPublico(config.PastaDoStatus, relogio, Versao, config.Portal);
-        _atualizador = new Atualizador(config, registro, relogio, Versao);
+        var pacotes = new PacotesDeAutomacao(config, relogio, registro);
+        var python = new AmbientesPython(pacotes, registro);
+        _atualizador = new Atualizador(config, registro, relogio, Versao, new PreparoAntecipado(pacotes, python, registro, relogio));
         if (lancador is not null)
         {
-            _gerente = new GerenteDeExecucoes(lancador, new PacotesDeAutomacao(config, relogio, registro), config, registro, relogio, () => _atualizador.Atualizando);
+            _gerente = new GerenteDeExecucoes(lancador, pacotes, config, registro, relogio, () => _atualizador.Atualizando, janela, python);
             _atualizador.MaquinaOcupada = () => _gerente.Executando;
         }
     }
@@ -200,6 +203,15 @@ public sealed class Nucleo
         {
             TimeSpan espera = TimeSpan.FromMinutes(1) + _esperaDeRede.Proxima();
             Falha(Situacao.SemConexao, "portal.limite", $"O Portal pediu para esperar; nova tentativa às {Hora(espera)}", recusa.Message);
+            return espera;
+        }
+
+        if ((int)recusa.Status >= 500)
+        {
+            // 502/503/504: o Portal (ou o nginx na frente dele) está fora do ar ou reiniciando. É falta de conexão, não
+            // recusa: tenta de novo com a espera de rede, sem os 15 minutos.
+            TimeSpan espera = _esperaDeRede.Proxima();
+            Falha(Situacao.SemConexao, "portal.indisponivel", $"O Portal está indisponível (HTTP {(int)recusa.Status}); nova tentativa às {Hora(espera)}", recusa.Message);
             return espera;
         }
 

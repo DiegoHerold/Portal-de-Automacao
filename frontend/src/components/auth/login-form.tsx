@@ -23,7 +23,8 @@ import { caminhoInterno, confirmarCodigo, iniciarLoginMicrosoft, login, opcoesDe
 type Desafio = { desafio: string; email: string; tentativas: number };
 const ESPERA_PARA_REENVIAR_S = 30;
 
-export function LoginForm() {
+/** ``janela``: o login da janela de uma máquina (Fase 5c): a sessão sai só dela; sem o login Microsoft da web. */
+export function LoginForm({ janela }: { janela?: string } = {}) {
   const router = useRouter();
   const { concluirLogin } = useAuth();
   const [email, setEmail] = useState("");
@@ -79,8 +80,8 @@ export function LoginForm() {
     return "/dashboard";
   }
 
-  async function entrarCom(accessToken: string) {
-    await concluirLogin(accessToken);
+  async function entrarCom(accessToken: string, lembrete?: string) {
+    await concluirLogin(accessToken, lembrete);
     router.push(destino());
     router.refresh();
   }
@@ -91,9 +92,9 @@ export function LoginForm() {
     setAviso(null);
     setEnviando(true);
     try {
-      const r = await login({ email: email.trim(), password: senha });
+      const r = await login({ email: email.trim(), password: senha }, janela);
       if ("access_token" in r) {
-        await entrarCom(r.access_token);
+        await entrarCom(r.access_token, r.lembrete);
         return;
       }
       setDesafio({ desafio: r.desafio, email: r.email, tentativas: r.tentativas });
@@ -139,8 +140,8 @@ export function LoginForm() {
     setErro(null);
     setEnviando(true);
     try {
-      const r = await confirmarCodigo(desafio.desafio, codigo, confiar, email.trim());
-      await entrarCom(r.access_token);
+      const r = await confirmarCodigo(desafio.desafio, codigo, confiar, email.trim(), janela);
+      await entrarCom(r.access_token, r.lembrete);
     } catch (err) {
       const dados = err instanceof ErroDaApi ? err.dados : null;
       if (dados?.voltar_ao_login) {
@@ -241,8 +242,11 @@ export function LoginForm() {
       <Field>
         <div className="flex items-center justify-between">
           <Label htmlFor="password">Senha</Label>
-          <Link href={`/esqueci-senha${email.trim() ? `?email=${encodeURIComponent(email.trim())}` : ""}`}
-            className="text-sm font-medium text-primary hover:underline">Esqueci a senha</Link>
+          {/* Na janela da máquina, trocar a senha é pelo Portal no navegador (a janela só abre a página da máquina). */}
+          {!janela && (
+            <Link href={`/esqueci-senha${email.trim() ? `?email=${encodeURIComponent(email.trim())}` : ""}`}
+              className="text-sm font-medium text-primary hover:underline">Esqueci a senha</Link>
+          )}
         </div>
         <div className="relative">
           <Input id="password" type={verSenha ? "text" : "password"} autoComplete="current-password" required value={senha}
@@ -257,7 +261,7 @@ export function LoginForm() {
       <Button type="submit" size="lg" className="w-full" disabled={enviando || !email.trim() || !senha}>
         {enviando ? <><Spinner /> Entrando…</> : <>Entrar no portal <ArrowRight className="h-4 w-4" /></>}
       </Button>
-      {microsoft && (
+      {microsoft && !janela && (
         <div className="space-y-5" data-testid="entrar-com-microsoft">
           <div className="flex items-center gap-3 text-sm text-muted-foreground">
             <span className="h-px flex-1 bg-border" /> ou <span className="h-px flex-1 bg-border" />

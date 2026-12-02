@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text.Json.Nodes;
 using Biason.Agent.Comum;
+using Biason.Agent.Confianca;
 using Biason.Agent.Core.Portal;
 using P = Biason.Agent.Core.Protocolo.Protocolo;
 
@@ -63,6 +64,7 @@ public sealed class Tentativa
     private IProcessoLancado? _processo;
     private bool _cancelarAgora;
     private bool _perdida;
+    private JsonObject? _pastaAssinada;
 
     public Tentativa(
         JsonObject oferta,
@@ -85,10 +87,14 @@ public sealed class Tentativa
         _registro = registro;
         _relogio = relogio;
         Id = P.Texto(commit, "execution_attempt_id")!;
+        Local = GerenteDeExecucoes.EhLocal(oferta);
         _prints = new PrintsCifrados(Path.Combine(config.PastaDeDados, "cifrados", Id));
     }
 
     public string Id { get; }
+
+    /// <summary>Pasta local (Fase 5b): sem pacote; a janela lança o que a pessoa confirmou.</summary>
+    public bool Local { get; }
 
     private string PastaDaTentativa => Path.Combine(_config.PastaDeDados, "execucoes", Id);
 
@@ -131,18 +137,41 @@ public sealed class Tentativa
             renovacao = ManterLeaseAsync(fim);
             JsonObject entrada = await BuscarEntradaAsync(fim);
             JsonObject automacao = _oferta["automation"] as JsonObject ?? throw new FalhaDoPacote("PACKAGE_UNAVAILABLE", "oferta sem a automação");
-            PacoteInstalado pacote = await _pacotes.PrepararAsync(
-                _saida.Https,
-                Sessao(),
-                Id,
-                P.Texto(automacao, "key") ?? "",
-                P.Texto(automacao, "version") ?? "",
-                P.Texto(_oferta["package"], "sha256") ?? "",
-                fim);
-            EntradaDaAutomacao comoRodar = EntradaDaAutomacao.Do(pacote.Manifesto.Manifesto);
-            string? python = comoRodar.UsaOCanal
-                ? await _python.PrepararAsync(_saida.Https, Sessao(), pacote, comoRodar.Modulo ?? "", fim)
-                : null;
+            PacoteInstalado? pacote = null;
+            EntradaDaAutomacao comoRodar;
+            string? python = null;
+            if (Local && GerenteDeExecucoes.EhPastaAssinada(_oferta))
+            {
+                // Fase 5c: a cadeia inteira aqui; os arquivos, a janela confere na pasta antes de rodar.
+                ManifestoVerificado assinada = await _pacotes.VerificarPastaAsync(
+                    _saida.Https, Sessao(), Id, P.Texto(automacao, "key") ?? "", P.Texto(automacao, "version") ?? "", fim);
+                _pastaAssinada = PastaAssinadaParaAJanela(assinada.Manifesto);
+                comoRodar = EntradaDaAutomacao.Local(P.Texto(_oferta, "execution_mode"));
+                _registro.Info("execucao.pasta_assinada", "pasta assinada conferida pela cadeia", new
+                {
+                    tentativa = Id, chave = assinada.Manifesto.Chave, versao = assinada.Manifesto.Versao,
+                    arquivos = assinada.Manifesto.Arquivos?.Count, key_id = assinada.AssinadoPor,
+                });
+            }
+            else if (Local)
+            {
+                comoRodar = EntradaDaAutomacao.Local(P.Texto(_oferta, "execution_mode"));
+            }
+            else
+            {
+                pacote = await _pacotes.PrepararAsync(
+                    _saida.Https,
+                    Sessao(),
+                    Id,
+                    P.Texto(automacao, "key") ?? "",
+                    P.Texto(automacao, "version") ?? "",
+                    P.Texto(_oferta["package"], "sha256") ?? "",
+                    fim);
+                comoRodar = EntradaDaAutomacao.Do(pacote.Manifesto.Manifesto);
+                python = comoRodar.UsaOCanal
+                    ? await _python.PrepararAsync(_saida.Https, Sessao(), pacote, comoRodar.Modulo ?? "", fim)
+                    : null;
+            }
 
             ContaDeExecucao conta = _lancador.Conta ?? throw new FalhaAoLancar("HOST_DE_SESSAO_AUSENTE", "o host de sessão desconectou");
             Pastas pastas = CriarPastas(conta.Sid);
@@ -194,7 +223,7 @@ public sealed class Tentativa
 
     private async Task<Termino> RodarAsync(
         EntradaDaAutomacao comoRodar,
-        PacoteInstalado pacote,
+        PacoteInstalado? pacote,
         string? python,
         ContaDeExecucao conta,
         Pastas pastas,
@@ -238,7 +267,7 @@ public sealed class Tentativa
             ambiente["PORTAL_ENVIO_EM_SEGUNDO_PLANO"] = "1";
         }
 
-        (string executavel, IReadOnlyList<string> argumentos) = comoRodar.Comando(pacote.Pasta, python);
+        (string executavel, IReadOnlyList<string> argumentos) = comoRodar.Comando(pacote?.Pasta ?? "", python);
         JsonObject? recursos = _oferta["resources"] as JsonObject;
         var pedido = new PedidoDeLancamento(
             Id,
@@ -251,10 +280,15 @@ public sealed class Tentativa
             TempoMaximoSegundos: (int)Math.Clamp(Numero(_oferta["timeouts"], "max_duration_seconds") ?? 7200, 60, 86_400),
             // Com SDK, os eventos vêm pelo canal; a saída fica só para dizer por que a automação caiu (fim da saída no erro).
             CapturarSaida: true,
-            Janela: comoRodar.Modo == "tela");
+            Janela: comoRodar.Modo == "tela",
+            PastaLocal: Local ? P.Texto(_oferta["automation"], "id") : null,
+            PastaAssinada: _pastaAssinada);
 
         _saidaSoParaDiagnostico = comoRodar.UsaOCanal;
-        PacotesDeAutomacao.ConferirDeNovo(pacote);
+        if (pacote is not null)
+        {
+            PacotesDeAutomacao.ConferirDeNovo(pacote);
+        }
         if (_perdida)
         {
             throw new FalhaAoLancar("LEASE_LOST", "o Portal deixou de confirmar o lease antes de a automação começar");
@@ -262,7 +296,7 @@ public sealed class Tentativa
 
         if (!comoRodar.UsaOCanal)
         {
-            Emitir("execucao.iniciada", new JsonObject { ["versao_automacao"] = pacote.Manifesto.Manifesto.Versao });
+            Emitir("execucao.iniciada", new JsonObject { ["versao_automacao"] = pacote?.Manifesto.Manifesto.Versao });
         }
 
         IProcessoLancado processo = await _lancador.LancarAsync(pedido, AoSair, fim);
@@ -847,6 +881,40 @@ public sealed class Tentativa
     }
 
     private string Sessao() => _saida.Sessao ?? throw new PortalInalcancavel("sem sessão com o Portal");
+
+    /// <summary>O que a janela precisa da pasta assinada: cada arquivo (caminho, SHA-256, tamanho) e a entrada.</summary>
+    internal static JsonObject PastaAssinadaParaAJanela(Manifesto manifesto)
+    {
+        var arquivos = new JsonArray();
+        foreach (ArquivoDoPacote arquivo in manifesto.Arquivos ?? [])
+        {
+            arquivos.Add(new JsonObject { ["caminho"] = arquivo.Caminho, ["sha256"] = arquivo.Sha256, ["tamanho"] = arquivo.Tamanho });
+        }
+
+        Entrada entrada = manifesto.Entrada ?? throw new FalhaDoPacote("PACKAGE_PREPARATION_FAILED", "pasta assinada sem entrada");
+        var comoRodar = new JsonObject
+        {
+            ["modo"] = entrada.Modo switch { ModoDaEntrada.Tela => "tela", ModoDaEntrada.Navegador => "navegador", _ => "segundo_plano" },
+            ["tipo"] = entrada.Tipo switch
+            {
+                TipoDaEntrada.PythonModule => "python-module",
+                TipoDaEntrada.PythonFunction => "python-function",
+                TipoDaEntrada.PowershellScript => "powershell-script",
+                _ => "executable",
+            },
+        };
+        if (entrada.Modulo is not null)
+        {
+            comoRodar["modulo"] = entrada.Modulo;
+        }
+
+        if (entrada.Funcao is not null)
+        {
+            comoRodar["funcao"] = entrada.Funcao;
+        }
+
+        return new JsonObject { ["arquivos"] = arquivos, ["entrada"] = comoRodar };
+    }
 
     private static long? Numero(JsonNode? no, string campo) =>
         no is JsonObject objeto && objeto[campo] is JsonValue valor && valor.TryGetValue(out long numero) ? numero : null;

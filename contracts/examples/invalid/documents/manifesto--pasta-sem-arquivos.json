@@ -1,0 +1,21 @@
+{
+  "descricao": "Pasta sem a lista de arquivos: a máquina não teria o que conferir.",
+  "schema": "release/v1/manifesto.schema.json",
+  "documento": {
+    "formato": "biason-release/1",
+    "tipo": "pasta",
+    "chave": "dominio.integracao_contabil-local-maq65",
+    "versao": "0.1.0-pasta.1",
+    "versao_minima": "0.0.0",
+    "publicado_em": "2026-12-01T18:00:00Z",
+    "entrada": {
+      "modo": "tela",
+      "tipo": "python-module",
+      "modulo": "dominio_folha.pela_janela"
+    }
+  },
+  "erro_esperado": {
+    "codigo": "DOCUMENT_INVALID",
+    "caminho": "/arquivos"
+  }
+}

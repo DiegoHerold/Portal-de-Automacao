@@ -195,6 +195,54 @@ def _auditoria(sessao, acao: str) -> list[dict]:
     return [m for (m,) in sessao.execute(text("SELECT metadata FROM audit_events WHERE action = :a ORDER BY occurred_at"), {"a": acao})]
 
 
+def test_assinar_no_portal_e_enviar_a_duas_maquinas(cliente, sessao, publicacao, monkeypatch) -> None:
+    from modules.access.api.dependencies import get_current_user
+    from tests.db.test_agent_execucao import _agent_com_sessao
+
+    administrador = cliente.app.dependency_overrides[get_current_user]()
+    administrador.email = "admin@portal.local"
+    monkeypatch.setitem(cliente.app.dependency_overrides, get_current_user, lambda: administrador)
+    garantir_declaracao(sessao)
+    _, version_id_base = automacao(sessao)
+    categoria = sessao.execute(text(
+        "SELECT category_id FROM automations WHERE id = (SELECT automation_id FROM automation_versions WHERE id = :v)"),
+        {"v": version_id_base}).scalar_one()
+    memoria = io.BytesIO()
+    chave = f"preparo-{version_id_base}"
+    with zipfile.ZipFile(memoria, "w") as pacote:
+        pacote.writestr("automation.yaml", json.dumps({
+            "schema_version": 1, "id": chave, "name": chave, "version": "1.0.0",
+            "runtime": {"id": "powershell", "version": "5.1.0"},
+            "entrypoint": {"type": "powershell-script", "path": "rodar.ps1"},
+            "execution": {"mode": "background"},
+        }))
+        pacote.writestr("rodar.ps1", "Write-Output 'preparada'")
+    previa = cliente.post("/api/v1/automations/import/upload", files={"file": ("preparo.zip", memoria.getvalue(), "application/zip")})
+    assert previa.status_code == 200 and previa.json()["validation_status"] == "valid", previa.text
+    importada = cliente.post(f"/api/v1/automations/import/{previa.json()['staging_id']}/confirm", json={"category_id": categoria})
+    assert importada.status_code == 200, importada.text
+    versao = importada.json()["id"]
+    a, token_a = _agent_com_sessao(cliente, sessao)
+    b, token_b = _agent_com_sessao(cliente, sessao)
+    c, token_c = _agent_com_sessao(cliente, sessao)
+    nav = Navegador(cliente)
+    pedido = _pedido(cliente, nav, versao)
+    destinos = [a.machine_id, b.machine_id]
+    endpoint = f"{API}/versoes/{versao}/assinar"
+    recusa = cliente.post(endpoint, json={"pedido": pedido["pedido"], "maquinas": destinos})
+    assert recusa.status_code == 422, recusa.text
+    url = nav.comecar(endpoint, json={"pedido": pedido["pedido"], "maquinas": destinos, "revisado": True})
+    assert _fragmento(nav.voltar(publicacao.microsoft.entrar(url, TENANT, PUBLICADOR)))["maquinas"] == "2"
+    vinculos = cliente.get(f"{API}/versoes/{versao}/destinos").json()
+    assert {m["id"] for m in vinculos if m["vinculada"]} == set(destinos)
+    for token, codigo in ((token_a, 200), (token_b, 200), (token_c, 404)):
+        rota = f"/api/v1/agent-gateway/preparos/{chave}/1.0.0"
+        headers = {"Authorization": f"Bearer {token}"}
+        assert cliente.get(f"{rota}/manifesto", headers=headers).status_code == codigo
+        assert cliente.get(f"{rota}/pacote", headers=headers).status_code == codigo
+    assert c.machine_id not in destinos
+
+
 # --------------------------------------------------------------------------------------------- desligada
 
 

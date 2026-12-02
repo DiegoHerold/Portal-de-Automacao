@@ -19,9 +19,11 @@ internal static class ConferenciaDoPacote
 
         long inicio = pacote.CanSeek ? pacote.Position : 0;
 
-        // 11 e 12. Tamanho e SHA-256 do pacote inteiro, antes de abrir.
-        Leitura leitura = Ler(pacote, manifesto.Pacote.Tamanho, calcularCrc32: false);
-        ConferirTamanhoEHash(leitura, manifesto.Pacote.Tamanho, manifesto.Pacote.Sha256, "pacote");
+        // 11 e 12. Tamanho e SHA-256 do pacote inteiro, antes de abrir. (Pasta não tem pacote: nada a baixar.)
+        PacoteDeclarado declarado = manifesto.Pacote
+            ?? throw new PublicacaoRecusada(CodigoDeRecusa.ManifestoInvalido, "este manifesto não tem pacote (pasta)");
+        Leitura leitura = Ler(pacote, declarado.Tamanho, calcularCrc32: false);
+        ConferirTamanhoEHash(leitura, declarado.Tamanho, declarado.Sha256, "pacote");
 
         // 13. Cada arquivo do ZIP, se o manifesto lista.
         if (manifesto.Arquivos is null)

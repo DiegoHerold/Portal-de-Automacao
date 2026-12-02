@@ -135,17 +135,18 @@ def horario_no_contrato(horario: Mapping[str, Any] | None) -> dict[str, Any] | N
 
 
 def documento_do_estado_desejado(*, machine_id: str, tipo: str, anel: str, versao: str, minimo: str,
-                                 horario: Mapping[str, Any] | None, simultaneas: int) -> dict[str, Any]:
-    """O estado desejado sem ``revision`` e ``issued_at`` (é o que se compara para saber se mudou). Automações,
-    runtimes e navegadores entram nas próximas fases (6 e 7); por ora a lista vai vazia."""
+                                 horario: Mapping[str, Any] | None, simultaneas: int,
+                                 automacoes: list[dict[str, Any]] | None = None,
+                                 runtimes: list[dict[str, str]] | None = None) -> dict[str, Any]:
+    """O estado desejado sem ``revision`` e ``issued_at`` (é o que se compara para saber se mudou)."""
     return {
         "machine_id": machine_id,
         "machine_type": tipo,
         "ring": anel,
         "agent": {"version": versao, "minimum_version": minimo},
-        "runtimes": [],
+        "runtimes": runtimes or [],
         "browsers": [],
-        "automations": [],
+        "automations": automacoes or [],
         "person_hours": horario_no_contrato(horario) if tipo == "pc_funcionario" else None,
         "background_concurrency": simultaneas,
     }
