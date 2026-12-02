@@ -15,10 +15,10 @@ mkdirSync(TELAS, { recursive: true });
 type Estado = "criada" | "inscrita" | "conectada" | "testada";
 type Pedido = { metodo: string; caminho: string; corpo: unknown };
 
-async function preparar(page: Page) {
+async function preparar(page: Page, portal: string | null = null) {
   const erros: string[] = [];
   const pedidos: Pedido[] = [];
-  const estado: { agora: Estado } = { agora: "criada" };
+  const estado: { agora: Estado; inicio?: string } = { agora: "criada" };
   page.on("console", (m) => m.type() === "error" && erros.push(m.text()));
   page.on("pageerror", (e) => erros.push(String(e)));
   await page.addInitScript(() => {
@@ -43,12 +43,12 @@ async function preparar(page: Page) {
     if (caminho === "/maquinas") return json({ id: "mch_200", nome: corpo.nome }, 201);
     if (caminho === "/automations/instalada") return json({ id: 31, nome: corpo.nome, chave: "conferencia-fiscal", versao_id: 90, versao: "1.0.0" }, 201);
     if (caminho === "/automations/31/instancias-diretas/codigos") {
-      return json({ codigo: "ABCD-EFGH-JKLM-NPQR", expira_em: em(1800), maquina_id: corpo?.maquina_id ?? null }, 201);
+      return json({ codigo: "ABCD-EFGH-JKLM-NPQR", expira_em: em(1800), maquina_id: corpo?.maquina_id ?? null, portal }, 201);
     }
     // Inscrita: a instância existe, sem sinal ainda (o sinal vem quando o trabalhar abre a sessão).
     if (caminho === "/automations/31/instancias-diretas") return json({ instancias: estado.agora === "criada" ? [] : [
       { id: "dri_1", status: "aprovada", nome_informado: "MAQ200", maquina_nome: "MAQ200", versao: "0.7.0",
-        ultimo_sinal: conectada ? em(-5) : null }] });
+        ultimo_sinal: conectada ? em(-5) : null, inicio: estado.inicio ?? null }] });
     if (caminho === "/automations/31/formulario") return json(conectada ? {
       origem: "portal", versao: 1, pode_editar: true, item: { nome: "Empresa", chave: "codigo", grupo: null }, colunas: [], tipos: [],
       entrada: [{ chave: "competencia", rotulo: "Competência", tipo: "mes_ano", obrigatorio: true, padrao: null, opcoes: [], ajuda: null,
@@ -102,6 +102,8 @@ test("nova automação instalada: cria sem manifesto, mostra o comando e acompan
   await expect(comandos.getByTestId("comando-trabalhar")).toHaveText(
     "portal-automacoes trabalhar --nome conferencia-fiscal -- ‹como a automação é iniciada›");
   await expect(comandos.getByTestId("comando-sdk")).toContainText("portal-automacoes-sdk[direto,imagens]");
+  // Instala e atualiza: sem cache e por cima (a URL é sempre a mesma).
+  await expect(comandos.getByTestId("comando-sdk")).toContainText("pip install --upgrade --force-reinstall --no-cache-dir");
   await expect(comandos.getByRole("button", { name: "Copiar comando" })).toHaveCount(3);  // um por passo
   await expect(pronta.locator("li[data-feito='sim']")).toHaveCount(0);
   await expect(pronta).toContainText("Esperando a máquina usar o código.");
@@ -144,5 +146,36 @@ test("nova automação instalada: cria sem manifesto, mostra o comando e acompan
   await expect(pronta.locator("li[data-feito='sim']")).toHaveCount(4);
   await page.screenshot({ path: `${TELAS}/ligada.png`, animations: "disabled" });
   await expect(pronta.getByRole("link", { name: /Ir para a automação/ })).toHaveAttribute("href", "/automations/31#tecnico");
+  expect(erros).toEqual([]);
+});
+
+test("nova automação instalada: com o Portal aberto por localhost, o comando leva o endereço da rede", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const { erros, estado } = await preparar(page, "http://192.168.1.109:8000");
+  await page.goto("/automations");
+  await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
+  await page.getByRole("button", { name: /Nova automação/ }).first().click();
+  await page.getByRole("button", { name: /Instalada numa máquina/ }).click();
+  const form = page.getByTestId("nova-instalada");
+  await form.getByLabel("Nome", { exact: true }).fill("Conferência fiscal");
+  await form.getByLabel("Categoria").selectOption("2");
+  await form.getByText("Usa o navegador").click();
+  await form.getByLabel("Máquina", { exact: true }).selectOption("mch_10");
+  await form.getByRole("button", { name: /Criar e gerar o código/ }).click();
+
+  const comandos = page.getByTestId("nova-instalada-pronta").getByTestId("comandos-da-maquina");
+  // O que o Portal mandou com o código vale no lugar do endereço do navegador: é o que a outra máquina alcança.
+  await expect(comandos.getByTestId("comando-inscrever")).toHaveText(
+    "portal-automacoes inscrever --portal http://192.168.1.109:8000 --permitir-http --codigo ABCD-EFGH-JKLM-NPQR --nome conferencia-fiscal");
+  await expect(comandos).not.toContainText("troque localhost");
+
+  // A inscrição leu o automation.yaml da pasta: o passo 3 já vem com o comando completo, sem campo para digitar.
+  estado.inicio = "python -m conferencia_fiscal";
+  estado.agora = "inscrita";
+  await expect(comandos.getByTestId("comando-trabalhar")).toHaveText(
+    "portal-automacoes trabalhar --nome conferencia-fiscal -- python -m conferencia_fiscal", { timeout: 20_000 });
+  await expect(comandos.getByTestId("inicio-do-yaml")).toContainText("do automation.yaml da pasta");
+  await expect(comandos.getByPlaceholder("Ex.: python -m minha_automacao")).toHaveCount(0);
+  await page.screenshot({ path: `${TELAS}/inicio-do-yaml.png`, animations: "disabled" });
   expect(erros).toEqual([]);
 });

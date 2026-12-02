@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import socket
 from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from infrastructure.database import get_db
@@ -36,11 +37,35 @@ def _gestor(db: Session, user: Any) -> str:
     return str(getattr(user, "id", "")) or "desconhecido"
 
 
+LOOPBACK = {"localhost", "127.0.0.1", "::1"}
+
+
+def endereco_para_maquinas(request: Request) -> str | None:
+    """O endereço do Portal que outra máquina alcança, para o comando de inscrição.
+
+    Com o Portal aberto por ``localhost``, o endereço do navegador não serve na outra máquina (lá, localhost é ela
+    mesma): vai o IP desta máquina na rede, com o mesmo esquema e porta. Aberto por nome ou IP, ``None``: o endereço
+    do navegador já é o certo."""
+    if (request.url.hostname or "").lower() not in LOOPBACK:
+        return None
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("10.255.255.255", 1))  # não envia nada: só escolhe a placa da rota padrão
+            ip = s.getsockname()[0]
+    except OSError:
+        return None
+    if ip.startswith("127.") or ip == "0.0.0.0":
+        return None
+    porta = request.url.port
+    return f"{request.url.scheme}://{ip}{f':{porta}' if porta else ''}"
+
+
 @router.post("/automations/{automation_id}/instancias-diretas/codigos", status_code=201)
-def gerar_codigo(automation_id: int, corpo: dict[str, Any] = Body(default={}), db: Session = Depends(get_db),
-                 user: Any = Depends(get_current_user)) -> dict[str, Any]:
+def gerar_codigo(automation_id: int, request: Request, corpo: dict[str, Any] = Body(default={}),
+                 db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> dict[str, Any]:
     """Código de uso único, válido por 30 minutos, mostrado uma vez só. Com ``maquina_id``, a
-    instância que se inscrever com ele já entra aprovada nessa máquina."""
+    instância que se inscrever com ele já entra aprovada nessa máquina. ``portal``: o endereço para o comando na
+    máquina quando o Portal foi aberto por localhost (senão ``None``)."""
     por = _gestor(db, user)
     if build_access_adapters(db).access.get_automation_category_id(automation_id) is None:
         raise HTTPException(status_code=404, detail="Automação não encontrada.")
@@ -54,7 +79,8 @@ def gerar_codigo(automation_id: int, corpo: dict[str, Any] = Body(default={}), d
     except TransicaoInvalida as exc:
         db.rollback()
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return {"codigo": codigo, "expira_em": expira.isoformat(), "maquina_id": maquina or None}
+    return {"codigo": codigo, "expira_em": expira.isoformat(), "maquina_id": maquina or None,
+            "portal": endereco_para_maquinas(request)}
 
 
 @router.get("/automations/{automation_id}/instancias-diretas")

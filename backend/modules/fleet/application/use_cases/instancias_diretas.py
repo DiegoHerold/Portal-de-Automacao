@@ -86,14 +86,25 @@ class GerarCodigoDeInscricao:
         return codigo, expira
 
 
+def inicio_valido(valor: Any) -> str | None:
+    """O comando de início informado na inscrição: texto de uma linha, até 500 caracteres; fora disso, nenhum."""
+    if not isinstance(valor, str):
+        return None
+    texto = valor.strip()
+    if not texto or len(texto) > 500 or any(ord(c) < 32 or ord(c) == 127 for c in texto):
+        return None
+    return texto
+
+
 class Inscrever:
     def __init__(self, store: Any, audit: Any, transaction: Any, validar_chave: Callable[[str], str]) -> None:
         self.store, self.audit, self.transaction, self.validar_chave = store, audit, transaction, validar_chave
 
     def execute(self, *, codigo: str, chave_publica: str, nome: str | None, versao: str | None,
-                agora: datetime, ip: str | None = None) -> tuple[str, str]:
+                agora: datetime, ip: str | None = None, inicio: Any = None) -> tuple[str, str]:
         """Devolve ``(instancia_id, status)``. Código gerado com a máquina: entra aprovada nela
-        (aprovada por quem gerou o código); sem máquina, ou se ela saiu do cadastro: pendente."""
+        (aprovada por quem gerou o código); sem máquina, ou se ela saiu do cadastro: pendente.
+        ``inicio``: como a automação inicia, lido pelo SDK do automation.yaml da pasta (só para mostrar)."""
         normalizado = normalizar_codigo(codigo)
         if normalizado is None:
             raise Recusado("codigo_mal_formado")
@@ -104,7 +115,8 @@ class Inscrever:
         instancia_id = f"dri_{uuid4().hex[:16]}"
         self.store.adicionar_instancia(id=instancia_id, automation_id=reservado.automation_id, status=PENDENTE,
                                        public_key=chave, reported_name=(nome or "")[:255] or None,
-                                       reported_version=(versao or "")[:80] or None, created_at=agora)
+                                       reported_version=(versao or "")[:80] or None, inicio=inicio_valido(inicio),
+                                       created_at=agora)
         self.store.marcar_codigo_usado(reservado.id, instancia_id, agora)
         _auditar(self.audit, ator_tipo="direct_instance", ator=instancia_id, acao="direto.inscricao", recurso=instancia_id,
                  agora=agora, metadados={"automation_id": reservado.automation_id, "nome_informado": nome, "versao": versao,

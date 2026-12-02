@@ -65,7 +65,7 @@ class SqlAlchemyDirectInstanceStore:
             .order_by(DirectInstanceRecord.created_at.desc())
         ).all()
         return [{"id": i.id, "status": i.status, "nome_informado": i.reported_name, "versao": i.reported_version,
-                 "maquina_id": i.machine_id, "maquina_nome": nome, "inscrita_em": _iso(i.created_at),
+                 "inicio": i.inicio, "maquina_id": i.machine_id, "maquina_nome": nome, "inscrita_em": _iso(i.created_at),
                  "aprovada_em": _iso(i.approved_at), "aprovada_por": i.approved_by, "revogada_em": _iso(i.revoked_at),
                  "ultimo_sinal": _iso(i.last_seen_at)} for i, nome in linhas]
 

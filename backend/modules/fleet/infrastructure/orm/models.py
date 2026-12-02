@@ -367,6 +367,9 @@ class DirectInstanceRecord(Base):
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="pendente")
     reported_name: Mapped[str | None] = mapped_column(String(255))
     reported_version: Mapped[str | None] = mapped_column(String(80))
+    # Como a automação inicia nesta máquina, lido do automation.yaml da pasta na inscrição. Só para mostrar o comando
+    # do "trabalhar": o Portal nunca manda linha de comando para a máquina.
+    inicio: Mapped[str | None] = mapped_column(String(500))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     approved_by: Mapped[str | None] = mapped_column(String(120))

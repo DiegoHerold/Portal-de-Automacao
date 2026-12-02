@@ -175,7 +175,8 @@ na auditoria.
     — 409 transição inválida (revogado não volta; aprovar de novo sem máquina).
   - `GET /automations` — automações para o código de conexão.
   - `POST /automations/{id}/instancias-diretas/codigos` — gera o código (corpo opcional
-    `{"maquina_id"}`: a inscrição entra aprovada nessa máquina; máquina inexistente ou inativa: 422).
+    `{"maquina_id"}`: a inscrição entra aprovada nessa máquina; máquina inexistente ou inativa: 422). A resposta traz
+    `portal`: com o Portal aberto por `localhost`, o endereço desta máquina na rede para o comando (senão `null`).
   - `GET /instancias-diretas`, `POST /instancias-diretas/{id}/{aprovar|quarentena|revogar}`.
 - Regras no backend: `backend/modules/telemetry/api/painel.py` (linha do tempo),
   `backend/modules/dispatch/domain/linha_do_tempo.py`,

@@ -182,7 +182,7 @@ cabeçalho `Authorization: Bearer <token>`, nunca na URL. O token vale só para 
 
 | Método | Rota | Resposta |
 |---|---|---|
-| POST | `/api/v1/direto/inscricao` com `{"codigo", "chave_publica" (PEM, ECDSA P-256), "nome_maquina", "versao_sdk"}` | `201 {"instancia_id", "status": "pendente"}` |
+| POST | `/api/v1/direto/inscricao` com `{"codigo", "chave_publica" (PEM, ECDSA P-256), "nome_maquina", "versao_sdk", "inicio"?}` (`inicio`: como a automação inicia, lido do `automation.yaml`; uma linha, até 500 caracteres; só para o Portal mostrar) | `201 {"instancia_id", "status": "pendente"}` |
 | POST | `/api/v1/direto/sessao/desafio` com `{"instancia_id"}` | `{"desafio_id", "nonce", "expira_em"}` (60 s, uso único) |
 | POST | `/api/v1/direto/sessao` com `{"instancia_id", "desafio_id", "assinatura"}` | `{"token", "expira_em", "status"}` (10 min) |
 | GET | `/api/v1/direto/status` | `{"instancia_id", "status", "maquina_id", "recebe_jobs"}` |

@@ -34,9 +34,9 @@ class Instancia:
         return self.chave.public_key().public_bytes(serialization.Encoding.PEM,
                                                     serialization.PublicFormat.SubjectPublicKeyInfo).decode()
 
-    def inscrever(self, codigo: str):
+    def inscrever(self, codigo: str, **extra):
         r = self.cliente.post("/api/v1/direto/inscricao", json={"codigo": codigo, "chave_publica": self.publica,
-                                                                "nome_maquina": "MAQ194", "versao_sdk": "1.0.0"})
+                                                                "nome_maquina": "MAQ194", "versao_sdk": "1.0.0", **extra})
         if r.status_code == 201:
             self.id = r.json()["instancia_id"]
         return r
@@ -196,3 +196,20 @@ def test_so_admin_ou_gestor_gera_codigo_e_aprova(cliente, sessao, admin) -> None
     assert cliente.post("/api/v1/maquinas", json={"nome": "X"}).status_code == 403
     assert cliente.post("/api/v1/instancias-diretas/dri_x/aprovar", json={"maquina_id": "m"}).status_code == 403
     assert datetime.now(UTC) - timedelta(seconds=1) < datetime.now(UTC)
+
+
+def test_inscricao_traz_como_a_automacao_inicia_do_yaml(cliente, sessao, admin) -> None:
+    """O SDK lê o automation.yaml da pasta na inscrição; a tela mostra o comando do trabalhar com ele."""
+    url = f"/api/v1/automations/{admin.automation_id}/instancias-diretas"
+    com = Instancia(cliente)
+    assert com.inscrever(_codigo(cliente, admin.automation_id), inicio="  python -m dominio_folha.pela_janela ").status_code == 201
+    sem = Instancia(cliente)
+    assert sem.inscrever(_codigo(cliente, admin.automation_id)).status_code == 201  # SDK antigo: sem o campo
+    estranho = Instancia(cliente)
+    assert estranho.inscrever(_codigo(cliente, admin.automation_id), inicio="python\n-m x").status_code == 201
+    longo = Instancia(cliente)
+    assert longo.inscrever(_codigo(cliente, admin.automation_id), inicio="x" * 501).status_code == 201
+
+    inicios = {i["id"]: i["inicio"] for i in cliente.get(url).json()["instancias"]}
+    assert inicios[com.id] == "python -m dominio_folha.pela_janela"
+    assert inicios[sem.id] is None and inicios[estranho.id] is None and inicios[longo.id] is None

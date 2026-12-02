@@ -94,7 +94,8 @@ async def inscrever(request: Request, fabrica: Any = Depends(get_session_factory
         try:
             instancia_id, status = Inscrever(uso.store, uso.audit, uso.db, validar_chave_publica).execute(
                 codigo=str(corpo.get("codigo") or ""), chave_publica=str(corpo.get("chave_publica") or ""),
-                nome=corpo.get("nome_maquina"), versao=corpo.get("versao_sdk"), agora=_agora(), ip=_ip(request))
+                nome=corpo.get("nome_maquina"), versao=corpo.get("versao_sdk"), agora=_agora(), ip=_ip(request),
+                inicio=corpo.get("inicio"))
         except ChaveInvalida as exc:
             return _erro(422, str(exc))
         except Recusado as exc:

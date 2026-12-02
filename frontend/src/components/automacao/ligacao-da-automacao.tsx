@@ -23,18 +23,32 @@ import { cn } from "@/lib/utils";
  * aba Técnico. O código gerado aqui já leva a máquina: a inscrição entra aprovada nela.
  */
 
-export type CodigoGerado = { codigo: string; expira_em: string; maquina_id: string | null };
+/** ``portal``: com o Portal aberto por localhost, o endereço desta máquina na rede (o Portal descobre); senão null. */
+export type CodigoGerado = { codigo: string; expira_em: string; maquina_id: string | null; portal?: string | null };
+/** ``inicio``: como a automação inicia, lido pelo SDK do automation.yaml da pasta na inscrição (ou null). */
 type Instancia = { id: string; status: string; maquina_nome: string | null; nome_informado: string | null;
-  ultimo_sinal: string | null; versao: string | null };
+  ultimo_sinal: string | null; versao: string | null; inicio?: string | null };
 type Maquina = { id: string; nome: string; status: string };
 
-/** Endereço que a máquina usa: o mesmo da API, sem o /api/v1 (o SDK acrescenta). */
-export function enderecoDoPortal(): string {
-  return API_BASE_URL.replace(/\/api\/v1\/?$/, "");
+/**
+ * Endereço que a máquina usa: o mesmo da API, sem o /api/v1 (o SDK acrescenta). Com o Portal aberto por
+ * localhost, o do navegador não serve lá (localhost seria a própria máquina): vale o que o Portal mandou com o código.
+ */
+export function enderecoDoPortal(doPortal?: string | null): string {
+  return doPortal || API_BASE_URL.replace(/\/api\/v1\/?$/, "");
 }
 
-export function comandosDaMaquina(chave: string, codigo: string): string[] {
-  const portal = enderecoDoPortal();
+/** O endereço do comando ainda aponta para localhost (o Portal não descobriu o IP desta máquina). */
+function enderecoLocal(endereco: string): boolean {
+  try {
+    return ["localhost", "127.0.0.1", "[::1]"].includes(new URL(endereco).hostname);
+  } catch {
+    return false;
+  }
+}
+
+export function comandosDaMaquina(chave: string, codigo: string, doPortal?: string | null): string[] {
+  const portal = enderecoDoPortal(doPortal);
   const http = portal.startsWith("http://") ? " --permitir-http" : "";
   return [
     `portal-automacoes inscrever --portal ${portal}${http} --codigo ${codigo} --nome ${chave}`,
@@ -107,7 +121,8 @@ export function LigacaoDaAutomacao({ automationId, chave, codigoInicial = null }
       {precisaCodigo && <GerarCodigo automationId={automationId} vencido={vencido} gerado={setCodigo} />}
       {mostrarPassos && (
         <PassosNaMaquina chave={chave} codigo={vencido ? null : codigo}
-          inscrita={inscrita ? { nome: inscrita.maquina_nome ?? inscrita.nome_informado ?? "máquina", aprovada: inscrita.status === "aprovada" } : null} />
+          inscrita={inscrita ? { nome: inscrita.maquina_nome ?? inscrita.nome_informado ?? "máquina", aprovada: inscrita.status === "aprovada",
+            inicio: inscrita.inicio ?? null } : null} />
       )}
       <section className="space-y-4 rounded-xl border border-border bg-card p-4 sm:p-5">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -143,7 +158,8 @@ export function LigacaoDaAutomacao({ automationId, chave, codigoInicial = null }
 }
 
 // Até a Fase 2 (SDK servido pelo próprio Portal), o SDK vem do repositório.
-const INSTALAR_SDK = 'python -m pip install "portal-automacoes-sdk[direto,imagens] @ ' +
+// Instala ou atualiza: sem cache e por cima, porque a URL é sempre a mesma e o pip reaproveitaria a versão antiga.
+const INSTALAR_SDK = 'python -m pip install --upgrade --force-reinstall --no-cache-dir "portal-automacoes-sdk[direto,imagens] @ ' +
   'https://github.com/DiegoHerold/PortalAutoma--o/archive/refs/heads/master.zip#subdirectory=sdk/python"';
 const SEM_COMANDO = "‹como a automação é iniciada›";
 
@@ -154,9 +170,10 @@ const SEM_COMANDO = "‹como a automação é iniciada›";
 function PassosNaMaquina({ chave, codigo, inscrita }: {
   chave: string;
   codigo: CodigoGerado | null;
-  inscrita: { nome: string; aprovada: boolean } | null;
+  inscrita: { nome: string; aprovada: boolean; inicio: string | null } | null;
 }) {
   const [inicio, setInicio] = useState("");
+  const doYaml = inscrita?.inicio ?? null;
   const trabalhar = `portal-automacoes trabalhar --nome ${chave} --`;
   return (
     <section className="space-y-4 rounded-xl border-2 border-primary/30 bg-card p-4 sm:p-5" data-testid="comandos-da-maquina">
@@ -168,26 +185,48 @@ function PassosNaMaquina({ chave, codigo, inscrita }: {
         </p>
       </div>
 
-      <PassoDaMaquina numero={1} titulo="Instalar o SDK do Portal" etiqueta="só na primeira vez nesta máquina"
-        ajuda="Pule se a máquina já tem: o comando portal-automacoes --help responde.">
+      <PassoDaMaquina numero={1} titulo="Instalar ou atualizar o SDK do Portal"
+        ajuda="Rode no Python da automação (com a .venv dela ativa). Serve também para atualizar: instala por cima a versão mais nova.">
         <Comando texto={INSTALAR_SDK} testid="comando-sdk" />
       </PassoDaMaquina>
 
       <PassoDaMaquina numero={2} titulo="Inscrever a máquina" feito={inscrita?.aprovada}
         ajuda={inscrita ? (inscrita.aprovada ? `Feito: ${inscrita.nome} inscrita e aprovada.` : `${inscrita.nome} inscrita, esperando aprovação em Máquinas.`)
           : `Uma vez só. Deve responder "Inscrita e já aprovada".${codigo ? ` O código vale até ${horario(codigo.expira_em)}.` : ""}`}>
-        {!inscrita && codigo && <Comando texto={comandosDaMaquina(chave, codigo.codigo)[0]} testid="comando-inscrever" />}
+        {!inscrita && codigo && <Comando texto={comandosDaMaquina(chave, codigo.codigo, codigo.portal)[0]} testid="comando-inscrever" />}
+        {!inscrita && codigo && enderecoLocal(enderecoDoPortal(codigo.portal)) && (
+          <p className="text-sm text-warning">
+            O Portal está aberto por localhost: na outra máquina, troque localhost pelo IP ou nome desta máquina na rede.
+          </p>
+        )}
       </PassoDaMaquina>
 
       <PassoDaMaquina numero={3} titulo="Deixar trabalhando" ultimo
         ajuda="Fica esperando os pedidos do Portal e inicia a automação para cada um. Deixe a janela aberta (ou ponha no Agendador do Windows, ao entrar).">
-        <label className="block space-y-1.5">
-          <span className="text-sm font-medium">Como a automação é iniciada nesta máquina</span>
-          <Input value={inicio} onChange={(e) => setInicio(e.target.value)} placeholder="Ex.: python -m minha_automacao"
-            className="h-10 font-mono text-sm" />
-        </label>
-        <Comando texto={`${trabalhar} ${inicio.trim() || SEM_COMANDO}`} testid="comando-trabalhar"
-          destaque={inicio.trim() ? undefined : SEM_COMANDO} />
+        {doYaml ? (
+          // A inscrição leu o automation.yaml da pasta: o comando já vem completo.
+          <>
+            <Comando texto={`${trabalhar} ${doYaml}`} testid="comando-trabalhar" />
+            <p className="text-sm text-muted-foreground" data-testid="inicio-do-yaml">
+              Inicia com <code className="font-mono text-foreground">{doYaml}</code>, do automation.yaml da pasta. Rode na mesma pasta da inscrição.
+            </p>
+          </>
+        ) : (
+          <>
+            <label className="block space-y-1.5">
+              <span className="text-sm font-medium">Como a automação é iniciada nesta máquina</span>
+              <Input value={inicio} onChange={(e) => setInicio(e.target.value)} placeholder="Ex.: python -m minha_automacao"
+                className="h-10 font-mono text-sm" />
+            </label>
+            <Comando texto={`${trabalhar} ${inicio.trim() || SEM_COMANDO}`} testid="comando-trabalhar"
+              destaque={inicio.trim() ? undefined : SEM_COMANDO} />
+            {inscrita && (
+              <p className="text-sm text-muted-foreground">
+                Com um automation.yaml na pasta da automação, a inscrição traz este comando sozinha.
+              </p>
+            )}
+          </>
+        )}
       </PassoDaMaquina>
     </section>
   );
