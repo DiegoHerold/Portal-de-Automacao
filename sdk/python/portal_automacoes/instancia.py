@@ -85,7 +85,7 @@ class Instancia:
 
         arquivo = (pasta or pasta_padrao()) / f"{nome}.json"
         if arquivo.exists():
-            raise FileExistsError(f"já existe a credencial {arquivo}; apague-a só se for inscrever de novo")
+            raise FileExistsError(17, f"já existe a credencial {arquivo}; apague-a só se for inscrever de novo", str(arquivo))
         chave = ec.generate_private_key(ec.SECP256R1())
         publica = chave.public_key().public_bytes(serialization.Encoding.PEM,
                                                   serialization.PublicFormat.SubjectPublicKeyInfo).decode("ascii")

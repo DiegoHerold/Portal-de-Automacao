@@ -158,8 +158,9 @@ export function LigacaoDaAutomacao({ automationId, chave, codigoInicial = null }
 }
 
 // Até a Fase 2 (SDK servido pelo próprio Portal), o SDK vem do repositório.
-// Instala ou atualiza: sem cache e por cima, porque a URL é sempre a mesma e o pip reaproveitaria a versão antiga.
-const INSTALAR_SDK = 'python -m pip install --upgrade --force-reinstall --no-cache-dir "portal-automacoes-sdk[direto,imagens] @ ' +
+// Instala ou atualiza: sem cache, porque a URL é sempre a mesma e o pip reaproveitaria o download antigo. Sem
+// --force-reinstall: ele subiria todas as dependências e quebraria as da automação (ex.: cryptography do presidio).
+const INSTALAR_SDK = 'python -m pip install --upgrade --no-cache-dir "portal-automacoes-sdk[direto,imagens] @ ' +
   'https://github.com/DiegoHerold/PortalAutoma--o/archive/refs/heads/master.zip#subdirectory=sdk/python"';
 const SEM_COMANDO = "‹como a automação é iniciada›";
 

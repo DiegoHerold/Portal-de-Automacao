@@ -12,10 +12,12 @@
 - ``PORTAL_JOB_ARQUIVO``: JSON com ``parametros`` e ``itens`` do job (``job_atual()`` lê).
 
 ``inscrever``, rodado na pasta da automação (ou com ``--pasta``), lê o ``automation.yaml`` e manda ao Portal como ela
-inicia (``manifesto.comando_de_inicio``): a tela do Portal já mostra o ``trabalhar`` completo.
+inicia (``manifesto.comando_de_inicio``): a tela do Portal já mostra o ``trabalhar`` completo. Com a inscrição já
+aprovada, manda também as entradas e o item do arquivo (``manifesto.declaracao_do_manifesto``).
 
 ``--declaracao``: JSON com o que a automação pede para executar, o que é um item e a tabela
-(ver ``Instancia.declarar``). Lido e enviado sempre que a instância passa a receber jobs.
+(ver ``Instancia.declarar``). Lido e enviado sempre que a instância passa a receber jobs. Sem ele, vale o
+``automation.yaml`` da pasta (``--pasta``, padrão a atual), se tiver entradas ou item.
 
 O token do job vai por variável de ambiente do processo filho, nunca na linha de comando.
 Automação em Python pode, em vez do comando, chamar ``trabalhar(instancia, executar)``.
@@ -32,8 +34,10 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from .automacao import VERSAO_SDK
 from .instancia import Instancia, Job, trabalhar
-from .manifesto import ARQUIVO, ManifestoInvalido, comando_de_inicio
+from .manifesto import ARQUIVO, ManifestoInvalido, comando_do_manifesto, declaracao_da_pasta, declaracao_do_manifesto, ler_manifesto
+from .transporte import FalhaDeTransporte, Recusado
 
 
 def job_atual(ambiente: dict[str, str] | None = None) -> dict[str, Any]:
@@ -73,6 +77,19 @@ def rodar_comando(comando: list[str], job: Job, ambiente: dict[str, str], avisar
     return codigo
 
 
+def enviar_entradas(instancia: Instancia, declaracao: dict[str, Any]) -> None:
+    """Manda ao Portal as entradas do ``automation.yaml`` logo na inscrição: a tela já mostra os campos."""
+    try:
+        instancia.declarar(declaracao)
+    except (Recusado, FalhaDeTransporte) as exc:
+        print(f"Aviso: as entradas do {ARQUIVO} não foram ao Portal ({exc}). O trabalhar manda de novo.", file=sys.stderr)
+        return
+    campos = [str(c.get("chave")) for c in declaracao.get("parametros") or [] if isinstance(c, dict)]
+    item = declaracao.get("itens") or {}
+    print(f"Entradas enviadas ao Portal: {', '.join(campos) or 'nenhuma'}"
+          + (f"; item: {item.get('nome')}" if item.get("nome") else "") + ".")
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="portal-automacoes", description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="comando_cli", required=True)
@@ -93,6 +110,8 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("trabalhar", help="espera jobs e roda o comando para cada um")
     s.add_argument("--nome", required=True)
     s.add_argument("--declaracao", type=Path, help="JSON da declaração (parâmetros, itens, tabela)")
+    s.add_argument("--pasta", type=Path, default=Path("."),
+                   help="pasta da automação, com o automation.yaml (padrão: a pasta atual)")
     s.add_argument("comando", nargs=argparse.REMAINDER, help="-- comando da automação")
 
     a = p.parse_args(argv)
@@ -102,23 +121,49 @@ def main(argv: list[str] | None = None) -> int:
             p.error("informe --codigo ou PORTAL_CODIGO_INSCRICAO")
         if a.permitir_http:
             print("ATENÇÃO: conexão sem TLS (http), aceita só na rede interna e provisoriamente.", file=sys.stderr)
+        inicio, declaracao = None, None
         try:
-            inicio = comando_de_inicio(a.pasta)
-            if inicio:
-                print(f"Inicia com: {inicio} (do {ARQUIVO})")
+            dados = ler_manifesto(a.pasta)
+            if dados is None:
+                print(f"Sem {ARQUIVO} nesta pasta: no Portal, informe como a automação inicia e o que ela pede.")
             else:
-                print(f"Sem {ARQUIVO} nesta pasta: no Portal, informe como a automação inicia.")
+                declaracao = declaracao_do_manifesto(dados)
+                inicio = comando_do_manifesto(dados)
+                print(f"Inicia com: {inicio} (do {ARQUIVO})")
         except ManifestoInvalido as exc:
-            inicio = None
             print(f"Aviso: {exc}. A inscrição segue; no Portal, informe como a automação inicia.", file=sys.stderr)
-        instancia = Instancia.inscrever(a.portal, codigo=codigo, nome=a.nome, arquivo_ca=a.ca,
-                                        permitir_http=a.permitir_http, inicio=inicio)
+        try:
+            instancia = Instancia.inscrever(a.portal, codigo=codigo, nome=a.nome, arquivo_ca=a.ca,
+                                            permitir_http=a.permitir_http, inicio=inicio, versao_sdk=VERSAO_SDK)
+        except FileExistsError as exc:
+            # Já inscrita com este nome: o próximo passo é o trabalhar, não outra inscrição.
+            print(f"Esta máquina já está inscrita como {a.nome} ({exc.filename}).", file=sys.stderr)
+            print(f"  Para ligar:   portal-automacoes trabalhar --nome {a.nome} -- <comando da automação>", file=sys.stderr)
+            print(f"  Para conferir: portal-automacoes status --nome {a.nome}", file=sys.stderr)
+            print("  Para inscrever de novo: revogue a instância antiga no Portal e apague esse arquivo.", file=sys.stderr)
+            return 1
+        except Recusado as exc:
+            print(f"{exc}. Gere um código novo no Portal (aba Técnico da automação) e copie o comando da tela.",
+                  file=sys.stderr)
+            return 1
+        except FalhaDeTransporte as exc:
+            print(f"{exc}. Confira o endereço em --portal: é o da máquina do Portal na rede, não localhost.",
+                  file=sys.stderr)
+            return 1
         if getattr(instancia, "status_da_inscricao", "pendente") == "aprovada":
             print(f"Inscrita e já aprovada: instância {instancia.id}. Pode rodar o trabalhar.")
+            if declaracao is not None:
+                enviar_entradas(instancia, declaracao)
         else:
             print(f"Inscrita: instância {instancia.id}. Agora aprove no Portal (Máquinas > Gerenciar) escolhendo a máquina.")
         return 0
-    instancia = Instancia.carregar(a.nome)
+    try:
+        instancia = Instancia.carregar(a.nome)
+    except FileNotFoundError:
+        print(f"Esta máquina não tem a credencial {a.nome}: ela ainda não foi inscrita com esse nome (ou o arquivo foi "
+              "apagado). No Portal, revogue a inscrição antiga se houver, gere um código na aba Técnico da automação e rode "
+              f"o portal-automacoes inscrever ... --nome {a.nome}.", file=sys.stderr)
+        return 1
     if a.comando_cli == "status":
         print(json.dumps(instancia.status(), ensure_ascii=False, indent=2))
         return 0
@@ -131,6 +176,14 @@ def main(argv: list[str] | None = None) -> int:
         if not arquivo.is_file():
             p.error(f"declaração não encontrada: {arquivo}")
         declaracao = lambda: json.loads(arquivo.read_text(encoding="utf-8"))  # noqa: E731 - lida a cada envio
+    else:
+        pasta = a.pasta.resolve()
+        try:
+            if declaracao_da_pasta(pasta) is not None:
+                declaracao = lambda: declaracao_da_pasta(pasta) or {}  # noqa: E731 - lida a cada envio
+                print(f"As entradas do {ARQUIVO} vão ao Portal quando a instância puder receber jobs.")
+        except ManifestoInvalido as exc:
+            print(f"Aviso: {exc}. O trabalhar segue sem mandar as entradas.", file=sys.stderr)
     trabalhar(instancia, lambda job, ambiente: rodar_comando(comando, job, ambiente) and None, declaracao=declaracao)
     return 0
 

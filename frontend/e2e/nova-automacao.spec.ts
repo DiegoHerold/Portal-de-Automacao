@@ -102,8 +102,9 @@ test("nova automação instalada: cria sem manifesto, mostra o comando e acompan
   await expect(comandos.getByTestId("comando-trabalhar")).toHaveText(
     "portal-automacoes trabalhar --nome conferencia-fiscal -- ‹como a automação é iniciada›");
   await expect(comandos.getByTestId("comando-sdk")).toContainText("portal-automacoes-sdk[direto,imagens]");
-  // Instala e atualiza: sem cache e por cima (a URL é sempre a mesma).
-  await expect(comandos.getByTestId("comando-sdk")).toContainText("pip install --upgrade --force-reinstall --no-cache-dir");
+  // Instala e atualiza: sem cache (a URL é sempre a mesma), sem subir as dependências da automação.
+  await expect(comandos.getByTestId("comando-sdk")).toContainText("pip install --upgrade --no-cache-dir \"portal-automacoes-sdk");
+  await expect(comandos.getByTestId("comando-sdk")).not.toContainText("--force-reinstall");
   await expect(comandos.getByRole("button", { name: "Copiar comando" })).toHaveCount(3);  // um por passo
   await expect(pronta.locator("li[data-feito='sim']")).toHaveCount(0);
   await expect(pronta).toContainText("Esperando a máquina usar o código.");

@@ -83,3 +83,16 @@ def test_item_declarado_e_imutavel() -> None:
 
     with pytest.raises(dataclasses.FrozenInstanceError):
         ItemDeclarado("E", "c").chave = "x"  # type: ignore[misc]
+
+
+def test_itens_com_atributos_do_automation_yaml_viram_colunas() -> None:
+    """O SDK manda o ``itens`` do automation.yaml como está: JSON Schema em ``atributos``."""
+    dec = validar_declaracao({"itens": {
+        "nome": "Empresa", "chave": "codigo", "afetam_trabalho": ["separar_por_custo"],
+        "atributos": {"type": "object", "properties": {
+            "separar_por_custo": {"type": "boolean", "title": "Separar por custo"},
+            "rubricas_ignoradas": {"type": "array", "title": "Rubricas ignoradas", "items": {
+                "type": "object", "required": ["codigo"], "properties": {"codigo": {"type": "integer"}}}}}}}})
+    assert [(c.chave, c.tipo, c.afeta_trabalho, c.origem) for c in dec.colunas] == [
+        ("separar_por_custo", "sim_nao", True, "automacao"), ("rubricas_ignoradas", "json", False, "automacao")]
+    assert [s.chave for s in dec.colunas[1].estrutura] == ["codigo"]

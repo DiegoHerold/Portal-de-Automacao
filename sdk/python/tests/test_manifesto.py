@@ -7,7 +7,13 @@ from types import SimpleNamespace
 import pytest
 
 from portal_automacoes import trabalhador
-from portal_automacoes.manifesto import ManifestoInvalido, comando_de_inicio, comando_do_manifesto
+from portal_automacoes.manifesto import (
+    ManifestoInvalido,
+    comando_de_inicio,
+    comando_do_manifesto,
+    declaracao_da_pasta,
+    declaracao_do_manifesto,
+)
 
 
 @pytest.mark.parametrize(("entrada", "comando"), [
@@ -60,7 +66,7 @@ def _inscrever(monkeypatch, tmp_path, capsys):
 
     def inscrever(portal, **kw):
         vistos.update(kw)
-        return SimpleNamespace(id="dri_1", status_da_inscricao="aprovada")
+        return SimpleNamespace(id="dri_1", status_da_inscricao="aprovada", declarar=lambda d: vistos.update(declarada=d))
 
     monkeypatch.setattr(trabalhador.Instancia, "inscrever", inscrever)
     assert trabalhador.main(["inscrever", "--portal", "https://portal.teste", "--codigo", "ABCD-EFGH-JKLM-NPQR",
@@ -73,6 +79,7 @@ def test_inscrever_manda_o_comando_do_yaml_ao_portal(monkeypatch, tmp_path, caps
                                               encoding="utf-8")
     vistos, saida = _inscrever(monkeypatch, tmp_path, capsys)
     assert vistos["inicio"] == "python -m dominio_folha.pela_janela"
+    assert vistos["versao_sdk"] == trabalhador.VERSAO_SDK  # a versão de verdade, não o padrão 0.1.0
     assert "Inicia com: python -m dominio_folha.pela_janela" in saida.out
 
 
@@ -82,3 +89,86 @@ def test_inscrever_sem_yaml_ou_com_yaml_ruim_segue_sem_comando(monkeypatch, tmp_
     (tmp_path / "automation.yaml").write_text("entrypoint:\n  type: browser-playwright\n", encoding="utf-8")
     vistos, saida = _inscrever(monkeypatch, tmp_path, capsys)
     assert vistos["inicio"] is None and "Aviso:" in saida.err
+
+
+def test_inscrever_de_novo_com_o_mesmo_nome_explica_o_proximo_passo(monkeypatch, tmp_path, capsys) -> None:
+    def inscrever(portal, **kw):
+        raise FileExistsError(17, "já existe a credencial", str(tmp_path / "folha.json"))
+
+    monkeypatch.setattr(trabalhador.Instancia, "inscrever", inscrever)
+    assert trabalhador.main(["inscrever", "--portal", "https://portal.teste", "--codigo", "ABCD-EFGH-JKLM-NPQR",
+                             "--nome", "folha", "--pasta", str(tmp_path)]) == 1
+    erro = capsys.readouterr().err
+    assert "já está inscrita como folha" in erro and "folha.json" in erro
+    assert "portal-automacoes trabalhar --nome folha" in erro and "Traceback" not in erro
+
+
+@pytest.mark.parametrize(("erro", "dica"), [
+    ("recusado", "Gere um código novo no Portal"),
+    ("transporte", "não localhost"),
+])
+def test_inscrever_com_codigo_ruim_ou_sem_portal_explica_sem_traceback(monkeypatch, tmp_path, capsys, erro, dica) -> None:
+    from portal_automacoes.transporte import FalhaDeTransporte, Recusado
+
+    def inscrever(portal, **kw):
+        if erro == "recusado":
+            raise Recusado("Portal recusou (401): código de inscrição inválido, vencido ou já usado")
+        raise FalhaDeTransporte("Portal indisponível (URLError: recusada)")
+
+    monkeypatch.setattr(trabalhador.Instancia, "inscrever", inscrever)
+    assert trabalhador.main(["inscrever", "--portal", "https://portal.teste", "--codigo", "ABCD-EFGH-JKLM-NPQR",
+                             "--nome", "folha", "--pasta", str(tmp_path)]) == 1
+    assert dica in capsys.readouterr().err
+
+
+def test_trabalhar_sem_credencial_explica_sem_traceback(monkeypatch, capsys) -> None:
+    def carregar(nome):
+        raise FileNotFoundError(2, "No such file or directory", nome)
+
+    monkeypatch.setattr(trabalhador.Instancia, "carregar", carregar)
+    assert trabalhador.main(["trabalhar", "--nome", "folha", "--", "python", "-m", "x"]) == 1
+    erro = capsys.readouterr().err
+    assert "não tem a credencial folha" in erro and "inscrever" in erro
+
+
+YAML_COM_ENTRADAS = """
+automation: {id: eco, version: 1.2.0}
+entrypoint: {type: python-module, module: eco}
+parametros:
+- {chave: competencia, rotulo: Competência, tipo: mes_ano, obrigatorio: true}
+itens:
+  nome: Empresa
+  chave: codigo
+  atributos: {type: object, properties: {codigo: {type: string}}}
+"""
+
+
+def test_entradas_e_item_do_manifesto_vao_como_estao() -> None:
+    assert declaracao_do_manifesto({"entrypoint": {}}) is None
+    dados = {"automation": {"version": "1.2.0"}, "parametros": [{"chave": "x"}], "itens": {"nome": "Empresa"}}
+    assert declaracao_do_manifesto(dados) == {"versao": "1.2.0", "parametros": [{"chave": "x"}], "itens": {"nome": "Empresa"}}
+
+
+def test_inscrever_aprovada_ja_manda_as_entradas_do_yaml(monkeypatch, tmp_path, capsys) -> None:
+    (tmp_path / "automation.yaml").write_text(YAML_COM_ENTRADAS, encoding="utf-8")
+    vistos, saida = _inscrever(monkeypatch, tmp_path, capsys)
+    assert vistos["declarada"]["parametros"][0]["chave"] == "competencia"
+    assert vistos["declarada"]["itens"]["atributos"]["properties"] == {"codigo": {"type": "string"}}
+    assert "Entradas enviadas ao Portal: competencia; item: Empresa." in saida.out
+
+
+def test_inscrever_sem_entradas_no_yaml_nao_declara(monkeypatch, tmp_path, capsys) -> None:
+    (tmp_path / "automation.yaml").write_text("entrypoint:\n  type: python-module\n  module: eco\n", encoding="utf-8")
+    vistos, _ = _inscrever(monkeypatch, tmp_path, capsys)
+    assert "declarada" not in vistos
+
+
+def test_trabalhar_sem_declaracao_usa_as_entradas_do_yaml(monkeypatch, tmp_path, capsys) -> None:
+    (tmp_path / "automation.yaml").write_text(YAML_COM_ENTRADAS, encoding="utf-8")
+    vistos = {}
+    monkeypatch.setattr(trabalhador.Instancia, "carregar", lambda nome: "instancia")
+    monkeypatch.setattr(trabalhador, "trabalhar", lambda instancia, executar, declaracao=None: vistos.update(d=declaracao))
+    assert trabalhador.main(["trabalhar", "--nome", "folha", "--pasta", str(tmp_path), "--", "python", "-m", "eco"]) == 0
+    assert vistos["d"]() == declaracao_da_pasta(tmp_path) and vistos["d"]()["versao"] == "1.2.0"
+    (tmp_path / "automation.yaml").unlink()  # lida a cada envio: sem o arquivo, não muda nada no Portal
+    assert vistos["d"]() == {}

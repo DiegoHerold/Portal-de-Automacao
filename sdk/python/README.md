@@ -238,6 +238,10 @@ receber jobs. Com ela, o Portal fica sabendo, sem cadastro manual:
 - `tabela`: vira uma **prévia** na aba Itens; alguém com "editar itens" aprova ou descarta.
   Se o Portal ainda não tem nenhum item, a primeira tabela (sem erro) entra direto no cadastro.
 - Pela linha de comando: `portal-automacoes trabalhar --nome folha --declaracao declaracao.json -- ...`
+- Sem `--declaracao`, o `trabalhar` manda o `parametros` e o `itens` do `automation.yaml` da pasta
+  (`--pasta`, padrão a atual), como estão: no `itens`, `atributos` em JSON Schema vale no lugar de `colunas`
+  (o Portal converte como na pasta local). A inscrição aprovada já manda o mesmo, para a tela mostrar os campos.
+  A `tabela` não sai do yaml: é a automação que a manda.
 
 - A chave privada é gerada na máquina e fica cifrada pelo DPAPI, no escopo do usuário que
   inscreveu: outro usuário ou outra máquina não a usa. O arquivo fica em

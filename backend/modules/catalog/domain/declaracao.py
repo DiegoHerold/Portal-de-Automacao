@@ -1,7 +1,8 @@
 """Declaração da automação (Fase 8): o que ela manda ao se conectar ao Portal.
 
 A cada conexão, a automação diz quais informações pede para executar (``parametros``), o que
-é um item dela e quais colunas ele tem (``itens``) e, se tiver, a tabela de itens dela
+é um item dela e quais colunas ele tem (``itens``: ``colunas``, ou ``atributos`` em JSON Schema
+como no ``automation.yaml``) e, se tiver, a tabela de itens dela
 (``tabela``, ex.: as empresas do ``empresas.db``). O Portal:
 
 - junta os campos (só acrescenta: ver ``formulario.juntar``);
@@ -13,7 +14,14 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from modules.catalog.domain.formulario import FORMATO_CHAVE, Campo, FormularioInvalido, da_automacao, validar_campos
+from modules.catalog.domain.formulario import (
+    FORMATO_CHAVE,
+    Campo,
+    FormularioInvalido,
+    da_automacao,
+    de_esquema_json,
+    validar_campos,
+)
 
 LIMITE_TABELA = 5000
 
@@ -67,7 +75,12 @@ def validar_declaracao(bruto: Any) -> Declaracao:
             if grupo is not None and not FORMATO_CHAVE.fullmatch(grupo):
                 erros["itens.grupo"] = "grupo do item: a chave de uma coluna (letras minúsculas, números e _, até 60)"
             try:
-                colunas = da_automacao(validar_campos(itens.get("colunas") or []))
+                if itens.get("colunas") is None and isinstance(itens.get("atributos"), dict):
+                    # Como no automation.yaml: o JSON Schema do item, convertido como na pasta local.
+                    afetam = itens.get("afetam_trabalho")
+                    colunas = da_automacao(de_esquema_json(itens["atributos"], afetam if isinstance(afetam, list) else ()))
+                else:
+                    colunas = da_automacao(validar_campos(itens.get("colunas") or []))
             except FormularioInvalido as exc:
                 erros.update({f"itens.colunas.{k}": v for k, v in exc.campos.items()})
             if nome and chave:
