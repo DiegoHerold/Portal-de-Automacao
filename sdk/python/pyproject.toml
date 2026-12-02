@@ -1,6 +1,6 @@
 [project]
 name = "portal-automacoes-sdk"
-version = "0.7.0"
+version = "0.8.0"
 description = "SDK para automações emitirem eventos ao Portal de Automações, pelo Agent local ou direto ao Portal"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -8,8 +8,8 @@ dependencies = ["jsonschema>=4.18,<5"]
 
 [project.optional-dependencies]
 imagens = ["pillow>=10"]
-direto = ["cryptography>=42"]
-dev = ["pytest>=8", "cryptography>=42", "pillow>=10"]
+direto = ["cryptography>=42", "pyyaml>=6"]
+dev = ["pytest>=8", "cryptography>=42", "pillow>=10", "pyyaml>=6"]
 
 [project.scripts]
 portal-automacoes = "portal_automacoes.trabalhador:main"

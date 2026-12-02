@@ -195,6 +195,12 @@ Não existe opção para desligar a validação do certificado.
 
 Precisa do extra `direto` (`pip install portal-automacoes-sdk[direto]`).
 
+Pela linha de comando, `portal-automacoes inscrever` rodado na pasta da automação (ou com `--pasta`) lê o
+`automation.yaml` e manda ao Portal como ela inicia (0.8.0): a tela já mostra o `trabalhar` completo. O comando sai
+do `entrypoint` (`python-module` → `python -m <módulo>`; `python-function` → `python -c "import m; m.f()"`;
+`powershell-script` → `powershell -NoProfile -ExecutionPolicy Bypass -File <path>`; `executable` → `<path>`) ou de
+`direto: {comando: "..."}`, que vale no lugar dele. Sem o arquivo, a inscrição segue e a tela pede o comando.
+
 ```python
 from portal_automacoes import Automacao
 from portal_automacoes.instancia import Instancia, trabalhar

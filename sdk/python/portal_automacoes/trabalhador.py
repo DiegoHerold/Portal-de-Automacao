@@ -11,6 +11,9 @@
   ``Automacao.conectar()`` do SDK lê sozinho) e ``PORTAL_ENVIO_EM_SEGUNDO_PLANO=1``;
 - ``PORTAL_JOB_ARQUIVO``: JSON com ``parametros`` e ``itens`` do job (``job_atual()`` lê).
 
+``inscrever``, rodado na pasta da automação (ou com ``--pasta``), lê o ``automation.yaml`` e manda ao Portal como ela
+inicia (``manifesto.comando_de_inicio``): a tela do Portal já mostra o ``trabalhar`` completo.
+
 ``--declaracao``: JSON com o que a automação pede para executar, o que é um item e a tabela
 (ver ``Instancia.declarar``). Lido e enviado sempre que a instância passa a receber jobs.
 
@@ -30,6 +33,7 @@ from pathlib import Path
 from typing import Any
 
 from .instancia import Instancia, Job, trabalhar
+from .manifesto import ARQUIVO, ManifestoInvalido, comando_de_inicio
 
 
 def job_atual(ambiente: dict[str, str] | None = None) -> dict[str, Any]:
@@ -80,6 +84,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--ca", help="arquivo da CA da empresa, se não estiver no Windows")
     s.add_argument("--permitir-http", action="store_true",
                    help="provisório: aceita http:// só na rede interna (sem TLS)")
+    s.add_argument("--pasta", type=Path, default=Path("."),
+                   help="pasta da automação, com o automation.yaml (padrão: a pasta atual)")
 
     s = sub.add_parser("status", help="mostra se a instância está aprovada e recebe jobs")
     s.add_argument("--nome", required=True)
@@ -96,8 +102,17 @@ def main(argv: list[str] | None = None) -> int:
             p.error("informe --codigo ou PORTAL_CODIGO_INSCRICAO")
         if a.permitir_http:
             print("ATENÇÃO: conexão sem TLS (http), aceita só na rede interna e provisoriamente.", file=sys.stderr)
+        try:
+            inicio = comando_de_inicio(a.pasta)
+            if inicio:
+                print(f"Inicia com: {inicio} (do {ARQUIVO})")
+            else:
+                print(f"Sem {ARQUIVO} nesta pasta: no Portal, informe como a automação inicia.")
+        except ManifestoInvalido as exc:
+            inicio = None
+            print(f"Aviso: {exc}. A inscrição segue; no Portal, informe como a automação inicia.", file=sys.stderr)
         instancia = Instancia.inscrever(a.portal, codigo=codigo, nome=a.nome, arquivo_ca=a.ca,
-                                        permitir_http=a.permitir_http)
+                                        permitir_http=a.permitir_http, inicio=inicio)
         if getattr(instancia, "status_da_inscricao", "pendente") == "aprovada":
             print(f"Inscrita e já aprovada: instância {instancia.id}. Pode rodar o trabalhar.")
         else:

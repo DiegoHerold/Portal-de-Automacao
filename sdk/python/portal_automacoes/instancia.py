@@ -79,7 +79,7 @@ class Instancia:
     @classmethod
     def inscrever(cls, portal: str, *, codigo: str, nome: str, arquivo_ca: str | None = None,
                   nome_maquina: str | None = None, versao_sdk: str = "0.1.0", pasta: Path | None = None,
-                  permitir_http: bool = False) -> "Instancia":
+                  permitir_http: bool = False, inicio: str | None = None) -> "Instancia":
         from cryptography.hazmat.primitives import serialization
         from cryptography.hazmat.primitives.asymmetric import ec
 
@@ -92,7 +92,9 @@ class Instancia:
         portal = validar_url_portal(portal, permitir_http)
         resposta = _pedir(None if usa_http(portal) else contexto_tls(arquivo_ca), "POST", portal + "/api/v1/direto/inscricao",
                           {"codigo": codigo, "chave_publica": publica, "versao_sdk": versao_sdk,
-                           "nome_maquina": nome_maquina or os.environ.get("COMPUTERNAME") or ""})
+                           "nome_maquina": nome_maquina or os.environ.get("COMPUTERNAME") or "",
+                           # Como a automação inicia (do automation.yaml): só para o Portal mostrar o trabalhar.
+                           **({"inicio": inicio} if inicio else {})})
         instancia = cls(portal, str(resposta["instancia_id"]), chave, arquivo_ca, arquivo, permitir_http)
         # "aprovada" quando o código foi gerado já com a máquina; senão "pendente".
         instancia.status_da_inscricao = str(resposta.get("status") or "pendente")
