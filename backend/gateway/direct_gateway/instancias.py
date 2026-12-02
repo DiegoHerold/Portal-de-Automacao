@@ -27,6 +27,8 @@ from modules.fleet.application.use_cases.instancias_diretas import (
     Inscrever,
     PedirDesafio,
     Recusado,
+    resumo_da_declaracao,
+    verificacao_valida,
 )
 from modules.fleet.domain.instancia_direta import pode_receber_jobs
 from modules.fleet.infrastructure.assinatura import ChaveInvalida, assinatura_confere, validar_chave_publica
@@ -191,8 +193,30 @@ async def declaracao(request: Request, fabrica: Any = Depends(get_session_factor
         except FormularioInvalido as exc:
             uso.db.rollback()
             return JSONResponse(status_code=422, content={"erro": "declaração inválida", "campos": exc.campos})
+        # Para a ligação na tela: o que chegou (entradas, item e cadastro), mesmo quando nada mudou.
+        uso.store.registrar_declaracao(instancia.id, resumo_da_declaracao(dados, resultado), _agora())
         uso.db.commit()
         return resultado
+
+
+@router.post("/verificacao")
+async def verificacao(request: Request, fabrica: Any = Depends(get_session_factory)) -> Any:
+    """O teste de conexão do ``trabalhar`` ao ligar: o Portal responde, o programa e o módulo da automação existem
+    na máquina, o automation.yaml e o cadastro foram lidos. Só guarda para mostrar na tela da ligação."""
+    corpo = await _corpo(request)
+    if isinstance(corpo, JSONResponse):
+        return corpo
+    try:
+        resultado = verificacao_valida(corpo)
+    except ValueError as exc:
+        return _erro(422, str(exc))
+    with _Uso(fabrica) as uso:
+        instancia = _autenticar(uso, request)
+        if instancia is None:
+            return _erro(401, "sessão inválida")
+        uso.store.registrar_verificacao(instancia.id, resultado, _agora())
+        uso.db.commit()
+        return {"ok": resultado["ok"]}
 
 
 @router.get("/jobs/proximo")

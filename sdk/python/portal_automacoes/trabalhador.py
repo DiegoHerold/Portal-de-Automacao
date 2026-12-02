@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -36,7 +37,16 @@ from typing import Any
 
 from .automacao import VERSAO_SDK
 from .instancia import Instancia, Job, trabalhar
-from .manifesto import ARQUIVO, ManifestoInvalido, comando_do_manifesto, declaracao_da_pasta, declaracao_do_manifesto, ler_manifesto
+from .manifesto import (
+    ARQUIVO,
+    CadastroIndisponivel,
+    ManifestoInvalido,
+    cadastro_do_manifesto,
+    comando_do_manifesto,
+    declaracao_do_manifesto,
+    ler_cadastro,
+    ler_manifesto,
+)
 from .transporte import FalhaDeTransporte, Recusado
 
 
@@ -77,6 +87,44 @@ def rodar_comando(comando: list[str], job: Job, ambiente: dict[str, str], avisar
     return codigo
 
 
+class LeituraDaPasta:
+    """O que o ``automation.yaml`` da pasta manda ao Portal (entradas, item e o cadastro do ``direto.cadastro``), lido
+    a cada envio. Guarda o que deu certo ou não na última leitura, para o teste de conexão."""
+
+    def __init__(self, pasta: Path) -> None:
+        self.pasta = pasta
+        self.manifesto: tuple[bool, str] | None = None  # None: sem o arquivo
+        self.cadastro: tuple[bool, str] | None = None  # None: o arquivo não tem direto.cadastro
+        self.dados: dict[str, Any] | None = None
+
+    def ler(self) -> dict[str, Any] | None:
+        """O manifesto já lido (``None`` sem o arquivo). ``ManifestoInvalido`` se não der para ler."""
+        try:
+            self.dados = ler_manifesto(self.pasta)
+        except ManifestoInvalido as exc:
+            self.manifesto = (False, str(exc))
+            raise
+        self.manifesto = None if self.dados is None else (True, "lido")
+        return self.dados
+
+    def declaracao(self) -> dict[str, Any] | None:
+        dados = self.ler()
+        if dados is None:
+            return None
+        saida = declaracao_do_manifesto(dados)
+        self.cadastro = None
+        try:
+            comando = cadastro_do_manifesto(dados)
+            if comando:
+                tabela = ler_cadastro(comando, self.pasta)
+                self.cadastro = (True, f"{len(tabela)} registro(s) lido(s) com {comando}")
+                if saida is not None:
+                    saida["tabela"] = tabela
+        except (ManifestoInvalido, CadastroIndisponivel) as exc:
+            self.cadastro = (False, str(exc))
+        return saida
+
+
 def enviar_entradas(instancia: Instancia, declaracao: dict[str, Any]) -> None:
     """Manda ao Portal as entradas do ``automation.yaml`` logo na inscrição: a tela já mostra os campos."""
     try:
@@ -86,8 +134,42 @@ def enviar_entradas(instancia: Instancia, declaracao: dict[str, Any]) -> None:
         return
     campos = [str(c.get("chave")) for c in declaracao.get("parametros") or [] if isinstance(c, dict)]
     item = declaracao.get("itens") or {}
+    tabela = declaracao.get("tabela")
     print(f"Entradas enviadas ao Portal: {', '.join(campos) or 'nenhuma'}"
-          + (f"; item: {item.get('nome')}" if item.get("nome") else "") + ".")
+          + (f"; item: {item.get('nome')}" if item.get("nome") else "")
+          + (f"; cadastro: {len(tabela)} registro(s)" if isinstance(tabela, list) else "") + ".")
+
+
+_ACHA_MODULO = ("import importlib.util, sys\n"
+                "try:\n    achou = importlib.util.find_spec(sys.argv[1]) is not None\n"
+                "except ImportError:\n    achou = False\n"
+                "sys.exit(0 if achou else 3)")
+
+
+def verificar_maquina(comando: list[str], pasta: Path, leitura: LeituraDaPasta | None = None) -> list[dict[str, Any]]:
+    """O teste de conexão do ``trabalhar``: o Portal responde (já respondeu, para chegar aqui), o programa da automação
+    existe nesta máquina e, em ``python -m``, o Python dela acha o módulo; mais o que deu a leitura da pasta."""
+    itens: list[dict[str, Any]] = [{"nome": "Portal responde", "ok": True, "detalhe": "sessão aberta, instância aprovada"}]
+    local = pasta / comando[0]
+    programa = shutil.which(comando[0]) or (str(local) if local.is_file() else None)
+    itens.append({"nome": f"Programa {comando[0]}", "ok": bool(programa),
+                  "detalhe": programa or "não encontrado nesta máquina: ative a .venv da automação antes do trabalhar"})
+    if programa and len(comando) >= 3 and comando[1] == "-m":
+        modulo = comando[2]
+        try:
+            r = subprocess.run([programa, "-c", _ACHA_MODULO, modulo], cwd=str(pasta), capture_output=True, timeout=60,
+                               check=False, encoding="utf-8", errors="replace")
+            ok = r.returncode == 0
+            detalhe = "encontrado" if ok else (f"o Python da automação não acha {modulo}: rode o trabalhar na pasta da "
+                                               "automação, com a .venv dela ativa")
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            ok, detalhe = False, f"não deu para conferir: {exc}"
+        itens.append({"nome": f"Módulo {modulo}", "ok": ok, "detalhe": detalhe})
+    if leitura is not None and leitura.manifesto is not None:
+        itens.append({"nome": ARQUIVO, "ok": leitura.manifesto[0], "detalhe": leitura.manifesto[1]})
+    if leitura is not None and leitura.cadastro is not None:
+        itens.append({"nome": "Cadastro", "ok": leitura.cadastro[0], "detalhe": leitura.cadastro[1]})
+    return itens
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -122,13 +204,15 @@ def main(argv: list[str] | None = None) -> int:
         if a.permitir_http:
             print("ATENÇÃO: conexão sem TLS (http), aceita só na rede interna e provisoriamente.", file=sys.stderr)
         inicio, declaracao = None, None
+        leitura = LeituraDaPasta(a.pasta)
         try:
-            dados = ler_manifesto(a.pasta)
-            if dados is None:
+            declaracao = leitura.declaracao()
+            if leitura.dados is None:
                 print(f"Sem {ARQUIVO} nesta pasta: no Portal, informe como a automação inicia e o que ela pede.")
             else:
-                declaracao = declaracao_do_manifesto(dados)
-                inicio = comando_do_manifesto(dados)
+                if leitura.cadastro is not None and not leitura.cadastro[0]:
+                    print(f"Aviso: {leitura.cadastro[1]}. As entradas vão sem o cadastro.", file=sys.stderr)
+                inicio = comando_do_manifesto(leitura.dados)
                 print(f"Inicia com: {inicio} (do {ARQUIVO})")
         except ManifestoInvalido as exc:
             print(f"Aviso: {exc}. A inscrição segue; no Portal, informe como a automação inicia.", file=sys.stderr)
@@ -170,21 +254,24 @@ def main(argv: list[str] | None = None) -> int:
     comando = a.comando[1:] if a.comando[:1] == ["--"] else a.comando
     if not comando:
         p.error("informe o comando da automação depois de --")
-    declaracao = None
+    declaracao: Any = None
+    pasta = a.pasta.resolve()
+    leitura = LeituraDaPasta(pasta)
     if a.declaracao is not None:
         arquivo = a.declaracao
         if not arquivo.is_file():
             p.error(f"declaração não encontrada: {arquivo}")
         declaracao = lambda: json.loads(arquivo.read_text(encoding="utf-8"))  # noqa: E731 - lida a cada envio
-    else:
-        pasta = a.pasta.resolve()
-        try:
-            if declaracao_da_pasta(pasta) is not None:
-                declaracao = lambda: declaracao_da_pasta(pasta) or {}  # noqa: E731 - lida a cada envio
-                print(f"As entradas do {ARQUIVO} vão ao Portal quando a instância puder receber jobs.")
-        except ManifestoInvalido as exc:
-            print(f"Aviso: {exc}. O trabalhar segue sem mandar as entradas.", file=sys.stderr)
-    trabalhar(instancia, lambda job, ambiente: rodar_comando(comando, job, ambiente) and None, declaracao=declaracao)
+    elif (pasta / ARQUIVO).is_file():
+        # Lida a cada envio; yaml que deixou de valer manda nada (o Portal fica com o que tinha) e o teste mostra.
+        def declaracao() -> dict[str, Any]:
+            try:
+                return leitura.declaracao() or {}
+            except ManifestoInvalido:
+                return {}
+        print(f"As entradas do {ARQUIVO} vão ao Portal quando a instância puder receber jobs.")
+    trabalhar(instancia, lambda job, ambiente: rodar_comando(comando, job, ambiente) and None, declaracao=declaracao,
+              verificacao=lambda: verificar_maquina(comando, pasta, leitura))
     return 0
 
 

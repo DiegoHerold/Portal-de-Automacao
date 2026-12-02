@@ -57,6 +57,22 @@ class SqlAlchemyDirectInstanceStore:
     def instancia(self, instancia_id: str) -> DirectInstanceRecord | None:
         return self.db.get(DirectInstanceRecord, instancia_id)
 
+    def registrar_declaracao(self, instancia_id: str, resumo: dict[str, Any], agora: datetime) -> None:
+        instancia = self.db.get(DirectInstanceRecord, instancia_id)
+        if instancia is not None:
+            instancia.declarada_em, instancia.declaracao_resumo = agora, resumo
+            self.db.flush()
+
+    def registrar_verificacao(self, instancia_id: str, verificacao: dict[str, Any], agora: datetime) -> None:
+        """Guarda o teste de conexão; a versão do SDK que ele traz atualiza a da inscrição (o SDK pode ter sido
+        atualizado depois de inscrever)."""
+        instancia = self.db.get(DirectInstanceRecord, instancia_id)
+        if instancia is not None:
+            instancia.verificada_em, instancia.verificacao = agora, verificacao
+            if verificacao.get("versao_sdk"):
+                instancia.reported_version = verificacao["versao_sdk"]
+            self.db.flush()
+
     def da_automacao(self, automation_id: int) -> list[dict[str, Any]]:
         linhas = self.db.execute(
             select(DirectInstanceRecord, MachineRecord.name)
@@ -67,7 +83,9 @@ class SqlAlchemyDirectInstanceStore:
         return [{"id": i.id, "status": i.status, "nome_informado": i.reported_name, "versao": i.reported_version,
                  "inicio": i.inicio, "maquina_id": i.machine_id, "maquina_nome": nome, "inscrita_em": _iso(i.created_at),
                  "aprovada_em": _iso(i.approved_at), "aprovada_por": i.approved_by, "revogada_em": _iso(i.revoked_at),
-                 "ultimo_sinal": _iso(i.last_seen_at)} for i, nome in linhas]
+                 "ultimo_sinal": _iso(i.last_seen_at), "declarada_em": _iso(i.declarada_em),
+                 "declaracao": i.declaracao_resumo, "verificada_em": _iso(i.verificada_em),
+                 "verificacao": i.verificacao} for i, nome in linhas]
 
     def todas(self) -> list[dict[str, Any]]:
         """Todas as instâncias (revogadas por último), com o nome da automação."""

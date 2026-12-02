@@ -229,3 +229,13 @@ def test_sem_declaracao_nada_e_enviado() -> None:
     inst = _Instancia([True])
     trabalhar(inst, lambda j, a: None, parar=lambda: inst.voltas >= 2, avisar=lambda m: None)
     assert inst.declaracoes == []
+
+
+def test_teste_de_conexao_vai_depois_da_declaracao_uma_vez_por_aprovacao() -> None:
+    inst, avisos, enviados = _Instancia([True, True, False, True, True]), [], []
+    inst.verificar = lambda itens: enviados.append((len(inst.declaracoes), itens))
+    itens = [{"nome": "Portal responde", "ok": True}, {"nome": "Módulo x", "ok": False, "detalhe": "não acha x"}]
+    trabalhar(inst, lambda j, a: None, parar=lambda: inst.voltas >= 4, avisar=avisos.append, declaracao=DECLARACAO,
+              verificacao=lambda: itens)
+    assert enviados == [(1, itens), (2, itens)]  # depois de cada declaração
+    assert "  ERRO Módulo x: não acha x" in avisos and any("há problemas" in m for m in avisos)

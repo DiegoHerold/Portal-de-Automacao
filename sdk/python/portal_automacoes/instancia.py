@@ -157,6 +157,13 @@ class Instancia:
         aprovar. Só vale com a instância aprovada. Devolve o que mudou."""
         return _pedir(self._tls, "POST", self.portal + "/api/v1/direto/declaracao", declaracao, token=self._token())
 
+    def verificar(self, verificacoes: list[dict[str, Any]]) -> dict[str, Any]:
+        """Manda ao Portal o teste de conexão (``[{nome, ok, detalhe}]``), que a tela da ligação mostra."""
+        from .automacao import VERSAO_SDK
+
+        return _pedir(self._tls, "POST", self.portal + "/api/v1/direto/verificacao",
+                      {"verificacoes": verificacoes, "versao_sdk": VERSAO_SDK}, token=self._token())
+
     def ambiente_do_job(self, job: Job) -> dict[str, str]:
         """O que ``Automacao.conectar(ambiente=...)`` precisa para falar com o Portal neste job."""
         # Segundo plano: a thread do SDK consulta os comandos a cada 2 s, o que também é o sinal de
@@ -173,15 +180,19 @@ class Instancia:
 def trabalhar(instancia: Instancia, executar: Callable[[Job, dict[str, str]], None], *,
               parar: Callable[[], bool] = lambda: False, avisar: Callable[[str], None] = print,
               espera_aprovacao_s: float = 30.0,
-              declaracao: dict[str, Any] | Callable[[], dict[str, Any]] | None = None) -> None:
+              declaracao: dict[str, Any] | Callable[[], dict[str, Any]] | None = None,
+              verificacao: Callable[[], list[dict[str, Any]]] | None = None) -> None:
     """Espera jobs para sempre (ou até ``parar()``), um por vez, e entrega cada um a ``executar``.
 
     ``declaracao`` (ou uma função que a monta na hora): enviada assim que a instância puder
     receber jobs, e de novo se ela voltar a ser aprovada. Declaração recusada é avisada e o
-    trabalho segue (o Portal continua com o que já tinha)."""
+    trabalho segue (o Portal continua com o que já tinha).
+
+    ``verificacao``: função que faz o teste de conexão (``[{nome, ok, detalhe}]``), enviado logo depois da
+    declaração, uma vez a cada aprovação."""
     pausa = 2.0
     ultimo_status = None
-    declarada = False
+    declarada = verificada = False
     while not parar():
         try:
             situacao = instancia.status()
@@ -190,11 +201,13 @@ def trabalhar(instancia: Instancia, executar: Callable[[Job, dict[str, str]], No
                        + ("" if situacao.get("recebe_jobs") else " (sem jobs: aguardando o administrador)"))
                 ultimo_status = situacao["status"]
             if not situacao.get("recebe_jobs"):
-                declarada = False
+                declarada = verificada = False
                 time.sleep(espera_aprovacao_s)
                 continue
             if declaracao is not None and not declarada:
                 declarada = _declarar(instancia, declaracao, avisar)
+            if verificacao is not None and not verificada:
+                verificada = _verificar(instancia, verificacao, avisar)
             job = instancia.proximo_job()
             pausa = 2.0
             if job is None:
@@ -253,6 +266,26 @@ def _declarar(instancia: Instancia, declaracao: Any, avisar: Callable[[str], Non
         sobre_tabela = ""
     partes = [f"{len(novos)} campo(s) novo(s)" if novos else "", f"{len(fora)} fora de uso" if fora else "", sobre_tabela]
     avisar("declaração enviada" + (": " + "; ".join(p for p in partes if p) if any(partes) else ": nada mudou"))
+    return True
+
+
+def _verificar(instancia: Instancia, verificacao: Callable[[], list[dict[str, Any]]],
+               avisar: Callable[[str], None]) -> bool:
+    """Como ``_declarar``: ``True`` quando não precisa tentar de novo; a falha de rede volta."""
+    try:
+        itens = verificacao()
+        instancia.verificar(itens)
+    except Recusado as exc:  # Portal antigo (sem a rota) ou recusa: o trabalho segue
+        avisar(f"teste de conexão não aceito pelo Portal: {exc}")
+        return True
+    except FalhaDeTransporte:
+        raise
+    except Exception as exc:  # noqa: BLE001 - o teste falhou ao montar: avisa e segue trabalhando
+        avisar(f"teste de conexão não montado: {exc.__class__.__name__}: {exc}")
+        return True
+    for v in itens:
+        avisar(f"  {'ok ' if v.get('ok') else 'ERRO'} {v.get('nome')}" + (f": {v['detalhe']}" if v.get("detalhe") else ""))
+    avisar("teste de conexão: " + ("tudo certo" if all(v.get("ok") for v in itens) else "há problemas (veja acima e no Portal)"))
     return True
 
 

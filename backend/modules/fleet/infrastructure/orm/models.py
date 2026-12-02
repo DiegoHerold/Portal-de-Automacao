@@ -370,6 +370,12 @@ class DirectInstanceRecord(Base):
     # Como a automação inicia nesta máquina, lido do automation.yaml da pasta na inscrição. Só para mostrar o comando
     # do "trabalhar": o Portal nunca manda linha de comando para a máquina.
     inicio: Mapped[str | None] = mapped_column(String(500))
+    # O que a instância já mandou, para a ligação na tela: a última declaração aceita (entradas, item e o resultado do
+    # cadastro) e o teste de conexão que o trabalhar faz ao ligar ({ok, itens: [{nome, ok, detalhe}], versao_sdk}).
+    declarada_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    declaracao_resumo: Mapped[dict | None] = mapped_column(JSONB)
+    verificada_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    verificacao: Mapped[dict | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     approved_by: Mapped[str | None] = mapped_column(String(120))

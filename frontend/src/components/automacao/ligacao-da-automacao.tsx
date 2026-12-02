@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRef, useState } from "react";
-import { Check, Copy, Loader2, PlugZap } from "lucide-react";
+import { Check, Copy, Loader2, PlugZap, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
@@ -25,9 +25,30 @@ import { cn } from "@/lib/utils";
 
 /** ``portal``: com o Portal aberto por localhost, o endereço desta máquina na rede (o Portal descobre); senão null. */
 export type CodigoGerado = { codigo: string; expira_em: string; maquina_id: string | null; portal?: string | null };
-/** ``inicio``: como a automação inicia, lido pelo SDK do automation.yaml da pasta na inscrição (ou null). */
+type Verificacao = { ok: boolean; itens: Array<{ nome: string; ok: boolean; detalhe: string | null }>; versao_sdk: string | null };
+type DeclaracaoRecebida = { parametros: string[]; item: string | null; cadastro: number | null;
+  tabela: { novos: number; alterados: number; erros: number; gravada?: boolean } | null };
+/**
+ * ``inicio``: como a automação inicia, lido pelo SDK do automation.yaml da pasta na inscrição (ou null).
+ * ``declaracao``: o que chegou na última declaração (entradas, item e cadastro); ``verificacao``: o teste de conexão
+ * que o trabalhar faz ao ligar (SDK 0.9.0).
+ */
 type Instancia = { id: string; status: string; maquina_nome: string | null; nome_informado: string | null;
-  ultimo_sinal: string | null; versao: string | null; inicio?: string | null };
+  ultimo_sinal: string | null; versao: string | null; inicio?: string | null;
+  declarada_em?: string | null; declaracao?: DeclaracaoRecebida | null; verificada_em?: string | null; verificacao?: Verificacao | null };
+
+/** O SDK que manda as entradas do automation.yaml e faz o teste de conexão. */
+export const SDK_DA_LIGACAO = "0.9.0";
+
+export function versaoAntiga(versao: string | null | undefined, minima = SDK_DA_LIGACAO): boolean {
+  if (!versao) return true;
+  const partes = (v: string) => v.split(".").map((n) => Number.parseInt(n, 10) || 0);
+  const [a, b] = [partes(versao), partes(minima)];
+  for (let i = 0; i < 3; i += 1) {
+    if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) < (b[i] ?? 0);
+  }
+  return false;
+}
 type Maquina = { id: string; nome: string; status: string };
 
 /**
@@ -74,7 +95,12 @@ export function LigacaoDaAutomacao({ automationId, chave, codigoInicial = null }
 
   const pede = (form.data?.entrada ?? []).filter((c) => !c.fora_de_uso).map((c) => c.rotulo);
   const contagem = typeof itens.data?.contagem === "number" ? itens.data.contagem : 0;
-  const apresentou = form.data?.origem === "portal" || contagem > 0;
+  const recebida = aprovada?.declaracao ?? null;
+  const apresentou = !!aprovada?.declarada_em || form.data?.origem === "portal" || contagem > 0;
+  const verificacao = aprovada?.verificacao ?? null;
+  // SDK antigo (ou ainda sem versão informada): não manda as entradas nem faz o teste; o caminho é atualizar.
+  const sdkAntigo = conectada && versaoAntiga(aprovada?.versao);
+  const nomeDoItem = form.data?.item?.nome.toLowerCase() ?? recebida?.item?.toLowerCase() ?? "item";
   const ultima = historico.data?.execucoes?.[0] ?? null;
   const vencido = !!codigo && new Date(codigo.expira_em).getTime() < Date.now();
   const inscrita = lista[0] ?? null;
@@ -83,7 +109,7 @@ export function LigacaoDaAutomacao({ automationId, chave, codigoInicial = null }
   // Os passos na máquina ficam à vista até ela conectar (o "trabalhar" vem depois da inscrição).
   const mostrarPassos = !conectada && !precisaCodigo;
 
-  const passos: Array<{ titulo: string; feito: boolean; detalhe: React.ReactNode }> = [
+  const passos: Array<{ titulo: string; feito: boolean; erro?: boolean; detalhe: React.ReactNode }> = [
     {
       titulo: "Máquina inscrita",
       feito: !!aprovada,
@@ -98,21 +124,45 @@ export function LigacaoDaAutomacao({ automationId, chave, codigoInicial = null }
         : "Esperando o trabalhar ligar na máquina.",
     },
     {
-      titulo: "Automação se apresentou",
+      titulo: "Entradas e cadastros",
       feito: apresentou,
       detalhe: apresentou ? (
         <>
           {pede.length ? `Pede: ${pede.join(", ")}` : "Não pede nenhuma informação"}
-          {form.data?.item && ` · ${contagem} ${form.data.item.nome.toLowerCase()}(s) no cadastro`}
+          {(form.data?.item || recebida?.item) && ` · ${contagem} ${nomeDoItem}(s) no cadastro`}
           {proposta.data && <> · <Link href={`/automations/${automationId}#itens`} className="text-primary hover:underline">{proposta.data.total} esperando aprovação em Itens</Link></>}
+          {recebida?.item && recebida.cadastro === null && contagem === 0 && (
+            <span className="block">
+              O automation.yaml não diz onde estão os registros: importe na aba{" "}
+              <Link href={`/automations/${automationId}#itens`} className="text-primary hover:underline">Itens</Link> ou use{" "}
+              <code className="font-mono text-foreground">direto: {"{"}cadastro: &quot;...&quot;{"}"}</code>.
+            </span>
+          )}
         </>
-      ) : "Ela informa o que pede e os itens quando o trabalhar conecta.",
+      ) : sdkAntigo ? <SdkAntigo versao={aprovada?.versao ?? null} />
+        : "Lidos do automation.yaml da pasta: chegam na inscrição e de novo sempre que o trabalhar liga.",
     },
     {
-      titulo: "Primeiro teste",
-      feito: !!ultima,
-      detalhe: ultima ? `Rodou ${relativo(ultima.iniciada_em ?? ultima.concluida_em)}: ${ultima.status === "succeeded" ? "concluída" : ultima.status}`
-        : <>Execute uma vez, com um item só, pela <Link href={`/automations/${automationId}`} className="text-primary hover:underline">página da automação</Link>.</>,
+      titulo: "Teste de conexão",
+      feito: !!verificacao?.ok,
+      erro: !!verificacao && !verificacao.ok,
+      detalhe: verificacao ? (
+        <>
+          <span className="block">
+            {verificacao.ok ? `Tudo certo na máquina ${relativo(aprovada?.verificada_em)}` : `Achou problema ${relativo(aprovada?.verificada_em)}: corrija e ligue o trabalhar de novo`}
+          </span>
+          <ul className="mt-1 space-y-0.5" data-testid="verificacao">
+            {verificacao.itens.map((v) => (
+              <li key={v.nome} className={cn("flex gap-1.5", v.ok ? "text-muted-foreground" : "text-destructive")} data-ok={v.ok ? "sim" : "nao"}>
+                {v.ok ? <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success" /> : <X className="mt-0.5 h-3.5 w-3.5 shrink-0" />}
+                <span><span className="font-medium">{v.nome}</span>{v.detalhe && `: ${v.detalhe}`}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : sdkAntigo && !apresentou ? "Vem com o SDK atualizado."
+        : sdkAntigo ? <SdkAntigo versao={aprovada?.versao ?? null} />
+          : "O trabalhar testa sozinho ao ligar: o Portal, o programa e o módulo da automação e o cadastro.",
     },
   ];
 
@@ -133,26 +183,47 @@ export function LigacaoDaAutomacao({ automationId, chave, codigoInicial = null }
         </div>
         <ol aria-label="O que falta para ligar">
           {passos.map((p, n) => {
-            const atual = !p.feito && passos.slice(0, n).every((a) => a.feito);
+            const atual = !p.feito && !p.erro && passos.slice(0, n).every((a) => a.feito);
             const ultimo = n === passos.length - 1;
             return (
               <li key={p.titulo} className="relative flex gap-3 pb-5 last:pb-0" data-feito={p.feito ? "sim" : "nao"}>
                 {!ultimo && <span aria-hidden className={cn("absolute left-3.5 top-8 -bottom-0 w-px -translate-x-1/2", p.feito ? "bg-success/60" : "bg-border")} />}
                 <span className={cn("relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-semibold",
-                  p.feito ? "bg-success text-white" : atual ? "bg-primary/15 text-primary ring-2 ring-primary/40" : "bg-muted text-muted-foreground")}>
-                  {p.feito ? <Check className="h-4 w-4" /> : atual ? <Loader2 className="h-4 w-4 animate-spin" /> : n + 1}
+                  p.feito ? "bg-success text-white" : p.erro ? "bg-destructive text-white"
+                    : atual ? "bg-primary/15 text-primary ring-2 ring-primary/40" : "bg-muted text-muted-foreground")}>
+                  {p.feito ? <Check className="h-4 w-4" /> : p.erro ? <X className="h-4 w-4" /> : atual ? <Loader2 className="h-4 w-4 animate-spin" /> : n + 1}
                 </span>
                 <div className="min-w-0 pt-0.5">
                   <p className={cn("font-medium", p.feito ? "text-titulo" : atual ? "text-foreground" : "text-muted-foreground")}>
                     {p.titulo}{atual && <span className="ml-2 text-xs font-normal text-primary">aguardando…</span>}
                   </p>
-                  <p className="text-sm text-muted-foreground">{p.detalhe}</p>
+                  <div className="text-sm text-muted-foreground">{p.detalhe}</div>
                 </div>
               </li>
             );
           })}
         </ol>
+        {passos.every((p) => p.feito) && (
+          <p className="rounded-lg bg-success/10 px-3 py-2 text-sm text-foreground" data-testid="pronta-para-executar">
+            Pronta para executar: abra a <Link href={`/automations/${automationId}`} className="text-primary hover:underline">página da automação</Link> e
+            rode uma vez com um item só.
+            {ultima && ` Última execução ${relativo(ultima.iniciada_em ?? ultima.concluida_em)}: ${ultima.status === "succeeded" ? "concluída" : ultima.status}.`}
+          </p>
+        )}
       </section>
+    </div>
+  );
+}
+
+/** A máquina roda um SDK que não manda as entradas nem faz o teste: o caminho é atualizar e religar o trabalhar. */
+function SdkAntigo({ versao }: { versao: string | null }) {
+  return (
+    <div className="space-y-2">
+      <span className="block text-warning">
+        A máquina usa o SDK {versao ?? "antigo"}, que não manda as entradas nem faz o teste. Na máquina, pare o trabalhar
+        (Ctrl+C), atualize o SDK com o comando abaixo e rode o trabalhar de novo, na pasta da automação.
+      </span>
+      <Comando texto={INSTALAR_SDK} testid="comando-atualizar-sdk" />
     </div>
   );
 }

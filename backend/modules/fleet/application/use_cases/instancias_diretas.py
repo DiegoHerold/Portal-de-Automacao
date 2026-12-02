@@ -96,6 +96,40 @@ def inicio_valido(valor: Any) -> str | None:
     return texto
 
 
+LIMITE_VERIFICACOES = 20
+
+
+def _linha(valor: Any, limite: int) -> str:
+    texto = " ".join(str(valor or "").split())  # uma linha: quebras e tabs viram espaço
+    return texto[:limite]
+
+
+def verificacao_valida(bruto: Any) -> dict[str, Any]:
+    """O teste de conexão que o ``trabalhar`` faz ao ligar: ``{verificacoes: [{nome, ok, detalhe?}], versao_sdk?}``.
+    Devolve ``{ok, itens, versao_sdk}`` (``ok`` só com todas certas). ``ValueError`` com o motivo, se não servir."""
+    if not isinstance(bruto, dict) or not isinstance(bruto.get("verificacoes"), list):
+        raise ValueError("envie {verificacoes: [{nome, ok, detalhe}]}")
+    lista = bruto["verificacoes"]
+    if not 1 <= len(lista) <= LIMITE_VERIFICACOES:
+        raise ValueError(f"de 1 a {LIMITE_VERIFICACOES} verificações")
+    itens = []
+    for v in lista:
+        if not isinstance(v, dict) or not isinstance(v.get("ok"), bool) or not _linha(v.get("nome"), 80):
+            raise ValueError("cada verificação precisa de nome (texto) e ok (true/false)")
+        itens.append({"nome": _linha(v["nome"], 80), "ok": v["ok"], "detalhe": _linha(v.get("detalhe"), 300) or None})
+    versao = _linha(bruto.get("versao_sdk"), 40) or None
+    return {"ok": all(i["ok"] for i in itens), "itens": itens, "versao_sdk": versao}
+
+
+def resumo_da_declaracao(bruto: dict[str, Any], resultado: dict[str, Any]) -> dict[str, Any]:
+    """O que a tela da ligação mostra da última declaração aceita: as chaves das entradas, o item e o cadastro."""
+    parametros = [str(c.get("chave")) for c in bruto.get("parametros") or [] if isinstance(c, dict) and c.get("chave")]
+    itens = bruto.get("itens") if isinstance(bruto.get("itens"), dict) else {}
+    tabela = bruto.get("tabela")
+    return {"parametros": parametros[:50], "item": _linha(itens.get("nome"), 60) or None,
+            "cadastro": len(tabela) if isinstance(tabela, list) else None, "tabela": resultado.get("tabela")}
+
+
 class Inscrever:
     def __init__(self, store: Any, audit: Any, transaction: Any, validar_chave: Callable[[str], str]) -> None:
         self.store, self.audit, self.transaction, self.validar_chave = store, audit, transaction, validar_chave

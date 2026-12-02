@@ -241,7 +241,11 @@ receber jobs. Com ela, o Portal fica sabendo, sem cadastro manual:
 - Sem `--declaracao`, o `trabalhar` manda o `parametros` e o `itens` do `automation.yaml` da pasta
   (`--pasta`, padrão a atual), como estão: no `itens`, `atributos` em JSON Schema vale no lugar de `colunas`
   (o Portal converte como na pasta local). A inscrição aprovada já manda o mesmo, para a tela mostrar os campos.
-  A `tabela` não sai do yaml: é a automação que a manda.
+  A `tabela` (os registros, ex.: as empresas) não está no yaml: com `direto: {cadastro: "python -m minha_automacao.cadastro"}`,
+  o SDK roda esse comando na pasta da automação e manda a lista JSON que ele imprime (a última linha JSON vale).
+- Teste de conexão (SDK 0.9.0): ao ligar, o `trabalhar` confere o Portal, o programa da automação, o módulo do
+  `python -m` e a leitura do yaml e do cadastro, mostra no terminal e manda ao Portal (`Instancia.verificar`); a
+  tela da ligação mostra o resultado.
 
 - A chave privada é gerada na máquina e fica cifrada pelo DPAPI, no escopo do usuário que
   inscreveu: outro usuário ou outra máquina não a usa. O arquivo fica em

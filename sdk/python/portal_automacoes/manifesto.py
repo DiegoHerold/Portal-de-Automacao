@@ -16,11 +16,18 @@ As entradas (``parametros``) e o item (``itens``) do mesmo arquivo vão ao Porta
 
 Para iniciar de outro jeito no modo direto, ``direto: {comando: "..."}`` vale no lugar do ``entrypoint``. O Portal só
 mostra o comando: quem roda é a máquina, com o que está nela (o Portal nunca manda linha de comando).
+
+Os registros da automação (ex.: as empresas do ``empresas.db`` da Integração) não estão no arquivo: ficam na máquina.
+Com ``direto: {cadastro: "python -m minha_automacao.cadastro"}``, o SDK roda esse comando na pasta da automação e manda
+a lista que ele imprime (JSON: lista de ``{chave, rotulo, grupo?, ativo?, atributos}``, ou ``{"tabela": [...]}``) junto
+com as entradas. O comando vem do arquivo da própria máquina, nunca do Portal.
 """
 
 from __future__ import annotations
 
+import json
 import re
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -129,3 +136,42 @@ def declaracao_da_pasta(pasta: Path | str | None = None) -> dict[str, Any] | Non
     """``declaracao_do_manifesto`` do ``automation.yaml`` de ``pasta``; sem o arquivo ou sem entradas, ``None``."""
     dados = ler_manifesto(pasta)
     return None if dados is None else declaracao_do_manifesto(dados)
+
+
+class CadastroIndisponivel(RuntimeError):
+    """O comando ``direto.cadastro`` falhou ou não imprimiu a lista."""
+
+
+def cadastro_do_manifesto(dados: dict[str, Any]) -> str | None:
+    """O comando que imprime os registros da automação (``direto.cadastro``), se houver."""
+    direto = dados.get("direto")
+    comando = direto.get("cadastro") if isinstance(direto, dict) else None
+    if comando is None:
+        return None
+    if not isinstance(comando, str) or not comando.strip() or len(comando) > LIMITE or any(ord(c) < 32 for c in comando):
+        raise ManifestoInvalido(f"direto.cadastro precisa ser um comando de uma linha (até {LIMITE} caracteres)")
+    return comando.strip()
+
+
+def ler_cadastro(comando: str, pasta: Path | str | None = None, tempo_s: float = 300.0) -> list[dict[str, Any]]:
+    """Roda ``comando`` na pasta da automação e devolve a lista que ele imprimiu (a última linha JSON da saída vale,
+    para tolerar avisos antes dela)."""
+    try:
+        feito = subprocess.run(comando, shell=True, cwd=str(Path(pasta or ".")), capture_output=True, timeout=tempo_s,
+                               check=False, encoding="utf-8", errors="replace")
+    except subprocess.TimeoutExpired as exc:
+        raise CadastroIndisponivel(f"o comando do cadastro passou de {tempo_s:.0f} s") from exc
+    if feito.returncode != 0:
+        fim = (feito.stderr or feito.stdout or "").strip().splitlines()[-1:] or [""]
+        raise CadastroIndisponivel(f"o comando do cadastro saiu com {feito.returncode}: {fim[0][:200]}")
+    saida = (feito.stdout or "").strip()
+    candidatos = [saida] + [linha for linha in reversed(saida.splitlines()) if linha.strip()[:1] in "[{"]
+    for texto in candidatos:
+        try:
+            lido = json.loads(texto)
+        except ValueError:
+            continue
+        lista = lido.get("tabela") if isinstance(lido, dict) else lido
+        if isinstance(lista, list) and all(isinstance(linha, dict) for linha in lista):
+            return lista
+    raise CadastroIndisponivel("o comando do cadastro não imprimiu uma lista JSON")

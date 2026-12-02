@@ -187,6 +187,8 @@ cabeçalho `Authorization: Bearer <token>`, nunca na URL. O token vale só para 
 | POST | `/api/v1/direto/sessao` com `{"instancia_id", "desafio_id", "assinatura"}` | `{"token", "expira_em", "status"}` (10 min) |
 | GET | `/api/v1/direto/status` | `{"instancia_id", "status", "maquina_id", "recebe_jobs"}` |
 | GET | `/api/v1/direto/jobs/proximo?espera=0..30` | `{"job": null}` ou `{"job": {"job_id", "execucao_id", "tentativa", "token", "parametros", "itens"}}` |
+| POST | `/api/v1/direto/declaracao` com `{"versao"?, "parametros"?, "itens"?: {nome, chave, grupo?, colunas? ou atributos? (JSON Schema, como no `automation.yaml`), afetam_trabalho?}, "tabela"?}` (só aprovada, até 5 MB) | o que mudou (`entrada`, `colunas`, `tabela`); `422 {"erro", "campos"}` |
+| POST | `/api/v1/direto/verificacao` com `{"verificacoes": [{"nome", "ok", "detalhe"?}] (1 a 20), "versao_sdk"?}` (o teste de conexão do `trabalhar` ao ligar; só para a tela da ligação mostrar) | `{"ok"}`; `422` com o motivo |
 
 - O código de inscrição é de uso único e vale 30 minutos; o administrador o gera na
   automação. A instância fica `pendente` até o administrador aprová-la escolhendo a

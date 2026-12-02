@@ -167,7 +167,8 @@ def test_trabalhar_sem_declaracao_usa_as_entradas_do_yaml(monkeypatch, tmp_path,
     (tmp_path / "automation.yaml").write_text(YAML_COM_ENTRADAS, encoding="utf-8")
     vistos = {}
     monkeypatch.setattr(trabalhador.Instancia, "carregar", lambda nome: "instancia")
-    monkeypatch.setattr(trabalhador, "trabalhar", lambda instancia, executar, declaracao=None: vistos.update(d=declaracao))
+    monkeypatch.setattr(trabalhador, "trabalhar",
+                        lambda instancia, executar, declaracao=None, verificacao=None: vistos.update(d=declaracao, v=verificacao))
     assert trabalhador.main(["trabalhar", "--nome", "folha", "--pasta", str(tmp_path), "--", "python", "-m", "eco"]) == 0
     assert vistos["d"]() == declaracao_da_pasta(tmp_path) and vistos["d"]()["versao"] == "1.2.0"
     (tmp_path / "automation.yaml").unlink()  # lida a cada envio: sem o arquivo, não muda nada no Portal

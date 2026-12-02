@@ -213,3 +213,35 @@ def test_inscricao_traz_como_a_automacao_inicia_do_yaml(cliente, sessao, admin) 
     inicios = {i["id"]: i["inicio"] for i in cliente.get(url).json()["instancias"]}
     assert inicios[com.id] == "python -m dominio_folha.pela_janela"
     assert inicios[sem.id] is None and inicios[estranho.id] is None and inicios[longo.id] is None
+
+
+def test_tela_da_ligacao_ve_a_declaracao_e_o_teste_de_conexao(cliente, sessao, admin) -> None:
+    """O que a instância mandou (entradas, item, cadastro) e o teste do trabalhar aparecem na lista de instâncias."""
+    mch = cliente.post("/api/v1/maquinas", json={"nome": f"MAQ194-{uuid.uuid4().hex[:4]}"}).json()["id"]
+    instancia = Instancia(cliente)
+    assert instancia.inscrever(_codigo(cliente, admin.automation_id)).status_code == 201
+    assert cliente.post(f"/api/v1/instancias-diretas/{instancia.id}/aprovar", json={"maquina_id": mch}).status_code == 200
+    cab = {"Authorization": f"Bearer {instancia.sessao().json()['token']}"}
+
+    declaracao = {"parametros": [{"chave": "competencia", "rotulo": "Competência", "tipo": "mes_ano"}],
+                  "itens": {"nome": "Empresa", "chave": "codigo",
+                            "atributos": {"type": "object", "properties": {"codigo": {"type": "string"}}}},
+                  "tabela": [{"chave": "5066", "rotulo": "Empresa 5066", "atributos": {"codigo": "5066"}}]}
+    assert cliente.post("/api/v1/direto/declaracao", json=declaracao, headers=cab).status_code == 200
+    url = "/api/v1/direto/verificacao"
+    assert cliente.post(url, json={"verificacoes": []}, headers=cab).status_code == 422
+    assert cliente.post(url, json={"verificacoes": [{"nome": "x"}]}, headers=cab).status_code == 422
+    assert cliente.post(url, json={"verificacoes": [{"nome": "x", "ok": True}]}).status_code == 401
+    r = cliente.post(url, headers=cab, json={"versao_sdk": "0.9.0", "verificacoes": [
+        {"nome": "Portal responde", "ok": True},
+        {"nome": "Módulo dominio_folha.pela_janela", "ok": False, "detalhe": "não encontrado\nno Python da automação"}]})
+    assert r.status_code == 200 and r.json() == {"ok": False}
+
+    vista = next(i for i in cliente.get(f"/api/v1/automations/{admin.automation_id}/instancias-diretas").json()["instancias"]
+                 if i["id"] == instancia.id)
+    assert vista["declarada_em"] and vista["verificada_em"]
+    assert vista["declaracao"]["parametros"] == ["competencia"] and vista["declaracao"]["item"] == "Empresa"
+    assert vista["declaracao"]["cadastro"] == 1 and vista["declaracao"]["tabela"]["novos"] == 1
+    assert vista["verificacao"]["ok"] is False
+    assert vista["verificacao"]["itens"][1]["detalhe"] == "não encontrado no Python da automação"  # uma linha
+    assert vista["versao"] == "0.9.0"  # o SDK atualizado depois da inscrição

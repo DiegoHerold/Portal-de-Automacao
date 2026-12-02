@@ -13,12 +13,14 @@ const TELAS = "test-results/telas/nova-automacao";
 mkdirSync(TELAS, { recursive: true });
 
 type Estado = "criada" | "inscrita" | "conectada" | "testada";
+type Verificacao = { ok: boolean; itens: Array<{ nome: string; ok: boolean; detalhe: string | null }>; versao_sdk: string };
 type Pedido = { metodo: string; caminho: string; corpo: unknown };
 
 async function preparar(page: Page, portal: string | null = null) {
   const erros: string[] = [];
   const pedidos: Pedido[] = [];
-  const estado: { agora: Estado; inicio?: string } = { agora: "criada" };
+  const estado: { agora: Estado; inicio?: string; versao: string; declarada: boolean; verificacao: Verificacao | null } = {
+    agora: "criada", versao: "0.9.0", declarada: true, verificacao: null };
   page.on("console", (m) => m.type() === "error" && erros.push(m.text()));
   page.on("pageerror", (e) => erros.push(String(e)));
   await page.addInitScript(() => {
@@ -47,14 +49,17 @@ async function preparar(page: Page, portal: string | null = null) {
     }
     // Inscrita: a instância existe, sem sinal ainda (o sinal vem quando o trabalhar abre a sessão).
     if (caminho === "/automations/31/instancias-diretas") return json({ instancias: estado.agora === "criada" ? [] : [
-      { id: "dri_1", status: "aprovada", nome_informado: "MAQ200", maquina_nome: "MAQ200", versao: "0.7.0",
-        ultimo_sinal: conectada ? em(-5) : null, inicio: estado.inicio ?? null }] });
-    if (caminho === "/automations/31/formulario") return json(conectada ? {
+      { id: "dri_1", status: "aprovada", nome_informado: "MAQ200", maquina_nome: "MAQ200", versao: estado.versao,
+        ultimo_sinal: conectada ? em(-5) : null, inicio: estado.inicio ?? null,
+        declarada_em: conectada && estado.declarada ? em(-4) : null,
+        declaracao: conectada && estado.declarada ? { parametros: ["competencia"], item: "Empresa", cadastro: 2, tabela: { novos: 2, alterados: 0, erros: 0, gravada: true } } : null,
+        verificada_em: estado.verificacao ? em(-3) : null, verificacao: estado.verificacao }] });
+    if (caminho === "/automations/31/formulario") return json(conectada && estado.declarada ? {
       origem: "portal", versao: 1, pode_editar: true, item: { nome: "Empresa", chave: "codigo", grupo: null }, colunas: [], tipos: [],
       entrada: [{ chave: "competencia", rotulo: "Competência", tipo: "mes_ano", obrigatorio: true, padrao: null, opcoes: [], ajuda: null,
                   afeta_trabalho: false, origem: "automacao", fora_de_uso: false }] }
       : { origem: "manifesto", versao: 0, pode_editar: true, item: null, colunas: [], tipos: [], entrada: [] });
-    if (caminho === "/automations/31/itens") return json({ contagem: conectada ? 2 : 0, itens: [], pode_editar: true, definicao: null, proximo: null });
+    if (caminho === "/automations/31/itens") return json({ contagem: conectada && estado.declarada ? 2 : 0, itens: [], pode_editar: true, definicao: null, proximo: null });
     if (caminho === "/automations/31/itens/proposta") return json(null);
     if (caminho === "/historico") return json({ cursor: null, execucoes: estado.agora === "testada" ? [
       { execucao_id: "exe_1", status: "succeeded", automation_id: 31, automacao: "Conferência fiscal", itens: ["10"], total_itens: 1,
@@ -142,9 +147,26 @@ test("nova automação instalada: cria sem manifesto, mostra o comando e acompan
   await expect(pronta.getByTestId("comandos-da-maquina")).toHaveCount(0);
   await expect(pronta).toContainText("Pede: Competência · 2 empresa(s) no cadastro", { timeout: 20_000 });
   await expect(pronta.locator("li[data-feito='sim']")).toHaveCount(3);
+  await expect(pronta).toContainText("O trabalhar testa sozinho ao ligar");
+
+  // O teste de conexão do trabalhar achou problema: o passo fica em erro, com o que falhou e o que fazer.
+  estado.verificacao = { ok: false, versao_sdk: "0.9.0", itens: [
+    { nome: "Portal responde", ok: true, detalhe: "sessão aberta, instância aprovada" },
+    { nome: "Módulo conferencia_fiscal", ok: false, detalhe: "o Python da automação não acha conferencia_fiscal" }] };
+  const verificacao = pronta.getByTestId("verificacao");
+  await expect(verificacao.locator("[data-ok='nao']")).toContainText("Módulo conferencia_fiscal", { timeout: 20_000 });
+  await expect(pronta).toContainText("Achou problema");
+  await expect(pronta.locator("li[data-feito='sim']")).toHaveCount(3);
+  await expect(pronta.getByTestId("pronta-para-executar")).toHaveCount(0);
+  await page.screenshot({ path: `${TELAS}/teste-com-problema.png`, animations: "disabled" });
+
+  // Corrigido e religado: tudo certo e a automação fica pronta para executar.
+  estado.verificacao = { ...estado.verificacao, ok: true, itens: estado.verificacao.itens.map((v) => ({ ...v, ok: true, detalhe: null })) };
+  await expect(pronta.locator("li[data-feito='sim']")).toHaveCount(4, { timeout: 20_000 });
+  await expect(pronta).toContainText("Tudo certo");
+  await expect(pronta.getByTestId("pronta-para-executar")).toContainText("Pronta para executar");
   estado.agora = "testada";
-  await expect(pronta).toContainText("concluída", { timeout: 20_000 });
-  await expect(pronta.locator("li[data-feito='sim']")).toHaveCount(4);
+  await expect(pronta.getByTestId("pronta-para-executar")).toContainText("concluída", { timeout: 20_000 });
   await page.screenshot({ path: `${TELAS}/ligada.png`, animations: "disabled" });
   await expect(pronta.getByRole("link", { name: /Ir para a automação/ })).toHaveAttribute("href", "/automations/31#tecnico");
   expect(erros).toEqual([]);
@@ -178,5 +200,31 @@ test("nova automação instalada: com o Portal aberto por localhost, o comando l
   await expect(comandos.getByTestId("inicio-do-yaml")).toContainText("do automation.yaml da pasta");
   await expect(comandos.getByPlaceholder("Ex.: python -m minha_automacao")).toHaveCount(0);
   await page.screenshot({ path: `${TELAS}/inicio-do-yaml.png`, animations: "disabled" });
+  expect(erros).toEqual([]);
+});
+
+test("nova automação instalada: máquina com SDK antigo mostra como atualizar", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const { erros, estado } = await preparar(page);
+  estado.versao = "0.1.0";
+  estado.declarada = false;
+  await page.goto("/automations");
+  await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
+  await page.getByRole("button", { name: /Nova automação/ }).first().click();
+  await page.getByRole("button", { name: /Instalada numa máquina/ }).click();
+  const form = page.getByTestId("nova-instalada");
+  await form.getByLabel("Nome", { exact: true }).fill("Conferência fiscal");
+  await form.getByLabel("Categoria").selectOption("2");
+  await form.getByLabel("Máquina", { exact: true }).selectOption("mch_10");
+  await form.getByRole("button", { name: /Criar e gerar o código/ }).click();
+
+  const pronta = page.getByTestId("nova-instalada-pronta");
+  estado.agora = "conectada";
+  // Conectou com o SDK 0.1.0: as entradas não vêm sozinhas e a tela diz o que fazer, com o comando de atualizar.
+  await expect(pronta).toContainText("A máquina usa o SDK 0.1.0", { timeout: 20_000 });
+  await expect(pronta.getByTestId("comando-atualizar-sdk")).toContainText("pip install --upgrade --no-cache-dir");
+  await expect(pronta).toContainText("Vem com o SDK atualizado.");
+  await expect(pronta.locator("li[data-feito='sim']")).toHaveCount(2);
+  await page.screenshot({ path: `${TELAS}/sdk-antigo.png`, animations: "disabled" });
   expect(erros).toEqual([]);
 });
