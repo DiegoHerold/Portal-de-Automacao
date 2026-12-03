@@ -15,6 +15,14 @@ PYTHON = f'"{sys.executable}"'
 EMPRESAS = '[{"chave": "5066", "rotulo": "Empresa 5066", "atributos": {"codigo": "5066"}}]'
 
 
+@pytest.fixture(autouse=True)
+def laco(monkeypatch):
+    """O inscrever segue para o trabalhar (laço sem fim): aqui ele só registra com o que foi chamado."""
+    chamadas = []
+    monkeypatch.setattr(trabalhador, "trabalhar", lambda instancia, executar, **kw: chamadas.append((instancia, kw)))
+    return chamadas
+
+
 def _yaml(pasta, cadastro: str | None) -> None:
     linhas = ["automation: {id: eco, version: 1.0.0}", "entrypoint: {type: python-module, module: eco}",
               "parametros:", "- {chave: competencia, rotulo: Competência, tipo: mes_ano}",

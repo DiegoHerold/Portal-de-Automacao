@@ -16,6 +16,14 @@ from portal_automacoes.manifesto import (
 )
 
 
+@pytest.fixture(autouse=True)
+def laco(monkeypatch):
+    """O inscrever segue para o trabalhar (laço sem fim): aqui ele só registra com o que foi chamado."""
+    chamadas = []
+    monkeypatch.setattr(trabalhador, "trabalhar", lambda instancia, executar, **kw: chamadas.append((instancia, kw)))
+    return chamadas
+
+
 @pytest.mark.parametrize(("entrada", "comando"), [
     ({"type": "python-module", "module": "dominio_folha.pela_janela"}, "python -m dominio_folha.pela_janela"),
     ({"type": "python-function", "module": "eco", "function": "main"}, 'python -c "import eco; eco.main()"'),
@@ -173,3 +181,32 @@ def test_trabalhar_sem_declaracao_usa_as_entradas_do_yaml(monkeypatch, tmp_path,
     assert vistos["d"]() == declaracao_da_pasta(tmp_path) and vistos["d"]()["versao"] == "1.2.0"
     (tmp_path / "automation.yaml").unlink()  # lida a cada envio: sem o arquivo, não muda nada no Portal
     assert vistos["d"]() == {}
+
+
+@pytest.mark.parametrize(("texto", "partes"), [
+    ("python -m dominio_folha.pela_janela", ["python", "-m", "dominio_folha.pela_janela"]),
+    ('python -c "import eco; eco.main()"', ["python", "-c", "import eco; eco.main()"]),
+    (r"powershell -NoProfile -ExecutionPolicy Bypass -File scripts\rodar.ps1",
+     ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", r"scripts\rodar.ps1"]),
+    (r'"bin\Minha Automacao.exe"', [r"bin\Minha Automacao.exe"]),
+])
+def test_comando_do_yaml_em_partes_no_jeito_do_windows(texto, partes) -> None:
+    assert trabalhador.partes_do_comando(texto) == partes
+    assert trabalhador.partes_do_comando(comando_do_manifesto({"direto": {"comando": texto}})) == partes
+
+
+def test_inscrever_com_comando_no_yaml_ja_segue_trabalhando(monkeypatch, tmp_path, capsys, laco) -> None:
+    (tmp_path / "automation.yaml").write_text(YAML_COM_ENTRADAS, encoding="utf-8")
+    vistos, saida = _inscrever(monkeypatch, tmp_path, capsys)
+    assert len(laco) == 1 and laco[0][1]["declaracao"] is not None and laco[0][1]["verificacao"] is not None
+    assert "Deixe esta janela aberta" in saida.out and "trabalhar --nome folha -- python -m eco" in saida.out
+
+
+def test_inscrever_sem_yaml_ou_com_nao_trabalhar_so_inscreve(monkeypatch, tmp_path, capsys, laco) -> None:
+    _inscrever(monkeypatch, tmp_path, capsys)  # sem automation.yaml: não sabe como iniciar
+    (tmp_path / "automation.yaml").write_text(YAML_COM_ENTRADAS, encoding="utf-8")
+    monkeypatch.setattr(trabalhador.Instancia, "inscrever", lambda portal, **kw: SimpleNamespace(
+        id="dri_1", status_da_inscricao="aprovada", declarar=lambda d: {}))
+    assert trabalhador.main(["inscrever", "--portal", "https://portal.teste", "--codigo", "ABCD-EFGH-JKLM-NPQR",
+                             "--nome", "folha", "--pasta", str(tmp_path), "--nao-trabalhar"]) == 0
+    assert laco == [] and "Para ligar: portal-automacoes trabalhar --nome folha -- python -m eco" in capsys.readouterr().out

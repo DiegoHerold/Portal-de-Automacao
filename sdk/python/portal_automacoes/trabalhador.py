@@ -13,7 +13,9 @@
 
 ``inscrever``, rodado na pasta da automação (ou com ``--pasta``), lê o ``automation.yaml`` e manda ao Portal como ela
 inicia (``manifesto.comando_de_inicio``): a tela do Portal já mostra o ``trabalhar`` completo. Com a inscrição já
-aprovada, manda também as entradas e o item do arquivo (``manifesto.declaracao_do_manifesto``).
+aprovada, manda também as entradas e o item do arquivo (``manifesto.declaracao_do_manifesto``). Com o comando de
+início no arquivo, segue direto para o ``trabalhar`` na mesma janela (teste de conexão incluído); ``--nao-trabalhar``
+só inscreve.
 
 ``--declaracao``: JSON com o que a automação pede para executar, o que é um item e a tabela
 (ver ``Instancia.declarar``). Lido e enviado sempre que a instância passa a receber jobs. Sem ele, vale o
@@ -28,6 +30,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -172,6 +175,33 @@ def verificar_maquina(comando: list[str], pasta: Path, leitura: LeituraDaPasta |
     return itens
 
 
+def partes_do_comando(texto: str) -> list[str]:
+    """O comando de início (uma linha, como o ``automation.yaml`` dá) em partes, no jeito do Windows: barra invertida
+    é caminho, não escape; aspas agrupam e saem."""
+    partes = shlex.split(texto, posix=False)
+    return [parte[1:-1] if len(parte) >= 2 and parte[0] == parte[-1] == '"' else parte for parte in partes]
+
+
+def ligar(instancia: Instancia, comando: list[str], pasta: Path, arquivo_declaracao: Path | None = None) -> int:
+    """O ``trabalhar``: manda a declaração (do arquivo, ou do ``automation.yaml`` da pasta), faz o teste de conexão e
+    espera os jobs, rodando ``comando`` para cada um."""
+    declaracao: Any = None
+    leitura = LeituraDaPasta(pasta)
+    if arquivo_declaracao is not None:
+        declaracao = lambda: json.loads(arquivo_declaracao.read_text(encoding="utf-8"))  # noqa: E731 - lida a cada envio
+    elif (pasta / ARQUIVO).is_file():
+        # Lida a cada envio; yaml que deixou de valer manda nada (o Portal fica com o que tinha) e o teste mostra.
+        def declaracao() -> dict[str, Any]:
+            try:
+                return leitura.declaracao() or {}
+            except ManifestoInvalido:
+                return {}
+        print(f"As entradas do {ARQUIVO} vão ao Portal quando a instância puder receber jobs.")
+    trabalhar(instancia, lambda job, ambiente: rodar_comando(comando, job, ambiente) and None, declaracao=declaracao,
+              verificacao=lambda: verificar_maquina(comando, pasta, leitura))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="portal-automacoes", description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="comando_cli", required=True)
@@ -185,6 +215,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="provisório: aceita http:// só na rede interna (sem TLS)")
     s.add_argument("--pasta", type=Path, default=Path("."),
                    help="pasta da automação, com o automation.yaml (padrão: a pasta atual)")
+    s.add_argument("--nao-trabalhar", action="store_true",
+                   help="só inscreve; sem isso, com o comando de início no automation.yaml, já segue trabalhando")
 
     s = sub.add_parser("status", help="mostra se a instância está aprovada e recebe jobs")
     s.add_argument("--nome", required=True)
@@ -234,13 +266,22 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{exc}. Confira o endereço em --portal: é o da máquina do Portal na rede, não localhost.",
                   file=sys.stderr)
             return 1
-        if getattr(instancia, "status_da_inscricao", "pendente") == "aprovada":
-            print(f"Inscrita e já aprovada: instância {instancia.id}. Pode rodar o trabalhar.")
+        aprovada = getattr(instancia, "status_da_inscricao", "pendente") == "aprovada"
+        if aprovada:
+            print(f"Inscrita e já aprovada: instância {instancia.id}.")
             if declaracao is not None:
                 enviar_entradas(instancia, declaracao)
         else:
             print(f"Inscrita: instância {instancia.id}. Agora aprove no Portal (Máquinas > Gerenciar) escolhendo a máquina.")
-        return 0
+        if not inicio or a.nao_trabalhar:
+            if aprovada:
+                print(f"Para ligar: portal-automacoes trabalhar --nome {a.nome} -- "
+                      f"{inicio or '<comando da automação>'}")
+            return 0
+        # Já sabe como a automação inicia: segue trabalhando aqui mesmo (pendente, espera a aprovação).
+        print(f"Trabalhando: esperando os pedidos do Portal. Deixe esta janela aberta (Ctrl+C para parar).\n"
+              f"Para ligar de novo depois: portal-automacoes trabalhar --nome {a.nome} -- {inicio}")
+        return ligar(instancia, partes_do_comando(inicio), a.pasta.resolve())
     try:
         instancia = Instancia.carregar(a.nome)
     except FileNotFoundError:
@@ -254,25 +295,9 @@ def main(argv: list[str] | None = None) -> int:
     comando = a.comando[1:] if a.comando[:1] == ["--"] else a.comando
     if not comando:
         p.error("informe o comando da automação depois de --")
-    declaracao: Any = None
-    pasta = a.pasta.resolve()
-    leitura = LeituraDaPasta(pasta)
-    if a.declaracao is not None:
-        arquivo = a.declaracao
-        if not arquivo.is_file():
-            p.error(f"declaração não encontrada: {arquivo}")
-        declaracao = lambda: json.loads(arquivo.read_text(encoding="utf-8"))  # noqa: E731 - lida a cada envio
-    elif (pasta / ARQUIVO).is_file():
-        # Lida a cada envio; yaml que deixou de valer manda nada (o Portal fica com o que tinha) e o teste mostra.
-        def declaracao() -> dict[str, Any]:
-            try:
-                return leitura.declaracao() or {}
-            except ManifestoInvalido:
-                return {}
-        print(f"As entradas do {ARQUIVO} vão ao Portal quando a instância puder receber jobs.")
-    trabalhar(instancia, lambda job, ambiente: rodar_comando(comando, job, ambiente) and None, declaracao=declaracao,
-              verificacao=lambda: verificar_maquina(comando, pasta, leitura))
-    return 0
+    if a.declaracao is not None and not a.declaracao.is_file():
+        p.error(f"declaração não encontrada: {a.declaracao}")
+    return ligar(instancia, comando, a.pasta.resolve(), a.declaracao)
 
 
 if __name__ == "__main__":
