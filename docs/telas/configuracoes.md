@@ -80,17 +80,28 @@ O estado de cada versão (aguardando, assinada, sem assinatura) fica na própria
 
 ## Integrações (GitHub)
 
-Em `/settings/integrations`, o cartão **Integração GitHub** lista as contas ou organizações conectadas pelo GitHub App, usadas para importar automações (Automações > Importar do GitHub).
+Em `/settings/integrations`, o cartão **GitHub** lista as contas usadas para importar automações (Automações > Importar do GitHub).
 
 - Sem conta: "Nenhuma conta conectada" e o botão **Conectar GitHub**.
-- Com contas: login da conta, tipo (usuário ou organização), situação **Ativa** ou **Suspensa**, o botão de desconectar e **Conectar outra conta**.
-- **Conectar GitHub**: leva à página de instalação do App no GitHub. Ao terminar, o GitHub volta para o Portal e a conta aparece. Se a instalação precisar de aprovação do dono da conta, a tela avisa "Solicitação enviada".
-- **Desconectar**: pede confirmação. Só remove o registro no Portal; para tirar o acesso do App aos repositórios, desinstale também no GitHub.
-- O GitHub avisa o Portal (webhook) quando o App é desinstalado (a conta sai da lista), suspenso ou reativado, e quando há `push` num repositório: as automações importadas daquela pasta e branch ficam marcadas com atualização disponível.
+- Com contas: login da conta, tipo (conta ou organização), como entrou (**pelo código** ou **GitHub App**), situação **Ativa** ou **Suspensa**, o botão de desconectar e **Conectar outra conta**.
+- **Conectar GitHub** (desde 04/12/2026, pelo código): a tela mostra um código grande, com **Abrir o GitHub** (github.com/login/device, em outra aba) e **Copiar código**. A pessoa entra com a conta dela no GitHub, digita o código e autoriza; a tela confere sozinha no ritmo que o GitHub pede e mostra a conta conectada. Código vencido (15 min) ou autorização recusada: a tela avisa e oferece **Pedir outro código**. A mesma conta de novo só troca o acesso guardado.
+- **Primeira vez, sem Client ID**: em vez do código, a tela mostra o passo a passo para registrar o Portal no GitHub uma vez (abaixo) e um campo para colar o **Client ID**. Salvou: já pede o código. Com o Client ID colado na tela, aparece **Trocar o Client ID**.
+- A conta enxerga os repositórios dela, os em que colabora e os das organizações de que faz parte. Organização com restrição a aplicativos de terceiros precisa aprovar o OAuth App (o GitHub mostra o pedido ao dono).
+- **Desconectar**: pede confirmação. Apaga do Portal o acesso guardado; para revogar também no GitHub, use github.com/settings/applications (conta pelo código) ou desinstale o App.
+- GitHub App (o caminho antigo, se configurado): o GitHub avisa o Portal (webhook) quando o App é desinstalado, suspenso ou reativado, e quando há `push` num repositório: as automações importadas daquela pasta e branch ficam marcadas com atualização disponível. Conta pelo código não tem webhook: a atualização aparece ao sincronizar a automação.
 
-### Como criar e configurar o GitHub App
+### Registrar o Portal no GitHub (conectar pelo código)
 
-Feito uma vez, por quem administra o GitHub da empresa e o servidor do Portal:
+Feito uma vez, por quem administra o GitHub da empresa:
+
+1. Abrir https://github.com/settings/applications/new (para a organização: Settings da organização > Developer settings > OAuth Apps > New).
+2. **Application name**: Portal de Automações Biason. **Homepage URL**: o endereço do Portal. **Authorization callback URL**: `http://localhost` (não é usado no login por código).
+3. **Register application**, marcar **Enable Device Flow** e salvar. Não precisa gerar Client secret.
+4. Copiar o **Client ID** e colar na tela (fica no banco) ou pôr em `GITHUB_OAUTH_CLIENT_ID` no `.env` do backend (vale mais que o da tela; reiniciar o backend).
+
+### Como criar e configurar o GitHub App (caminho antigo)
+
+Só para quem quer webhook de `push`. Feito uma vez, por quem administra o GitHub da empresa e o servidor do Portal:
 
 1. **Criar o App** no GitHub (Settings > Developer settings > GitHub Apps > New, na conta ou na organização que tem o repositório das automações):
    - **Homepage URL**: endereço do Portal.
@@ -105,8 +116,8 @@ Feito uma vez, por quem administra o GitHub da empresa e o servidor do Portal:
 
 Detalhes que o código confirma:
 
-- O Portal não guarda token de pessoa: guarda só o número da instalação e pede ao GitHub tokens de curta duração a cada uso.
-- Sem `GITHUB_APP_ID` e `GITHUB_APP_PRIVATE_KEY`, as rotas da integração respondem 400 ("não configurado"); sem `GITHUB_APP_SLUG`, não dá para montar o link de instalação.
+- Conta pelo código: o token da pessoa fica cifrado no banco (a mesma chave dos segredos, `GOVERNANCE_LOCAL_ENCRYPTION_KEY`) e nunca volta à tela. O `device_code` do GitHub fica só no servidor, cifrado; a tela recebe só o código de digitar. O Portal não pergunta ao GitHub antes do intervalo pedido (`slow_down` aumenta o intervalo).
+- GitHub App: o Portal guarda só o número da instalação e pede ao GitHub tokens de curta duração a cada uso. Sem `GITHUB_APP_ID` e `GITHUB_APP_PRIVATE_KEY`, as rotas do App respondem 400 ("não configurado"); sem `GITHUB_APP_SLUG`, não dá para montar o link de instalação.
 - Com `GITHUB_APP_WEBHOOK_SECRET` preenchido, o webhook confere a assinatura de cada chamada e recusa a inválida (401). Sem ele, a assinatura não é conferida.
 - Para trocar a chave privada: gere outra no GitHub, troque `GITHUB_APP_PRIVATE_KEY`, reinicie e revogue a antiga.
 
@@ -121,7 +132,7 @@ Detalhes que o código confirma:
 
 ## Por dentro
 
-- Tela: `frontend/src/app/(dashboard)/settings/page.tsx`, `frontend/src/components/settings/settings-panel.tsx`, `frontend/src/components/settings/areas-do-portal.tsx`, `frontend/src/components/settings/notificacoes.tsx`, `frontend/src/components/settings/senha-e-acesso.tsx`, `frontend/src/components/settings/conta-microsoft.tsx`, `frontend/src/components/settings/publicacao.tsx` e `frontend/src/lib/publicacao.ts`; integrações em `frontend/src/app/(dashboard)/settings/integrations/page.tsx` e `frontend/src/components/settings/github-integrations-panel.tsx`
+- Tela: `frontend/src/app/(dashboard)/settings/page.tsx`, `frontend/src/components/settings/settings-panel.tsx`, `frontend/src/components/settings/areas-do-portal.tsx`, `frontend/src/components/settings/notificacoes.tsx`, `frontend/src/components/settings/senha-e-acesso.tsx`, `frontend/src/components/settings/conta-microsoft.tsx`, `frontend/src/components/settings/publicacao.tsx` e `frontend/src/lib/publicacao.ts`; integrações em `frontend/src/app/(dashboard)/settings/integrations/page.tsx` e `frontend/src/components/settings/github-integrations-panel.tsx` (backend: `backend/modules/catalog/api/github_integrations.py`, `backend/modules/catalog/infrastructure/github_conexao.py`, `backend/infrastructure/github/device.py` e `client.py`)
 - Preferências locais: `frontend/src/lib/menu.ts` (itens e ordem do menu), `frontend/src/components/theme/theme-provider.tsx` (tema), `frontend/src/lib/auth.ts` (navegador confiável)
 - API:
   - `GET /notificacoes/preferencias` e `PUT /notificacoes/preferencias` (`{"tipos": [...], "fila_minutos": 30}`).
@@ -131,8 +142,12 @@ Detalhes que o código confirma:
   - `GET /auth/microsoft/conta` — `{"ligada", "desde"}` da pessoa logada.
   - `POST /auth/microsoft/ligar` — devolve `{url}` (a Microsoft) e o cookie do pedido; já ligada: 409. A volta (`GET /auth/microsoft/retorno`) manda para `/settings?microsoft=ligada#conta` ou `?microsoft=<motivo>#conta`, e a tela tira o `?microsoft=` do endereço.
   - Com o login Microsoft desligado, as rotas `/auth/microsoft/...` respondem 404.
-  - `GET /integrations/github` — contas conectadas.
-  - `POST /integrations/github/connect` — devolve o link de instalação.
+  - `GET /integrations/github` — contas conectadas (`auth_kind`: `oauth` ou `app`; `installation_id` só no App).
+  - `GET /integrations/github/oauth` — `{configurado, origem: "servidor"|"portal"|null, client_id}`.
+  - `PUT /integrations/github/oauth` (`{"client_id"}`) — guarda o Client ID colado na tela; inválido: 422; com `GITHUB_OAUTH_CLIENT_ID` no `.env`: 409.
+  - `POST /integrations/github/device/inicio` — pede o código ao GitHub: `{id, user_code, verification_uri, expires_in, interval, expira_em}`. Sem Client ID: 400; GitHub recusou (Client ID errado, Device Flow desligado): 422 com o motivo; sem rede: 502.
+  - `POST /integrations/github/device/{id}/conferir` — `{situacao: "aguardando"|"conectado"|"vencido"|"negado", interval, conta?}`; pedido de outra pessoa ou inexistente: 404.
+  - `POST /integrations/github/connect` — GitHub App: devolve o link de instalação.
   - `DELETE /integrations/github/{id}` — desconecta (só no Portal).
   - `GET /integrations/github/callback` — volta do GitHub depois de instalar (sem login; redireciona para `/settings/integrations`).
   - `POST /webhooks/github` — eventos do GitHub.

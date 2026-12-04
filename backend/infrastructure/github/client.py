@@ -1,4 +1,11 @@
-"""GitHub App REST client used by Catalog and integration adapters."""
+"""GitHub REST client used by Catalog and integration adapters.
+
+Two ways to reach a repository (04/12/2026):
+- GitHub App installation (``installation_id``): short-lived installation tokens, needs the App key.
+- OAuth user token (``GithubCredencial(token=...)``): the account linked by the code at
+  github.com/login/device; no App key needed.
+Every method takes ``cred``: an ``installation_id`` (int) or a ``GithubCredencial``.
+"""
 
 from __future__ import annotations
 
@@ -6,7 +13,7 @@ import base64
 import hashlib
 import hmac
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -43,19 +50,38 @@ class GithubTreeEntry:
     sha: str
 
 
+@dataclass(frozen=True)
+class GithubCredencial:
+    """How to reach GitHub for one integration: an App installation or a user token (OAuth)."""
+
+    installation_id: int | None = None
+    token: str | None = field(default=None, repr=False)
+
+
+Cred = int | GithubCredencial
+
 _installation_token_cache: dict[int, tuple[str, float]] = {}
+
+# Tests swap this for ``httpx.MockTransport``: no test talks to the real GitHub.
+TRANSPORTE: httpx.BaseTransport | None = None
 
 
 class GithubAppClient:
-    def __init__(self) -> None:
+    def __init__(self, exigir_app: bool = True) -> None:
+        """``exigir_app=False``: only user tokens (OAuth) will be used; the App key is not needed."""
         self.settings = get_settings()
-        if not self.settings.github_app_configured:
+        if exigir_app and not self.settings.github_app_configured:
             raise GithubAppNotConfiguredError(
                 "Integracao com GitHub nao configurada. Defina GITHUB_APP_ID e GITHUB_APP_PRIVATE_KEY."
             )
-        self._http = httpx.Client(base_url=self.settings.github_api_base_url, timeout=30.0, trust_env=False)
+        self._http = httpx.Client(base_url=self.settings.github_api_base_url, timeout=30.0, trust_env=False,
+                                  transport=TRANSPORTE)
 
     def _app_jwt(self) -> str:
+        if not self.settings.github_app_configured:
+            raise GithubAppNotConfiguredError(
+                "Integracao com GitHub App nao configurada. Defina GITHUB_APP_ID e GITHUB_APP_PRIVATE_KEY."
+            )
         now = int(time.time())
         payload = {"iat": now - 60, "exp": now + 9 * 60, "iss": self.settings.github_app_id}
         private_key = self.settings.github_app_private_key.replace("\\n", "\n")
@@ -75,8 +101,14 @@ class GithubAppClient:
         _installation_token_cache[installation_id] = (token, time.time() + 55 * 60)
         return token
 
-    def _headers(self, installation_id: int) -> dict[str, str]:
-        return {"Authorization": f"Bearer {self._installation_token(installation_id)}", "Accept": "application/vnd.github+json"}
+    def _headers(self, cred: Cred) -> dict[str, str]:
+        if isinstance(cred, GithubCredencial):
+            if cred.token:
+                return {"Authorization": f"Bearer {cred.token}", "Accept": "application/vnd.github+json"}
+            if cred.installation_id is None:
+                raise GithubAppNotConfiguredError("Integracao GitHub sem credencial.")
+            cred = cred.installation_id
+        return {"Authorization": f"Bearer {self._installation_token(cred)}", "Accept": "application/vnd.github+json"}
 
     def _raise_for_status(self, response: httpx.Response) -> None:
         if response.status_code >= 400:
@@ -99,18 +131,29 @@ class GithubAppClient:
         self._raise_for_status(response)
         return response.json()
 
-    def list_repositories(self, installation_id: int) -> list[GithubRepository]:
+    def list_repositories(self, cred: Cred) -> list[GithubRepository]:
         repos: list[GithubRepository] = []
         page = 1
+        de_pessoa = isinstance(cred, GithubCredencial) and bool(cred.token)
         while True:
-            response = self._http.get(
-                "/installation/repositories",
-                params={"per_page": 100, "page": page},
-                headers=self._headers(installation_id),
-            )
+            if de_pessoa:
+                # A conta ligada pelo código: o que ela pode ler (dela, como colaboradora e das organizações).
+                response = self._http.get(
+                    "/user/repos",
+                    params={"per_page": 100, "page": page, "sort": "full_name",
+                            "affiliation": "owner,collaborator,organization_member"},
+                    headers=self._headers(cred),
+                )
+            else:
+                response = self._http.get(
+                    "/installation/repositories",
+                    params={"per_page": 100, "page": page},
+                    headers=self._headers(cred),
+                )
             self._raise_for_status(response)
             data = response.json()
-            for repo in data.get("repositories", []):
+            pagina = data if de_pessoa else data.get("repositories", [])
+            for repo in pagina:
                 repos.append(
                     GithubRepository(
                         id=repo["id"],
@@ -121,25 +164,25 @@ class GithubAppClient:
                         private=repo.get("private", True),
                     )
                 )
-            if len(data.get("repositories", [])) < 100:
+            if len(pagina) < 100:
                 break
             page += 1
         return repos
 
-    def list_branches(self, installation_id: int, owner: str, repo: str) -> list[str]:
+    def list_branches(self, cred: Cred, owner: str, repo: str) -> list[str]:
         response = self._http.get(
             f"/repos/{owner}/{repo}/branches",
             params={"per_page": 100},
-            headers=self._headers(installation_id),
+            headers=self._headers(cred),
         )
         self._raise_for_status(response)
         return [branch["name"] for branch in response.json()]
 
-    def get_file_content(self, installation_id: int, owner: str, repo: str, path: str, ref: str) -> str:
+    def get_file_content(self, cred: Cred, owner: str, repo: str, path: str, ref: str) -> str:
         response = self._http.get(
             f"/repos/{owner}/{repo}/contents/{path}",
             params={"ref": ref},
-            headers=self._headers(installation_id),
+            headers=self._headers(cred),
         )
         self._raise_for_status(response)
         data = response.json()
@@ -147,27 +190,27 @@ class GithubAppClient:
             raise GithubApiError(500, f"Encoding inesperado para {path}: {data.get('encoding')}")
         return base64.b64decode(data["content"]).decode("utf-8")
 
-    def get_latest_commit_sha(self, installation_id: int, owner: str, repo: str, ref: str) -> str:
-        response = self._http.get(f"/repos/{owner}/{repo}/commits/{ref}", headers=self._headers(installation_id))
+    def get_latest_commit_sha(self, cred: Cred, owner: str, repo: str, ref: str) -> str:
+        response = self._http.get(f"/repos/{owner}/{repo}/commits/{ref}", headers=self._headers(cred))
         self._raise_for_status(response)
         return response.json()["sha"]
 
-    def get_latest_commit_for_path(self, installation_id: int, owner: str, repo: str, branch: str, path: str) -> str | None:
+    def get_latest_commit_for_path(self, cred: Cred, owner: str, repo: str, branch: str, path: str) -> str | None:
         response = self._http.get(
             f"/repos/{owner}/{repo}/commits",
             params={"sha": branch, "path": path, "per_page": 1},
-            headers=self._headers(installation_id),
+            headers=self._headers(cred),
         )
         self._raise_for_status(response)
         commits = response.json()
         return commits[0]["sha"] if commits else None
 
-    def list_repository_tree(self, installation_id: int, owner: str, repo: str, ref: str) -> list[GithubTreeEntry]:
-        commit_sha = self.get_latest_commit_sha(installation_id, owner, repo, ref)
+    def list_repository_tree(self, cred: Cred, owner: str, repo: str, ref: str) -> list[GithubTreeEntry]:
+        commit_sha = self.get_latest_commit_sha(cred, owner, repo, ref)
         response = self._http.get(
             f"/repos/{owner}/{repo}/git/trees/{commit_sha}",
             params={"recursive": "1"},
-            headers=self._headers(installation_id),
+            headers=self._headers(cred),
         )
         self._raise_for_status(response)
         data = response.json()
@@ -179,16 +222,16 @@ class GithubAppClient:
             if item["type"] in ("blob", "tree")
         ]
 
-    def get_blob(self, installation_id: int, owner: str, repo: str, sha: str) -> bytes:
-        response = self._http.get(f"/repos/{owner}/{repo}/git/blobs/{sha}", headers=self._headers(installation_id))
+    def get_blob(self, cred: Cred, owner: str, repo: str, sha: str) -> bytes:
+        response = self._http.get(f"/repos/{owner}/{repo}/git/blobs/{sha}", headers=self._headers(cred))
         self._raise_for_status(response)
         data = response.json()
         if data.get("encoding") != "base64":
             raise GithubApiError(500, f"Encoding inesperado para blob {sha}: {data.get('encoding')}")
         return base64.b64decode(data["content"])
 
-    def download_directory(self, installation_id: int, owner: str, repo: str, ref: str, dir_path: str, destination: Path) -> None:
-        tree = self.list_repository_tree(installation_id, owner, repo, ref)
+    def download_directory(self, cred: Cred, owner: str, repo: str, ref: str, dir_path: str, destination: Path) -> None:
+        tree = self.list_repository_tree(cred, owner, repo, ref)
         prefix = dir_path.rstrip("/") + "/"
         matched = [item for item in tree if item.type == "blob" and (item.path == dir_path or item.path.startswith(prefix))]
         if not matched:
@@ -197,7 +240,7 @@ class GithubAppClient:
             relative = entry.path[len(prefix) :] if entry.path.startswith(prefix) else entry.path
             target = destination / relative
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(self.get_blob(installation_id, owner, repo, entry.sha))
+            target.write_bytes(self.get_blob(cred, owner, repo, entry.sha))
 
     def close(self) -> None:
         self._http.close()

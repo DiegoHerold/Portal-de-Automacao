@@ -1,16 +1,27 @@
+"""Contas do GitHub para importar automações (Configurações > Integrações).
+
+Conectar pelo código (04/12/2026, OAuth device flow, ``github_conexao.py``):
+- ``GET /integrations/github/oauth`` → ``{configurado, origem, client_id}``.
+- ``PUT /integrations/github/oauth`` ``{client_id}``: guarda o Client ID colado na tela (.env vale mais: 409).
+- ``POST /integrations/github/device/inicio`` → ``{id, user_code, verification_uri, expires_in, interval, expira_em}``.
+- ``POST /integrations/github/device/{id}/conferir`` → ``{situacao: aguardando|conectado|vencido|negado, interval, conta?}``.
+GitHub App (caminho antigo): ``POST /connect`` e ``GET /callback``.
+"""
+
 from __future__ import annotations
 
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from infrastructure.config import get_settings
 from infrastructure.database import get_db
-from infrastructure.github.client import GithubApiError, GithubAppClient, GithubAppNotConfiguredError
+from infrastructure.github.client import GithubApiError, GithubAppClient, GithubAppNotConfiguredError, GithubCredencial
+from infrastructure.github.device import GithubDeviceError
 from modules.access.api.dependencies import get_current_user
 from modules.access.application.use_cases import PermissionChecker
 from modules.access.domain import AuthorizationDenied
@@ -24,6 +35,7 @@ from modules.catalog.api.schemas import (
     GithubIntegrationResponse,
     GithubRepositoryResponse,
 )
+from modules.catalog.infrastructure import github_conexao
 from modules.catalog.infrastructure.import_packaging import AutomationImportPackagingError, CatalogImportPackagingService
 from modules.catalog.infrastructure.orm.models import GithubIntegrationRecord
 
@@ -38,6 +50,57 @@ def list_integrations(
     _ensure_admin_or_manager(db, user)
     records = db.scalars(select(GithubIntegrationRecord).order_by(GithubIntegrationRecord.account_login)).all()
     return [GithubIntegrationResponse.model_validate(record, from_attributes=True) for record in records]
+
+
+@router.get("/oauth")
+def oauth_config(db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> dict[str, Any]:
+    _ensure_admin_or_manager(db, user)
+    atual = github_conexao.client_id(db)
+    return {"configurado": bool(atual.client_id), "origem": atual.origem, "client_id": atual.client_id}
+
+
+@router.put("/oauth")
+def salvar_oauth_config(corpo: dict[str, Any] = Body(...), db: Session = Depends(get_db),
+                        user: Any = Depends(get_current_user)) -> dict[str, Any]:
+    _ensure_admin_or_manager(db, user)
+    try:
+        atual = github_conexao.salvar_client_id(db, str(corpo.get("client_id") or ""), int(user.id))
+    except github_conexao.ConexaoInvalida as exc:
+        db.rollback()
+        definido_no_servidor = bool((get_settings().github_oauth_client_id or "").strip())
+        raise HTTPException(status_code=409 if definido_no_servidor else 422, detail=str(exc)) from exc
+    db.commit()
+    return {"configurado": True, "origem": atual.origem, "client_id": atual.client_id}
+
+
+@router.post("/device/inicio")
+def device_inicio(db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> dict[str, Any]:
+    _ensure_admin_or_manager(db, user)
+    try:
+        resposta = github_conexao.ConexaoPeloCodigo(db).iniciar(int(user.id))
+    except github_conexao.ConexaoInvalida as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except GithubDeviceError as exc:
+        db.rollback()
+        raise HTTPException(status_code=502 if exc.codigo == "sem_rede" else 422, detail=str(exc)) from exc
+    db.commit()
+    return resposta
+
+
+@router.post("/device/{fluxo_id}/conferir")
+def device_conferir(fluxo_id: str, db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> dict[str, Any]:
+    _ensure_admin_or_manager(db, user)
+    try:
+        resposta = github_conexao.ConexaoPeloCodigo(db).conferir(fluxo_id[:40], int(user.id))
+    except github_conexao.FluxoNaoEncontrado as exc:
+        db.rollback()
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except GithubDeviceError as exc:
+        db.commit()  # o pedido fica encerrado com o erro
+        raise HTTPException(status_code=502 if exc.codigo == "sem_rede" else 422, detail=str(exc)) from exc
+    db.commit()
+    return resposta
 
 
 @router.post("/connect", response_model=GithubConnectResponse)
@@ -96,6 +159,7 @@ def callback(
     else:
         db.add(
             GithubIntegrationRecord(
+                auth_kind="app",
                 installation_id=installation_id,
                 account_login=account.get("login", "unknown"),
                 account_type=account.get("type", "User"),
@@ -124,10 +188,9 @@ def list_repositories(
     user: Any = Depends(get_current_user),
 ) -> list[GithubRepositoryResponse]:
     _ensure_admin_or_manager(db, user)
-    installation_id = _resolve_installation_id(db, integration_id)
-    client = _client_or_400()
+    client, credencial = _abrir_or_http(db, integration_id)
     try:
-        repos = client.list_repositories(installation_id)
+        repos = client.list_repositories(credencial)
     except GithubApiError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     finally:
@@ -144,10 +207,9 @@ def list_branches(
     user: Any = Depends(get_current_user),
 ) -> list[str]:
     _ensure_admin_or_manager(db, user)
-    installation_id = _resolve_installation_id(db, integration_id)
-    client = _client_or_400()
+    client, credencial = _abrir_or_http(db, integration_id)
     try:
-        return client.list_branches(installation_id, owner, repository)
+        return client.list_branches(credencial, owner, repository)
     except GithubApiError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     finally:
@@ -205,11 +267,13 @@ def _client_or_400() -> GithubAppClient:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-def _resolve_installation_id(db: Session, integration_id: int) -> int:
-    integration = db.get(GithubIntegrationRecord, integration_id)
-    if integration is None:
-        raise HTTPException(status_code=404, detail="Integracao nao encontrada.")
-    return integration.installation_id
+def _abrir_or_http(db: Session, integration_id: int) -> tuple[GithubAppClient, GithubCredencial]:
+    try:
+        return github_conexao.abrir(db, integration_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="Integracao nao encontrada.") from exc
+    except GithubAppNotConfiguredError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 def _ensure_admin_or_manager(db: Session, user: Any) -> None:

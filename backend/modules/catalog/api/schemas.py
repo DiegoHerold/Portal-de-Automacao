@@ -208,7 +208,8 @@ class AutomationImportConfirmRequest(BaseModel):
 
 class GithubIntegrationResponse(BaseModel):
     id: int
-    installation_id: int
+    auth_kind: str = "app"
+    installation_id: int | None = None
     account_login: str
     account_type: str
     connected_at: datetime | None = None

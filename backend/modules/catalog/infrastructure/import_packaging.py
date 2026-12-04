@@ -9,7 +9,7 @@ from fastapi import UploadFile
 from sqlalchemy.orm import Session
 
 from infrastructure.config import get_settings
-from infrastructure.github.client import GithubAppClient
+from infrastructure.github.client import GithubAppClient, GithubCredencial
 from infrastructure.storage.factory import get_package_storage
 from modules.catalog.domain.manifest import (
     discover_manifest_paths,
@@ -118,8 +118,7 @@ class CatalogImportPackagingService:
             )
 
     def discover_github(self, integration_id: int, owner: str, repository: str, branch: str) -> list[dict[str, Any]]:
-        installation_id = _resolve_installation_id(self.db, integration_id)
-        client = GithubAppClient()
+        client, installation_id = _abrir(self.db, integration_id)
         try:
             workspace_yaml = client.get_file_content(installation_id, owner, repository, WORKSPACE_MANIFEST_FILENAME, branch)
             workspace, workspace_result = parse_workspace_manifest(workspace_yaml)
@@ -145,8 +144,7 @@ class CatalogImportPackagingService:
             client.close()
 
     def stage_github_import(self, integration_id: int, owner: str, repository: str, branch: str, manifest_path: str, user: Any) -> dict[str, Any]:
-        installation_id = _resolve_installation_id(self.db, integration_id)
-        client = GithubAppClient()
+        client, installation_id = _abrir(self.db, integration_id)
         try:
             commit_sha = client.get_latest_commit_sha(installation_id, owner, repository, branch)
             automation_path = str(Path(manifest_path).parent)
@@ -217,7 +215,7 @@ class CatalogImportPackagingService:
         finally:
             client.close()
 
-    def _describe_github_manifest(self, client: GithubAppClient, installation_id: int, owner: str, repo: str, branch: str, manifest_path: str, commit_sha: str) -> dict[str, Any]:
+    def _describe_github_manifest(self, client: GithubAppClient, installation_id: GithubCredencial, owner: str, repo: str, branch: str, manifest_path: str, commit_sha: str) -> dict[str, Any]:
         automation_path = str(Path(manifest_path).parent)
         try:
             raw_yaml = client.get_file_content(installation_id, owner, repo, manifest_path, branch)
@@ -257,11 +255,14 @@ def _hash_stream(stream: BinaryIO) -> str:
     return digest.hexdigest()
 
 
-def _resolve_installation_id(db: Session, integration_id: int) -> int:
-    integration = db.get(GithubIntegrationRecord, integration_id)
-    if integration is None:
-        raise AutomationImportPackagingError("Integracao GitHub nao encontrada.")
-    return integration.installation_id
+def _abrir(db: Session, integration_id: int) -> tuple[GithubAppClient, GithubCredencial]:
+    """Cliente e credencial da integração (App ou conta ligada pelo código)."""
+    from modules.catalog.infrastructure.github_conexao import abrir
+
+    try:
+        return abrir(db, integration_id)
+    except LookupError as exc:
+        raise AutomationImportPackagingError("Integracao GitHub nao encontrada.") from exc
 
 
 def _already_imported(db: Session, automation_key: str, version: str) -> bool:

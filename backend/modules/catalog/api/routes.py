@@ -392,9 +392,14 @@ def sync_automation_source(
         raise HTTPException(status_code=422, detail="Origem GitHub da automacao esta incompleta.")
     client: GithubAppClient | None = None
     try:
-        client = GithubAppClient()
+        from modules.catalog.infrastructure.github_conexao import abrir
+
+        try:
+            client, credencial = abrir(db, source.integration_id)
+        except LookupError as exc:
+            raise HTTPException(status_code=422, detail="A conta GitHub desta automacao nao esta mais conectada.") from exc
         latest_commit = client.get_latest_commit_for_path(
-            source.integration_id,
+            credencial,
             source.owner,
             source.repository,
             source.branch,

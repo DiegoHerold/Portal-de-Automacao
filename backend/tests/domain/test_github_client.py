@@ -95,3 +95,28 @@ def test_verify_webhook_signature_tampered_payload():
     signature = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
     tampered_body = b'{"zen": "goodbye"}'
     assert verify_webhook_signature(tampered_body, signature, secret) is False
+
+
+def test_client_de_token_da_pessoa_dispensa_o_app(monkeypatch):
+    """Conta ligada pelo código (04/12/2026): sem GitHub App, o token da pessoa basta; instalação, não."""
+    import httpx
+
+    from infrastructure.github import client as modulo
+    from infrastructure.github.client import GithubCredencial
+
+    monkeypatch.delenv("GITHUB_APP_ID", raising=False)
+    monkeypatch.delenv("GITHUB_APP_PRIVATE_KEY", raising=False)
+    get_settings.cache_clear()
+    vistos = []
+
+    def github(pedido):
+        vistos.append((pedido.url.path, pedido.headers.get("Authorization")))
+        return httpx.Response(200, json=[{"name": "main"}])
+
+    monkeypatch.setattr(modulo, "TRANSPORTE", httpx.MockTransport(github))
+    client = GithubAppClient(exigir_app=False)
+    assert client.list_branches(GithubCredencial(token="gho_x"), "biason", "automacoes") == ["main"]
+    assert vistos == [("/repos/biason/automacoes/branches", "Bearer gho_x")]
+    assert "gho_x" not in repr(GithubCredencial(token="gho_x"))
+    with pytest.raises(GithubAppNotConfiguredError):
+        client.list_branches(GithubCredencial(installation_id=5), "biason", "automacoes")

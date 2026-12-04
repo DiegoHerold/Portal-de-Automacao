@@ -77,7 +77,12 @@ class GithubIntegrationRecord(Base):
     __table_args__ = {"extend_existing": True}
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    installation_id: Mapped[int] = mapped_column(Integer, unique=True, nullable=False, index=True)
+    # "app": instalação do GitHub App (installation_id). "oauth": conta ligada pelo código em
+    # github.com/login/device (04/12/2026), com o token da pessoa cifrado (Fernet do Portal).
+    auth_kind: Mapped[str] = mapped_column(String(10), nullable=False, default="app", server_default="app")
+    installation_id: Mapped[int | None] = mapped_column(Integer, unique=True, nullable=True, index=True)
+    access_token_encrypted: Mapped[str | None] = mapped_column(Text)
+    token_scopes: Mapped[str | None] = mapped_column(String(200))
     account_login: Mapped[str] = mapped_column(String(200), nullable=False)
     account_type: Mapped[str] = mapped_column(String(30), nullable=False)
     connected_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
@@ -85,6 +90,38 @@ class GithubIntegrationRecord(Base):
     suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class GithubOauthConfigRecord(Base):
+    """O Client ID do OAuth App colado na tela (uma linha só, id 1). ``GITHUB_OAUTH_CLIENT_ID`` no .env vale mais."""
+
+    __tablename__ = "github_oauth_config"
+    __table_args__ = {"extend_existing": True}
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    updated_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class GithubDeviceFlowRecord(Base):
+    """Um pedido de código (device flow). O ``device_code`` fica só aqui, cifrado; nunca vai ao navegador."""
+
+    __tablename__ = "github_device_flows"
+    __table_args__ = {"extend_existing": True}
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    client_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    device_code_encrypted: Mapped[str] = mapped_column(Text, nullable=False)
+    user_code: Mapped[str] = mapped_column(String(20), nullable=False)
+    interval_s: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    outcome: Mapped[str | None] = mapped_column(String(20))
+    integration_id: Mapped[int | None] = mapped_column(ForeignKey("github_integrations.id", ondelete="SET NULL"))
+    created_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
 class CatalogAutomationVersionRecord(Base):

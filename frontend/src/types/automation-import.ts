@@ -38,12 +38,28 @@ export type AutomationSource = {
 
 export type GithubIntegration = {
   id: number;
-  installation_id: number;
+  /** "app": instalação do GitHub App; "oauth": conta ligada pelo código em github.com/login/device. */
+  auth_kind: "app" | "oauth";
+  installation_id: number | null;
   account_login: string;
   account_type: string;
   connected_at?: string | null;
   suspended_at?: string | null;
 };
+
+/** Conectar pelo código (04/12/2026). */
+export type GithubOauthConfig = { configurado: boolean; origem: "servidor" | "portal" | null; client_id: string | null };
+
+export type GithubCodigo = {
+  id: string;
+  user_code: string;
+  verification_uri: string;
+  expires_in: number;
+  interval: number;
+  expira_em: string;
+};
+
+export type GithubConferencia = { situacao: "aguardando" | "conectado" | "vencido" | "negado"; interval: number; conta?: string };
 
 export type GithubRepository = {
   id: number;

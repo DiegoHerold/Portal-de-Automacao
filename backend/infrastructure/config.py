@@ -128,6 +128,10 @@ class Settings(BaseSettings):
     github_app_private_key: str | None = None
     github_app_webhook_secret: str | None = None
     github_api_base_url: str = "https://api.github.com"
+    # Conectar pelo código em github.com/login/device (04/12/2026): o Client ID (público) de um OAuth App com
+    # "Enable Device Flow". Vazio: a tela de Integrações deixa colar o Client ID uma vez (fica no banco).
+    github_oauth_client_id: str | None = None
+    github_web_base_url: str = "https://github.com"
 
     governance_local_encryption_key: str | None = None
     production_secret_key_min_length: int = 32
