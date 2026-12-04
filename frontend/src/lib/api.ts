@@ -1,11 +1,16 @@
 import { API_BASE_URL } from "@/lib/constants";
+import { renovarSessao } from "@/lib/sessao-lembrada";
 
 type RequestOptions = RequestInit & {
   token?: string | null;
+  /** Interno: já é a segunda tentativa, com a sessão renovada. */
+  jaRenovou?: boolean;
 };
 
 /** O login venceu (o token vale 60 min): avisa o AuthProvider, que leva para a tela de login. */
 export const SESSAO_EXPIRADA = "portal:sessao-expirada";
+/** Navegador confiável: a sessão foi trocada por outra sozinha (``detail``: o token novo). */
+export const SESSAO_RENOVADA = "portal:sessao-renovada";
 const TEXTO_SESSAO_EXPIRADA = "Sua sessão expirou. Entre de novo.";
 
 function sessaoExpirada(response: Response, token: string | null | undefined): boolean {
@@ -22,6 +27,7 @@ export class ErroDaApi extends Error {
 }
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { jaRenovou, ...pedido } = options;
   const headers = new Headers(options.headers);
   headers.set("Content-Type", "application/json");
 
@@ -30,12 +36,20 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   }
 
   const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...options,
+    ...pedido,
     headers,
     cache: "no-store",
   });
 
   if (!response.ok) {
+    // Navegador confiável: a sessão de 60 min venceu, mas o lembrete ainda vale. Troca e repete o pedido.
+    if (response.status === 401 && options.token && !jaRenovou) {
+      const novo = await renovarSessao();
+      if (novo) {
+        window.dispatchEvent(new CustomEvent(SESSAO_RENOVADA, { detail: novo }));
+        return apiRequest<T>(path, { ...options, token: novo, jaRenovou: true });
+      }
+    }
     if (sessaoExpirada(response, options.token)) throw new Error(TEXTO_SESSAO_EXPIRADA);
     const bruto = await response.clone().text().catch(() => "");
     let dados: Record<string, unknown> | null = null;

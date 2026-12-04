@@ -19,7 +19,7 @@ As telas de acesso têm, à esquerda (em tela larga), a faixa azul com o logo da
 
 - "Mandamos um código de 6 dígitos para ..." (o e-mail aparece mascarado, ex.: `jo•••@empresa.com.br`). O código vale 10 minutos.
 - Campo **Código** (só números, 6 dígitos).
-- **Confiar neste navegador por 30 dias** ("Não marque em computador compartilhado").
+- **Confiar neste navegador por 30 dias** ("Fica logado neste navegador por 30 dias, sem entrar de novo. Não marque em computador compartilhado."). Na janela da máquina: "Nos próximos 30 dias, entra só com a senha."
 - Botão **Entrar**, link **Voltar** e **Reenviar código** (libera depois de 30 segundos, com a contagem).
 
 ### Volta da Microsoft (`/login/microsoft`)
@@ -49,11 +49,13 @@ As telas de acesso têm, à esquerda (em tela larga), a faixa azul com o logo da
 ### Entrar
 
 1. E-mail e senha certos:
-   - se este navegador foi marcado como confiável para esta pessoa (há menos de 30 dias), entra direto;
+   - se este navegador foi marcado como confiável para esta pessoa (há menos de 30 dias), entra direto, sem código;
    - senão, o Portal manda o código por e-mail e mostra o passo 2.
 2. O código vale **10 minutos** e aceita **5 tentativas**. A tela diz quantas restam. Acabaram as tentativas ou o tempo do passo (15 minutos): volta ao passo 1.
 3. **Reenviar código** manda um código novo (o anterior deixa de valer). No máximo 3 por minuto.
-4. Marcando **Confiar neste navegador**, os próximos 30 dias pedem só a senha neste navegador, para este e-mail.
+4. Marcando **Confiar neste navegador**, a pessoa **fica logada 30 dias** neste navegador (desde 04/12/2026): abrir o Portal já entra, sem senha nem código, até 30 dias depois de marcar. Ir ao `/login` já logado segue direto para a tela.
+
+O código chega no e-mail **Seu código de acesso**: o código em destaque, o primeiro nome da pessoa, quando foi pedido, o navegador (ex.: "Edge no Windows") e o endereço de onde veio o pedido.
 
 Outras regras:
 
@@ -85,11 +87,14 @@ Regras:
 
 ### Sessão
 
-- A sessão dura **60 minutos** a partir do login (`ACCESS_TOKEN_EXPIRE_MINUTES` no `.env` do backend). Não se renova com o uso.
-- Quando vence, o próximo pedido ao Portal leva a pessoa ao login com o aviso de sessão expirada. Depois de entrar, ela **volta para a tela onde estava** (com os filtros do endereço).
+- A sessão dura **60 minutos** a partir do login (`ACCESS_TOKEN_EXPIRE_MINUTES` no `.env` do backend).
+- Em navegador confiável, ela é trocada por outra sozinha, 5 minutos antes de vencer (ou no primeiro pedido que encontrar a sessão vencida, que é repetido), até os 30 dias do "Confiar". Cada troca vai para a auditoria (`login_succeeded`, `via: navegador_lembrado`).
+- O navegador confiável é guardado **por endereço**: `localhost`, `127.0.0.1` e `192.168.1.109` contam como navegadores diferentes. Use sempre o mesmo endereço do Portal.
+- Fora disso, quando a sessão vence, o próximo pedido ao Portal leva a pessoa ao login com o aviso de sessão expirada. Depois de entrar, ela **volta para a tela onde estava** (com os filtros do endereço).
 - Abrir um link do Portal sem estar logado (ex.: o botão **Continuar processo** de um e-mail) também leva ao login e, depois, de volta ao link.
 - Sem lugar para voltar, entra no Painel. Quem não tem o Painel no papel vai para a primeira tela que o papel dá.
-- **Sair** (no menu da pessoa, no topo) apaga a sessão deste navegador e volta ao login.
+- **Sair** (no menu da pessoa, no topo) apaga a sessão deste navegador e volta ao login. Em navegador confiável, também encerra os 30 dias dele: o próximo login pede o código de novo.
+- Trocar ou redefinir a senha encerra os 30 dias de todos os navegadores. **Esquecer todos** (Configurações) também; o navegador em uso sai quando a sessão de agora vencer.
 
 ### Esqueci a senha
 
@@ -116,11 +121,13 @@ Regras:
 ## Por dentro
 
 - Tela: `frontend/src/app/login/page.tsx`, `frontend/src/app/esqueci-senha/page.tsx`, `frontend/src/app/redefinir-senha/page.tsx`, `frontend/src/components/auth/login-form.tsx`, `frontend/src/components/auth/senha.tsx`, `frontend/src/components/auth/tela-de-acesso.tsx`; com `?janela=1` (quem vem da janela da máquina), o mesmo formulário no cartão compacto `frontend/src/components/auth/acesso-da-janela.tsx`
-- Sessão no navegador: `frontend/src/lib/auth.ts` (token e navegador confiável no armazenamento local), `frontend/src/components/auth/auth-provider.tsx` (sessão vencida e para onde voltar), `frontend/src/components/auth/protected-route.tsx` (sem login, guarda o endereço e vai ao login), `frontend/src/lib/api.ts` (resposta 401 = sessão vencida)
+- Sessão no navegador: `frontend/src/lib/auth.ts` (token no armazenamento local), `frontend/src/lib/sessao-lembrada.ts` (navegador confiável: `portal_dispositivos`, `portal_lembrado` e a troca da sessão), `frontend/src/components/auth/auth-provider.tsx` (sessão vencida, troca antes de vencer e para onde voltar), `frontend/src/components/auth/protected-route.tsx` (sem login, guarda o endereço e vai ao login), `frontend/src/lib/api.ts` (resposta 401 = sessão vencida)
 - API:
   - `POST /auth/login` (`{email, password, dispositivo?}`) — devolve a sessão ou pede o código.
   - `POST /auth/codigo` (`{desafio, codigo, confiar}`) — confere o código.
   - `POST /auth/codigo/reenviar` (`{desafio}`).
+  - `POST /auth/navegador/renovar` (`{dispositivo}`) — navegador confiável: sessão nova (`access_token`, `lembrado_ate`), sem senha nem código. Lembrete vencido, esquecido ou de pessoa inativa: 401.
+  - `POST /auth/navegador/sair` (`{dispositivo}`) — **Sair**: o lembrete deixa de valer (204).
   - `POST /auth/esqueci` (`{email}`).
   - `POST /auth/senha/ver` (`{token}`) — confere o link e mostra para quem é.
   - `POST /auth/senha` (`{token, senha}`) — grava a senha.
@@ -131,7 +138,7 @@ Regras:
   - `POST /auth/microsoft/troca` (`{c}`) — devolve a sessão (`access_token`) e o `destino`. Código vencido ou usado: 410; conta desligada ou inativa no meio do caminho: 403.
   - Com o login Microsoft desligado, todas as rotas `/auth/microsoft/...` respondem 404.
 - Regras no backend:
-  - `backend/modules/access/application/acesso.py` (prazos, tentativas, trava, código, navegador confiável, links, regras da senha)
+  - `backend/modules/access/application/acesso.py` (prazos, tentativas, trava, código, navegador confiável e os 30 dias logado, links, regras da senha, modelo dos e-mails de acesso)
   - `backend/modules/access/api/acesso.py` (rotas)
   - `backend/modules/access/infrastructure/authentication/tokens.py` e `backend/infrastructure/config.py` (duração da sessão)
   - Login Microsoft: `backend/modules/access/application/login_microsoft.py` (fluxo, recusas, destino, limite por IP), `backend/modules/access/api/login_microsoft.py` (rotas e cookie), `backend/modules/access/infrastructure/microsoft/provedor_msal.py` (MSAL: Authorization Code + PKCE, um locatário só), `backend/modules/access/infrastructure/repositories/sqlalchemy_login_microsoft.py` (tabelas `acesso_microsoft_fluxos` e `acesso_microsoft_trocas`, colunas `microsoft_*` em `users`), `backend/infrastructure/config.py` (`MICROSOFT_LOGIN_LIGADO`, `MICROSOFT_TENANT_ID`, `MICROSOFT_LOGIN_CLIENT_ID`, `MICROSOFT_LOGIN_CLIENT_SECRET`; retorno em `{BACKEND_PUBLIC_URL}/api/v1/auth/microsoft/retorno`)

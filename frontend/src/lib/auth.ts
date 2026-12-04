@@ -1,9 +1,10 @@
 import { apiRequest } from "@/lib/api";
+import { dispositivoDe, guardarDispositivo, lembrarSessao } from "@/lib/sessao-lembrada";
 import type { CurrentUser, LoginInput, TokenResponse } from "@/types/auth";
 
+export { dispositivoDe, esquecerDispositivo } from "@/lib/sessao-lembrada";
+
 const TOKEN_KEY = "portal_token";
-/** Navegador confiável (13/11/2026): um por e-mail, neste navegador. Pula o código por 30 dias. */
-const DISPOSITIVOS_KEY = "portal_dispositivos";
 
 /** Senha certa: ou já entra (token), ou pede o código mandado por e-mail. */
 export type RespostaDoLogin =
@@ -12,10 +13,13 @@ export type RespostaDoLogin =
 
 /** ``janela``: o ``agent_id`` da máquina, quando o login é na janela dela (Fase 5c): a sessão sai só daquela máquina. */
 export async function login(input: LoginInput, janela?: string): Promise<RespostaDoLogin> {
-  return apiRequest<RespostaDoLogin>("/auth/login", {
+  const r = await apiRequest<RespostaDoLogin & { lembrado?: boolean }>("/auth/login", {
     method: "POST",
     body: JSON.stringify({ ...input, dispositivo: dispositivoDe(input.email), ...(janela ? { janela } : {}) }),
   });
+  // Entrou pelo navegador confiável: volta a ficar logado (até 30 dias desde que marcou "Confiar").
+  if ("access_token" in r && r.lembrado && !janela) lembrarSessao(input.email);
+  return r;
 }
 
 export async function confirmarCodigo(desafio: string, codigo: string, confiar: boolean, email: string, janela?: string): Promise<TokenResponse> {
@@ -23,7 +27,10 @@ export async function confirmarCodigo(desafio: string, codigo: string, confiar: 
     method: "POST",
     body: JSON.stringify({ desafio, codigo, confiar, ...(janela ? { janela } : {}) }),
   });
-  if (r.dispositivo) guardarDispositivo(email, r.dispositivo);
+  if (r.dispositivo) {
+    guardarDispositivo(email, r.dispositivo);
+    if (!janela) lembrarSessao(email);  // fica logado 30 dias neste navegador
+  }
   return r;
 }
 
@@ -94,39 +101,6 @@ export function caminhoInterno(valor: string | null | undefined): string | null 
 
 export async function fetchCurrentUser(token: string): Promise<CurrentUser> {
   return apiRequest<CurrentUser>("/auth/me", { token });
-}
-
-function lerDispositivos(): Record<string, string> {
-  try {
-    const bruto = window.localStorage.getItem(DISPOSITIVOS_KEY);
-    const dados = bruto ? (JSON.parse(bruto) as unknown) : {};
-    return dados && typeof dados === "object" ? (dados as Record<string, string>) : {};
-  } catch {
-    return {};
-  }
-}
-
-export function dispositivoDe(email: string): string | undefined {
-  if (typeof window === "undefined") return undefined;
-  return lerDispositivos()[email.trim().toLowerCase()];
-}
-
-function guardarDispositivo(email: string, token: string): void {
-  try {
-    window.localStorage.setItem(DISPOSITIVOS_KEY, JSON.stringify({ ...lerDispositivos(), [email.trim().toLowerCase()]: token }));
-  } catch {
-    /* sem armazenamento: na próxima vez pede o código */
-  }
-}
-
-export function esquecerDispositivo(email: string): void {
-  try {
-    const dados = lerDispositivos();
-    delete dados[email.trim().toLowerCase()];
-    window.localStorage.setItem(DISPOSITIVOS_KEY, JSON.stringify(dados));
-  } catch {
-    /* nada a fazer */
-  }
 }
 
 export function getStoredToken(): string | null {

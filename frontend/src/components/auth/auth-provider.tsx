@@ -3,9 +3,13 @@
 import type { ReactNode } from "react";
 import { createContext, useEffect, useMemo, useState } from "react";
 
-import { SESSAO_EXPIRADA } from "@/lib/api";
+import { SESSAO_EXPIRADA, SESSAO_RENOVADA } from "@/lib/api";
 import { clearStoredToken, fetchCurrentUser, getStoredToken, login, setStoredToken } from "@/lib/auth";
 import { naCasca, pedirACasca } from "@/lib/casca";
+import { esquecerSessaoLembrada, renovarSessao, sessaoLembrada, venceEm } from "@/lib/sessao-lembrada";
+
+/** Navegador confiável: troca a sessão alguns minutos antes de ela vencer, para nenhuma tela ver o 401. */
+const RENOVAR_ANTES_MS = 5 * 60 * 1000;
 
 /** Para onde voltar depois de entrar de novo, e o aviso de sessão vencida (sessionStorage). */
 export const VOLTAR_PARA = "portal.voltar_para";
@@ -30,24 +34,52 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const storedToken = getStoredToken();
-    if (!storedToken) {
-      setLoading(false);
-      return;
-    }
-
-    fetchCurrentUser(storedToken)
-      .then((currentUser) => {
-        setToken(storedToken);
+    let vivo = true;
+    void (async () => {
+      // Sem sessão guardada, o navegador confiável ainda entra sozinho (logado 30 dias desde 04/12/2026).
+      const guardado = getStoredToken() ?? (naCasca() ? null : await renovarSessao());
+      if (!guardado) {
+        if (vivo) setLoading(false);
+        return;
+      }
+      try {
+        const currentUser = await fetchCurrentUser(guardado);
+        if (!vivo) return;
+        setToken(getStoredToken() ?? guardado);  // a consulta pode ter renovado a sessão no caminho
         setUser(currentUser);
-      })
-      .catch(() => {
+      } catch {
         clearStoredToken();
+        if (!vivo) return;
         setToken(null);
         setUser(null);
-      })
-      .finally(() => setLoading(false));
+      } finally {
+        if (vivo) setLoading(false);
+      }
+    })();
+    return () => { vivo = false; };
   }, []);
+
+  // A sessão foi trocada por outra (navegador confiável): as telas passam a usar o token novo.
+  useEffect(() => {
+    function renovada(evento: Event) {
+      const novo = (evento as CustomEvent<string>).detail;
+      if (typeof novo === "string" && novo) setToken(novo);
+    }
+    window.addEventListener(SESSAO_RENOVADA, renovada);
+    return () => window.removeEventListener(SESSAO_RENOVADA, renovada);
+  }, []);
+
+  // Navegador confiável: renova antes de vencer (a aba aberta não cai a cada 60 minutos).
+  useEffect(() => {
+    if (!token || naCasca() || !sessaoLembrada()) return;
+    const vence = venceEm(token);
+    if (vence === null) return;
+    const espera = Math.max(10_000, vence * 1000 - Date.now() - RENOVAR_ANTES_MS);
+    const timer = window.setTimeout(() => {
+      void renovarSessao().then((novo) => { if (novo) setToken(novo); });
+    }, espera);
+    return () => window.clearTimeout(timer);
+  }, [token]);
 
   // Qualquer pedido que volte 401 com token: a sessão venceu. Guarda onde a pessoa estava e sai.
   useEffect(() => {
@@ -85,6 +117,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   function signOut() {
+    esquecerSessaoLembrada();  // "Sair" encerra também os 30 dias deste navegador
     clearStoredToken();
     setToken(null);
     setUser(null);

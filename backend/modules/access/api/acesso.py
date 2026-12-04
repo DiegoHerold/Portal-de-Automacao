@@ -6,6 +6,8 @@ Sem login:
   ``{precisa_codigo, desafio, email, codigo_vale_ate, tentativas}``.
 - ``POST /auth/codigo`` ``{desafio, codigo, confiar}`` → ``{access_token, dispositivo?}``.
 - ``POST /auth/codigo/reenviar`` ``{desafio}``.
+- ``POST /auth/navegador/renovar`` ``{dispositivo}`` → ``{access_token, lembrado_ate}``: navegador confiável
+  fica logado 30 dias (04/12/2026). ``POST /auth/navegador/sair`` ``{dispositivo}``: o lembrete deixa de valer.
 - ``POST /auth/esqueci`` ``{email}``: sempre ``200`` com a mesma resposta.
 - ``POST /auth/senha/ver`` ``{token}`` e ``POST /auth/senha`` ``{token, senha}``: o link do e-mail.
 Com login: ``POST /auth/trocar-senha`` ``{atual, nova}``; ``GET``/``DELETE /auth/navegadores``.
@@ -127,6 +129,20 @@ def renovar_janela(request: Request, corpo: dict[str, Any] = Body(...), db: Sess
 def esquecer_janela(corpo: dict[str, Any] = Body(...), db: Session = Depends(get_db)) -> None:
     """"Sair" na janela: o lembrete guardado deixa de valer."""
     acesso(db).esquecer_janela(str(corpo.get("lembrete") or ""))
+    db.commit()
+
+
+@router.post("/auth/navegador/renovar")
+def renovar_navegador(request: Request, corpo: dict[str, Any] = Body(...), db: Session = Depends(get_db)) -> JSONResponse:
+    """Navegador confiável (04/12/2026): ``{dispositivo}`` → sessão nova, sem senha nem código, por 30 dias."""
+    return _responder(db, lambda: acesso(db).renovar_navegador(str(corpo.get("dispositivo") or ""), _ip(request),
+                                                                request.headers.get("user-agent")))
+
+
+@router.post("/auth/navegador/sair", status_code=204, response_model=None)
+def sair_do_navegador(corpo: dict[str, Any] = Body(...), db: Session = Depends(get_db)) -> None:
+    """"Sair" num navegador confiável: o lembrete deixa de valer."""
+    acesso(db).sair_do_navegador(str(corpo.get("dispositivo") or ""))
     db.commit()
 
 

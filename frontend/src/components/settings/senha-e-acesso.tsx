@@ -45,7 +45,7 @@ export function SenhaEAcesso() {
       await apiRequest("/auth/trocar-senha", { token, method: "POST", body: JSON.stringify({ atual, nova }) });
       esquecerDispositivo(email);
       setAtual(""); setNova(""); setConfirmar("");
-      toast({ title: "Senha trocada", description: "Os navegadores confiáveis vão pedir o código de novo.", kind: "success" });
+      toast({ title: "Senha trocada", description: "Os navegadores confiáveis saem e vão pedir o código de novo.", kind: "success" });
       await navegadores.refetch();
     } catch (err) {
       setErro(err instanceof Error ? err.message : "Não foi possível trocar a senha.");
@@ -59,7 +59,7 @@ export function SenhaEAcesso() {
     try {
       await apiRequest("/auth/navegadores", { token, method: "DELETE" });
       esquecerDispositivo(email);
-      toast({ title: "Navegadores esquecidos", description: "No próximo login, todos pedem o código.", kind: "success" });
+      toast({ title: "Navegadores esquecidos", description: "Saem quando a sessão de agora vencer; no próximo login, todos pedem o código.", kind: "success" });
       await navegadores.refetch();
     } catch (err) {
       toast({ title: "Não foi possível", description: err instanceof Error ? err.message : undefined, kind: "error" });
@@ -87,7 +87,7 @@ export function SenhaEAcesso() {
         <div className="space-y-3 rounded-xl border border-border bg-card p-5 shadow-sm">
           <h3 className="flex items-center gap-2 font-semibold text-titulo"><MonitorSmartphone className="h-4 w-4 text-primary" /> Navegadores confiáveis</h3>
           <p className="text-sm text-muted-foreground">
-            Onde você marcou &quot;Confiar neste navegador&quot;: por 30 dias, eles pedem só a senha, sem o código.
+            Onde você marcou &quot;Confiar neste navegador&quot;: ficam logados por 30 dias, sem senha nem código. &quot;Sair&quot; encerra no navegador; aqui, em todos.
           </p>
           {lista.length === 0 ? <p className="text-sm">Nenhum agora: todo login pede o código.</p> : (
             <ul className="divide-y divide-border rounded-lg border border-border text-sm" data-testid="navegadores">

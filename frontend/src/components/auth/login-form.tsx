@@ -16,7 +16,7 @@ import { caminhoInterno, confirmarCodigo, iniciarLoginMicrosoft, login, opcoesDe
 
 /*
  * Login em dois passos (13/11/2026): e-mail e senha; depois o código de 6 dígitos que chega por
- * e-mail, com "Confiar neste navegador por 30 dias" (nos próximos 30 dias, só a senha).
+ * e-mail, com "Confiar neste navegador por 30 dias" (desde 04/12/2026: fica logado 30 dias, sem senha nem código).
  * Com o login Microsoft ligado no Portal (27/11/2026), também "Entrar com Microsoft".
  */
 
@@ -26,7 +26,8 @@ const ESPERA_PARA_REENVIAR_S = 30;
 /** ``janela``: o login da janela de uma máquina (Fase 5c): a sessão sai só dela; sem o login Microsoft da web. */
 export function LoginForm({ janela }: { janela?: string } = {}) {
   const router = useRouter();
-  const { concluirLogin } = useAuth();
+  const { concluirLogin, user, loading } = useAuth();
+  const entrando = useRef(false);
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
   const [verSenha, setVerSenha] = useState(false);
@@ -80,7 +81,16 @@ export function LoginForm({ janela }: { janela?: string } = {}) {
     return "/dashboard";
   }
 
+  // Já logado (o navegador confiável entrou sozinho): segue para a tela, sem pedir nada.
+  useEffect(() => {
+    if (janela || loading || !user || entrando.current) return;
+    entrando.current = true;
+    router.replace(destino());
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- destino() lê e limpa o sessionStorage uma vez só
+  }, [janela, loading, user, router]);
+
   async function entrarCom(accessToken: string, lembrete?: string) {
+    entrando.current = true;
     await concluirLogin(accessToken, lembrete);
     router.push(destino());
     router.refresh();
@@ -199,7 +209,10 @@ export function LoginForm({ janela }: { janela?: string } = {}) {
           <input type="checkbox" className="mt-0.5 h-4 w-4" checked={confiar} onChange={(e) => setConfiar(e.target.checked)} />
           <span>
             <b>Confiar neste navegador por 30 dias</b>
-            <span className="block text-muted-foreground">Nos próximos 30 dias, entra só com a senha. Não marque em computador compartilhado.</span>
+            <span className="block text-muted-foreground">
+              {janela ? "Nos próximos 30 dias, entra só com a senha." : "Fica logado neste navegador por 30 dias, sem entrar de novo."}{" "}
+              Não marque em computador compartilhado.
+            </span>
           </span>
         </label>
         {caixaDeErro}

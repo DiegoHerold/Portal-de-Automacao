@@ -82,7 +82,12 @@ def test_convite_codigo_navegador_confiavel_esqueci_e_trocar(cliente, sessao, mo
         # Navegador confiável: 30 dias só com a senha; o dispositivo de outra pessoa não vale.
         enviados = len(carteiro.enviados)
         direto = cliente.post("/api/v1/auth/login", json={"email": email, "password": "Folha-2026-ok", "dispositivo": entrou["dispositivo"]})
-        assert "access_token" in direto.json() and len(carteiro.enviados) == enviados
+        assert "access_token" in direto.json() and len(carteiro.enviados) == enviados and direto.json()["lembrado"] is True
+        # Fica logado 30 dias (04/12/2026): o lembrete vira sessão nova, sem senha nem código.
+        renovada = cliente.post("/api/v1/auth/navegador/renovar", json={"dispositivo": entrou["dispositivo"]})
+        assert renovada.status_code == 200 and len(carteiro.enviados) == enviados and renovada.json()["lembrado_ate"]
+        assert cliente.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {renovada.json()['access_token']}"}).json()["id"] == uid
+        assert cliente.post("/api/v1/auth/navegador/renovar", json={"dispositivo": "inventado"}).status_code == 401
         cab = {"Authorization": f"Bearer {direto.json()['access_token']}"}
         assert len(cliente.get("/api/v1/auth/navegadores", headers=cab).json()["navegadores"]) == 1
 
@@ -109,6 +114,7 @@ def test_convite_codigo_navegador_confiavel_esqueci_e_trocar(cliente, sessao, mo
         de_novo = cliente.post("/api/v1/auth/login", json={"email": email, "password": "Nova-Senha-2026",
                                                            "dispositivo": entrou["dispositivo"]}).json()
         assert de_novo.get("precisa_codigo") is True
+        assert cliente.post("/api/v1/auth/navegador/renovar", json={"dispositivo": entrou["dispositivo"]}).status_code == 401
         sessao_nova = cliente.post("/api/v1/auth/codigo", json={"desafio": de_novo["desafio"], "codigo": _codigo(carteiro)}).json()
         cab = {"Authorization": f"Bearer {sessao_nova['access_token']}"}
 
@@ -134,6 +140,31 @@ def test_convite_codigo_navegador_confiavel_esqueci_e_trocar(cliente, sessao, mo
     assert "(mensagem de acesso: o conteúdo não fica guardado)" in guardado
     print("\nlogin: convite com link de uso único; código de 6 dígitos com 5 tentativas; navegador confiável 30 dias; "
           "reenviar limitado; esqueci a senha sem revelar a conta; senha nova corta o navegador confiável; trava em 10 erros")
+
+
+def test_email_do_codigo_e_sair_do_navegador_confiavel(cliente, sessao, monkeypatch) -> None:
+    """O e-mail do código mostra o código, o nome e de onde veio o pedido; "Sair" corta os 30 dias."""
+    from tests.db.test_auditoria_completa import _admin_com_senha
+    from tests.db.test_times_e_maquinas import SENHA
+
+    carteiro = _ligar_email(monkeypatch)
+    uid, _ = _admin_com_senha(sessao)
+    email = f"lembrar{uuid.uuid4().hex[:6]}@biason-teste.com.br"  # um e-mail que recebe o código
+    sessao.execute(text("UPDATE users SET email = :e, name = 'Ana Teste' WHERE id = :u"), {"e": email, "u": uid})
+    sessao.commit()
+    edge = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0 Safari/537.36 Edg/158.0"
+    with _sem_usuario_injetado(cliente):
+        passo = cliente.post("/api/v1/auth/login", json={"email": email, "password": SENHA}, headers={"User-Agent": edge}).json()
+        codigo = _codigo(carteiro)
+        corpo = carteiro.enviados[-1]["html"]
+        assert "Seu código de acesso" in corpo and f">{codigo}<" in corpo and "Edge no Windows" in corpo
+        assert "Pedido em" in corpo and "vale 10 minutos" in corpo and "Olá, Ana." in corpo
+        entrou = cliente.post("/api/v1/auth/codigo", json={"desafio": passo["desafio"], "codigo": codigo, "confiar": True}).json()
+        assert cliente.post("/api/v1/auth/navegador/renovar", json={"dispositivo": entrou["dispositivo"]}).status_code == 200
+        assert cliente.post("/api/v1/auth/navegador/sair", json={"dispositivo": entrou["dispositivo"]}).status_code == 204
+        assert cliente.post("/api/v1/auth/navegador/renovar", json={"dispositivo": entrou["dispositivo"]}).status_code == 401
+        assert cliente.post("/api/v1/auth/login", json={"email": email, "password": SENHA,
+                                                        "dispositivo": entrou["dispositivo"]}).json().get("precisa_codigo") is True
 
 
 def test_sem_envio_de_email_entra_so_com_a_senha(cliente, sessao) -> None:

@@ -6,7 +6,8 @@ import { API_DE_TESTE } from "../playwright.config";
 
 /*
  * Login com código (13/11/2026): senha, depois o código de 6 dígitos que chega por e-mail; "Confiar
- * neste navegador" guarda o dispositivo e, na volta, a senha basta. Esqueci a senha e criar a senha
+ * neste navegador" guarda o dispositivo e fica logado 30 dias (04/12/2026): a sessão se renova sozinha,
+ * sem senha nem código, até "Sair". Esqueci a senha e criar a senha
  * pelo link do e-mail (o token vem no fragmento #t=, não vai ao servidor na URL).
  */
 
@@ -25,6 +26,7 @@ async function preparar(page: Page, { linkValido = true, tema = "light" } = {}) 
   }, tema);
   await page.routeWebSocket(/api\.teste\.invalid/, (ws) => ws.close());
   let tentativas = 5;
+  let saiu = false;
   let confiaveis = [{ id: "dsp_1", desde: new Date(Date.now() - 86_400_000).toISOString(),
     vale_ate: new Date(Date.now() + 29 * 86_400_000).toISOString(), navegador: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36 Edg/130.0" }];
   await page.route(`${API_DE_TESTE}/**`, async (route) => {
@@ -36,7 +38,7 @@ async function preparar(page: Page, { linkValido = true, tema = "light" } = {}) 
     const vale = new Date(Date.now() + 600_000).toISOString();
     if (caminho === "/auth/login") {
       if (corpo?.password !== "Senha-certa-1") return json({ erro: "E-mail ou senha incorretos." }, 401);
-      if (corpo?.dispositivo === "disp-confiavel") return json({ access_token: "token-novo", token_type: "bearer" });
+      if (corpo?.dispositivo === "disp-confiavel" && !saiu) return json({ access_token: "token-novo", token_type: "bearer", lembrado: true });
       tentativas = 5;
       return json({ precisa_codigo: true, desafio: "des_1", email: "an***@biason.net", codigo_vale_ate: vale, tentativas });
     }
@@ -48,6 +50,11 @@ async function preparar(page: Page, { linkValido = true, tema = "light" } = {}) 
       if (tentativas <= 0) return json({ erro: "Errou o código 5 vezes. Entre de novo com a senha.", restantes: 0, voltar_ao_login: true }, 401);
       return json({ erro: `Código não confere. Restam ${tentativas} tentativas.`, restantes: tentativas, voltar_ao_login: false }, 401);
     }
+    if (caminho === "/auth/navegador/renovar") {
+      if (corpo?.dispositivo !== "disp-confiavel" || saiu) return json({ erro: "Entre de novo." }, 401);
+      return json({ access_token: "token-renovado", token_type: "bearer", lembrado_ate: new Date(Date.now() + 29 * 86_400_000).toISOString() });
+    }
+    if (caminho === "/auth/navegador/sair") { saiu = true; return route.fulfill({ status: 204 }); }
     if (caminho === "/auth/codigo/reenviar") return json({ email: "an***@biason.net", codigo_vale_ate: vale, tentativas: 5 });
     if (caminho === "/auth/esqueci") return json({ mensagem: "Se o e-mail tiver conta no Portal, mandamos um link para criar uma senha nova." });
     if (caminho === "/auth/senha/ver") {
@@ -65,7 +72,8 @@ async function preparar(page: Page, { linkValido = true, tema = "light" } = {}) 
       return json({ navegadores: confiaveis });
     }
     if (caminho === "/auth/me") {
-      if (!r.headers()["authorization"]) return json({ detail: "Not authenticated" }, 401);
+      const auth = r.headers()["authorization"];
+      if (!auth || auth === "Bearer token-velho") return json({ detail: "Not authenticated" }, 401);
       return json({ id: 1, email: "ana.lima@biason.net", name: "Ana Lima", role: "admin", permissions: [], rbac_permissions: [] });
     }
     if (caminho.endsWith("/avisos")) return route.fulfill({ status: 200, contentType: "text/event-stream", body: "event: pronto\ndata: {}\n\n" });
@@ -81,7 +89,7 @@ async function senha(page: Page, valor = "Senha-certa-1") {
   await page.getByRole("button", { name: /Entrar no portal/ }).click();
 }
 
-test("senha, código e navegador confiável: na volta, só a senha", async ({ page }) => {
+test("senha, código e navegador confiável: fica logado 30 dias até Sair", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const { erros, pedidos } = await preparar(page);
   await page.goto("/settings#conta");  // sem login: vai ao login e volta para cá depois
@@ -113,17 +121,37 @@ test("senha, código e navegador confiável: na volta, só a senha", async ({ pa
   const guardado = await page.evaluate(() => window.localStorage.getItem("portal_dispositivos"));
   expect(JSON.parse(guardado ?? "{}")).toEqual({ "ana.lima@biason.net": "disp-confiavel" });
 
-  // sai; abre um link de dentro do Portal; entra de novo: o navegador confiável manda o dispositivo,
-  // não pede código e volta para onde a pessoa ia
+  expect(await page.evaluate(() => window.localStorage.getItem("portal_lembrado"))).toBe("ana.lima@biason.net");
+
+  // A sessão de 60 min venceu (ou o navegador fechou): abre o Portal e já está dentro, sem senha nem código.
   await page.evaluate(() => window.localStorage.removeItem("portal_token"));
   await page.goto("about:blank");
   await page.goto("/settings#conta");
-  await expect(page).toHaveURL(/\/login/);
-  await senha(page);
+  await expect(page.getByTestId("senha-e-acesso")).toBeVisible();
+  await expect(page).toHaveURL(/\/settings#conta$/);
+  expect(pedidos.filter((p) => p.caminho === "/auth/navegador/renovar").at(-1)?.corpo).toEqual({ dispositivo: "disp-confiavel" });
+  expect(await page.evaluate(() => window.localStorage.getItem("portal_token"))).toBe("token-renovado");
+  // Um pedido com a sessão vencida: renova e repete, sem cair no login.
+  await page.evaluate(() => window.localStorage.setItem("portal_token", "token-velho"));
+  await page.goto("/settings#conta");
+  await expect(page.getByTestId("senha-e-acesso")).toBeVisible();
+  // Ir ao /login já logado: segue direto para onde ia, sem pedir nada.
+  await page.evaluate(() => window.sessionStorage.setItem("portal.voltar_para", "/settings#conta"));
+  await page.goto("/login");
   await expect(page).toHaveURL(/\/settings#conta$/);
   await expect(page.getByTestId("senha-e-acesso")).toBeVisible();
-  expect(pedidos.filter((p) => p.caminho === "/auth/login").at(-1)?.corpo).toMatchObject({ dispositivo: "disp-confiavel" });
-  expect(pedidos.filter((p) => p.caminho === "/auth/codigo")).toHaveLength(2);
+
+  // Sair: este navegador deixa de ficar logado e o próximo login pede o código de novo.
+  await page.getByRole("button", { name: /Ana Lima/ }).first().click();
+  await page.getByRole("button", { name: "Sair", exact: true }).click();
+  await expect(page).toHaveURL(/\/login/);
+  expect(pedidos.some((p) => p.caminho === "/auth/navegador/sair" && p.corpo?.dispositivo === "disp-confiavel")).toBe(true);
+  expect(await page.evaluate(() => [window.localStorage.getItem("portal_lembrado"), window.localStorage.getItem("portal_dispositivos")]))
+    .toEqual([null, "{}"]);
+  await page.goto("/settings#conta");
+  await expect(page).toHaveURL(/\/login/);
+  await senha(page);
+  await expect(page.getByTestId("passo-do-codigo")).toBeVisible();
   expect(erros).toEqual([]);
 });
 

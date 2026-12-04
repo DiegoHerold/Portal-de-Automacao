@@ -6,7 +6,10 @@ Entrar:
 2. Navegador confiável (marcado há menos de 30 dias, para esta pessoa): entra direto.
 3. Senão, um código de 6 dígitos vai por e-mail (vale 10 minutos, 5 tentativas; reenviar no
    máximo 3 por minuto). O passo entre a senha e o código é um ``desafio`` de 15 minutos.
-   Marcando "Confiar neste navegador", os próximos 30 dias pedem só a senha.
+   Marcando "Confiar neste navegador", a pessoa fica logada 30 dias neste navegador (04/12/2026):
+   o navegador guarda o lembrete do dispositivo e troca por uma sessão nova quando a de 60 minutos
+   vence (``renovar_navegador``), sem senha nem código. "Sair" esquece o lembrete; trocar ou
+   redefinir a senha corta todos.
 Sem envio de e-mail ligado no Portal, ou com e-mail que não recebe (``.local``, ``.invalid``), não
 há como mandar o código: entra só com a senha (fica na auditoria com o motivo).
 
@@ -26,7 +29,7 @@ import hmac
 import html
 import re
 import secrets
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any, Callable
 from uuid import uuid4
 
@@ -135,7 +138,10 @@ class Acesso:
         user.falhas_login, user.bloqueado_ate = 0, None
         self.repo.salvar()
         if dispositivo and self._dispositivo_valido(user.id, dispositivo, agora):
-            return self._sessao(user, ip, user_agent, {"via": "navegador_confiavel"}, janela=janela)
+            resposta = self._sessao(user, ip, user_agent, {"via": "navegador_confiavel"}, janela=janela)
+            if not janela:
+                resposta["lembrado"] = True  # o navegador volta a ficar logado com o lembrete que já tem
+            return resposta
         if self.enviar is None or not recebe_email(user.email):
             motivo = "envio de e-mail desligado" if self.enviar is None else "o e-mail da conta não recebe mensagens"
             return self._sessao(user, ip, user_agent, {"via": "sem_codigo", "motivo": motivo}, aviso=f"Entrou sem código: {motivo}.",
@@ -143,19 +149,19 @@ class Acesso:
         desafio = secrets.token_urlsafe(32)
         registro = self.repo.criar(user_id=user.id, tipo="desafio", hash=self._hash("desafio", desafio), expira_em=agora + DESAFIO,
                                    agora=agora, ip=ip)
-        self._novo_codigo(user, registro.id, agora)
+        self._novo_codigo(user, registro.id, agora, ip, user_agent)
         return {"precisa_codigo": True, "desafio": desafio, "email": mascarar_email(user.email),
                 "codigo_vale_ate": agora + CODIGO, "tentativas": TENTATIVAS_DO_CODIGO}
 
-    def _novo_codigo(self, user: Any, desafio_id: str, agora: datetime) -> None:
+    def _novo_codigo(self, user: Any, desafio_id: str, agora: datetime, ip: str | None = None,
+                     user_agent: str | None = None) -> None:
         """Manda o código. Sem conseguir mandar, não adianta esperar por ele: levanta com o motivo."""
         self.repo.invalidar(user.id, ("codigo",), agora)  # um código só vale de cada vez
         codigo = f"{secrets.randbelow(1_000_000):06d}"
         self.repo.criar(user_id=user.id, tipo="codigo", hash=self._hash("codigo", f"{user.id}:{desafio_id}:{codigo}"),
                         expira_em=agora + CODIGO, agora=agora, dados={"desafio": desafio_id})
         enviou = self._enviar(user.email, f"{codigo} é o seu código de acesso · Portal de Automações",
-                              _email(f"Seu código de acesso é <b style='font-size:28px;letter-spacing:6px'>{codigo}</b>",
-                                     "Ele vale 10 minutos. Se não foi você que tentou entrar, troque a sua senha.", None), "login")
+                              email_do_codigo(codigo, _primeiro_nome(user.name), agora, ip, user_agent), "login")
         if not enviou:
             raise AuthenticationFailed("Não foi possível mandar o código por e-mail agora. Tente de novo em instantes.")
 
@@ -200,12 +206,33 @@ class Acesso:
         if self.repo.codigos_do_desafio_desde(registro.id, agora - timedelta(minutes=1)) >= REENVIOS_POR_MINUTO:
             raise CodigoInvalido("Espere um minuto para pedir outro código.")
         user = self.repo.usuario(registro.user_id)
-        self._novo_codigo(user, registro.id, agora)
+        self._novo_codigo(user, registro.id, agora, registro.ip)
         return {"email": mascarar_email(user.email), "codigo_vale_ate": agora + CODIGO, "tentativas": TENTATIVAS_DO_CODIGO}
 
     def _dispositivo_valido(self, user_id: int, dispositivo: str, agora: datetime) -> bool:
         registro = self.repo.por_hash("dispositivo", self._hash("dispositivo", dispositivo))
         return registro is not None and registro.user_id == user_id and registro.usado_em is None and registro.expira_em > agora
+
+    def renovar_navegador(self, dispositivo: str, ip: str | None = None, user_agent: str | None = None) -> dict[str, Any]:
+        """Navegador confiável (04/12/2026): troca o lembrete do dispositivo por uma sessão nova, sem senha
+        nem código, enquanto ele valer (30 dias desde que a pessoa marcou "Confiar")."""
+        agora = self._agora()
+        registro = self.repo.por_hash("dispositivo", self._hash("dispositivo", str(dispositivo or "")))
+        if registro is None or registro.usado_em is not None or registro.expira_em <= agora:
+            raise AuthenticationFailed("Entre de novo.")
+        user = self.repo.usuario(registro.user_id)
+        if user is None or not user.is_active or self.repo.e_tecnico(user.id) \
+                or (user.bloqueado_ate is not None and user.bloqueado_ate > agora):
+            raise AuthenticationFailed("Entre de novo.")
+        resposta = self._sessao(user, ip, user_agent, {"via": "navegador_lembrado"})
+        resposta["lembrado_ate"] = registro.expira_em
+        return resposta
+
+    def sair_do_navegador(self, dispositivo: str) -> None:
+        """"Sair" num navegador confiável: o lembrete dele deixa de valer (o próximo login pede o código)."""
+        registro = self.repo.por_hash("dispositivo", self._hash("dispositivo", str(dispositivo or "")), travar=True)
+        if registro is not None and registro.usado_em is None:
+            self.repo.usar(registro, self._agora())
 
     def abrir_sessao(self, user: Any, ip: str | None, user_agent: str | None, detalhes: dict[str, Any],
                      janela: str | None = None) -> dict[str, Any]:
@@ -275,14 +302,16 @@ class Acesso:
         link = f"{self.frontend_url}/redefinir-senha#t={token}"
         if tipo == "convite":
             enviou = self._enviar(user.email, "Crie sua senha · Portal de Automações", _email(
-                f"Olá, {html.escape(user.name)}. Você ganhou acesso ao <b>Portal de Automações</b> da Biason.",
-                "Crie a sua senha pelo botão abaixo. O link vale 48 horas e só pode ser usado uma vez.", ("Criar minha senha", link)),
-                "convite")
+                "Você ganhou acesso ao Portal de Automações",
+                "Crie a sua senha pelo botão abaixo. O link vale 48 horas e só pode ser usado uma vez.", ("Criar minha senha", link),
+                saudacao=_ola(user.name), previa="Crie a sua senha para entrar no Portal de Automações."), "convite")
         else:
             enviou = self._enviar(user.email, "Redefinir sua senha · Portal de Automações", _email(
-                "Recebemos um pedido para redefinir a sua senha do Portal de Automações.",
-                "O link vale 1 hora e só pode ser usado uma vez. Se não foi você, ignore este e-mail: a senha continua a mesma.",
-                ("Criar nova senha", link)), "redefinir")
+                "Redefinir a sua senha",
+                "Recebemos um pedido para criar uma senha nova. O link vale 1 hora e só pode ser usado uma vez. "
+                "Se não foi você, ignore este e-mail: a senha continua a mesma.",
+                ("Criar nova senha", link), saudacao=_ola(user.name), previa="O link para criar uma senha nova vale 1 hora."),
+                "redefinir")
         self._auditar("senha.link_enviado", user.id, ip, None, {"tipo": tipo, "enviado": enviou})
         return enviou
 
@@ -301,8 +330,10 @@ class Acesso:
         self._auditar("senha.criada" if registro.tipo == "convite" else "senha.redefinida", user.id, ip, None, {})
         if registro.tipo == "redefinir":
             self._enviar(user.email, "Sua senha foi alterada · Portal de Automações", _email(
-                "A senha da sua conta no Portal de Automações foi alterada agora.",
-                "Se não foi você, use Esqueci a senha no login e avise a TI.", None), "senha_alterada")
+                "Sua senha foi alterada",
+                "A senha da sua conta no Portal de Automações foi alterada agora, pelo link do e-mail. "
+                "Se não foi você, use Esqueci a senha no login e avise a TI.", None,
+                saudacao=_ola(user.name), detalhes=[("Quando", _quando(agora))]), "senha_alterada")
 
     def _link(self, token: str, travar: bool = False) -> tuple[Any, Any]:
         agora = self._agora()
@@ -339,8 +370,10 @@ class Acesso:
         self.repo.salvar()
         self._auditar("senha.trocada", user.id, ip, None, {})
         self._enviar(user.email, "Sua senha foi alterada · Portal de Automações", _email(
-            "A senha da sua conta no Portal de Automações foi alterada agora, pelo seu perfil.",
-            "Se não foi você, use Esqueci a senha no login e avise a TI.", None), "senha_alterada")
+            "Sua senha foi alterada",
+            "A senha da sua conta no Portal de Automações foi alterada agora, pelo seu perfil. "
+            "Se não foi você, use Esqueci a senha no login e avise a TI.", None,
+            saudacao=_ola(user.name), detalhes=[("Quando", _quando(agora))]), "senha_alterada")
 
     def navegadores(self, user_id: int) -> list[dict[str, Any]]:
         return [{"id": d.id, "desde": d.criado_em, "vale_ate": d.expira_em, "navegador": (d.dados or {}).get("navegador")}
@@ -367,15 +400,98 @@ class Acesso:
                                          user_agent=user_agent, occurred_at=self._agora()))
 
 
-def _email(titulo: str, texto: str, botao: tuple[str, str] | None) -> str:
-    """E-mail de acesso no padrão Biason (estilos inline)."""
-    acao = ""
+AZUL = "#102947"
+TEXTO = "#1d2330"
+APAGADO = "#5d6677"
+FUNDO = "#f3f5f8"
+MESES = ("jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez")
+BRASILIA = timezone(timedelta(hours=-3))  # sem horário de verão desde 2019
+
+
+def _primeiro_nome(nome: str | None) -> str:
+    return (str(nome or "").strip().split() or [""])[0]
+
+
+def _ola(nome: str | None) -> str | None:
+    primeiro = _primeiro_nome(nome)
+    return f"Olá, {primeiro}." if primeiro else None
+
+
+def _navegador(user_agent: str | None) -> str | None:
+    """Nome curto do navegador e do sistema, para a pessoa reconhecer o pedido no e-mail."""
+    texto = user_agent or ""
+    navegador = next((nome for chave, nome in (("Edg/", "Edge"), ("OPR/", "Opera"), ("Firefox/", "Firefox"),
+                                                 ("Chrome/", "Chrome"), ("Safari/", "Safari")) if chave in texto), None)
+    sistema = next((nome for chave, nome in (("Windows", "Windows"), ("Android", "Android"), ("iPhone", "iPhone"),
+                                               ("Mac OS", "macOS"), ("Linux", "Linux")) if chave in texto), None)
+    partes = [p for p in (navegador, sistema) if p]
+    return " no ".join(partes) if partes else None
+
+
+def _quando(momento: datetime) -> str:
+    local = momento.astimezone(BRASILIA)
+    return f"{local.day:02d} {MESES[local.month - 1]} {local.year}, {local:%H:%M}"
+
+
+def _email(titulo: str, texto: str, botao: tuple[str, str] | None, *, saudacao: str | None = None,
+           destaque: str | None = None, detalhes: list[tuple[str, str]] | None = None, previa: str | None = None,
+           rodape: str = "Mensagem automática do Portal de Automações. Não responda este e-mail.") -> str:
+    """E-mail de acesso no padrão Biason: tabelas com estilos inline e cores fixas (Outlook, Gmail, tema
+    claro e escuro). ``titulo`` é HTML pronto; os demais textos são escapados aqui."""
+    e = html.escape
+    fonte = "font-family:Segoe UI,Arial,Helvetica,sans-serif"
+    partes: list[str] = []
+    if saudacao:
+        partes.append(f"<p style='margin:0 0 6px;font-size:15px;color:{APAGADO}'>{e(saudacao)}</p>")
+    partes.append(f"<p style='margin:0 0 18px;font-size:20px;line-height:1.35;font-weight:600;color:{TEXTO}'>{titulo}</p>")
+    if destaque:
+        partes.append(
+            "<table role='presentation' cellpadding='0' cellspacing='0' style='margin:0 0 20px'><tr>"
+            f"<td style='background:{FUNDO};border:1px solid #d9dee7;border-radius:10px;padding:14px 26px;"
+            "font-family:Consolas,\"Courier New\",monospace;font-size:34px;font-weight:700;letter-spacing:10px;"
+            f"color:{AZUL}'>{e(destaque)}</td></tr></table>")
+    partes.append(f"<p style='margin:0 0 18px;font-size:14px;line-height:1.6;color:#3b4456'>{e(texto)}</p>")
     if botao:
-        acao = (f"<p style='margin:24px 0'><a href='{html.escape(botao[1], quote=True)}' style='display:inline-block;background:#102947;"
-                "color:#ffffff;font-family:Segoe UI,Arial,sans-serif;font-size:15px;font-weight:600;text-decoration:none;"
-                f"padding:12px 22px;border-radius:8px'>{html.escape(botao[0])}</a></p>")
-    return ("<div style='max-width:560px;font-family:Segoe UI,Arial,sans-serif;color:#1d2330'>"
-            "<p style='font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#5d6677;margin:0 0 10px'>Portal de Automações · Biason</p>"
-            f"<p style='font-size:16px;line-height:1.5;margin:0 0 12px'>{titulo}</p>"
-            f"<p style='font-size:14px;line-height:1.5;color:#3b4456;margin:0'>{html.escape(texto)}</p>{acao}"
-            "<p style='font-size:12px;color:#5d6677;margin-top:24px'>Mensagem automática. Se não foi você, ignore este e-mail.</p></div>")
+        partes.append(
+            "<table role='presentation' cellpadding='0' cellspacing='0' style='margin:0 0 20px'><tr>"
+            f"<td style='background:{AZUL};border-radius:8px'><a href='{e(botao[1], quote=True)}' "
+            f"style='display:inline-block;padding:12px 24px;{fonte};font-size:15px;font-weight:600;color:#ffffff;"
+            f"text-decoration:none'>{e(botao[0])}</a></td></tr></table>")
+    if detalhes:
+        linhas = "".join(
+            f"<tr><td style='padding:3px 18px 3px 0;font-size:13px;color:{APAGADO};white-space:nowrap'>{e(rotulo)}</td>"
+            f"<td style='padding:3px 0;font-size:13px;color:{TEXTO}'>{e(valor)}</td></tr>" for rotulo, valor in detalhes)
+        partes.append("<table role='presentation' width='100%' cellpadding='0' cellspacing='0' "
+                      f"style='border-top:1px solid #e3e7ee'><tr><td style='padding-top:14px'>"
+                      f"<table role='presentation' cellpadding='0' cellspacing='0'>{linhas}</table></td></tr></table>")
+    oculto = (f"<div style='display:none;max-height:0;overflow:hidden;opacity:0;color:transparent'>{e(previa)}</div>"
+              if previa else "")
+    return (
+        "<!DOCTYPE html><html lang='pt-BR'><head><meta charset='utf-8'><meta name='color-scheme' content='light'>"
+        f"<meta name='supported-color-schemes' content='light'></head><body style='margin:0;padding:0;background:{FUNDO}'>"
+        f"{oculto}<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='background:{FUNDO};{fonte}'>"
+        "<tr><td align='center' style='padding:28px 12px'>"
+        "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='max-width:560px'>"
+        f"<tr><td style='background:{AZUL};border-radius:12px 12px 0 0;padding:18px 28px;{fonte}'>"
+        "<span style='font-size:13px;font-weight:700;letter-spacing:.18em;color:#ffffff'>BIASON</span>"
+        "<span style='font-size:13px;color:#9fb3cc'>&nbsp;&nbsp;·&nbsp;&nbsp;Portal de Automações</span></td></tr>"
+        f"<tr><td style='background:#ffffff;border:1px solid #e3e7ee;border-top:0;border-radius:0 0 12px 12px;padding:28px;{fonte}'>"
+        f"{''.join(partes)}</td></tr>"
+        f"<tr><td style='padding:16px 8px 0;font-size:12px;line-height:1.5;color:{APAGADO};text-align:center;{fonte}'>"
+        f"{e(rodape)}</td></tr></table></td></tr></table></body></html>")
+
+
+def email_do_codigo(codigo: str, nome: str, quando: datetime, ip: str | None, user_agent: str | None) -> str:
+    """O e-mail do código de 6 dígitos: o código em destaque e de onde veio o pedido."""
+    detalhes = [("Pedido em", _quando(quando))]
+    navegador = _navegador(user_agent)
+    if navegador:
+        detalhes.append(("Navegador", navegador))
+    if ip:
+        detalhes.append(("Endereço", ip))
+    return _email(
+        "Seu código de acesso",
+        "Digite este código na tela de login. Ele vale 10 minutos e só pode ser usado uma vez. "
+        "Se não foi você que tentou entrar, ignore este e-mail e troque a sua senha.", None,
+        saudacao=_ola(nome), destaque=codigo, detalhes=detalhes,
+        previa=f"{codigo} é o seu código de acesso. Vale 10 minutos.")
