@@ -603,6 +603,51 @@ def test_agent_revogado_pode_ser_apagado_da_tela_e_a_chave_continua_recusada(cli
     assert _auditoria(sessao, "agent.apagado", m.agent_id)
 
 
+def test_desabilitado_recebe_403_sem_token_e_volta_ao_habilitar(cliente, sessao) -> None:
+    """Desabilitar não entrega sessão (antes a sessão saía e a conexão era recusada logo depois: laço de 1 s)."""
+    m = pedir_cadastro(cliente)
+    aprovar(cliente, m)
+    assert cliente.post(f"/api/v1/agents/{m.agent_id}/disable", json={"reason": "teste"}).status_code == 200
+    r = abrir_sessao(cliente, m)
+    assert r.status_code == 403 and r.json() == {"erro": "Agent desabilitado no Portal", "codigo": "AGENT_DISABLED"}
+    sessao.expire_all()
+    assert sessao.execute(text("SELECT count(*) FROM agent_sessions WHERE agent_id = :a"), {"a": m.agent_id}).scalar_one() == 0
+    assert cliente.post(f"/api/v1/agents/{m.agent_id}/enable").status_code == 200
+    ok = abrir_sessao(cliente, m)
+    assert ok.status_code == 200 and ok.json()["status"] == "approved" and ok.json()["token"].startswith("ast_")
+    print("\ndesabilitado: 403 AGENT_DISABLED sem token; habilitado: sessão de novo")
+
+
+def test_cadastro_de_novo_depois_de_revogar_sugere_a_mesma_maquina(cliente, sessao) -> None:
+    """A janela da máquina pede outro cadastro (chave nova, mesma instalação). O pedido traz a máquina do Agent
+    revogado e a aprovação nela funciona: um Agent revogado não ocupa a máquina."""
+    instalacao = str(uuid.uuid4())
+    antes = Maquina()
+    r = _cliente_do_ip(cliente, antes.ip).post(f"{BASE}/enrollment", json=antes.corpo(installation_id=instalacao))
+    assert r.status_code == 201, r.text
+    antes.pedido_id, antes.agent_id = r.json()["enrollment_id"], r.json()["agent_id"]
+    maquina = aprovar(cliente, antes)["maquina"]
+    assert cliente.post(f"/api/v1/agents/{antes.agent_id}/revogar", json={}).status_code == 200
+
+    de_novo = Maquina(nome=antes.nome, ip=antes.ip)  # chave nova, mesma instalação
+    r = _cliente_do_ip(cliente, de_novo.ip).post(f"{BASE}/enrollment", json=de_novo.corpo(installation_id=instalacao))
+    assert r.status_code == 201, r.text
+    de_novo.pedido_id, de_novo.agent_id = r.json()["enrollment_id"], r.json()["agent_id"]
+    assert de_novo.agent_id != antes.agent_id
+    pedidos = {c["id"]: c for c in cliente.get("/api/v1/agents/cadastros").json()["cadastros"]}
+    assert pedidos[de_novo.pedido_id]["maquina_anterior"] == {"id": maquina["id"], "nome": maquina["nome"]}
+
+    # Outra instalação não herda a sugestão.
+    outra = pedir_cadastro(cliente)
+    pedidos = {c["id"]: c for c in cliente.get("/api/v1/agents/cadastros").json()["cadastros"]}
+    assert pedidos[outra.pedido_id]["maquina_anterior"] is None
+
+    aprovado = aprovar(cliente, de_novo, nova_maquina=None, maquina_id=maquina["id"])
+    assert aprovado["maquina"]["id"] == maquina["id"] and aprovado["maquina_nova"] is False
+    assert abrir_sessao(cliente, de_novo).json()["status"] == "approved"
+    print("\ncadastro de novo: chave nova, mesma instalação; o pedido sugere a máquina do revogado e aprova nela")
+
+
 def test_mesma_identidade_em_duas_maquinas_vai_para_quarentena(cliente, sessao) -> None:
     m = pedir_cadastro(cliente, Maquina(tem_tpm=False))
     aprovar(cliente, m)

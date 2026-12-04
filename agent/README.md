@@ -47,7 +47,9 @@ A versão do produto e as regras de compilação (nullable, avisos como erro) fi
 | Log do Windows "Aplicativo", origem "Portal Biason" | partida, cadastro pendente com o código, conectado, revogado, quarentena, quedas do núcleo |
 
 Situações do `status.json`: `iniciando`, `cadastrando`, `pendente`, `conectando`, `conectado`, `sem_conexao`,
-`recusado`, `quarentena`, `revogado`, `substituido`, `protocolo_incompativel`, `erro`, `parado`, `atualizando`.
+`recusado`, `quarentena`, `revogado`, `substituido`, `protocolo_incompativel`, `erro`, `parado`, `atualizando`,
+`desabilitado` (aprovado, mas desabilitado no Portal: `403 AGENT_DISABLED` na sessão). Revogado ou recusado: a janela
+oferece **Pedir cadastro de novo** (chave nova, mesma instalação; `docs/telas/janela-da-maquina.md`).
 
 ## Host de sessão
 
@@ -124,6 +126,9 @@ PortalBiasonSetup.exe                                 (endereço padrão: o Port
 PortalBiasonSetup.exe PortalUrl=https://outro.portal
 msiexec /i PortalBiason.msi PORTAL_URL=https://portaldeautomacoes.intranet.biason.net [IDENTIDADE=software]
 ```
+
+Depois de instalado, o **Portal Biason** aparece no menu Iniciar (abre a janela da máquina) e em Configurações >
+Aplicativos > Aplicativos instalados, de onde se desinstala (ou botão direito no atalho do Iniciar > Desinstalar).
 
 O instalador também se baixa no Portal, em **Máquinas → Instalar o Portal Biason numa máquina** e em **Agents**: é o
 que está em `agent/instalador/`, gerado por `montar.ps1 -ParaOProjeto`. No fim do `PortalBiasonSetup.exe`, **Abrir**

@@ -19,8 +19,10 @@
       por idioma no reparo não importa aqui.
       ICE61: a mesma versão por cima também é atualização (AllowSameVersionUpgrades). Sem isso, instalar de novo a
       mesma versão era recusado como "outro Agent" (aconteceu na instalação de aceite, 30/11/2026).
+      ICE38, ICE43 e ICE57: o atalho do menu Iniciar (04/12/2026). Essas regras são de instalação por usuário (chave em
+      HKCU); este pacote é por máquina (Scope="perMachine"): o atalho vai para o Iniciar de todos e a chave fica em HKLM.
     -->
-    <SuppressIces>ICE60;ICE61</SuppressIces>
+    <SuppressIces>ICE60;ICE61;ICE38;ICE43;ICE57</SuppressIces>
   </PropertyGroup>
 
   <ItemGroup>

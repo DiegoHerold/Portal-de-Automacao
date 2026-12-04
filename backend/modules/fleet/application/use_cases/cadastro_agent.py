@@ -81,6 +81,11 @@ class Recusado(Exception):
         self.motivo = motivo
 
 
+class AgentDesabilitado(Exception):
+    """Agent aprovado mas desabilitado no Portal: sem sessão até alguém habilitar. Para fora: 403 AGENT_DISABLED (o Agent
+    novo mostra "Desabilitado no Portal" e espera; o antigo trata como recusa e espera 15 min, sem laço)."""
+
+
 class PedidoInvalido(ValueError):
     """Corpo mal formado: 422 dizendo o campo (não é segredo)."""
 
@@ -510,6 +515,10 @@ class AbrirSessaoDoAgent:
         if agente is None or not agent_recebe_sessao(estado):
             self.transaction.commit()  # o desafio foi usado
             return {**resposta, "status": STATUS_NO_PROTOCOLO[estado]}
+        if not agente.enabled or agente.administrative_status == "disabled":
+            # Sem token: a conexão seria recusada logo depois (agent_desligado) e o Agent tentaria de novo sem parar.
+            self.transaction.commit()  # o desafio foi usado
+            raise AgentDesabilitado(agent_id)
         if _duplicada(self.store, self.commands, self.audit, agente, instancia, agora):
             self.transaction.commit()
             self.avisar(agent_id)

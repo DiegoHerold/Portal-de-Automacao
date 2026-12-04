@@ -125,6 +125,19 @@
       </Directory>
     </StandardDirectory>
 
+    <!--
+      "Portal Biason" no menu Iniciar (para todos): abre a janela da máquina. Sem ele, o Portal Biason não aparecia como
+      aplicativo no Iniciar e não se achava para abrir ou desinstalar (o botão direito no atalho leva a Desinstalar).
+    -->
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="AtalhoNoIniciar" Guid="5B9E2C47-1D8A-4F63-9E07-3A6C8B2D4F15">
+        <Shortcut Id="AtalhoPortalBiason" Name="Portal Biason" Description="A janela do Portal Biason nesta máquina"
+                  Target="[INSTALLFOLDER]PortalBiason.Icone.exe" Arguments="--janela" WorkingDirectory="INSTALLFOLDER"
+                  Icon="PortalBiason.ico" />
+        <RegistryValue Root="HKLM" Key="SOFTWARE\Portal Biason" Name="AtalhoNoIniciar" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
     <Feature Id="Agent" Title="Portal Biason" Level="1">
       <ComponentRef Id="Servico" />
       <ComponentGroupRef Id="Vigia" />
@@ -143,6 +156,7 @@
       <ComponentRef Id="Registro" />
       <ComponentRef Id="RegistroIdentidade" />
       <ComponentRef Id="OrigemNoWindows" />
+      <ComponentRef Id="AtalhoNoIniciar" />
     </Feature>
 
     <!-- O vigia: o executável do serviço tem componente próprio (é nele que o serviço é instalado). -->

@@ -131,6 +131,11 @@ internal sealed class AreaDeTrabalho : Form
             }
             return catalogo;
         }
+        if (acao == "recadastrar")
+        {
+            // Revogado ou recusado: o núcleo confere a situação, troca a chave e pede outro cadastro ao Portal.
+            return await _nucleo.LerAsync(new JsonObject { ["acao"] = "recadastrar" });
+        }
         if (string.IsNullOrEmpty(agentId))
         {
             return new JsonObject { ["estado"] = "indisponivel" };
@@ -216,6 +221,8 @@ internal sealed class AreaDeTrabalho : Form
             agente,
             portal,
             mensagem = temStatus && agente != "Agent parado" ? _status.Mensagem : "",
+            // Revogado ou recusado: o console oferece "Pedir cadastro de novo".
+            situacao = temStatus ? _status.Situacao : null,
             codigo = _status.Codigo,
             versao = _status.Versao,
             identidade = _identidade.Text,

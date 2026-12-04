@@ -86,7 +86,7 @@ public sealed record StatusDoAgent
         return Situacao switch
         {
             "conectado" => Sinal.Ok,
-            "recusado" or "revogado" or "quarentena" or "protocolo_incompativel" or "erro" => Sinal.Problema,
+            "recusado" or "revogado" or "quarentena" or "desabilitado" or "protocolo_incompativel" or "erro" => Sinal.Problema,
             _ => Sinal.Atencao,
         };
     }
@@ -115,6 +115,7 @@ public sealed record StatusDoAgent
             "recusado" => "Cadastro recusado",
             "quarentena" => "Em quarentena",
             "revogado" => "Revogado no Portal",
+            "desabilitado" => "Desabilitado no Portal",
             "substituido" => "Outra máquina com esta identidade",
             "protocolo_incompativel" => "Versão incompatível com o Portal",
             "parado" => "Agent parado",

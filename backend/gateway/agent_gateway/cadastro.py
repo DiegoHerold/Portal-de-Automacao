@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse
 from infrastructure.database import get_session_factory
 from modules.fleet.application.use_cases.cadastro_agent import (
     AbrirSessaoDoAgent,
+    AgentDesabilitado,
     LimiteAtingido,
     PedidoInvalido,
     PedidoRecusado,
@@ -139,7 +140,8 @@ async def pedir_desafio(request: Request, fabrica: Any = Depends(get_session_fac
 @router.post("/session")
 async def abrir_sessao(request: Request, fabrica: Any = Depends(get_session_factory)) -> Any:
     """200 sempre que a assinatura confere: com ``token`` só para o Agent aprovado; os outros
-    recebem o status (pendente, recusado, em quarentena, revogado) para saber o que fazer."""
+    recebem o status (pendente, recusado, em quarentena, revogado) para saber o que fazer. Aprovado mas desabilitado:
+    403 ``AGENT_DISABLED``, sem token (volta quando alguém habilitar)."""
     corpo = await _corpo(request, SESSION_REQUEST)
     if isinstance(corpo, JSONResponse):
         return corpo
@@ -151,6 +153,8 @@ async def abrir_sessao(request: Request, fabrica: Any = Depends(get_session_fact
             return _erro(422, str(exc))
         except Recusado:
             return _erro(401, "sessão recusada")
+        except AgentDesabilitado:
+            return JSONResponse(status_code=403, content={"erro": "Agent desabilitado no Portal", "codigo": "AGENT_DISABLED"})
 
 
 def _auditar_recusa(uso: _Uso, corpo: dict[str, Any], motivo: str, request: Request) -> None:

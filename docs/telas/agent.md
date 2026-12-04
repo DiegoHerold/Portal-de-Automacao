@@ -40,7 +40,9 @@ Detalhe (`/workers/[id]`), numa página só, sem abas; o Agent relê a cada 5 s:
 - **Topo**: o nome do Agent, o hostname, a conexão (Online, Offline...), a situação quando não está Habilitado, os selos
   da identidade, "último sinal há …" e, conectado, "conectado desde …". Os botões que o papel permite: **Desabilitar**
   ou **Habilitar** (Agent aprovado) e **Apagar** (Agent revogado). Embaixo, uma linha: "Quarentena e Revogar ficam em
-  Máquinas."; em quarentena ou revogado, ela diz por que ele não conecta.
+  Máquinas."; em quarentena ou revogado, ela diz por que ele não conecta (revogado: na janela do Portal Biason da
+  máquina, **Pedir cadastro de novo** e aprovar o código novo em Máquinas); desabilitado, que ele espera alguém
+  clicar em **Habilitar**.
 - **Versão**: a versão do Portal Biason (`0.2.0 → 0.3.0` enquanto troca), o passo da troca (Em dia, Baixando,
   Conferindo a assinatura, Preparando, Esperando a máquina ficar livre, Trocando de versão, Em observação, Voltou para a
   anterior, Falhou; com o motivo quando há, ex.: "Voltou para a anterior: a versão nova caiu ao subir"; em observação,
@@ -84,7 +86,8 @@ Na lista:
     Esc fecha só ela.
 - **Apagar** (só Agent revogado; confirmação): a janela diz que ele some das telas de Agents e Máquinas, que o
   histórico das execuções e a auditoria ficam, e que a chave daquela máquina não pode pedir cadastro de novo (para usar
-  a máquina, reinstale o Portal Biason: a instalação nova gera uma chave nova). Depois, o cartão sai da lista.
+  a máquina, **Pedir cadastro de novo** na janela do Portal Biason dela: sai uma chave nova, com um código novo para
+  aprovar em Máquinas). Depois, o cartão sai da lista.
 
 No detalhe (cada ação pede confirmação, diz o que acontece e gera um evento na auditoria):
 

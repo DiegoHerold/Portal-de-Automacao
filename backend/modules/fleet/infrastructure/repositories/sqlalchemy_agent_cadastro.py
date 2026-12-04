@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from modules.fleet.domain.identidade import (
     APROVADA,
+    PEDIDO_APROVADO,
     PEDIDO_PENDENTE,
     PEDIDO_RECUSADO,
     PEDIDO_VENCIDO,
@@ -103,8 +104,26 @@ class SqlAlchemyAgentCadastroStore:
                 "pedido_em": _iso(pedido.created_at), "expira_em": _iso(pedido.expires_at),
                 "decidido_em": _iso(pedido.decided_at), "decidido_por": pedido.decided_by, "motivo": pedido.motivo,
                 "nome_repetido": repetido,
+                "maquina_anterior": self._maquina_anterior(pedido) if pedido.status == PEDIDO_PENDENTE else None,
             })
         return saida
+
+    def _maquina_anterior(self, pedido: Any) -> dict[str, str] | None:
+        """Cadastro de novo (a janela da máquina pediu outro depois de revogado ou recusado): a mesma instalação já
+        esteve ligada a uma máquina por um Agent revogado. A aprovação sugere essa máquina, se ela está livre."""
+        linha = self.db.execute(
+            select(MachineRecord.id, MachineRecord.name)
+            .join(AgentRecord, AgentRecord.machine_id == MachineRecord.id)
+            .join(AgentEnrollmentRequestRecord, AgentEnrollmentRequestRecord.agent_id == AgentRecord.id)
+            .where(AgentEnrollmentRequestRecord.installation_id == pedido.installation_id,
+                   AgentEnrollmentRequestRecord.status == PEDIDO_APROVADO,
+                   AgentEnrollmentRequestRecord.id != pedido.id,
+                   AgentRecord.identity_status == REVOGADA,
+                   MachineRecord.status != "removida")
+            .order_by(AgentEnrollmentRequestRecord.decided_at.desc()).limit(1)).first()
+        if linha is None or self.maquina_tem_agent(linha.id):
+            return None
+        return {"id": linha.id, "nome": linha.name}
 
     def _nomes_em_uso(self) -> set[str]:
         maquinas = self.db.scalars(select(MachineRecord.name).where(MachineRecord.status != "removida"))

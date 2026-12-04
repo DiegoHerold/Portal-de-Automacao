@@ -62,7 +62,7 @@ internal sealed class ConsoleLocal : WebView2
                     if (json.Length > 256 * 1024 || JsonNode.Parse(json) is not JsonObject pedido
                         || pedido["acao"] is not JsonValue acao || !acao.TryGetValue(out string? nome)
                         || nome is not ("listar" or "logs" or "parar" or "catalogo" or "entrar" or "codigo" or "sair" or "opcoes" or "windows"
-                            or "catalogo_portal" or "historico_portal" or "formulario" or "itens" or "executar")
+                            or "catalogo_portal" or "historico_portal" or "formulario" or "itens" or "executar" or "recadastrar")
                         || pedido["consulta"] is not JsonValue valor || !valor.TryGetValue(out int consulta))
                     {
                         return;

@@ -23,6 +23,9 @@ public enum Situacao
 
     /// <summary>Fase 4: o núcleo preparou uma versão nova e saiu para o vigia trocar.</summary>
     Atualizando,
+
+    /// <summary>Aprovado, mas desabilitado no Portal: espera alguém habilitar em Máquinas.</summary>
+    Desabilitado,
 }
 
 /// <summary>
@@ -101,6 +104,7 @@ public sealed class StatusPublico
         Situacao.ProtocoloIncompativel => "protocolo_incompativel",
         Situacao.Parado => "parado",
         Situacao.Atualizando => "atualizando",
+        Situacao.Desabilitado => "desabilitado",
         _ => "erro",
     };
 

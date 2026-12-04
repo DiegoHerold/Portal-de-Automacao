@@ -19,7 +19,7 @@ const ADMIN = { id: 1, email: "admin@teste.invalid", name: "Admin de Teste", rol
 const SO_VE = { id: 2, email: "ana@teste.invalid", name: "Ana de Teste", role: "operator", permissions: [],
   rbac_permissions: ["maquinas.ver", "execution.read", "agents.ver", "agent.read"] };
 
-async function preparar(page: Page, usuario: Record<string, unknown> = ADMIN) {
+async function preparar(page: Page, usuario: Record<string, unknown> = ADMIN, comCadastroDeNovo = false) {
   const pedidos: Pedido[] = [];
   const erros: string[] = [];
   page.on("console", (m) => m.type() === "error" && erros.push(m.text()));
@@ -39,6 +39,11 @@ async function preparar(page: Page, usuario: Record<string, unknown> = ADMIN) {
     { id: "aer_2", agent_id: "agt_ana", status: "pendente", nome_maquina: "NOTE-ANA", hostname: "note-ana.teste.invalid", versao: "0.1.0",
       identidade: "fraca", tpm_declarado: false, codigo_conferencia: "KLMNO-PQR45", ip: "192.0.2.11", user_agent: "BiasonAgent/0.1.0",
       pedido_em: em(-120), expira_em: em(7 * 86400 - 120), decidido_em: null, decidido_por: null, motivo: null, nome_repetido: true },
+    // Pedido pela janela da máquina depois de revogado: o Portal sugere a máquina em que a instalação estava.
+    ...(comCadastroDeNovo ? [{ id: "aer_3", agent_id: "agt_194b", status: "pendente", nome_maquina: "MAQ194", hostname: "maq194.teste.invalid",
+      versao: "0.3.1", identidade: "forte", tpm_declarado: true, codigo_conferencia: "STUVW-XYZ23", ip: "192.0.2.12", user_agent: "PortalBiason/0.3.1",
+      pedido_em: em(-60), expira_em: em(7 * 86400 - 60), decidido_em: null, decidido_por: null, motivo: null, nome_repetido: true,
+      maquina_anterior: { id: "mch_194", nome: "MAQ194" } }] : []),
   ];
   const agentDe = (id: string, nome: string, identidade: string, forca: string | null, ultimo: number | null) => ({
     id, nome, hostname: `${nome.toLowerCase()}.teste.invalid`, identidade, forca, conectividade: identidade === "aprovada" ? "online" : "offline",
@@ -88,8 +93,16 @@ async function preparar(page: Page, usuario: Record<string, unknown> = ADMIN) {
     const aprovar = caminho.match(/^\/agents\/cadastros\/(\w+)\/aprovar$/);
     if (aprovar && req.method() === "POST") {
       const pedido = cadastros.find((p) => p.id === aprovar[1])!;
-      const c = corpo as { codigo_conferencia: string; nova_maquina?: { nome: string }; tipo: string; horario_da_pessoa: unknown; simultaneas_segundo_plano: number };
+      const c = corpo as { codigo_conferencia: string; nova_maquina?: { nome: string }; maquina_id?: string; tipo: string; horario_da_pessoa: unknown;
+        simultaneas_segundo_plano: number };
       if (c.codigo_conferencia !== pedido.codigo_conferencia) return json({ detail: "O código de conferência não é o que a máquina mostra." }, 422);
+      if (c.maquina_id) {
+        const existente = maquinas.find((m) => m.id === c.maquina_id)!;
+        const ligada = { ...existente, agent: agentDe(pedido.agent_id, existente.nome, "aprovada", pedido.identidade, null) };
+        maquinas = maquinas.map((m) => (m.id === ligada.id ? ligada : m));
+        cadastros = cadastros.filter((p) => p.id !== pedido.id);
+        return json({ pedido_id: pedido.id, agent_id: pedido.agent_id, identidade: "aprovada", forca: pedido.identidade, maquina: ligada, maquina_nova: false });
+      }
       const maquina = { id: "mch_new", nome: c.nova_maquina!.nome, status: "ativa", tipo: c.tipo, horario_da_pessoa: c.horario_da_pessoa as null,
         simultaneas_segundo_plano: c.simultaneas_segundo_plano, capacidade: { interactive: 1, browser: 1, background: c.simultaneas_segundo_plano },
         agent: agentDe(pedido.agent_id, pedido.nome_maquina, "aprovada", pedido.identidade, null) };
@@ -257,6 +270,27 @@ test("recusar, quarentena, revogar e aprovar de novo pedem confirmação antes d
   expect(pedidos.filter((p) => p.metodo === "PATCH").map((p) => [p.caminho, p.corpo])).toEqual([["/maquinas/mch_194", {
     nome: "MAQ194", tipo: "pc_funcionario", horario_da_pessoa: { dias: [1, 2, 3, 4, 5, 6], inicio: "07:00", fim: "19:00" }, simultaneas_segundo_plano: 2 }]]);
   await page.screenshot({ path: `${TELAS}/maquinas-depois-das-acoes.png`, fullPage: true, animations: "disabled" });
+  expect(erros).toEqual([]);
+});
+
+test("cadastro de novo: o pedido mostra o selo e a aprovação já vem na máquina em que ele estava", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const { pedidos, erros } = await preparar(page, ADMIN, true);
+  await abrir(page, "/maquinas");
+  const pedido = page.getByTestId("pedidos-de-cadastro").locator("[data-pedido='MAQ194']");
+  await expect(pedido.getByText("Cadastro de novo")).toBeVisible();
+  await expect(pedido.getByText("Nome repetido")).toHaveCount(0);
+  await pedido.getByRole("button", { name: "Aprovar MAQ194" }).click();
+  const janela = page.getByTestId("aprovar-agent");
+  await expect(janela.getByTestId("cadastro-de-novo")).toContainText("já esteve no Portal como MAQ194");
+  await expect(janela.getByRole("radio", { name: "Usar uma máquina já cadastrada" })).toBeChecked();
+  await expect(janela.getByLabel("Máquina já cadastrada", { exact: true })).toHaveValue("mch_194");
+  await page.screenshot({ path: `${TELAS}/aprovar-cadastro-de-novo.png`, fullPage: true, animations: "disabled" });
+  await janela.getByLabel("Código de conferência").fill("STUVW-XYZ23");
+  await page.getByRole("dialog").getByRole("button", { name: "Aprovar", exact: true }).click();
+  await expect(page.getByText("Agent aprovado na máquina MAQ194")).toBeVisible();
+  expect(pedidos.find((p) => p.caminho === "/agents/cadastros/aer_3/aprovar")?.corpo).toMatchObject({
+    codigo_conferencia: "STUVW-XYZ23", maquina_id: "mch_194" });
   expect(erros).toEqual([]);
 });
 

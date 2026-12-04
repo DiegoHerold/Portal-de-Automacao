@@ -223,7 +223,7 @@ test("Apagar o revogado: a confirmação explica, só então manda DELETE /agent
   await expect(janela).toContainText("Ele some das telas de Agents e Máquinas.");
   await expect(janela).toContainText("O histórico das execuções e a auditoria ficam guardados.");
   await expect(janela).toContainText("A chave desta máquina não pode pedir cadastro de novo.");
-  await expect(janela).toContainText("a instalação nova gera uma chave nova");
+  await expect(janela).toContainText("clique em Pedir cadastro de novo: sai uma chave nova");
   await page.screenshot({ path: `${TELAS}/apagar-confirmacao.png`, animations: "disabled" });
   await page.getByRole("button", { name: "Cancelar" }).click();
   await expect(janela).toHaveCount(0);
@@ -403,7 +403,7 @@ test("detalhe do revogado: Apagar confirma, manda DELETE e volta para a lista se
   await expect(page.getByTestId("bloco-versao").getByTestId("numero-da-versao")).toHaveText("0.1.0");
 
   await page.getByTestId("acoes-do-agent").getByRole("button", { name: "Apagar" }).click();
-  await expect(page.getByTestId("apagar-agent")).toContainText("a instalação nova gera uma chave nova");
+  await expect(page.getByTestId("apagar-agent")).toContainText("clique em Pedir cadastro de novo: sai uma chave nova");
   await page.getByRole("dialog").getByRole("button", { name: "Apagar", exact: true }).click();
   await expect(page).toHaveURL(/\/workers$/);
   await expect(page.getByTestId("cartao-do-agent")).toHaveCount(2);

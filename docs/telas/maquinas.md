@@ -16,6 +16,8 @@ cadastram, editam e apagam máquinas e onde se aprovam as automações em modo d
   - o selo da identidade: **TPM (declarado)** (a máquina disse que guarda a chave no TPM) ou
     **Identidade fraca** (chave em software, pode ser copiada);
   - **Nome repetido** quando já existe máquina, Agent ou outro pedido com o mesmo nome;
+  - **Cadastro de novo** quando a máquina pediu outro cadastro pela janela do Portal Biason depois de ter o Agent
+    revogado (mesma instalação, chave nova). Aí o "Nome repetido" do próprio nome não aparece;
   - os botões **Recusar** e **Aprovar**.
 - **Janela da linha do tempo**: 3 h (2 h antes e 1 h depois de agora), 12 h (6 + 6, padrão) ou
   24 h (12 + 12).
@@ -64,7 +66,8 @@ chega aviso de mudança (com 1,5 s de espera para juntar avisos), e os pedidos d
      instalação, no botão Abrir; depois, clicando no ícone do Portal Biason perto do relógio). Aceita minúsculas e sem hífen; só letras A–Z e números 2–7.
      O Portal confere com o que calculou da chave da máquina.
   2. **Em qual máquina**: criar uma máquina nova (o nome vem do pedido e pode mudar) ou usar uma já
-     cadastrada **sem Agent** (se houver uma sem Agent com o mesmo nome, ela já vem escolhida).
+     cadastrada **sem Agent** (se houver uma sem Agent com o mesmo nome, ela já vem escolhida). No cadastro de
+     novo, vem escolhida a máquina em que a instalação estava, com o aviso "Cadastro de novo" no topo da janela.
   3. **Como a máquina é usada**: os mesmos campos de cadastrar e editar (abaixo).
   - Identidade fraca mostra um aviso âmbar antes: aprove só se conhece a máquina e ela fica num
     lugar controlado.
@@ -74,7 +77,8 @@ chega aviso de mudança (com 1,5 s de espera para juntar avisos), e os pedidos d
   - Aprovado: o pedido some, a máquina (nova ou escolhida) fica ligada ao Agent e ele conecta
     sozinho na próxima tentativa (ver [agent.md](agent.md), "Como um Agent se liga").
 - **Recusar um pedido**: janela de confirmação ("A máquina não entra no Portal. Para tentar de
-  novo, ela precisa pedir outro cadastro.") com motivo opcional, que fica na auditoria.
+  novo, alguém nela usa Pedir cadastro de novo na janela do Portal Biason.") com motivo opcional, que fica na
+  auditoria.
 - **Cadastrar máquina** e **Editar** (mesma janela):
   - nome (2 a 120 caracteres, sem repetir);
   - **tipo**: **Dedicada** (só do robô, que usa a tela a qualquer hora) ou **PC de funcionário**
@@ -95,8 +99,9 @@ chega aviso de mudança (com 1,5 s de espera para juntar avisos), e os pedidos d
 - **Aprovar de novo** (Agent em quarentena): volta a conectar e receber trabalho na mesma máquina.
   A janela lembra que quarentena automática quer dizer duas máquinas com a mesma identidade.
 - **Revogar** (Agent aprovado ou em quarentena): **definitivo**. A conexão cai na hora e aquela
-  identidade nunca mais entra; a máquina continua cadastrada, sem Agent. Para voltar, a máquina
-  pede um cadastro novo e alguém aprova aqui. Motivo opcional. Depois, o Agent revogado pode ser
+  identidade nunca mais entra; a máquina continua cadastrada, sem Agent. Para voltar, alguém na
+  máquina usa **Pedir cadastro de novo** na janela do Portal Biason e alguém aprova aqui o código novo
+  (a máquina já vem escolhida). Motivo opcional. Depois, o Agent revogado pode ser
   **apagado** em [Agents](agent.md) (some das telas; o histórico e a auditoria ficam).
 - **Gerar código** para conectar uma automação direta: escolhe a automação e o Portal mostra um
   código de uso único, válido por 30 minutos. Ele aparece só uma vez (botão Copiar). É usado na
@@ -165,7 +170,8 @@ na auditoria.
   - `DELETE /maquinas/{id}?confirmar=true` — apagar (409 com a lista sem `confirmar`; 409 com
     execução rodando).
   - `GET /agents/cadastros` — pedidos pendentes (`?todos=1` inclui recusados e vencidos dos últimos
-    30 dias).
+    30 dias). No pendente, `maquina_anterior: {id, nome}` quando a mesma instalação já esteve numa máquina
+    por um Agent revogado e essa máquina está livre; senão `null`.
   - `POST /agents/cadastros/{id}/aprovar` —
     `{codigo_conferencia, maquina_id | nova_maquina: {nome}, tipo, horario_da_pessoa?, simultaneas_segundo_plano?}`;
     422 código errado ou corpo inválido; 409 já decidido, vencido, máquina com Agent, nome em uso,

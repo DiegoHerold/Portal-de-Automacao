@@ -101,7 +101,7 @@ internal sealed class ContextoDaBandeja : ApplicationContext
         {
             "pendente" => $"Aprove esta máquina no Portal, em Máquinas, com o código {_status.Codigo}.",
             "conectado" when _situacaoAnterior is "pendente" => "Máquina aprovada: o Agent está conectado ao Portal.",
-            "revogado" or "quarentena" or "recusado" => _status.Mensagem,
+            "revogado" or "quarentena" or "recusado" or "desabilitado" => _status.Mensagem,
             "sem_noticia" => "O Agent não atualiza a situação há alguns minutos.",
             _ => null,
         };
@@ -110,7 +110,7 @@ internal sealed class ContextoDaBandeja : ApplicationContext
             return;
         }
 
-        ToolTipIcon tipo = situacao is "revogado" or "quarentena" or "recusado" ? ToolTipIcon.Warning : ToolTipIcon.Info;
+        ToolTipIcon tipo = situacao is "revogado" or "quarentena" or "recusado" or "desabilitado" ? ToolTipIcon.Warning : ToolTipIcon.Info;
         _icone.ShowBalloonTip(8000, $"Portal Biason: {titulo}", texto, tipo);
     }
 

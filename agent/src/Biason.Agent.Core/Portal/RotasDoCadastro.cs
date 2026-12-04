@@ -11,6 +11,9 @@ public enum SituacaoDaSessao
     Recusada,
     Quarentena,
     Revogada,
+
+    /// <summary>Aprovado, mas desabilitado no Portal (<c>403 AGENT_DISABLED</c>): sem token até alguém habilitar.</summary>
+    Desabilitada,
 }
 
 /// <summary>A sessão que o Portal devolveu. Só <see cref="SituacaoDaSessao.Aprovada"/> traz token.</summary>
@@ -110,6 +113,17 @@ public sealed class RotasDoCadastro
             ["signature"] = identidade.Chave.AssinarDesafio(agentId, instancia, challengeId, nonce),
         };
         RespostaDoPortal resposta = await _portal.PostarAsync($"{PortalHttps.Base}/session", pedidoDaSessao, cancelamento);
+        return LerSessao(resposta, agentId);
+    }
+
+    /// <summary>A resposta de <c>POST /session</c>: a situação, e o token só quando aprovada.</summary>
+    internal static Sessao LerSessao(RespostaDoPortal resposta, string agentId)
+    {
+        if (resposta.Status == HttpStatusCode.Forbidden && resposta.Corpo is not null && Texto(resposta.Corpo, "codigo") == "AGENT_DISABLED")
+        {
+            return new Sessao(SituacaoDaSessao.Desabilitada, agentId, "", null, null, null);
+        }
+
         if (resposta.Status != HttpStatusCode.OK || resposta.Corpo is null)
         {
             throw new RecusaDoPortal("session", resposta.Status);

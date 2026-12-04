@@ -43,7 +43,9 @@ export function AprovarAgent({ pedido, maquinas, fechar, aprovado, conflito }: {
 }) {
   const { token } = useAuth();
   const livres = useMemo(() => maquinas.filter(semAgent), [maquinas]);
-  const mesmoNome = livres.find((m) => m.nome.trim().toLowerCase() === pedido.nome_maquina.trim().toLowerCase());
+  // Cadastro de novo: a máquina em que esta instalação estava vem escolhida; senão, a de mesmo nome.
+  const anterior = livres.find((m) => m.id === pedido.maquina_anterior?.id);
+  const mesmoNome = anterior ?? livres.find((m) => m.nome.trim().toLowerCase() === pedido.nome_maquina.trim().toLowerCase());
 
   const [codigo, setCodigo] = useState("");
   const [destino, setDestino] = useState<Destino>(mesmoNome ? "existente" : "nova");
@@ -113,6 +115,12 @@ export function AprovarAgent({ pedido, maquinas, fechar, aprovado, conflito }: {
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
             <span><strong className="block">{erro.titulo}</strong>{erro.texto}</span>
           </div>
+        )}
+        {anterior && (
+          <p role="note" className="rounded-md border border-primary/30 bg-primary/5 p-3 text-sm" data-testid="cadastro-de-novo">
+            <strong>Cadastro de novo.</strong> Esta máquina já esteve no Portal como {anterior.nome} (o Agent anterior foi
+            revogado). Ela já vem escolhida abaixo.
+          </p>
         )}
         {fraca && (
           <p role="note" className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" data-testid="aviso-identidade-fraca">

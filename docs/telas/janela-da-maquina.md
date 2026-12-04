@@ -1,6 +1,8 @@
 # Janela da máquina
 
-O aplicativo do Portal Biason abre pelo ícone da bandeja ou por `PortalBiason.Icone.exe --janela`.
+O aplicativo do Portal Biason abre pelo ícone da bandeja, pelo atalho **Portal Biason** no menu Iniciar ou por
+`PortalBiason.Icone.exe --janela`. Para desinstalar: Configurações > Aplicativos > Aplicativos instalados >
+**Portal Biason**, ou botão direito no atalho do Iniciar > Desinstalar.
 O console instalado abre sem login e sem rede com **Visão geral**, **Automações**, **Execuções** e **Diagnóstico**.
 O ícone da bandeja, da janela e do instalador é a marca do Portal Biason, o "B" em blocos (ADR-053), com o ponto
 da situação no canto. O menu lateral traz a marca no topo, o número de execuções em andamento em **Execuções** e, no
@@ -32,7 +34,19 @@ do pedido oferece um atalho para **Execuções**.
 Sem conexão, o inventário e as observações autorizadas do Agent continuam disponíveis. Novos pedidos
 dependem do Portal.
 
+**Pedir cadastro de novo** (ADR-054): quando o Agent foi **revogado** ou o cadastro foi **recusado** no Portal, a
+Visão geral e o Diagnóstico mostram um cartão com esse botão, sem precisar reinstalar nem entrar na conta. O Agent
+apaga a chave antiga (o Portal não aceita mais aquela chave), cria outra, guarda o mesmo id da instalação e manda um
+pedido novo. O código novo aparece em Diagnóstico, com **Copiar**; quem aprova em Máquinas confere esse código, e o
+Portal já sugere a máquina em que ela estava. Aprovado, pendente ou desabilitado não têm o botão.
+**Desabilitado no Portal**: o Agent não recebe sessão (`403 AGENT_DISABLED`), mostra "Desabilitado no Portal" e
+tenta de novo com espera crescente, até 1 minuto, até alguém clicar em **Habilitar** em Agents.
+
 ### Por dentro do console instalado
+
+O botão **Pedir cadastro de novo** manda `recadastrar` ao núcleo pelo pipe da janela. O núcleo só aceita revogado ou
+recusado e responde `pedido` ou `indisponivel`; a troca da chave e o `POST /api/v1/agent-gateway/enrollment` são do
+núcleo.
 
 A casca consulta `GET /janela/{agent_id}`, `GET /janela/{agent_id}/execucoes`,
 `GET /automations/{id}/formulario` e `GET /automations/{id}/itens`, e envia o pedido por

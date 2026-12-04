@@ -98,8 +98,12 @@ export function AgentDetail({ id }: { id: string }) {
             {a.identity_status === "quarentena"
               ? <>Em quarentena: não conecta até ser aprovado de novo em {linkMaquinas}.</>
               : revogado
-                ? <>Revogado: não conecta mais. Para usar a máquina de novo, reinstale o Portal Biason e aprove o cadastro em {linkMaquinas}.</>
-                : <>Quarentena e Revogar ficam em {linkMaquinas}.</>}
+                ? <>Revogado: não conecta mais. Para usar a máquina de novo, abra a janela do Portal Biason nela, clique em Pedir
+                  cadastro de novo e aprove o código novo em {linkMaquinas}.</>
+                : a.administrative_status === "disabled"
+                  ? <>Desabilitado: o Agent não recebe trabalho e espera até alguém clicar em Habilitar. Quarentena e Revogar
+                    ficam em {linkMaquinas}.</>
+                  : <>Quarentena e Revogar ficam em {linkMaquinas}.</>}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2" data-testid="acoes-do-agent">

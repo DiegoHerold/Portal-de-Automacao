@@ -117,16 +117,45 @@ public sealed class IdentidadeLocal : IDisposable
         return ChaveNoTpm.Apagar(guardado.Chave.Nome, guardado.Chave.DeMaquina);
     }
 
-    private static IdentidadeLocal Criar(string pasta, ModoDaIdentidade modo, Registro registro)
+    /// <summary>
+    /// Cadastro de novo, pedido na janela da máquina depois de revogado ou recusado: o Portal não aceita a chave antiga
+    /// num cadastro novo, então apaga a chave antiga e cria outra, sem cadastro. A instalação continua a mesma: é por ela
+    /// que o Portal sugere, na aprovação, a máquina em que este Agent estava. Esta identidade fica inutilizada.
+    /// </summary>
+    public IdentidadeLocal Recriar(ModoDaIdentidade modo, Registro registro)
     {
-        string installationId = Guid.NewGuid().ToString();
+        ReferenciaDaChave antiga = Estado.Chave;
+        Chave.Dispose();
+        if (antiga.Tipo == "tpm" && antiga.Nome is not null)
+        {
+            try
+            {
+                ChaveNoTpm.Apagar(antiga.Nome, antiga.DeMaquina);
+            }
+            catch (CryptographicException ex)
+            {
+                registro.Aviso("identidade.apagar_antiga", "não deu para apagar a chave antiga do TPM (segue com uma nova)", new { erro = ex.HResult.ToString("X8") });
+            }
+        }
+
+        // Nome novo: se a antiga não saiu do TPM, a nova não esbarra nela.
+        string sufixo = Guid.NewGuid().ToString("N")[..8];
+        IdentidadeLocal nova = Criar(_pasta, modo, registro, Estado.InstallationId, sufixo);
+        registro.Info("identidade.recriada", "chave nova para o cadastro de novo (mesma instalação)", new { installation_id = Estado.InstallationId });
+        return nova;
+    }
+
+    private static IdentidadeLocal Criar(string pasta, ModoDaIdentidade modo, Registro registro, string? instalacao = null, string? sufixo = null)
+    {
+        string installationId = instalacao ?? Guid.NewGuid().ToString();
         ChaveNoTpm? noTpm = null;
         string motivo = "pedido na configuração";
         if (modo == ModoDaIdentidade.Automatico)
         {
             try
             {
-                noTpm = ChaveNoTpm.Criar($"PortalBiason-{installationId}", aviso => registro.Aviso("identidade.tpm", aviso));
+                string nome = sufixo is null ? $"PortalBiason-{installationId}" : $"PortalBiason-{installationId}-{sufixo}";
+                noTpm = ChaveNoTpm.Criar(nome, aviso => registro.Aviso("identidade.tpm", aviso));
             }
             catch (CryptographicException ex)
             {

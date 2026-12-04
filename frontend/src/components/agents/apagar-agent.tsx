@@ -43,7 +43,8 @@ export function ApagarAgent({ agent, fechar, apagado }: {
         <ul className="list-disc space-y-1.5 pl-5 text-sm">
           <li>Ele some das telas de Agents e Máquinas.</li>
           <li>O histórico das execuções e a auditoria ficam guardados.</li>
-          <li>A chave desta máquina não pode pedir cadastro de novo. Para usar a máquina, reinstale o Portal Biason: a instalação nova gera uma chave nova.</li>
+          <li>A chave desta máquina não pode pedir cadastro de novo. Para usar a máquina, abra a janela do Portal Biason nela e
+            clique em Pedir cadastro de novo: sai uma chave nova, com um código novo para aprovar em Máquinas.</li>
         </ul>
         {erro && <p role="alert" className="text-sm text-destructive">{erro}</p>}
       </div>

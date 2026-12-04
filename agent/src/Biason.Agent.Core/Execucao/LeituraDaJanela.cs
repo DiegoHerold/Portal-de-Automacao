@@ -98,11 +98,20 @@ internal sealed class LeituraDaJanela(
         }
     }
 
+    /// <summary>O "Pedir cadastro de novo" da janela (revogado ou recusado): "pedido" ou "indisponivel".</summary>
+    public Func<string>? PedirCadastroDeNovo { get; init; }
+
     public async Task<JsonObject> ConsultarAsync(string sid, JsonObject pedido, CancellationToken cancelamento)
     {
         if (P.Texto(pedido, "acao") == "catalogo")
         {
             return Catalogo();
+        }
+        if (P.Texto(pedido, "acao") == "recadastrar")
+        {
+            // Sem acesso do Portal: revogado ou recusado não tem sessão. Só sai um pedido pendente, que alguém com
+            // permissão aprova em Maquinas conferindo o codigo novo.
+            return Estado(PedirCadastroDeNovo?.Invoke() ?? "indisponivel");
         }
         if (P.Texto(pedido, "acao") == "esquecer")
         {

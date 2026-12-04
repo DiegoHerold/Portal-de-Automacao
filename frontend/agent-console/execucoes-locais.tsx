@@ -19,7 +19,8 @@ type Tentativa = {
   estadoOficial?: string;
 };
 type Linha = { em: string | null; nivel: string | null; texto: string };
-type Estado = "ok" | "expirado" | "sem_acesso" | "indisponivel" | "parando" | "encerrada" | "lease_expirado" | "codigo" | "credenciais";
+type Estado = "ok" | "expirado" | "sem_acesso" | "indisponivel" | "parando" | "encerrada" | "lease_expirado" | "codigo" | "credenciais"
+  | "pedido";
 type Resposta = {
   consulta: number;
   estado: Estado;
@@ -37,7 +38,7 @@ type Resposta = {
 };
 type Pedido = {
   acao: "listar" | "logs" | "parar" | "catalogo" | "entrar" | "codigo" | "sair" | "opcoes" | "windows"
-    | "catalogo_portal" | "historico_portal" | "formulario" | "itens" | "executar";
+    | "catalogo_portal" | "historico_portal" | "formulario" | "itens" | "executar" | "recadastrar";
   tentativa?: string;
   antes?: number;
   email?: string;
@@ -85,6 +86,7 @@ const avisos = {
   lease_expirado: "O prazo da autorização de execução do Portal venceu. A parada local foi bloqueada.",
   codigo: "Confirme o código para continuar.",
   credenciais: "A conta ou o código não foi aceito.",
+  pedido: "Pedido enviado ao Portal.",
 };
 
 function useConsulta(consultar: Consultar, acao: Pedido["acao"], tentativa?: string, antes?: number, intervalo = 3000, habilitada = true) {

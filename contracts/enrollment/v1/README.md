@@ -26,7 +26,13 @@ Agent                                                Portal
 Enquanto pendente, a sessão responde `200 {"status": "pending"}` sem token: o Agent espera e
 tenta de novo com espera crescente. `refused`, `quarantined` e `revoked` também vêm sem token:
 o Agent para de tentar conectar e mostra a situação no `status.json`. Cadastro novo exige
-chave nova.
+chave nova: depois de `refused` ou `revoked`, a janela da máquina pode pedir outro cadastro (o Agent
+apaga a chave antiga, gera outra e manda um pedido com o mesmo `installation_id`). O Portal mostra
+esse pedido com a máquina do Agent revogado como sugestão (`maquina_anterior`).
+
+Aprovado mas desabilitado no Portal (Desabilitar em Máquinas): a sessão responde `403
+{"erro": "Agent desabilitado no Portal", "codigo": "AGENT_DISABLED"}`, sem token. O Agent mostra
+"Desabilitado no Portal" e tenta de novo com espera crescente até alguém habilitar.
 
 ## Rotas
 
@@ -34,7 +40,7 @@ chave nova.
 |---|---|---|---|
 | POST | `/api/v1/agent-gateway/enrollment` | `enrollment-request` → `201 enrollment-response` (mesma chave com pedido pendente: `200` com o mesmo pedido) | `413` corpo grande, `415` não é JSON, `422` fora do contrato, chave que não é P-256, código que não bate ou chave já de um Agent, `429` limite por origem ou teto de pendentes |
 | POST | `/api/v1/agent-gateway/session/challenge` | `challenge-request` → `200 challenge` | `401`, `413`, `422`, `429` |
-| POST | `/api/v1/agent-gateway/session` | `session-request` → `200 session` | `401` assinatura ou chave inválida, desafio vencido, já usado ou de outra instância; `413`, `422` |
+| POST | `/api/v1/agent-gateway/session` | `session-request` → `200 session` | `401` assinatura ou chave inválida, desafio vencido, já usado ou de outra instância; `403 AGENT_DISABLED` Agent desabilitado; `413`, `422` |
 | GET | `/api/v1/agent-gateway/attempts/{attempt_id}/input` | → `200 attempt-input` | `401` sem sessão, `403` tentativa de outro Agent ou instância, `409` tentativa fora de committed, preparing ou running |
 | GET | `/api/v1/agent-gateway/attempts/{attempt_id}/package` | → `200` o arquivo, ou `302` para uma URL do armazenamento válida por 60 s | `401`, `403`, `409` fora do estado, arquivo indisponível ou publicação recusada (`{"erro", "codigo"}`, abaixo) |
 | GET | `/api/v1/agent-gateway/attempts/{attempt_id}/package/manifesto` | → `200` o envelope assinado (`release/v1/manifesto-assinado`) | `401`, `403`, `409` fora do estado ou sem envelope (`"codigo": "SEM_ASSINATURA"`) |

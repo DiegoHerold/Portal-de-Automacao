@@ -43,6 +43,12 @@ public sealed class Nucleo
     private readonly DateTimeOffset _iniciadoEm;
     private readonly EsperaCrescente _esperaDeRede = new(TimeSpan.FromSeconds(2), TimeSpan.FromMinutes(5));
     private readonly EsperaCrescente _esperaDaAprovacao = new(TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(1));
+
+    /// <summary>Sessão recusada pelo WebSocket ou conexão fechada pelo Portal: abre outra logo, mas não em laço de 1 s.</summary>
+    private readonly EsperaCrescente _esperaDaSessao = new(TimeSpan.FromSeconds(1), TimeSpan.FromMinutes(2));
+    private readonly Lock _travaDoAcordar = new();
+    private CancellationTokenSource _acordar = new();
+    private volatile bool _recadastrar;
     private readonly Atualizador _atualizador;
     private readonly GerenteDeExecucoes? _gerente;
     private readonly ServidorDaJanela? _janela;
@@ -89,33 +95,41 @@ public sealed class Nucleo
             d.Instancia = _instancia;
         });
         Task vivo = ManterVivoAsync(parar);
+        IdentidadeLocal? identidade = null;
         try
         {
-            using IdentidadeLocal identidade = IdentidadeLocal.CarregarOuCriar(_config.PastaDoEstado, _config.Identidade, _registro);
+            // Não é "using": o cadastro de novo (pedido na janela) troca a identidade inteira.
+            identidade = IdentidadeLocal.CarregarOuCriar(_config.PastaDoEstado, _config.Identidade, _registro);
             using FilaLocal fila = new(_config.PastaDoEstado, _relogio);
             using ConfiancaTls confianca = ConfiancaTls.LerArquivo(_config.ArquivoDaCa);
             using PortalHttps portal = new(_config.Portal, confianca, _agenteHttp, _config.CabecalhoXForwardedFor);
             var rotas = new RotasDoCadastro(portal);
             var leitura = _janela is null ? null : new LeituraDaJanela(
-                fila, portal.PostarComSessaoAsync, _relogio, () => identidade.Estado.Cadastro?.AgentId,
+                fila, portal.PostarComSessaoAsync, _relogio, () => identidade?.Estado.Cadastro?.AgentId,
                 (id, sid, operador) => _gerente?.PararLocal(id, sid, operador) ?? "indisponivel",
-                Path.Combine(_config.PastaDeDados, "automacoes"));
+                Path.Combine(_config.PastaDeDados, "automacoes"))
+            {
+                PedirCadastroDeNovo = PedirCadastroDeNovo,
+            };
             _saida = new SaidaDoNucleo(fila, portal, AgoraNoPortal, _relogio) { LeituraDaJanela = leitura };
             if (_janela is not null)
             {
                 _janela.Leitura = leitura;
             }
             _gerente?.Ligar(_saida);
-            _status.Ajustar(d =>
-            {
-                d.CodigoDeConferencia = identidade.Chave.CodigoDeConferencia;
-                d.Identidade = identidade.Chave.NoTpm ? "forte" : "fraca";
-                d.AgentId = identidade.Estado.Cadastro?.AgentId;
-                d.MachineId = identidade.Estado.Cadastro?.MachineId;
-            });
+            MostrarIdentidade(identidade);
 
             while (!parar.IsCancellationRequested)
             {
+                if (_recadastrar)
+                {
+                    // A situação muda antes de soltar o pedido: um segundo clique já não troca a chave de novo.
+                    _status.Mudar(Situacao.Cadastrando, "Pedindo o cadastro de novo ao Portal");
+                    _recadastrar = false;
+                    identidade = identidade.Recriar(_config.Identidade, _registro);
+                    MostrarIdentidade(identidade);
+                }
+
                 TimeSpan espera;
                 try
                 {
@@ -135,7 +149,7 @@ public sealed class Nucleo
                     espera = TratarRecusa(identidade, ex);
                 }
 
-                await EsperarAsync(espera, parar);
+                await EsperarOuAcordarAsync(espera, parar);
             }
 
             if (_codigoDeSaida == CodigosDeSaida.TrocarDeVersao)
@@ -151,8 +165,65 @@ public sealed class Nucleo
         }
         finally
         {
+            identidade?.Dispose();
             await Silenciar(vivo);
             _registro.Info("nucleo.parado", "núcleo parado");
+        }
+    }
+
+    /// <summary>
+    /// A janela da máquina pediu outro cadastro (botão "Pedir cadastro de novo"). Só vale revogado ou recusado: a volta
+    /// seguinte apaga a chave, cria outra e pede o cadastro (mesma instalação).
+    /// </summary>
+    public string PedirCadastroDeNovo()
+    {
+        if (_status.Atual is not (Situacao.Revogado or Situacao.Recusado))
+        {
+            return "indisponivel";
+        }
+
+        _registro.Info("cadastro.de_novo", "a janela pediu outro cadastro");
+        _recadastrar = true;
+        lock (_travaDoAcordar)
+        {
+            _acordar.Cancel();
+        }
+
+        return "pedido";
+    }
+
+    private void MostrarIdentidade(IdentidadeLocal identidade)
+    {
+        _status.Ajustar(d =>
+        {
+            d.CodigoDeConferencia = identidade.Chave.CodigoDeConferencia;
+            d.Identidade = identidade.Chave.NoTpm ? "forte" : "fraca";
+            d.AgentId = identidade.Estado.Cadastro?.AgentId;
+            d.MachineId = identidade.Estado.Cadastro?.MachineId;
+        });
+    }
+
+    /// <summary>A espera entre voltas, que o "Pedir cadastro de novo" da janela interrompe.</summary>
+    private async Task EsperarOuAcordarAsync(TimeSpan espera, CancellationToken parar)
+    {
+        CancellationTokenSource acordar;
+        lock (_travaDoAcordar)
+        {
+            acordar = _acordar;
+        }
+
+        using (var junto = CancellationTokenSource.CreateLinkedTokenSource(parar, acordar.Token))
+        {
+            await EsperarAsync(espera, junto.Token);
+        }
+
+        lock (_travaDoAcordar)
+        {
+            if (_acordar.IsCancellationRequested)
+            {
+                _acordar.Dispose();
+                _acordar = new CancellationTokenSource();
+            }
         }
     }
 
@@ -187,14 +258,17 @@ public sealed class Nucleo
                 MudarSeDiferente(Situacao.Pendente, $"Aguardando aprovação no Portal, em Máquinas. Código de conferência: {codigo}");
                 return _esperaDaAprovacao.Proxima();
             case SituacaoDaSessao.Recusada:
-                MudarSeDiferente(Situacao.Recusado, "O cadastro foi recusado no Portal. Um cadastro novo precisa de reinstalação.", 1003);
+                MudarSeDiferente(Situacao.Recusado, "O cadastro foi recusado no Portal. Para tentar de novo, use Pedir cadastro de novo na janela do Portal Biason.", 1003);
                 return TimeSpan.FromMinutes(15);
             case SituacaoDaSessao.Quarentena:
                 MudarSeDiferente(Situacao.Quarentena, "Em quarentena no Portal: sem trabalho até o administrador decidir.", 1003);
                 return TimeSpan.FromMinutes(5);
             case SituacaoDaSessao.Revogada:
-                MudarSeDiferente(Situacao.Revogado, "Revogado no Portal: este Agent não conecta mais.", 1003);
+                MudarSeDiferente(Situacao.Revogado, "Revogado no Portal: este Agent não conecta mais. Para cadastrar esta máquina de novo, use Pedir cadastro de novo na janela do Portal Biason.", 1003);
                 return TimeSpan.FromMinutes(15);
+            case SituacaoDaSessao.Desabilitada:
+                MudarSeDiferente(Situacao.Desabilitado, "Desabilitado no Portal: sem trabalho até alguém habilitar este Agent em Máquinas.", 1003);
+                return _esperaDaAprovacao.Proxima();
         }
 
         _esperaDaAprovacao.Zerar();
@@ -256,8 +330,10 @@ public sealed class Nucleo
         }
         catch (ConexaoRecusada ex) when (ex.Status == HttpStatusCode.Unauthorized)
         {
-            _registro.Aviso("conexao.sessao_recusada", "o WebSocket recusou a sessão; abrindo outra");
-            return TimeSpan.FromSeconds(1);
+            // Espera crescente: um Portal antigo entrega sessão ao Agent desabilitado e recusa a conexão logo depois.
+            TimeSpan espera = _esperaDaSessao.Proxima();
+            _registro.Aviso("conexao.sessao_recusada", "o WebSocket recusou a sessão; abrindo outra", new { espera_s = (int)espera.TotalSeconds });
+            return espera;
         }
         catch (ConexaoRecusada ex)
         {
@@ -317,6 +393,7 @@ public sealed class Nucleo
             if (_relogio.GetUtcNow() - conectadoEm > TimeSpan.FromMinutes(1))
             {
                 _esperaDeRede.Zerar();
+                _esperaDaSessao.Zerar();
             }
 
             _status.Ajustar(d => d.ConectadoDesde = null);
@@ -610,7 +687,7 @@ public sealed class Nucleo
             case CodigosDeFechamento.SessaoVencida:
             case CodigosDeFechamento.Identidade:
                 _registro.Aviso("conexao.fechada", "o Portal fechou a conexão; abrindo outra sessão", new { codigo, motivo });
-                return TimeSpan.FromSeconds(1);
+                return _esperaDaSessao.Proxima();
             case CodigosDeFechamento.ProtocoloIncompativel:
                 MudarSeDiferente(Situacao.ProtocoloIncompativel, "O Portal não fala o protocolo desta versão do Agent.", 1005);
                 return TimeSpan.FromHours(1);

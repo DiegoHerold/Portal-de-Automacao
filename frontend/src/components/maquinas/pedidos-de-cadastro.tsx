@@ -53,7 +53,12 @@ export function PedidosDeCadastro({ maquinas, mudou }: { maquinas: Maquina[]; mu
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="text-xl font-semibold text-titulo">{p.nome_maquina}</p>
                   <Badge tone={selo.tone} title={selo.description}><selo.icon className="h-3.5 w-3.5" /> {selo.label}</Badge>
-                  {p.nome_repetido && (
+                  {p.maquina_anterior && (
+                    <Badge tone="info" title={`Esta máquina já esteve no Portal como ${p.maquina_anterior.nome} e pediu o cadastro de novo.`}>
+                      Cadastro de novo
+                    </Badge>
+                  )}
+                  {p.nome_repetido && p.maquina_anterior?.nome.trim().toLowerCase() !== p.nome_maquina.trim().toLowerCase() && (
                     <Badge tone="warning" title="Já existe uma máquina, um Agent ou outro pedido com este nome. Confira se é a mesma máquina.">
                       Nome repetido
                     </Badge>
@@ -126,7 +131,7 @@ function RecusarPedido({ pedido, fechar, recusado }: { pedido: PedidoDeCadastro;
 
   return (
     <Modal open onClose={fechar} title={`Recusar o pedido de ${pedido.nome_maquina}?`}
-      description="A máquina não entra no Portal. Para tentar de novo, ela precisa pedir outro cadastro."
+      description="A máquina não entra no Portal. Para tentar de novo, alguém nela usa Pedir cadastro de novo na janela do Portal Biason."
       footer={<>
         <Button variant="ghost" onClick={fechar}>Cancelar</Button>
         <Button variant="destructive" onClick={() => void recusar()} disabled={enviando}>{enviando ? "Recusando…" : "Recusar pedido"}</Button>

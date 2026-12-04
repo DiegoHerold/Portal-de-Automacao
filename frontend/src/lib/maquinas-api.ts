@@ -66,6 +66,8 @@ export type PedidoDeCadastro = {
   decidido_por: string | null;
   motivo: string | null;
   nome_repetido: boolean;
+  /** Cadastro de novo (pedido pela janela da máquina): a máquina em que esta instalação estava, se está livre. */
+  maquina_anterior?: { id: string; nome: string } | null;
 };
 
 export type ListaDePedidos = { cadastros: PedidoDeCadastro[] };

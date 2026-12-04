@@ -1,6 +1,6 @@
 import {
   Activity, ArrowRight, CircleAlert, CircleCheck, CircleDashed, Copy, Cpu, HardDrive, HeartPulse, History, KeyRound,
-  LayoutDashboard, ListOrdered, LogIn, LogOut, Monitor, Package, Play, ShieldCheck, Wifi, WifiOff,
+  LayoutDashboard, ListOrdered, LogIn, LogOut, Monitor, Package, Play, RotateCcw, ShieldCheck, Wifi, WifiOff,
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
@@ -19,6 +19,8 @@ type Estado = {
   agente: string;
   portal: string;
   mensagem: string;
+  /** A situação do status.json (revogado, recusado, pendente...). */
+  situacao?: string | null;
   codigo: string | null;
   versao: string | null;
   identidade: string;
@@ -308,6 +310,43 @@ function ResumoDaMaquina({ estado, recente, conectado, abrirAba }: {
   </section>;
 }
 
+/**
+ * Revogado ou recusado no Portal: pedir outro cadastro sem reinstalar. O Agent troca a chave (a antiga não serve mais)
+ * e manda um pedido novo; o código novo aparece aqui e quem aprova em Máquinas confere.
+ */
+function CadastroDeNovo({ estado }: { estado?: Estado }) {
+  const [aguarde, setAguarde] = useState(false);
+  const [enviado, setEnviado] = useState(false);
+  const [falhou, setFalhou] = useState(false);
+  if (estado?.situacao !== "revogado" && estado?.situacao !== "recusado") return null;
+  async function pedir() {
+    setAguarde(true);
+    setFalhou(false);
+    const resposta = await consultar({ acao: "recadastrar" });
+    setEnviado(resposta.estado === "pedido");
+    setFalhou(resposta.estado !== "pedido");
+    setAguarde(false);
+  }
+  return <Card className="overflow-hidden rounded-2xl border-warning/30" data-testid="cadastro-de-novo">
+    <CardContent className="flex flex-wrap items-center justify-between gap-4 pt-5">
+      <div className="min-w-0 flex-1 space-y-1">
+        <h2 className="flex items-center gap-2 text-lg font-bold text-titulo">
+          <RotateCcw aria-hidden className="size-5 text-warning" />
+          {estado.situacao === "revogado" ? "Esta máquina foi revogada no Portal" : "O cadastro desta máquina foi recusado"}
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          Para usar o Portal de novo, peça outro cadastro. Sai um código novo, que quem aprova no Portal, em Máquinas, confere.
+        </p>
+        {enviado && <p role="status" className="text-sm text-success">Pedido enviado. O código novo aparece em instantes.</p>}
+        {falhou && <p role="alert" className="text-sm text-destructive">Não foi possível pedir agora. Confira se o Agent está em execução e tente de novo.</p>}
+      </div>
+      <Button disabled={aguarde || enviado} onClick={() => void pedir()}>
+        <RotateCcw aria-hidden className="size-4" /> {aguarde ? "Pedindo…" : enviado ? "Pedido enviado" : "Pedir cadastro de novo"}
+      </Button>
+    </CardContent>
+  </Card>;
+}
+
 function SituacaoDaMaquina({ estado }: { estado?: Estado }) {
   return <Card className="overflow-hidden rounded-2xl">
     <div className="flex items-center gap-3 border-b bg-primary/5 p-5">
@@ -446,6 +485,7 @@ function Console() {
         <main ref={conteudo} className="min-w-0 flex-1 overflow-y-auto">
           <div key={aba} className="mx-auto max-w-screen-xl animate-fade-in space-y-4 px-3 pb-8 pt-5 sm:px-6">
             {aba === 0 && <>
+              <CadastroDeNovo estado={estado} />
               <ResumoDaMaquina estado={estado} recente={recente} conectado={conectado} abrirAba={abrirAba} />
               <ExecucoesLocais consultar={consultar} recente={recente} visaoGeral abrirDiagnostico={() => abrirAba(3)} />
               <div className={`grid items-start gap-4 ${contaConfirmada ? "lg:grid-cols-2" : ""}`}>
@@ -463,7 +503,10 @@ function Console() {
                 <SaudeDaMaquina estado={estado} recente={recente} />
                 <AcessoLocal acesso={contaConfirmada} expirou={recente?.estado === "expirado"} conectado={conectado} />
               </div>
-              <SituacaoDaMaquina estado={estado} />
+              <div className="space-y-4">
+                <CadastroDeNovo estado={estado} />
+                <SituacaoDaMaquina estado={estado} />
+              </div>
             </div>}
           </div>
         </main>
