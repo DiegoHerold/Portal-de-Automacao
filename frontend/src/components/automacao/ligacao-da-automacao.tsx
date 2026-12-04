@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, Copy, Loader2, PlugZap, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -87,16 +87,30 @@ export function LigacaoDaAutomacao({ automationId, chave, codigoInicial = null }
   const lista = (Array.isArray(instancias.data?.instancias) ? instancias.data.instancias : []).filter((i) => i.status !== "revogada");
   const aprovada = lista.find((i) => i.status === "aprovada");
   const conectada = !!aprovada?.ultimo_sinal;
-  const form = useApi<Formulario>(`/automations/${automationId}/formulario`, { pollMs: conectada ? 10000 : undefined });
-  const itens = useApi<{ contagem: number }>(`/automations/${automationId}/itens?limite=1`, { pollMs: conectada ? 10000 : undefined });
-  const proposta = useApi<{ total: number } | null>(`/automations/${automationId}/itens/proposta`, { pollMs: conectada ? 10000 : undefined });
+  // A declaração chega já na inscrição (antes de conectar): a lista consulta desde a aprovação.
+  const acompanhar = aprovada ? 10000 : undefined;
+  const form = useApi<Formulario>(`/automations/${automationId}/formulario`, { pollMs: acompanhar });
+  const itens = useApi<{ contagem: { ativos: number; total: number } }>(`/automations/${automationId}/itens?limite=1`, { pollMs: acompanhar });
+  const proposta = useApi<{ total: number } | null>(`/automations/${automationId}/itens/proposta`, { pollMs: acompanhar });
+  // Chegou uma declaração nova: os campos e o cadastro mudaram agora, não espera a próxima volta.
+  const declaradaEm = aprovada?.declarada_em ?? null;
+  const { refetch: recarregarForm } = form;
+  const { refetch: recarregarItens } = itens;
+  const { refetch: recarregarProposta } = proposta;
+  useEffect(() => {
+    if (!declaradaEm) return;
+    void recarregarForm();
+    void recarregarItens();
+    void recarregarProposta();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- só quando a declaração muda
+  }, [declaradaEm]);
   const historico = useApi<{ execucoes: ExecucaoNoHistorico[] }>(`/historico?automacao=${automationId}&limite=1`,
     { pollMs: conectada ? 10000 : undefined });
 
   const pede = (form.data?.entrada ?? []).filter((c) => !c.fora_de_uso).map((c) => c.rotulo);
-  const contagem = typeof itens.data?.contagem === "number" ? itens.data.contagem : 0;
+  const contagem = itens.data?.contagem?.total;
   const recebida = aprovada?.declaracao ?? null;
-  const apresentou = !!aprovada?.declarada_em || form.data?.origem === "portal" || contagem > 0;
+  const apresentou = !!aprovada?.declarada_em || form.data?.origem === "portal" || (contagem ?? 0) > 0;
   const verificacao = aprovada?.verificacao ?? null;
   // SDK antigo (ou ainda sem versão informada): não manda as entradas nem faz o teste; o caminho é atualizar.
   const sdkAntigo = conectada && versaoAntiga(aprovada?.versao);
@@ -129,7 +143,10 @@ export function LigacaoDaAutomacao({ automationId, chave, codigoInicial = null }
       detalhe: apresentou ? (
         <>
           {pede.length ? `Pede: ${pede.join(", ")}` : "Não pede nenhuma informação"}
-          {(form.data?.item || recebida?.item) && ` · ${contagem} ${nomeDoItem}(s) no cadastro`}
+          {(form.data?.item || recebida?.item) && (contagem !== undefined
+            ? ` · ${contagem} ${nomeDoItem}(s) no cadastro do Portal`
+            : itens.error ? " · Contagem do cadastro indisponível" : " · Consultando o cadastro…")}
+          {typeof recebida?.cadastro === "number" && ` · ${recebida.cadastro} enviado(s) pela máquina`}
           {proposta.data && <> · <Link href={`/automations/${automationId}#itens`} className="text-primary hover:underline">{proposta.data.total} esperando aprovação em Itens</Link></>}
           {recebida?.item && recebida.cadastro === null && contagem === 0 && (
             <span className="block">
@@ -264,7 +281,7 @@ function PassosNaMaquina({ chave, codigo, inscrita }: {
 
       <PassoDaMaquina numero={2} titulo="Inscrever a máquina" feito={inscrita?.aprovada}
         ajuda={inscrita ? (inscrita.aprovada ? `Feito: ${inscrita.nome} inscrita e aprovada.` : `${inscrita.nome} inscrita, esperando aprovação em Máquinas.`)
-          : `Uma vez só. Deve responder "Inscrita e já aprovada".${codigo ? ` O código vale até ${horario(codigo.expira_em)}.` : ""}`}>
+          : `Uma vez só, na pasta da automação. Deve responder "Inscrita e já aprovada" e, com o automation.yaml na pasta, já fica trabalhando (o passo 3 vem junto).${codigo ? ` O código vale até ${horario(codigo.expira_em)}.` : ""}`}>
         {!inscrita && codigo && <Comando texto={comandosDaMaquina(chave, codigo.codigo, codigo.portal)[0]} testid="comando-inscrever" />}
         {!inscrita && codigo && enderecoLocal(enderecoDoPortal(codigo.portal)) && (
           <p className="text-sm text-warning">
@@ -274,7 +291,8 @@ function PassosNaMaquina({ chave, codigo, inscrita }: {
       </PassoDaMaquina>
 
       <PassoDaMaquina numero={3} titulo="Deixar trabalhando" ultimo
-        ajuda="Fica esperando os pedidos do Portal e inicia a automação para cada um. Deixe a janela aberta (ou ponha no Agendador do Windows, ao entrar).">
+        ajuda={doYaml ? "A inscrição já deixou trabalhando, na mesma janela: deixe-a aberta. Este comando é para ligar de novo depois (ao reiniciar a máquina, ou no Agendador do Windows, ao entrar)."
+          : "Fica esperando os pedidos do Portal e inicia a automação para cada um. Deixe a janela aberta (ou ponha no Agendador do Windows, ao entrar)."}>
         {doYaml ? (
           // A inscrição leu o automation.yaml da pasta: o comando já vem completo.
           <>

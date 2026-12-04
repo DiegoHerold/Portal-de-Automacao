@@ -45,6 +45,7 @@ public sealed class Nucleo
     private readonly EsperaCrescente _esperaDaAprovacao = new(TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(1));
     private readonly Atualizador _atualizador;
     private readonly GerenteDeExecucoes? _gerente;
+    private readonly ServidorDaJanela? _janela;
     private SaidaDoNucleo? _saida;
     private TimeSpan _diferencaDoRelogio = TimeSpan.Zero;
     private CancellationTokenSource? _encerrar;
@@ -57,6 +58,7 @@ public sealed class Nucleo
         _config = config;
         _relogio = relogio;
         _registro = registro;
+        _janela = janela as ServidorDaJanela;
         _iniciadoEm = relogio.GetUtcNow();
         _status = new StatusPublico(config.PastaDoStatus, relogio, Versao, config.Portal);
         var pacotes = new PacotesDeAutomacao(config, relogio, registro);
@@ -94,7 +96,15 @@ public sealed class Nucleo
             using ConfiancaTls confianca = ConfiancaTls.LerArquivo(_config.ArquivoDaCa);
             using PortalHttps portal = new(_config.Portal, confianca, _agenteHttp, _config.CabecalhoXForwardedFor);
             var rotas = new RotasDoCadastro(portal);
-            _saida = new SaidaDoNucleo(fila, portal, AgoraNoPortal, _relogio);
+            var leitura = _janela is null ? null : new LeituraDaJanela(
+                fila, portal.PostarComSessaoAsync, _relogio, () => identidade.Estado.Cadastro?.AgentId,
+                (id, sid, operador) => _gerente?.PararLocal(id, sid, operador) ?? "indisponivel",
+                Path.Combine(_config.PastaDeDados, "automacoes"));
+            _saida = new SaidaDoNucleo(fila, portal, AgoraNoPortal, _relogio) { LeituraDaJanela = leitura };
+            if (_janela is not null)
+            {
+                _janela.Leitura = leitura;
+            }
             _gerente?.Ligar(_saida);
             _status.Ajustar(d =>
             {

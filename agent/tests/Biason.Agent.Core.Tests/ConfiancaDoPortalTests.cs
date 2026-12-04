@@ -5,39 +5,13 @@ using Biason.Agent.Bandeja;
 namespace Biason.Agent.Core.Tests;
 
 /// <summary>
-/// A janela da máquina (ADR-033) só aceita o certificado do Portal que o Windows não conhece se a cadeia fechar na CA
-/// fixada no Agent e o nome bater (a mesma regra do núcleo, S4).
+/// A sessão do console confere a CA fixada no Agent e o nome do Portal.
 /// </summary>
-public sealed class PaginaDoPortalTests : IDisposable
+public sealed class ConfiancaDoPortalTests : IDisposable
 {
     private readonly PastaTemporaria _pasta = new();
 
     public void Dispose() => _pasta.Dispose();
-
-    [Theory]
-    [InlineData("/janela/agt_1", true)]
-    [InlineData("/janela/agt_1/", true)]
-    [InlineData("/login", true)]
-    [InlineData("/login/microsoft", true)]
-    [InlineData("/api/v1/auth/microsoft/retorno", true)]
-    [InlineData("/janela/agt_2", false)] // outra máquina
-    [InlineData("/", false)] // o Painel
-    [InlineData("/automations", false)]
-    [InlineData("/execucoes/exe_1", false)]
-    [InlineData("/esqueci-senha", false)]
-    public void A_janela_so_abre_a_pagina_desta_maquina_e_o_login(string caminho, bool abre) =>
-        Assert.Equal(abre, PaginaDoPortal.CaminhoPermitido(caminho, "/janela/agt_1"));
-
-    [Theory]
-    [InlineData("https://login.microsoftonline.com/abc/oauth2/v2.0/authorize?x=1", true)]
-    [InlineData("https://LOGIN.microsoft.com/common/login", true)]
-    [InlineData("http://login.microsoftonline.com/abc", false)]
-    [InlineData("https://login.microsoftonline.com:8443/abc", false)]
-    [InlineData("https://login.microsoftonline.com.exemplo.com/abc", false)]
-    [InlineData("https://exemplo.com/?login.microsoftonline.com", false)]
-    [InlineData("nada", false)]
-    public void So_o_login_da_Microsoft_abre_alem_do_Portal(string endereco, bool abre) =>
-        Assert.Equal(abre, PaginaDoPortal.LoginDaMicrosoft(endereco));
 
     [Fact]
     public void Certificado_do_portal_vale_so_pela_ca_fixada_e_para_o_mesmo_nome()
@@ -57,10 +31,10 @@ public sealed class PaginaDoPortalTests : IDisposable
         string arquivo = Path.Combine(_pasta.Caminho, "portal-ca.pem");
         File.WriteAllText(arquivo, ca.ExportCertificatePem());
 
-        Assert.True(PaginaDoPortal.ConfereComACaDoAgent(doPortal, "portal.teste.invalid", arquivo));
-        Assert.False(PaginaDoPortal.ConfereComACaDoAgent(doPortal, "outro.teste.invalid", arquivo));
-        Assert.False(PaginaDoPortal.ConfereComACaDoAgent(deOutraCa, "portal.teste.invalid", arquivo));
-        Assert.False(PaginaDoPortal.ConfereComACaDoAgent(doPortal, "portal.teste.invalid", Path.Combine(_pasta.Caminho, "nao-existe.pem")));
+        Assert.True(ConfiancaDoPortal.ConfereComACaDoAgent(doPortal, "portal.teste.invalid", arquivo));
+        Assert.False(ConfiancaDoPortal.ConfereComACaDoAgent(doPortal, "outro.teste.invalid", arquivo));
+        Assert.False(ConfiancaDoPortal.ConfereComACaDoAgent(deOutraCa, "portal.teste.invalid", arquivo));
+        Assert.False(ConfiancaDoPortal.ConfereComACaDoAgent(doPortal, "portal.teste.invalid", Path.Combine(_pasta.Caminho, "nao-existe.pem")));
     }
 
     private static X509Certificate2 Folha(X509Certificate2 ca, ECDsa chaveDaCa, string nome)

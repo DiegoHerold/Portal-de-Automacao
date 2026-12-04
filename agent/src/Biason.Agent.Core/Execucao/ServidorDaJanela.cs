@@ -56,6 +56,8 @@ public sealed class ServidorDaJanela : IJanelaLocal, IAsyncDisposable
     private Conexao? _conexao;
     private Task? _laco;
 
+    internal LeituraDaJanela? Leitura { get; set; }
+
     public ServidorDaJanela(string nome, IEnumerable<SecurityIdentifier> permitidos, SecurityIdentifier? dono, Registro registro, TimeProvider relogio)
     {
         _nome = nome;
@@ -260,6 +262,19 @@ public sealed class ServidorDaJanela : IJanelaLocal, IAsyncDisposable
     private async Task TratarAsync(Conexao conexao, JsonObject mensagem, CancellationToken parar)
     {
         string? tipo = P.Texto(mensagem, "tipo");
+        string? acao = P.Texto(mensagem, "acao");
+        if ((tipo == ProtocoloDeLeituraDaJanela.Pedido && acao != "parar"
+            || tipo == ProtocoloDeLeituraDaJanela.Parada && acao == "parar")
+            && P.Texto(mensagem, "id") is { Length: 32 } correlacao)
+        {
+            JsonObject resposta = Leitura is { } leitura
+                ? await leitura.ConsultarAsync(conexao.Sid, mensagem, parar)
+                : new JsonObject { ["estado"] = "indisponivel" };
+            resposta["tipo"] = ProtocoloDeLeituraDaJanela.Resposta;
+            resposta["id"] = correlacao;
+            await conexao.EnviarAsync(resposta, parar);
+            return;
+        }
         if (tipo == "confirmar")
         {
             string? automacao = P.Texto(mensagem, "automation_id");

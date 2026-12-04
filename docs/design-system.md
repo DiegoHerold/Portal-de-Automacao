@@ -145,6 +145,13 @@ Histórico para uma execução.
   texto embaixo; borda inferior névoa como o topo do Comunica. O logo leva ao Painel.
   Recolhido, mostra só "B" branco. O botão de recolher/expandir fica no topo, sobre a borda
   direita da área do logo; o rodapé contém Configurações.
+- **Marca do Portal Biason (o Agent)** (04/12/2026, ADR-053): o "B" em blocos — haste e barriga
+  de cima em branco, barriga de baixo em névoa — num quadrado marinho→noite de cantos
+  arredondados. A fonte é `agent/marca/portal-biason.svg` (grade de 64); a mesma geometria está
+  no console (`frontend/agent-console/marca.tsx`) e na bandeja (`Visual.cs`), que soma o ponto da
+  situação no canto. `node agent/marca/gerar-icone.cjs` gera o `.ico` do executável, do MSI e do
+  Setup e o logo da tela do Setup. As cores da marca são fixas e não mudam com o tema. No console,
+  o "B" sem o quadrado também é marca d'água do resumo da máquina.
 - **Sino de avisos** no topo (`sino-de-avisos.tsx`): contagem por ler em vermelho, lista dos
   últimos 20, "Marcar todos como lidos" e atalho para Configurações > Notificações.
 - **Filtros** em telas de lista: `FiltrosEscondidos` (`components/shared/filtros-escondidos.tsx`)

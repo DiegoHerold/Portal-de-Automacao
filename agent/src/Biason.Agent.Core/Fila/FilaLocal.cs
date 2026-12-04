@@ -108,6 +108,59 @@ public sealed class FilaLocal : IDisposable
         }
     }
 
+    internal bool TemPendenciaDaJanela(string tentativa)
+    {
+        lock (_trava)
+        {
+            using var consulta = _conexao.CreateCommand();
+            consulta.CommandText = """
+                SELECT EXISTS(SELECT 1 FROM saida
+                WHERE json_extract(payload, '$.execution_attempt_id') = $id
+                    AND message_type IN ('execution.started', 'execution.event.batch', 'execution.completed',
+                        'execution.cancelled', 'execution.failed'))
+                """;
+            consulta.Parameters.AddWithValue("$id", tentativa);
+            return (long)consulta.ExecuteScalar()! != 0;
+        }
+    }
+
+    internal JsonObject LerLogsDaJanela(string tentativa, long? antes)
+    {
+        const int limite = 10;
+        lock (_trava)
+        {
+            using var consulta = _conexao.CreateCommand();
+            consulta.CommandText = """
+                SELECT s.rowid, json_extract(e.value, '$.payload.occurred_at'),
+                    json_extract(e.value, '$.payload.payload.nivel'),
+                    substr(json_extract(e.value, '$.payload.payload.texto'), 1, 500)
+                FROM saida s, json_each(s.payload, '$.events') e
+                WHERE s.message_type = 'execution.event.batch'
+                    AND json_extract(s.payload, '$.execution_attempt_id') = $id
+                    AND json_extract(e.value, '$.payload.type') = 'log'
+                    AND ($antes IS NULL OR s.rowid < $antes)
+                ORDER BY s.rowid DESC LIMIT $limite
+                """;
+            consulta.Parameters.AddWithValue("$id", tentativa);
+            consulta.Parameters.AddWithValue("$antes", antes is { } cursor ? cursor : DBNull.Value);
+            consulta.Parameters.AddWithValue("$limite", limite + 1);
+            using SqliteDataReader leitor = consulta.ExecuteReader();
+            var linhas = new JsonArray();
+            long ultimo = 0;
+            while (linhas.Count < limite && leitor.Read())
+            {
+                ultimo = leitor.GetInt64(0);
+                linhas.Add(new JsonObject
+                {
+                    ["em"] = leitor.IsDBNull(1) ? null : leitor.GetString(1),
+                    ["nivel"] = leitor.IsDBNull(2) ? null : leitor.GetString(2),
+                    ["texto"] = leitor.IsDBNull(3) ? "" : leitor.GetString(3),
+                });
+            }
+            return new JsonObject { ["linhas"] = linhas, ["antes"] = leitor.Read() ? JsonValue.Create(ultimo) : null };
+        }
+    }
+
     // Quem chama já está com a trava.
     private List<MensagemNaFila> LerPendentes()
     {

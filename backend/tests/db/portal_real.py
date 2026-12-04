@@ -76,28 +76,37 @@ def subir_portal(pasta: Path) -> Iterator[SimpleNamespace]:
                "--ws-max-size", "1048576", "--forwarded-allow-ips", "127.0.0.1",
                "--ssl-certfile", str(cert), "--ssl-keyfile", str(chave)]
     with open(log, "wb") as saida:
-        processo = subprocess.Popen(comando, cwd=BACKEND, env=ambiente, stdout=saida, stderr=subprocess.STDOUT)
-        try:
+        portal = SimpleNamespace(url=url, ca=str(ca), log=log, processo=None)
+
+        def iniciar() -> None:
+            if portal.processo is not None and portal.processo.poll() is None:
+                raise RuntimeError("O Portal de teste já está em execução.")
+            portal.processo = subprocess.Popen(comando, cwd=BACKEND, env=ambiente, stdout=saida, stderr=subprocess.STDOUT)
             tls = contexto_tls(ca)
             limite = time.monotonic() + 60
             while True:
                 try:
                     with urllib.request.urlopen(f"{url}/api/v1/health", timeout=2, context=tls):
-                        break
+                        return
                 except OSError:
-                    if processo.poll() is not None:
+                    if portal.processo.poll() is not None:
                         raise RuntimeError(f"o Portal não subiu:\n{_final_do_log(log)}") from None
                     if time.monotonic() > limite:
                         raise RuntimeError(f"o Portal não respondeu em 60 s:\n{_final_do_log(log)}") from None
                     time.sleep(0.3)
-            yield SimpleNamespace(url=url, ca=str(ca), log=log, processo=processo)
+
+        try:
+            iniciar()
+            portal.reiniciar = iniciar
+            yield portal
         finally:
-            processo.terminate()
-            try:
-                processo.wait(timeout=20)
-            except subprocess.TimeoutExpired:
-                processo.kill()
-                processo.wait(timeout=10)
+            if portal.processo is not None and portal.processo.poll() is None:
+                portal.processo.terminate()
+                try:
+                    portal.processo.wait(timeout=20)
+                except subprocess.TimeoutExpired:
+                    portal.processo.kill()
+                    portal.processo.wait(timeout=10)
 
 
 def ip_de_maquina() -> str:

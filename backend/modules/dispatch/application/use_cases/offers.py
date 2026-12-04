@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -34,6 +35,7 @@ from modules.orchestration.domain.execution_attempt import ExecutionAttempt
 # Job que já terminou, está sendo cancelado ou ficou perdido: não recebe commit nem volta para a fila.
 TAREFA_ENCERRADA = {"succeeded", "failed", "cancelled", "timed_out", "skipped", "cancelling", "lost"}
 TENTATIVA_ATIVA = {"offered", "accepted", "committed", "preparing", "running", "cancel_requested"}
+MODALIDADE_OFFLINE = "offline_precommit_v1"
 
 
 class AcceptExecutionOffer:
@@ -144,6 +146,7 @@ class CommitExecutionOffer:
         transaction: TransactionManager,
         reservations: OfferReservationPort | None = None,
         locks: ResourceLockRepository | None = None,
+        selar_offline: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]] | None = None,
     ) -> None:
         self.attempts = attempts
         self.tasks = tasks
@@ -154,6 +157,7 @@ class CommitExecutionOffer:
         self.transaction = transaction
         self.reservations = reservations
         self.locks = locks
+        self.selar_offline = selar_offline
 
     def execute(self, *, offer_id: str, attempt_id: str, agent_id: str, agent_instance_id: str) -> dict[str, Any]:
         offer_dto = _require_offer(self.offers, offer_id)
@@ -171,6 +175,9 @@ class CommitExecutionOffer:
         policy = offer_dto.requirements_snapshot.get("timeout_policy") if isinstance(offer_dto.requirements_snapshot.get("timeout_policy"), dict) else {}
         lease_duration = _positive_int(policy.get("lease_duration_seconds"), 600)
         lease_grace = _positive_int(policy.get("lease_grace_seconds"), 60)
+        offline = offer_dto.requirements_snapshot.get("commit_mode") == MODALIDADE_OFFLINE
+        if offline:
+            lease_duration, lease_grace = 18 * 60, 0
         lease_expires_at = now + timedelta(seconds=lease_duration)
         lease = ExecutionLease.issue(
             id=new_id("lea"),
@@ -187,6 +194,16 @@ class CommitExecutionOffer:
             now=now,
         )
         attempt = _attempt_from_dto(attempt_dto).mark_committed(now)
+        payload = {
+            "execution_offer_id": offer.id,
+            "execution_id": task.execution_id,
+            "execution_attempt_id": attempt.id,
+            "task_execution_id": attempt.task_execution_id,
+            "lease_id": lease.id,
+            "lease_expires_at": utc_text(lease.expires_at),
+        }
+        if offline:
+            payload = self._preparar_offline(offer_dto, attempt_dto, payload, now, lease_expires_at)
         saved_offer = self.offers.save(_offer_to_dto(offer), commit_token_hash=hashlib.sha256(lease.id.encode("utf-8")).hexdigest())
         self.attempts.save(_attempt_to_dto(attempt))
         saved_lease = self.leases.add(_lease_to_dto(lease))
@@ -194,20 +211,49 @@ class CommitExecutionOffer:
         command = self.commands.create(
             agent_id,
             "execution.commit",
-            {
-                "execution_offer_id": saved_offer.id,
-                "execution_id": task.execution_id,
-                "execution_attempt_id": attempt.id,
-                "task_execution_id": attempt.task_execution_id,
-                "lease_id": saved_lease.id,
-                "lease_expires_at": utc_text(saved_lease.expires_at),
-            },
+            payload,
             expires_at=lease_expires_at,
             agent_instance_id=agent_instance_id,
         )
         self.outbox.append_event("execution_offer.committed", "execution_offer", saved_offer.id, {"execution_offer_id": saved_offer.id, "lease_id": saved_lease.id, "command_id": command.id})
         self.transaction.commit()
         return {"offer": saved_offer, "lease": saved_lease, "command_id": command.id, "idempotent": False}
+
+    def _preparar_offline(self, oferta: ExecutionOfferDTO, tentativa: ExecutionAttemptDTO, payload: dict[str, Any],
+                          agora: datetime, fim: datetime) -> dict[str, Any]:
+        preparo = oferta.requirements_snapshot.get("offline_authorization")
+        if self.selar_offline is None or self.reservations is None or self.locks is None or not isinstance(preparo, dict):
+            raise TaskNotDispatchable("A oferta offline exige assinatura delegada, preparo e reservas.")
+        if (not tentativa.machine_id or preparo.get("machine_id") != tentativa.machine_id
+                or preparo.get("agent_id") != tentativa.agent_id
+                or preparo.get("automation_key") not in {"teste-agent-ok", "teste-agent-cancelamento"}):
+            raise TaskNotDispatchable("O preparo offline difere da máquina ou está fora do piloto.")
+
+        reservas = [r for r in self.reservations.list_for_attempt(tentativa.id) if r.execution_offer_id == oferta.id]
+        if (not reservas or any(r.agent_id != tentativa.agent_id or r.agent_instance_id != tentativa.agent_instance_id
+                                or r.task_execution_id != tentativa.task_execution_id
+                                or r.pool_type != "background" or r.units < 1 or r.status not in {"pending", "reserved"}
+                                or _naive(r.expires_at) < _naive(fim) for r in reservas)):
+            raise TaskNotDispatchable("O início offline exige reserva de segundo plano até o fim do lease.")
+        chaves = self.locks.list_for_attempt(tentativa.id)
+        if not chaves or any(r.agent_id != tentativa.agent_id or r.status != "active"
+                             or _naive(r.expires_at) < _naive(fim) for r in chaves):
+            raise TaskNotDispatchable("O início offline exige travas de trabalho válidas até o fim do lease.")
+        dados = {
+            **preparo,
+            "schema_version": 1,
+            "scope": "execute_offline",
+            "authorization_id": str(uuid4()),
+            "issued_at": utc_text(agora),
+            "not_before": utc_text(agora),
+            "start_before": utc_text(fim - timedelta(minutes=3)),
+            "reservation_id": reservas[0].id,
+            "reservation_ids": sorted(r.id for r in reservas),
+            "resource_keys": sorted({r.normalized_key for r in chaves}),
+        }
+        assinado = self.selar_offline(payload, dados)
+        self.reservations.convert_for_offer(oferta.id, agora)
+        return assinado
 
     def _abandon(self, offer: ExecutionOfferDTO, attempt: ExecutionAttemptDTO, now: datetime) -> None:
         """Oferta de um job encerrado: cancela a oferta e a tentativa e solta o que estava reservado."""

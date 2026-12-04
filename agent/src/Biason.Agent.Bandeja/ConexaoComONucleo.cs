@@ -4,6 +4,7 @@ using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Biason.Agent.Comum.Sessao;
 
 namespace Biason.Agent.Bandeja;
 
@@ -22,7 +23,9 @@ public sealed class ConexaoComONucleo : IDisposable
     private readonly CancellationTokenSource _parar = new();
     private readonly SemaphoreSlim _escrita = new(1, 1);
     private readonly ConcurrentDictionary<string, TaskCompletionSource> _confirmacoes = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<JsonObject>> _leituras = new(StringComparer.Ordinal);
     private NamedPipeClientStream? _pipe;
+    private volatile bool _acessoNegado;
 
     public ConexaoComONucleo(RodadasLocais rodadas, string nome = NomeDoPipe)
     {
@@ -32,6 +35,49 @@ public sealed class ConexaoComONucleo : IDisposable
     }
 
     public bool Conectada => Volatile.Read(ref _pipe) is { IsConnected: true };
+
+    internal async Task<JsonObject> LerAsync(JsonObject pedido)
+    {
+        var indisponivel = new JsonObject { ["estado"] = _acessoNegado ? "sem_acesso" : "indisponivel" };
+        NamedPipeClientStream? pipe = Volatile.Read(ref _pipe);
+        if (pipe is not { IsConnected: true })
+        {
+            return indisponivel;
+        }
+        try
+        {
+            if (!SidDoServico.PortalBiason.Equals(pipe.GetAccessControl().GetOwner(typeof(SecurityIdentifier))))
+            {
+                return indisponivel;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            return indisponivel;
+        }
+
+        string id = Guid.NewGuid().ToString("N");
+        pedido["tipo"] = (string?)pedido["acao"] == "parar"
+            ? ProtocoloDeLeituraDaJanela.Parada : ProtocoloDeLeituraDaJanela.Pedido;
+        pedido["id"] = id;
+        var resposta = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _leituras[id] = resposta;
+        try
+        {
+            if (await EnviarAsync(pedido, pipe))
+            {
+                return await resposta.Task.WaitAsync(TimeSpan.FromSeconds(6), _parar.Token);
+            }
+        }
+        catch (Exception ex) when (ex is TimeoutException or OperationCanceledException)
+        {
+        }
+        finally
+        {
+            _leituras.TryRemove(id, out _);
+        }
+        return indisponivel;
+    }
 
     /// <summary>Passa ao núcleo que a pessoa confirmou o Rodar desta automação local; espera a resposta.</summary>
     public async Task ConfirmarAsync(string automationId)
@@ -55,9 +101,10 @@ public sealed class ConexaoComONucleo : IDisposable
         Volatile.Read(ref _pipe)?.Dispose();
     }
 
-    private async Task<bool> EnviarAsync(JsonObject mensagem)
+    private Task<bool> EnviarAsync(JsonObject mensagem) => EnviarAsync(mensagem, Volatile.Read(ref _pipe));
+
+    private async Task<bool> EnviarAsync(JsonObject mensagem, NamedPipeClientStream? pipe)
     {
-        NamedPipeClientStream? pipe = Volatile.Read(ref _pipe);
         if (pipe is not { IsConnected: true })
         {
             return false;
@@ -90,6 +137,7 @@ public sealed class ConexaoComONucleo : IDisposable
             try
             {
                 await pipe.ConnectAsync(2000, _parar.Token);
+                _acessoNegado = false;
                 Volatile.Write(ref _pipe, pipe);
                 using var leitor = new StreamReader(pipe, new UTF8Encoding(false), detectEncodingFromByteOrderMarks: false, bufferSize: 4096, leaveOpen: true);
                 await EnviarAsync(new JsonObject { ["tipo"] = "ola", ["versao"] = Versao });
@@ -103,9 +151,14 @@ public sealed class ConexaoComONucleo : IDisposable
                     Tratar(mensagem);
                 }
             }
-            catch (Exception ex) when (ex is IOException or TimeoutException or OperationCanceledException or JsonException or UnauthorizedAccessException or ObjectDisposedException)
+            catch (UnauthorizedAccessException)
             {
-                // Sem o núcleo (serviço parado, conta sem permissão): tenta de novo daqui a pouco.
+                _acessoNegado = true;
+            }
+            catch (Exception ex) when (ex is IOException or TimeoutException or OperationCanceledException or JsonException or ObjectDisposedException)
+            {
+                _acessoNegado = false;
+                // Sem o núcleo: tenta de novo daqui a pouco.
             }
             finally
             {
@@ -129,6 +182,12 @@ public sealed class ConexaoComONucleo : IDisposable
         string? tipo = mensagem["tipo"]?.GetValue<string>();
         switch (tipo)
         {
+            case ProtocoloDeLeituraDaJanela.Resposta when mensagem["id"]?.GetValue<string>() is { } id:
+                if (_leituras.TryRemove(id, out TaskCompletionSource<JsonObject>? leitura))
+                {
+                    leitura.TrySetResult(mensagem);
+                }
+                break;
             case "confirmado" when mensagem["automation_id"]?.GetValue<string>() is { } automacao:
                 if (_confirmacoes.TryRemove(automacao, out TaskCompletionSource? resposta))
                 {

@@ -399,6 +399,39 @@ def test_fim_de_cada_tipo(cliente, sessao, tipo: str, situacao: str | None, espe
                   a=oferta["execution_attempt_id"])[0] == 0
 
 
+def test_parada_local_tardia_preserva_tentativa_perdida_e_confirma_reenvio(cliente, sessao) -> None:
+    from gateway.agent_gateway.message_router import route_agent_message
+    from modules.dispatch.infrastructure.adapters import build_dispatch_adapters
+    from modules.orchestration.application.use_cases import DetectLostAttempts
+
+    _, version_id, *_ = _automacao_com_pacote(sessao)
+    ag, _ = _agent_com_sessao(cliente, sessao)
+    job_id = _pedir(cliente, version_id, [_item("7101", "7101")])["jobs"][0]["job_id"]
+    oferta = _oferecer(sessao, job_id)
+    _aceitar(sessao, ag, oferta)
+    _comecar(sessao, ag, oferta)
+    tentativa = oferta["execution_attempt_id"]
+    sessao.execute(text(
+        "UPDATE execution_leases SET status='suspect', expires_at=now()-interval '2 minutes',"
+        " grace_until=now()-interval '1 minute' WHERE execution_attempt_id=:id"
+    ), {"id": tentativa})
+    sessao.commit()
+    d = build_dispatch_adapters(sessao)
+    DetectLostAttempts(d.executions, d.tasks, d.attempts, d.leases, d.retry_schedules, d.reservations,
+                       d.locks, d.outbox, d.transaction).execute()
+    pedido = f"stop_{uuid.uuid4().hex}"
+    envelope = _envelope(ag, "execution.cancelled", {
+        "execution_attempt_id": tentativa, "event_id": f"evt_{uuid.uuid4().hex}",
+        "event_sequence": 1, "occurred_at": _agora_texto(), "result": {"situacao": "interrompida"},
+        "parada_local": {"id": pedido, "sid": "S-1-5-21-123", "operador": "42", "pedido_em": _agora_texto()},
+    })
+    original = route_agent_message(sessao, envelope)
+    assert original.result == {"parada_local": {"tentativa": tentativa, "pedido": pedido, "estado_oficial": "lost"}}
+    repetida = route_agent_message(sessao, envelope)
+    assert repetida.duplicate and repetida.result == original.result
+    assert _linha(sessao, "SELECT status FROM execution_attempts WHERE id=:a", a=tentativa)[0] == "lost"
+
+
 # --------------------------------------------------------------------------- capacidade: recusa volta para a fila
 
 

@@ -163,6 +163,36 @@ def roda_local_na_maquina(db: Session, machine_id: str, automation_id: int) -> b
     return any(_agent_habilitado(a) for a in agentes)
 
 
+@router.post("/janela/{agent_id}/leitura-local")
+def leitura_local(agent_id: str, request: Request, tentativas: list[str] = Body(embed=True, max_length=100),
+                  db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> dict[str, Any]:
+    from sqlalchemy import text
+    from modules.access.api.sessao_da_janela import claim_da_janela
+    from modules.telemetry.api.painel import _Permissoes
+
+    if claim_da_janela(request.headers.get("authorization")) != agent_id:
+        raise HTTPException(status_code=403, detail="Use a sessão da janela desta máquina.")
+    agente, maquina = _maquina_do_agent(db, agent_id)
+    if maquina is None or not _agent_habilitado(agente):
+        raise HTTPException(status_code=403, detail="Esta máquina não está habilitada.")
+    if any(not tentativa or len(tentativa) > 100 for tentativa in tentativas):
+        raise HTTPException(status_code=422, detail="Identificador de tentativa inválido.")
+    if not tentativas:
+        return {}
+    linhas = db.execute(text(
+        "SELECT a.id, v.automation_id, automacao.name FROM execution_attempts a"
+        " JOIN task_executions t ON t.id = a.task_execution_id"
+        " JOIN automation_versions v ON v.id = t.automation_version_id"
+        " JOIN automations automacao ON automacao.id = v.automation_id"
+        " WHERE a.machine_id = :maquina AND a.agent_id = :agent AND a.id = ANY(:tentativas)"),
+        {"maquina": maquina.id, "agent": agent_id, "tentativas": tentativas},
+    ).all()
+    permissoes = _Permissoes(db, user)
+    return {id_: {"nome": nome, "logs": permissoes.pode(int(automacao), VER_TELAS_E_LOGS),
+                  "controlar": permissoes.pode(int(automacao), CONTROLAR), "operador": str(user.id)}
+            for id_, automacao, nome in linhas if permissoes.pode(int(automacao), VER_EXECUCOES)}
+
+
 @router.get("/janela/{agent_id}")
 def janela(agent_id: str, db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> dict[str, Any]:
     from modules.telemetry.api.painel import _Permissoes, painel

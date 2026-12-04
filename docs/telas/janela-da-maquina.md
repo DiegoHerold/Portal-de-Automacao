@@ -1,11 +1,65 @@
 # Janela da máquina
 
-O aplicativo do Portal Biason (o Agent) na própria máquina (Fase 5c, ADR-041): só as automações e execuções daquela
-máquina. Menu à esquerda (**Início**, **Automações**, **Execuções**) e a vista à direita; a execução abre dentro da
-janela. Não está no menu do Portal: abre pelo ícone do Portal Biason ou por `PortalBiason.Icone.exe --janela`
-(ADR-033, ADR-040).
+O aplicativo do Portal Biason abre pelo ícone da bandeja ou por `PortalBiason.Icone.exe --janela`.
+O console instalado abre sem login e sem rede com **Visão geral**, **Automações**, **Execuções** e **Diagnóstico**.
+O ícone da bandeja, da janela e do instalador é a marca do Portal Biason, o "B" em blocos (ADR-053), com o ponto
+da situação no canto. O menu lateral traz a marca no topo, o número de execuções em andamento em **Execuções** e, no
+rodapé, a máquina, a versão e a situação do Agent. O cabeçalho mostra o nome da máquina sobre o título da aba e
+separa a conexão com o Portal do acesso da conta, com entrada direta em **Diagnóstico**.
+O menu lateral fica compacto em janelas estreitas. Em janelas largas, Automações mostra a lista ao lado da ficha de
+execução. Em janelas estreitas, a ficha tem botão de volta à lista. Diagnóstico mostra a saúde da máquina, a conta,
+o código de conferência em destaque com **Copiar**, a máquina, a versão, a identidade, o último sinal e o endereço
+do Portal.
 
-## O que aparece
+**Visão geral** abre com o resumo da máquina: nome, situação do Agent e do Portal, versão, atalhos e quatro números
+(em andamento, na fila, automações disponíveis para a conta e inventário local de pacotes e pastas). Sem Portal, os
+números que dependem dele mostram "—" e o motivo, e o aviso de conexão aparece no resumo. Abaixo ficam as execuções
+ativas (etapa, item, duração, progresso em destaque, as últimas linhas do log com o nível em cor e **Parar** ao lado
+do nome), a atividade recente (as últimas cinco tentativas encerradas nesta máquina) e a saúde da máquina (Agent,
+Portal, conta e identidade, cada uma em ordem ou com atenção).
+**Execuções** mostra tentativas ativas, tentativas recentes observadas pelo núcleo, a fila da máquina e até 30
+execuções do histórico do Portal nos últimos 30 dias.
+O console sinaliza eventos pendentes de sincronização. Os logs locais já passam pelo mascaramento do núcleo e são
+exibidos enquanto aguardam confirmação do Portal. O histórico online oferece o alcance do Portal.
+
+**Automações** mostra os pacotes preparados no Agent e as pastas vinculadas à conta Windows. Com sessão ativa
+no Portal, também reúne as automações disponíveis para a máquina, com busca por nome e os detalhes de cada formulário.
+**Executar** preenche os valores iniciais definidos na automação, permite buscar itens por nome ou código e
+mantém a seleção quando a busca muda. O formulário solicita os parâmetros aplicáveis e
+mostra as recusas de validação nos respectivos campos. A janela pede confirmação do caminho e do comando
+para uma pasta sem assinatura. O Portal recebe o pedido para esta máquina e o Agent valida a admissão. A confirmação
+do pedido oferece um atalho para **Execuções**.
+Sem conexão, o inventário e as observações autorizadas do Agent continuam disponíveis. Novos pedidos
+dependem do Portal.
+
+### Por dentro do console instalado
+
+A casca consulta `GET /janela/{agent_id}`, `GET /janela/{agent_id}/execucoes`,
+`GET /automations/{id}/formulario` e `GET /automations/{id}/itens`, e envia o pedido por
+`POST /automations/{id}/itens/pedir-execucao`. A sessão e o destino do pedido ficam na casca.
+A aba de automações permite preencher os parâmetros do pedido. A definição do formulário é mantida pelo Catálogo.
+
+Para ver dados offline, confirme a conta em **Diagnóstico** enquanto o Portal estiver disponível. O núcleo consulta o Portal
+para autorizar a leitura das tentativas desta máquina e associa as permissões ao SID da conta Windows. Ver detalhes
+exige **Ver execuções**. Ver logs também exige **Ver telas e logs**. Enquanto o console acompanha execuções com uma sessão válida,
+o núcleo reconsulta essas permissões. Offline, o último acesso vale por até 15 minutos desde a consulta.
+Sair da sessão e reiniciar o núcleo apagam o acesso local. Quando o serviço está indisponível ou a autorização
+vence, a janela retira os detalhes e pede uma nova consulta.
+
+Se o Portal pedir verificação adicional, use o código de seis dígitos enviado ao e-mail da conta. O console
+mostra quando o Portal recusa as credenciais ou o código e volta ao login quando a tentativa precisa recomeçar.
+
+**Parar** no console exige a permissão **Parar e retomar execuções** para a tentativa e um lease ainda válido.
+O Agent registra quem pediu, encerra a árvore de processos e mostra **Parando…** até confirmar o desfecho local.
+Se o Portal estiver indisponível, a confirmação aguarda sincronização. Quando o Portal já tiver encerrado a
+tentativa, a janela exibe a situação oficial junto ao desfecho observado nesta máquina.
+
+O Agent abre a interface instalada. Em caso de falha do WebView2 local, a casca mostra a situação da máquina.
+O Portal continua disponível separadamente e recebe os dados sincronizados pelo Agent.
+
+## Interface web legada
+
+As seções abaixo documentam a rota legada do Portal durante a migração. O Agent não a abre.
 
 - **Faixa de cima (da janela):** a marca, "PORTAL BIASON · <máquina>", a situação, o **código desta máquina** com
   Copiar e a versão. Sem conexão ou sem aprovação, no lugar da página aparece o cartão da situação.
@@ -78,12 +132,21 @@ janela. Não está no menu do Portal: abre pelo ícone do Portal Biason ou por `
 
 ## Por dentro
 
+- Console local: `frontend/agent-console/` e `agent/src/Biason.Agent.Bandeja/ConsoleLocal.cs`.
+  O instalador coloca `index.html`, `console.js` e `console.css` em `console\` junto do ícone.
+  O WebView2 carrega a página por host virtual, com o diretório instalado como origem dos arquivos.
+  Só o documento local pode pedir atualização de estado, cópia do código, catálogo ou operações de sessão.
+  A casca consulta o estado do serviço no Windows e lê a situação da conexão do `status.json`.
+- A leitura usa o pipe autenticado da janela e o [contrato local v1](../../contracts/agent-window/v1/README.md).
+  Durante a sessão online, o núcleo valida a leitura em `POST /janela/{agent_id}/leitura-local`, com os
+  identificadores das tentativas observadas.
+
 - Tela: `frontend/src/app/janela/[agentId]/page.tsx`, `frontend/src/components/janela/janela-da-maquina.tsx`,
   `frontend/src/components/janela/publicar-pasta.tsx`, `frontend/src/lib/casca.ts` (os pedidos à janela). O
   formulário é `frontend/src/components/automacao/executar-automacao.tsx` (com `maquinaId` e, na pasta local,
   `confirmarLocal`).
 - Janela (casca): `agent/src/Biason.Agent.Bandeja/AreaDeTrabalho.cs` (faixa de cima e os pedidos da página),
-  `PaginaDoPortal.cs` (o WebView2), `PastasLocais.cs` (as pastas e o pacote do Publicar), `RodadasLocais.cs` (o
+  `ConsoleLocal.cs` (o WebView2 local), `PastasLocais.cs` (as pastas vinculadas), `RodadasLocais.cs` (o
   comando confirmado e o processo) e `ConexaoComONucleo.cs` (o pipe `PortalBiason.Janela`). No núcleo,
   `agent/src/Biason.Agent.Core/Execucao/ServidorDaJanela.cs`.
 - Pedidos da página à janela (`chrome.webview.postMessage {id, pedido, dados}`, só da origem do Portal): `casca`,
@@ -120,4 +183,4 @@ janela. Não está no menu do Portal: abre pelo ícone do Portal Biason ou por `
   - `GET /painel/avisos` — atualiza a página quando algo muda.
 - Testes: `backend/tests/db/test_janela_da_maquina.py`, `backend/tests/db/test_agent_execucao_dotnet.py` (a pasta
   local de ponta a ponta com o núcleo de verdade), `frontend/e2e/janela-da-maquina.spec.ts`,
-  `agent/tests/Biason.Agent.Core.Tests/PaginaDoPortalTests.cs`, `PastasLocaisTests.cs` e `RodarPastaLocalTests.cs`.
+  `agent/tests/Biason.Agent.Core.Tests/ConfiancaDoPortalTests.cs`, `PastasLocaisTests.cs` e `RodarPastaLocalTests.cs`.

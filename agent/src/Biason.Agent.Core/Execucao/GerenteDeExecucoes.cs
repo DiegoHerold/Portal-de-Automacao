@@ -158,6 +158,11 @@ public sealed class GerenteDeExecucoes
     /// <summary><c>execution.commit</c>: a tentativa começa (uma vez só, mesmo com o commit repetido).</summary>
     public bool Commit(JsonObject? commit)
     {
+        if (commit?.ContainsKey("offline_authorization") == true)
+        {
+            _registro.Aviso("execucao.commit_offline_indisponivel", "o início offline ainda não está habilitado");
+            return false;
+        }
         string? tentativa = P.Texto(commit, "execution_attempt_id");
         if (commit is null || tentativa is null || !_vagas.TryGetValue(tentativa, out Vaga? vaga))
         {
@@ -211,6 +216,10 @@ public sealed class GerenteDeExecucoes
         vaga.Tentativa.Cancelar(P.Texto(pedido, "mode") == "apos_item", Tempo.Ler(P.Texto(pedido, "force_after")));
         return true;
     }
+
+    internal string PararLocal(string id, string sid, string operador) =>
+        _vagas.TryGetValue(id, out Vaga? vaga) && vaga.Tentativa is { } tentativa
+            ? tentativa.PararLocal(sid, operador) : "encerrada";
 
     private (string Codigo, string Motivo)? Admitir(JsonObject oferta, out ModoDaVaga modo)
     {

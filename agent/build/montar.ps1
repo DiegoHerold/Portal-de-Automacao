@@ -105,6 +105,7 @@ $comum = @('-c', 'Release', '-r', 'win-x64', '--self-contained', 'false', '-p:De
 Invoke-Comando dotnet (@('publish', (Join-Path $agent 'src\Biason.Agent.Core\Biason.Agent.Core.csproj'), '-o', (Join-Path $publicado 'nucleo')) + $comum)
 Invoke-Comando dotnet (@('publish', (Join-Path $agent 'src\Biason.Agent.Service\Biason.Agent.Service.csproj'), '-o', (Join-Path $publicado 'vigia')) + $comum)
 Invoke-Comando dotnet (@('publish', (Join-Path $agent 'src\Biason.Agent.Bandeja\Biason.Agent.Bandeja.csproj'), '-o', (Join-Path $publicado 'icone')) + $comum)
+Invoke-Comando node @((Join-Path $repositorio 'frontend\scripts\compilar-console.cjs'), (Join-Path $publicado 'icone\console'))
 # Fase 5 (ADR-037): o host de sessão, que sobe no logon de quem usa o computador e lança as automações na conta dela.
 Invoke-Comando dotnet (@('publish', (Join-Path $agent 'src\Biason.Agent.Session\Biason.Agent.Session.csproj'), '-o', (Join-Path $publicado 'sessao')) + $comum)
 # Os executáveis que o Produto.wxs instala com nome (o resto de cada pasta entra junto).
@@ -131,12 +132,13 @@ if ($Publicar) {
     Write-Host "Publicada: agent\versoes\$versao (faça o commit; o Portal manda primeiro ao anel piloto)"
 }
 
-Invoke-Comando dotnet @('build', (Join-Path $agent 'installer\Biason.Agent.Msi\Biason.Agent.Msi.wixproj'), '-c', 'Release', '-nologo',
+# --no-incremental: o wixproj não acompanha os arquivos publicados e reaproveitaria o MSI velho do obj.
+Invoke-Comando dotnet @('build', (Join-Path $agent 'installer\Biason.Agent.Msi\Biason.Agent.Msi.wixproj'), '-c', 'Release', '-nologo', '--no-incremental',
     "-p:Publicado=$publicado", "-p:TemRaiz=$(if ($temRaiz) { '1' } else { '0' })", '-o', $saida)
 $msi = Join-Path $saida 'PortalBiason.msi'
 Set-Assinatura $cert @($msi)
 
-Invoke-Comando dotnet @('build', (Join-Path $agent 'installer\Biason.Agent.Setup\Biason.Agent.Setup.wixproj'), '-c', 'Release', '-nologo',
+Invoke-Comando dotnet @('build', (Join-Path $agent 'installer\Biason.Agent.Setup\Biason.Agent.Setup.wixproj'), '-c', 'Release', '-nologo', '--no-incremental',
     "-p:Msi=$msi", "-p:PortalUrlPadrao=$PortalUrl", '-o', $saida)
 $setup = Join-Path $saida 'PortalBiasonSetup.exe'
 if ($cert) {

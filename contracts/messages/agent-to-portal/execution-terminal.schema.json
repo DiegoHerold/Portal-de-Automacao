@@ -20,7 +20,18 @@
         },
         "result": { "$ref": "#/$defs/result" },
         "resource_usage": { "$ref": "#/$defs/resource_usage" },
-        "error": { "$ref": "../../protocol/v1/common.schema.json#/$defs/error" }
+        "error": { "$ref": "../../protocol/v1/common.schema.json#/$defs/error" },
+        "parada_local": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "sid", "operador", "pedido_em"],
+          "properties": {
+            "id": { "type": "string", "pattern": "^stop_[0-9a-f]{32}$" },
+            "sid": { "type": "string", "pattern": "^S-1-[0-9-]+$", "maxLength": 180 },
+            "operador": { "type": "string", "pattern": "^[0-9]+$", "maxLength": 24 },
+            "pedido_em": { "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time" }
+          }
+        }
       }
     },
     "result": {

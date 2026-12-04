@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from modules.dispatch.application.dto import ExecutionLeaseDTO, LeaseRenewalCommand
+from modules.dispatch.application.dto import ExecutionLeaseDTO, LeaseRenewalCommand, ResourceLockDTO, ResourceReservationDTO
 from modules.dispatch.application.use_cases.offers import CommitExecutionOffer, RenewExecutionLease
 from modules.dispatch.domain.errors import ExecutionAttemptNotFound, ExecutionLeaseNotFound, TaskNotDispatchable
 from modules.orchestration.application.dto import ExecutionAttemptDTO, ExecutionOfferDTO, TaskExecutionDTO
@@ -39,6 +39,14 @@ class _Repo:
 
     def release_for_attempt(self, attempt_id: str, now: datetime, reason: str) -> None:
         self.liberados.append(attempt_id)
+
+    def list_for_attempt(self, attempt_id: str):
+        return [item for item in self.itens.values() if item.execution_attempt_id == attempt_id]
+
+    def convert_for_offer(self, offer_id: str, now: datetime) -> None:
+        for item in tuple(self.itens.values()):
+            if item.execution_offer_id == offer_id:
+                self.save(replace(item, status="active", activated_at=now))
 
 
 class _Commands:
@@ -93,6 +101,44 @@ def test_commit_da_lease_de_600_s_com_60_s_de_graca_e_mantem_a_maquina() -> None
     de_novo = CommitExecutionOffer(attempts, tasks, offers, leases, commands, _Outbox(), _Transaction()).execute(
         offer_id="off_1", attempt_id="att_1", agent_id=AGENT, agent_instance_id=INSTANCIA)
     assert de_novo["idempotent"] is True and len(commands.criados) == 1
+
+
+@pytest.mark.parametrize("reserva_suficiente", [True, False])
+def test_commit_offline_so_sela_com_reserva_e_trava_suficientes(reserva_suficiente: bool) -> None:
+    from functools import partial
+
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    from modules.dispatch.infrastructure.assinatura_offline import selar_commit_offline
+
+    offers, attempts, tasks, leases, reservas, travas, commands = _cenario("queued")
+    offers.save(replace(offers.get("off_1"), requirements_snapshot={
+        "commit_mode": "offline_precommit_v1",
+        "offline_authorization": {"agent_id": AGENT, "machine_id": "mch_1", "automation_key": "teste-agent-ok"},
+    }))
+    agora = datetime.now(UTC)
+    fim = agora + timedelta(minutes=20)
+    reservas.add(ResourceReservationDTO("res_1", "tsk_1", "att_1", AGENT, INSTANCIA, "background", 1, "reserved", agora,
+                                       fim if reserva_suficiente else agora + timedelta(minutes=5), execution_offer_id="off_1"))
+    travas.add(ResourceLockDTO("lock_1", "item", "item", "global", AGENT, "att_1", "active", agora, fim))
+    caso = CommitExecutionOffer(
+        attempts, tasks, offers, leases, commands, _Outbox(), _Transaction(), reservations=reservas, locks=travas,
+        selar_offline=partial(selar_commit_offline, chave_de_despacho=ec.generate_private_key(ec.SECP256R1())),
+    )
+    pedido = dict(offer_id="off_1", attempt_id="att_1", agent_id=AGENT, agent_instance_id=INSTANCIA)
+    if not reserva_suficiente:
+        with pytest.raises(TaskNotDispatchable):
+            caso.execute(**pedido)
+        assert not commands.criados and not leases.itens and reservas.get("res_1").status == "reserved"
+        return
+    resultado = caso.execute(**pedido)
+    assert (resultado["lease"].expires_at - resultado["lease"].issued_at).total_seconds() == 1080
+    assert reservas.get("res_1").status == "active"
+    _, commit = commands.criados[0]
+    dados = commit["offline_authorization"]["authorization"]
+    assert dados["reservation_id"] == "res_1" and dados["resource_keys"] == ["item"]
+    assert dados["execution_attempt_id"] == "att_1"
+    assert caso.execute(**pedido)["idempotent"] and len(commands.criados) == 1
 
 
 @pytest.mark.parametrize("status", ["cancelling", "cancelled", "succeeded", "failed", "lost"])

@@ -13,11 +13,14 @@
   <Bundle Name="Portal Biason"
           Manufacturer="Biason"
           Version="$(Versao)"
-          UpgradeCode="8E4B2D61-7A3F-4C95-B1E8-0D6F3A9C5E27">
+          UpgradeCode="8E4B2D61-7A3F-4C95-B1E8-0D6F3A9C5E27"
+          IconSourceFile="$(sys.SOURCEFILEDIR)..\..\marca\portal-biason.ico">
 
     <BootstrapperApplication>
-      <!-- No fim, o botão "Abrir" mostra a janela do Portal Biason com o código de conferência para aprovar em Máquinas. -->
+      <!-- No fim, o botão "Abrir" mostra a janela do Portal Biason com o código de conferência para aprovar em Máquinas.
+           O logo da tela é a marca do Portal Biason (agent/marca/), no lugar do logo do WiX. -->
       <bal:WixStandardBootstrapperApplication Theme="hyperlinkLicense" LicenseUrl="" SuppressOptionsUI="yes" ShowVersion="yes"
+                                              LogoFile="$(sys.SOURCEFILEDIR)..\..\marca\portal-biason-64.png"
                                               LaunchTarget="[ProgramFiles64Folder]Portal Biason\PortalBiason.Icone.exe"
                                               LaunchArguments="--mostrar" />
     </BootstrapperApplication>

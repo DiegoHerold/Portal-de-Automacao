@@ -26,7 +26,6 @@ internal sealed class ContextoDaBandeja : ApplicationContext
         [
             abrir,
             _copiarCodigo,
-            new ToolStripMenuItem("Abrir o Portal no navegador", null, (_, _) => AreaDeTrabalho.AbrirPortal(_status.Portal)),
             new ToolStripSeparator(),
             new ToolStripMenuItem("Fechar o ícone", null, (_, _) => Sair()),
         ]);
@@ -76,7 +75,7 @@ internal sealed class ContextoDaBandeja : ApplicationContext
         _status = StatusDoAgent.Ler();
         DateTimeOffset agora = DateTimeOffset.UtcNow;
         Sinal sinal = _status.SinalEm(agora);
-        _icone.Icon = Visual.IconeDo(sinal);
+        _icone.Icon = Visual.IconeDaBandeja(sinal);
         string titulo = _status.TituloEm(agora);
         string dica = $"Portal Biason: {titulo}";
         _icone.Text = dica.Length > 127 ? dica[..127] : dica;

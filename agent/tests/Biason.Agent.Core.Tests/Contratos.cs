@@ -64,6 +64,7 @@ internal sealed class PastaTemporaria : IDisposable
 internal sealed class RelogioDeTeste : TimeProvider
 {
     private DateTimeOffset _agora;
+    private long _timestamp;
 
     public RelogioDeTeste(DateTimeOffset agora)
     {
@@ -71,9 +72,12 @@ internal sealed class RelogioDeTeste : TimeProvider
     }
 
     public override DateTimeOffset GetUtcNow() => _agora;
+    public override long GetTimestamp() => _timestamp;
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 
     public void Avancar(TimeSpan quanto)
     {
         _agora += quanto;
+        _timestamp += quanto.Ticks;
     }
 }

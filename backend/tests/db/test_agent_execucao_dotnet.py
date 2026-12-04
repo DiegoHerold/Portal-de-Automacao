@@ -358,6 +358,96 @@ class JanelaFalsa:
         self.arquivo.close()
 
 
+@pytest.mark.parametrize("parar_offline", [False, True])
+def test_leitura_local_reabre_pipe_com_portal_fora_do_ar(
+    cliente, sessao, nucleo_exe, sessao_exe, tmp_path, raiz_de_teste, parar_offline,
+) -> None:
+    from contextlib import closing
+
+    from modules.access.infrastructure.authentication.tokens import JwtTokenIssuer
+    from tests.db.portal_real import subir_portal
+
+    with subir_portal(tmp_path) as portal:
+        with closing(_administrador(portal, sessao)) as adm:
+            maquina = Maquina(nucleo_exe, sessao_exe, portal, adm, tmp_path, raiz_de_teste)
+            try:
+                agent_id = maquina.nucleo.status()["agent_id"]
+                administrador = adm.get("/api/v1/auth/me")
+                administrador.raise_for_status()
+                token = JwtTokenIssuer().create_access_token(str(administrador.json()["id"]), janela=agent_id)
+                entrada = "application/rodar.ps1"
+                exemplo = REPOSITORIO / "agent" / "exemplos" / "teste-agent-cancelamento"
+                versao = _automacao_com_pacote(
+                    sessao, {"type": "powershell-script", "path": entrada}, {entrada: (exemplo / entrada).read_bytes()},
+                )
+                _, tentativa = _pedir_e_ofertar(cliente, sessao, versao)
+                esperar(lambda: _logs(sessao, tentativa), 60, maquina.nucleo.final_do_log)
+
+                def iniciar() -> JanelaFalsa:
+                    janela = JanelaFalsa(maquina.pipe_da_janela)
+                    janela.enviar({"tipo": "ola", "versao": 1})
+                    assert janela.ler()["tipo"] == "ok"
+                    return janela
+
+                def ler(janela: JanelaFalsa, acao: str, **campos: Any) -> dict[str, Any]:
+                    id_ = os.urandom(16).hex()
+                    tipo = "janela.parada.v1" if acao == "parar" else "janela.leitura.v1"
+                    janela.enviar({"tipo": tipo, "id": id_, "acao": acao, **campos})
+                    resposta = janela.ler()
+                    assert resposta["tipo"] == "janela.leitura.resposta.v1" and resposta["id"] == id_
+                    return resposta
+
+                janela = iniciar()
+                try:
+                    assert ler(janela, "listar")["estado"] == "sem_acesso"
+                    assert ler(janela, "autorizar", token=token)["estado"] == "ok"
+                    assert ler(janela, "listar")["ativas"][0]["id"] == tentativa
+                finally:
+                    janela.fechar()
+
+                portal.processo.terminate()
+                portal.processo.wait(timeout=20)
+                maquina.nucleo.esperar("sem_conexao")
+                janela = iniciar()
+                try:
+                    def tem_pendencia() -> dict[str, Any] | None:
+                        lista = ler(janela, "listar")
+                        return lista if lista["ativas"][0]["pendente"] else None
+
+                    lista = esperar(tem_pendencia, 15, maquina.nucleo.final_do_log)
+                    assert lista["ativas"][0]["id"] == tentativa and lista["ativas"][0]["pendente"]
+                    logs = ler(janela, "logs", tentativa=tentativa)
+                    assert any(linha["texto"].startswith("Ainda executando:") for linha in logs["logs"]["linhas"]), logs
+                    assert ler(janela, "logs", tentativa="outra-tentativa")["estado"] == "sem_acesso"
+                    if parar_offline:
+                        iniciado = next(e for e in maquina.nucleo.eventos_do_log() if e["evento"] == "execucao.iniciada"
+                                        and e["dados"]["tentativa"] == tentativa)
+                        pid = iniciado["dados"]["pid"]
+                        assert ler(janela, "parar", tentativa="outra-tentativa")["estado"] == "sem_acesso"
+                        assert ler(janela, "parar", tentativa=tentativa)["estado"] == "parando"
+                        assert ler(janela, "parar", tentativa=tentativa)["estado"] in {"parando", "encerrada"}
+                        esperar(lambda: any(t["id"] == tentativa and t["estado"] == "cancelada"
+                                            for t in ler(janela, "listar")["historico"]), 15, maquina.nucleo.final_do_log)
+                        vivo = subprocess.run(["tasklist", "/fi", f"PID eq {pid}", "/nh"], capture_output=True, text=True)
+                        assert str(pid) not in vivo.stdout, vivo.stdout
+                        portal.reiniciar()
+                        esperar(lambda: _estado(sessao, tentativa)[2] == "cancelled", 45, maquina.nucleo.final_do_log)
+                        fim = sessao.execute(text("SELECT result FROM execution_attempts WHERE id=:id"), {"id": tentativa}).scalar_one()
+                        assert fim["parada_local"]["operador"] == str(administrador.json()["id"])
+                        assert sessao.execute(text(
+                            "SELECT count(*) FROM execution_events WHERE execution_attempt_id=:id"
+                            " AND payload->'parada_local'->>'id'=:pedido"
+                        ), {"id": tentativa, "pedido": fim["parada_local"]["id"]}).scalar_one() == 1
+                        pedidos = [e for e in maquina.nucleo.eventos_do_log() if e["evento"] == "execucao.parada_local_pedida"]
+                        assert len(pedidos) == 1
+                    assert ler(janela, "esquecer")["estado"] == "sem_acesso"
+                    assert ler(janela, "listar")["estado"] == "sem_acesso"
+                finally:
+                    janela.fechar()
+            finally:
+                maquina.fechar()
+
+
 def test_pasta_local_roda_so_com_a_confirmacao_da_janela(cliente, sessao, maquina) -> None:
     """O Portal manda a oferta local; o núcleo recusa sem a confirmação da janela (LOCAL_NOT_CONFIRMED) e, confirmada,
     aceita, não baixa pacote, pede à janela que rode com o canal e o job, e fecha a tentativa pelo fim que ela devolve."""

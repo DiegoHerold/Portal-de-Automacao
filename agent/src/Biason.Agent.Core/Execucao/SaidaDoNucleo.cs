@@ -31,6 +31,8 @@ public sealed class SaidaDoNucleo : ISaidaParaOPortal
 
     public PortalHttps Https { get; }
 
+    internal LeituraDaJanela? LeituraDaJanela { get; init; }
+
     public string? Sessao => _sessao?.Invoke();
 
     public DateTimeOffset AgoraNoPortal() => _agoraNoPortal();
@@ -51,6 +53,7 @@ public sealed class SaidaDoNucleo : ISaidaParaOPortal
     public string Enfileirar(string tipo, JsonObject payload)
     {
         string id = _fila.Enfileirar(tipo, payload);
+        LeituraDaJanela?.Observar(tipo, payload);
         _avisar?.Invoke();
         return id;
     }
@@ -75,7 +78,11 @@ public sealed class SaidaDoNucleo : ISaidaParaOPortal
     }
 
     /// <summary>O núcleo recebeu o <c>portal.ack</c> desta mensagem.</summary>
-    public void Confirmada(string messageId, JsonObject ack) => Chegou(messageId, new Resposta(ack, null, null));
+    public void Confirmada(string messageId, JsonObject ack)
+    {
+        LeituraDaJanela?.ReconciliarParada(ack["result"]?["parada_local"]);
+        Chegou(messageId, new Resposta(ack, null, null));
+    }
 
     /// <summary>O núcleo recebeu um <c>portal.error</c> com a correlação desta mensagem.</summary>
     public void Recusada(string messageId, string codigo, string detalhe) => Chegou(messageId, new Resposta(null, codigo, detalhe));

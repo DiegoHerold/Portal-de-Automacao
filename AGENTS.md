@@ -88,6 +88,13 @@ tela faz, quem pode e as rotas da API que usa (secao "Por dentro"). Consulte-o
 antes de alterar uma chamada de API do frontend. A camada visual segue o
 ADR-020 e `docs/design-system.md`.
 
+## Reconstrucao da janela do Agent
+
+Quando o usuario pedir para continuar a reconstrucao, leia
+`agent/prompts-reconstrucao.md` e siga a etapa solicitada. Use a sequencia e os
+criterios de aceite registrados ali. Atualize o andamento e avise o usuario no
+chat sempre que uma etapa for concluida.
+
 ## Documentacao
 
 - `docs/README.md` e o indice; `docs/visao-geral.md` explica arquitetura,

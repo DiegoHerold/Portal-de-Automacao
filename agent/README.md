@@ -24,6 +24,7 @@ Setup).
 | `src/Biason.Agent.Confianca` | | Conferência das publicações assinadas (`contracts/release/v1`) e o código de conferência e a mensagem assinada do cadastro (`contracts/enrollment/v1`). Sem dependência de terceiros. |
 | `installer/Biason.Agent.Msi` | `PortalBiason.msi` | O MSI (WiX 5.0.2). Exige o .NET 10 Desktop Runtime. |
 | `installer/Biason.Agent.Setup` | `PortalBiasonSetup.exe` | Instala o .NET 10 se faltar, depois o MSI, e passa o endereço do Portal. |
+| `marca/` | `portal-biason.ico` | A marca do Portal Biason ("B" em blocos, ADR-053): `portal-biason.svg` é a fonte; `node agent/marca/gerar-icone.cjs` gera o `.ico` (do `.exe`, do MSI e do Setup) e o logo da tela do Setup. |
 | `installer/confianca/portal-ca.pem` | | A Biason Intranet Root CA (a que assina o certificado do Portal no .81): a única em que o Agent confia para falar com o Portal. |
 | `versoes/<versão>/` | | As versões publicadas (`nucleo.zip` + `manifesto-assinado.json`), gravadas por `montar.ps1 -Publicar`. O Portal lê daqui. |
 | `tests/` | | xUnit contra os vetores e exemplos de `contracts/` (lidos do repositório, sem cópia). |
@@ -142,6 +143,9 @@ houver um serviço `PortalBiason` ou a pasta `ProgramData\Portal Biason` que ele
 chave do TPM e a pasta de dados; a atualização mantém as duas.
 
 ## Montar o instalador
+
+Instale as dependências do frontend com `npm ci` em `frontend/`. O instalador compila o console com Node.js
+e leva os arquivos produzidos junto do executável da bandeja.
 
 ```
 .\agent\build\montar.ps1 -ParaOProjeto [-Certificado <thumbprint>]

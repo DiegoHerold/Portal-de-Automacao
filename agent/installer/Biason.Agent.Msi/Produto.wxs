@@ -43,6 +43,10 @@
     <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="Já há uma versão mais nova do Portal Biason instalada." />
     <MediaTemplate EmbedCab="yes" />
 
+    <!-- A marca do Portal Biason em "Aplicativos instalados" (agent/marca/). -->
+    <Icon Id="PortalBiason.ico" SourceFile="$(sys.SOURCEFILEDIR)..\..\marca\portal-biason.ico" />
+    <Property Id="ARPPRODUCTICON" Value="PortalBiason.ico" />
+
     <!-- O endereço do Portal: na instalação, pela propriedade; na atualização e no reparo, o que já está gravado. -->
     <Property Id="PORTAL_URL" Secure="yes" />
     <Property Id="PORTAL_URL_GRAVADO">
@@ -181,6 +185,11 @@
         <Exclude Files="$(Publicado)\icone\PortalBiason.Icone.exe" />
         <!-- A janela e o vigia usam a mesma biblioteca de confiança, no mesmo lugar: vai uma vez só (com o vigia). -->
         <Exclude Files="$(Publicado)\icone\Biason.Agent.Confianca.dll" />
+        <Exclude Files="$(Publicado)\icone\Biason.Agent.Comum.dll" />
+        <!-- A consulta ao serviço usa a mesma biblioteca instalada com o vigia. -->
+        <Exclude Files="$(Publicado)\icone\System.ServiceProcess.ServiceController.dll" />
+        <Exclude Files="$(Publicado)\icone\System.Diagnostics.EventLog.dll" />
+        <Exclude Files="$(Publicado)\icone\System.Diagnostics.EventLog.Messages.dll" />
       </Files>
     </ComponentGroup>
     <util:CloseApplication Id="FecharIcone" Target="PortalBiason.Icone.exe" CloseMessage="yes" ElevatedCloseMessage="yes"
@@ -343,7 +352,20 @@
                  Sequence="execute"
                  Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
     <CustomAction Id="ApagarIdentidade" DllEntry="WixQuietExec64" BinaryRef="Wix4UtilCA_X64" Execute="deferred" Return="ignore" Impersonate="no" />
+    <!--
+      Atualização (04/12/2026): o InstallValidate confere os arquivos em uso ANTES do StopServices, e o núcleo (filho
+      do serviço) segura os da versão instalada: aparecia "Files in use: PortalBiason.Nucleo". Para o serviço antes da
+      conferência (o net.exe espera parar; o vigia fecha o núcleo ao parar). Se a pessoa cancelar, o serviço volta no
+      próximo logon do Windows (partida automática). Não roda na desinstalação: lá o serviço precisa estar de pé para
+      apagar a chave do TPM (ApagarIdentidadePeloServico).
+    -->
+    <SetProperty Id="WixQuietExec64CmdLine" Value="&quot;[System64Folder]net.exe&quot; stop PortalBiason"
+                 Before="PararServicoAntesDeConferir" Sequence="execute"
+                 Condition="SERVICO_EXISTENTE AND NOT REMOVE~=&quot;ALL&quot;" />
+    <CustomAction Id="PararServicoAntesDeConferir" DllEntry="WixQuietExec64" BinaryRef="Wix4UtilCA_X64" Execute="immediate" Return="ignore" />
+
     <InstallExecuteSequence>
+      <Custom Action="PararServicoAntesDeConferir" Before="InstallValidate" Condition="SERVICO_EXISTENTE AND NOT REMOVE~=&quot;ALL&quot;" />
       <Custom Action="ServicoComSidProprio" After="InstallServices" Condition="NOT REMOVE~=&quot;ALL&quot;" />
       <Custom Action="ServicoAtrasado" After="ServicoComSidProprio" Condition="NOT REMOVE~=&quot;ALL&quot;" />
       <Custom Action="ServicoComRecuperacao" After="ServicoAtrasado" Condition="NOT REMOVE~=&quot;ALL&quot;" />

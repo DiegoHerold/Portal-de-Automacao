@@ -16,8 +16,8 @@
     <SelfContained>false</SelfContained>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <!-- O LibraryImport (DestroyIcon, só de System32) gera código que precisa disto. -->
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- A marca do Portal Biason no .exe (Explorer, Gerenciador de Tarefas, apps de inicialização): agent/marca/. -->
+    <ApplicationIcon>..\..\marca\portal-biason.ico</ApplicationIcon>
     <!-- Sem os XML de documentação dos pacotes (o WebView2 traz 600 KB deles): na máquina não servem. -->
     <AllowedReferenceRelatedFileExtensions>.pdb</AllowedReferenceRelatedFileExtensions>
   </PropertyGroup>
@@ -29,13 +29,15 @@
   <ItemGroup>
     <!-- Fase 5c: o JCS do contrato para assinar a pasta (o mesmo código que confere). -->
     <ProjectReference Include="..\Biason.Agent.Confianca\Biason.Agent.Confianca.csproj" />
+    <ProjectReference Include="..\Biason.Agent.Comum\Biason.Agent.Comum.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <!-- A janela da máquina (ADR-033): a página do Portal num WebView2 (o runtime já vem no Windows 11). -->
+    <!-- O console instalado roda em WebView2 (o runtime já vem no Windows 11). -->
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
     <!-- Fase 5c: entrar com a conta do Windows (WAM) ou pelo navegador, pelo registro público do Agent. -->
     <PackageReference Include="Microsoft.Identity.Client.Broker" Version="4.91.1" />
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.15" />
   </ItemGroup>
 
   <!-- O pacote traz também a versão para WPF (outro WindowsBase); a janela usa só a de WinForms. -->

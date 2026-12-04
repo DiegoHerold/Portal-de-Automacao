@@ -177,6 +177,8 @@ def _repeated_result(db: Session, envelope: dict[str, Any]) -> dict[str, Any] | 
     """O ``result`` de formato fixo de uma mensagem já processada (os outros tipos não têm)."""
     message_type = envelope["message_type"]
     payload = envelope["payload"]
+    if message_type == "execution.cancelled" and payload.get("parada_local"):
+        return _resultado_da_parada_local(_tentativa_da_parada_local(db, envelope), payload)
     if message_type == "execution.event.batch":
         return _handle_execution_event_batch(db, envelope)  # idempotente: devolve as sequências
     if message_type == "artifact.created":
@@ -399,6 +401,11 @@ def _handle_execution_terminal(db: Session, envelope: dict[str, Any]) -> dict[st
     agent_id, instance_id, payload = _agent(envelope)
     message_type = envelope["message_type"]
     attempt_id = str(payload["execution_attempt_id"])
+    parada_local = message_type == "execution.cancelled" and payload.get("parada_local")
+    if parada_local:
+        tentativa = _tentativa_da_parada_local(db, envelope)
+        if tentativa.status in {"succeeded", "failed", "cancelled", "timed_out", "lost", "rejected", "expired"}:
+            return _resultado_da_parada_local(tentativa, payload)
     telemetry_result = _handle_execution_event_batch(db, envelope, payload={
         "execution_attempt_id": attempt_id,
         "events": [{
@@ -410,6 +417,12 @@ def _handle_execution_terminal(db: Session, envelope: dict[str, Any]) -> dict[st
             **({"level": "ERROR"} if message_type in {"execution.failed", "execution.timed_out"} else {}),
         }],
     })
+    d = build_dispatch_adapters(db)
+    if parada_local:
+        # A expiração também usa a trava do lease. Confira o estado após a
+        # transação que gravou a telemetria, antes de aplicar o desfecho.
+        d.leases.active_for_attempt(attempt_id)
+        db.expire_all()
     o = build_orchestration_adapters(db)
     handler = {
         "execution.completed": HandleExecutionCompleted,
@@ -419,12 +432,27 @@ def _handle_execution_terminal(db: Session, envelope: dict[str, Any]) -> dict[st
     }[message_type]
     details = handler(o.executions, o.tasks, o.attempts, o.offers, o.reservations, o.automation_versions, o.outbox, o.transaction).execute(
         attempt_id=attempt_id, agent_id=agent_id, agent_instance_id=instance_id, payload=payload)
-    d = build_dispatch_adapters(db)
-    if message_type == "execution.cancelled":
+    if message_type == "execution.cancelled" and (not parada_local or details.current_attempt.status == "cancelled"):
         _complete_cancellation_request(d, str(payload.get("execution_id") or details.execution.id or ""))
     ReleaseAttemptDispatchResources(d.reservations, d.locks, d.leases, d.outbox, d.transaction).execute(attempt_id, message_type)
     d.transaction.commit()
-    return {"telemetry": telemetry_result, "execution": details.to_payload()}
+    return (_resultado_da_parada_local(details.current_attempt, payload) if parada_local
+            else {"telemetry": telemetry_result, "execution": details.to_payload()})
+
+
+def _tentativa_da_parada_local(db: Session, envelope: dict[str, Any]):
+    agent_id, instance_id, payload = _agent(envelope)
+    tentativa = build_orchestration_adapters(db).attempts.get(str(payload["execution_attempt_id"]))
+    if tentativa is None:
+        raise ExecutionNotFound("ExecutionAttempt not found for local stop.")
+    if tentativa.agent_id != agent_id or tentativa.agent_instance_id != instance_id:
+        raise ExecutionSecurityError("ExecutionAttempt belongs to another Agent or AgentInstance.")
+    return tentativa
+
+
+def _resultado_da_parada_local(tentativa, payload: dict[str, Any]) -> dict[str, Any]:
+    return {"parada_local": {"tentativa": tentativa.id, "pedido": payload["parada_local"]["id"],
+                             "estado_oficial": tentativa.status}}
 
 
 def _complete_cancellation_request(dispatch_adapters, execution_id: str) -> None:

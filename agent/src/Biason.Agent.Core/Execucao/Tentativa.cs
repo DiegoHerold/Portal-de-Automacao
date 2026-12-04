@@ -59,6 +59,9 @@ public sealed class Tentativa
     private long _sequenciaDaAutomacao;
     private long _renovacoes;
     private DateTimeOffset _ultimaRenovacao;
+    private long? _instanteDoLease;
+    private DateTimeOffset? _prazoDoLease;
+    private JsonObject? _paradaLocal;
     private DateTimeOffset? _forcarEm;
     private CanalDaAutomacao? _canal;
     private IProcessoLancado? _processo;
@@ -113,12 +116,54 @@ public sealed class Tentativa
             }
 
             _cancelarAgora = true;
-            _forcarEm = forcarEm ?? _relogio.GetUtcNow() + EsperaPadraoDoCancelamento;
+            if (_paradaLocal is null)
+            {
+                _forcarEm = forcarEm ?? _relogio.GetUtcNow() + EsperaPadraoDoCancelamento;
+            }
             _canal?.Comandar("cancelar");
         }
 
         _registro.Info("execucao.cancelar", "pedido para cancelar", new { tentativa = Id });
         _cancelado.TrySetResult();
+    }
+
+    internal string PararLocal(string sid, string operador)
+    {
+        lock (_trava)
+        {
+            if (_processo is not { } processo || processo.Terminou.IsCompleted)
+            {
+                return "encerrada";
+            }
+            if (_paradaLocal is not null)
+            {
+                return "parando";
+            }
+            if (_perdida || _instanteDoLease is not { } lease)
+            {
+                return "lease_expirado";
+            }
+            TimeSpan restante = DuracaoDoLease - _relogio.GetElapsedTime(lease);
+            if (_prazoDoLease is { } prazo)
+            {
+                TimeSpan restanteNoPortal = prazo - _saida.AgoraNoPortal();
+                restante = restanteNoPortal < restante ? restanteNoPortal : restante;
+            }
+            if (restante <= TimeSpan.Zero)
+            {
+                return "lease_expirado";
+            }
+            DateTimeOffset forcarEm = _relogio.GetUtcNow()
+                + (restante < EsperaPadraoDoCancelamento ? restante : EsperaPadraoDoCancelamento);
+            string pedido = $"stop_{Guid.NewGuid():N}";
+            string pedidoEm = Tempo.Formatar(_saida.AgoraNoPortal());
+            _registro.Importante(Nivel.Info, 1030, "execucao.parada_local_pedida", "parada solicitada no console local",
+                new { tentativa = Id, pedido, sid, operador, pedido_em = pedidoEm });
+            _paradaLocal = new JsonObject { ["id"] = pedido, ["sid"] = sid, ["operador"] = operador, ["pedido_em"] = pedidoEm };
+            _forcarEm = forcarEm;
+            Cancelar(aposItem: false, _forcarEm);
+            return "parando";
+        }
     }
 
     public async Task ExecutarAsync()
@@ -176,9 +221,23 @@ public sealed class Tentativa
             ContaDeExecucao conta = _lancador.Conta ?? throw new FalhaAoLancar("HOST_DE_SESSAO_AUSENTE", "o host de sessão desconectou");
             Pastas pastas = CriarPastas(conta.Sid);
             Termino termino = await RodarAsync(comoRodar, pacote, python, conta, pastas, entrada, fim);
+            if (_paradaLocal is not null)
+            {
+                // A árvore já encerrou. A confirmação deve entrar na fila mesmo se os uploads estiverem sem rede.
+                Terminar(termino, declarado: null);
+                await _fim.CancelAsync();
+                Task[] envios;
+                lock (_trava)
+                {
+                    envios = [.. _envios];
+                }
+                await Silenciar(Task.WhenAll(envios));
+                return;
+            }
             await Task.WhenAll(_envios);
             if (_perdida)
             {
+                (_saida as SaidaDoNucleo)?.LeituraDaJanela?.Observar("execution.lost", new JsonObject { ["execution_attempt_id"] = Id });
                 _registro.Aviso("execucao.perdida", "o Portal deixou de confirmar o lease: a tentativa terminou sem fim enviado", new { tentativa = Id });
                 return;
             }
@@ -547,6 +606,11 @@ public sealed class Tentativa
                 break;
         }
 
+        if (_paradaLocal is not null && tipo == "execution.cancelled")
+        {
+            situacao = "interrompida";
+        }
+
         if (tipo == "execution.failed" && erro is null)
         {
             // A automação declarou "erro" pelo SDK: o contrato do execution.failed exige o erro (o resumo dela, e o fim
@@ -595,7 +659,16 @@ public sealed class Tentativa
             payload["error"] = erro;
         }
 
-        _saida.Enfileirar(tipo, payload);
+        if (_paradaLocal is not null && tipo == "execution.cancelled")
+        {
+            payload["parada_local"] = _paradaLocal.DeepClone();
+        }
+        string mensagem = _saida.Enfileirar(tipo, payload);
+        if (_paradaLocal is not null)
+        {
+            _registro.Importante(Nivel.Info, 1031, "execucao.parada_local_resultado", "desfecho da parada no console local",
+                new { tentativa = Id, pedido = P.Texto(_paradaLocal, "id"), mensagem, tipo });
+        }
         MarcarAutoTeste(tipo == "execution.completed" && situacao is null or "ok");
         _registro.Info("execucao.fim", "tentativa terminada", new { tentativa = Id, tipo, situacao, motivo = termino.Motivo.ToString(), codigo = termino.CodigoDeSaida });
     }
@@ -691,7 +764,12 @@ public sealed class Tentativa
                 return false;
             }
 
-            _ultimaRenovacao = _relogio.GetUtcNow();
+            lock (_trava)
+            {
+                _ultimaRenovacao = _relogio.GetUtcNow();
+                _instanteDoLease = _relogio.GetTimestamp();
+                _prazoDoLease = Tempo.Ler(P.Texto(ack["result"], "expires_at"));
+            }
             return true;
         }
         catch (Exception ex) when (ex is RecusaDaMensagem or TimeoutException)

@@ -521,8 +521,9 @@ class _TerminalExecutionHandler:
         situacao = result.get("situacao")
         status = SITUACAO_PARA_STATUS.get(situacao) if situacao else self.STATUS_DO_TIPO[terminal]
         status = status or "failed"
+        parada_local = payload.get("parada_local") if terminal == "cancelled" else None
         if attempt_dto.status in TERMINAL_ATTEMPT_STATUSES:
-            if attempt_dto.status == status or (attempt_dto.result or {}).get("terminal") == terminal:
+            if parada_local or attempt_dto.status == status or (attempt_dto.result or {}).get("terminal") == terminal:
                 self.transaction.commit()  # repetição do mesmo fim
                 return self._details(execution_dto, task_dto, attempt_dto)
             self.transaction.rollback()
@@ -536,6 +537,8 @@ class _TerminalExecutionHandler:
         code = str(error.get("code")) if error.get("code") else self.CODIGO_DO_TIPO[terminal]
         message = str(error.get("message")) if error.get("message") else (result.get("resumo") or None)
         result = {**result, "terminal": terminal}
+        if parada_local:
+            result["parada_local"] = parada_local
         if error:
             result["error"] = {"code": error.get("code"), "message": error.get("message"), "details": error.get("details") or {}}
 

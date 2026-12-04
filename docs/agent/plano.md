@@ -547,6 +547,99 @@ fase é declarada pronta com critério pendente. Nenhuma fase mexe na Integraç�
 - **Entrega:** decisões de 27/11 (seção 2) e a ADR-024 em `docs/decisoes.md`.
 - **Aceite:** aprovação do usuário.
 
+### Projeto do console local da máquina
+
+A reconstrução parte do desenho aprovado em 27/11 e do comportamento atual em
+[Janela da máquina](../telas/janela-da-maquina.md). A janela continua limitada à própria
+máquina. O Portal mantém o estado global e o Agent informa o que observa localmente.
+A casca WinForms hospeda a interface React instalada, no WebView2. Durante a migração,
+as funções online continuam acessíveis pela janela atual, com a sessão restrita à máquina.
+
+#### Visão geral
+
+```text
+PORTAL BIASON · PC-FISCAL-01       Agent em execução · Portal indisponível
+Visão geral │ Execução em andamento                     [ Parar ]
+Automações  │ Importação fiscal                         [ Abrir ]
+Execuções   │ Etapa  Conferir notas      Item  Nota 1482
+Diagnóstico │ Decorrido  04:23           Progresso  63%
+            │ Últimas linhas de log
+            │ 10:31:08  Lote recebido
+            │ 10:31:11  Conferindo nota 1482
+            │ Sincronização pendente
+            │ Fila da máquina · Últimas execuções
+```
+
+A execução vem antes de fila, histórico e contadores. Com execuções simultâneas, cada
+cartão identifica a tentativa e tem seu próprio botão **Parar**. No detalhe, a ação fica
+no cabeçalho fixo. Quando indisponível, aparece desabilitada com motivo ao lado. Ao
+confirmar, o texto identifica a execução selecionada. O cartão exibe **Parando…**
+até a confirmação do núcleo.
+
+**Automações** mantém busca, origem, vínculo de pasta, última execução e ações existentes.
+**Execuções** oferece histórico e detalhe na janela, com filtros por situação, período e
+automação e carregamento por partes. **Diagnóstico** reúne estados do serviço e da
+conexão, versão, código da máquina com **Copiar** e sincronização.
+
+Use a identidade do ADR-020 com Arial, tokens Biason e temas claro e escuro. Em janela
+estreita, a navegação usa ícones Lucide com rótulos acessíveis e o conteúdo vira uma
+coluna. O foco segue navegação, cabeçalho da execução, ações e detalhes. Mudanças de
+estado têm texto além da cor. Anuncie mudanças como **Parando…** sem mover o foco nem
+anunciar cada linha de log. Referências de padrões de navegação, avisos, progresso e
+confirmação. [WinUI Gallery](https://github.com/microsoft/WinUI-Gallery) ·
+[Fluent UI React](https://fluent2.microsoft.design/components/web/react) ·
+[Conteúdo local no WebView2](https://learn.microsoft.com/microsoft-edge/webview2/concepts/working-with-local-content)
+
+#### Matriz de estados
+
+| Situação | Texto na janela e comportamento |
+| --- | --- |
+| Portal indisponível, Agent responde | **Portal indisponível.** A navegação continua acessível. Após a integração local, mostre dados e ações que o núcleo autorizar. Para ações do Portal, mostre **Reconecte ao Portal para usar esta ação.** |
+| Serviço confirmado parado | **Agent parado.** Mostre **O Agent precisa estar em execução para acompanhar ou parar processos nesta máquina.** Mantenha o estado do Portal separado. |
+| Serviço sem resposta, estado desconhecido | **Sem resposta do Agent.** Mostre **Não foi possível consultar a execução nesta máquina.** Desabilite o controle local. |
+| Eventos aguardando envio ou confirmação | **Sincronização pendente.** Identifique o resultado local como pendente até a confirmação do Portal, inclusive após reconectar. |
+| Consulta local autorizada e vazia | **Nenhuma execução ativa nesta máquina.** Exiba fila e histórico quando disponíveis. |
+| Permissão ausente ou vencida | **Sua conta não tem acesso a estes dados** ou **Seu acesso local expirou. Reconecte ao Portal.** Remova detalhes e logs já carregados e bloqueie as ações afetadas. |
+
+#### Dados e ações
+
+| Dado ou ação | Origem e acesso | Indisponibilidade |
+| --- | --- | --- |
+| Nome, versão, código e estado do serviço | Casca e observação local. Disponível à conta que abriu a janela. | **Código indisponível** com Copiar desabilitado. Só mostre **Agent parado** com confirmação. |
+| Conexão e sincronização | Estado informado pelo núcleo. Estado geral visível à conta local. Detalhe por execução exige acesso à tentativa. | **Conexão com o Portal desconhecida** ou **Não foi possível consultar a sincronização**. |
+| Tentativas, etapa, item, decorrido e progresso | Núcleo, com autorização efetiva de leitura da conta Windows para a máquina e a tentativa. Dados globais vêm do Portal. | **Etapa não informada**, **Tempo indisponível** e **Progresso não informado** conforme o campo. Oculte item quando ausente e estimativas quando indisponíveis. |
+| Logs, imagens e avisos | Logs locais disponibilizados pelo núcleo dentro da retenção e com mascaramento. Logs e imagens online usam a permissão **Ver telas e logs**. Avisos e detalhes seguem o acesso à execução. | **Logs indisponíveis nesta máquina** ou **Sem acesso a telas e logs**. Imagens do Portal dependem da conexão. |
+| Fila, contadores, histórico e filtros | Portal, com sessão da máquina e permissões da automação. O histórico local tem o alcance da retenção do núcleo e exige leitura autorizada. | **Fila indisponível sem conexão com o Portal**. Identifique **Histórico desta máquina** e indique quando o período solicitado exceder os dados disponíveis localmente. |
+| Parar uma tentativa | Hoje, Portal. Na etapa 4, núcleo valida a identidade da conta Windows, a permissão de controle, seu escopo e validade. O Portal reconcilia o resultado. | **Sem permissão para parar esta execução**, **Acesso local expirado** ou **Agent indisponível**. Durante **Parando…**, bloqueie novo pedido. |
+| Cancelar fila, Continuar e Encerrar | Portal, com **Parar e retomar execuções**. | Mostre o motivo de bloqueio por conexão ou permissão. |
+| Catálogo, Executar, Rodar e Rodar num terminal | Portal para catálogo, permissões, entradas e pedido de execução. **Executar** exige permissão de executar. Pasta usa confirmação nativa e vínculo da conta Windows, com o fluxo de admissão vigente. | **Conecte-se ao Portal para executar** ou **Pasta não ligada nesta conta**, com **Apontar a pasta** no fluxo autorizado. |
+| Adicionar, atualizar, tirar, apontar e abrir pasta | Portal e seletor Windows. Adicionar, atualizar e tirar exigem **Gerenciar máquinas**. Apontar e abrir preservam o fluxo da conta e o vínculo da pasta. | **Pasta indisponível nesta conta** ou **Reconecte ao Portal para gerenciar esta pasta**. |
+| Assinar pasta | Portal para aprovação da automação e manifesto. A primeira configuração exige administrador. Casca recebe a senha em diálogo nativo. | **Reconecte ao Portal para assinar** ou **Sem permissão para assinar esta pasta**. |
+| Entrar, renovar sessão e sair | Fluxos atuais do Portal e da casca, com sessão limitada à máquina e lembrete protegido pela conta Windows. | **Portal indisponível para entrar**. Ao sair, remova o acesso na janela e informe quando a confirmação do Portal estiver indisponível. |
+
+A conta Windows identifica a pessoa perante o núcleo. O acesso a dados operacionais
+locais depende da autorização que será definida e validada na etapa 3. A etapa 4 faz
+a validação equivalente para controle. No modo direto, mostre os dados que o Portal
+disponibilizar. O controle local exige uma tentativa gerenciada pelo núcleo.
+
+#### Ordem de migração e reaproveitamento
+
+1. **Etapa 2** instala a navegação, a Visão geral e o Diagnóstico básico. Reaproveita
+   `AreaDeTrabalho.cs`, `PaginaDoPortal.cs`, tokens do Portal e componentes Button,
+   Card, StatusBadge, Modal e Spinner. Mantém o acesso online ao painel atual, login
+   e sessão, catálogo e formulários, fila, histórico, detalhes e ações de pasta.
+2. **Etapa 3** migra o acompanhamento e o histórico local sobre o canal autenticado do
+   Agent. Reaproveita `ConexaoComONucleo.cs`, `ServidorDaJanela.cs`, a apresentação
+   de `acompanhar-execucao.tsx` e `execution-log-viewer.tsx`, com dados obtidos pelo
+   canal local para as observações e pelo Portal para informações globais.
+3. **Etapa 4** migra **Parar** para tentativas sob controle do núcleo. Mantém online
+   **Cancelar** na fila, **Continuar**, **Encerrar** e o controle das execuções que o
+   núcleo não gerencia.
+4. **Etapa 5** verifica a instalação e a atualização, incluindo login, lembrete, sair,
+   busca, filtros, histórico e detalhe, `executar-automacao.tsx`, `publicar-pasta.tsx`,
+   abertura, vínculo, atualização, remoção, execução e assinatura de pastas. Testa
+   também a navegação offline e a parada de uma tentativa real.
+
 ### Fase 1 — Portal pronto para o Agent
 
 Só Portal; nada é instalado em máquina.
