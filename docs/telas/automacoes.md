@@ -38,10 +38,9 @@ As abas ficam no endereço (`#geral`, `#itens`, `#campos`, `#arquivos`, `#histor
 
 ### Janela Executar
 
-- **Máquina de destino**: no Catálogo, escolha uma máquina elegível ou mantenha **Seleção automática pelo Portal**. A lista considera a configuração e a publicação da automação. O início depende da disponibilidade da máquina e da admissão pelo Agent. Pela Janela da Máquina, o destino já vem definido. Veja os [pacotes de teste do Agent](../../agent/exemplos/README.md).
-
-- Se a automação tem itens: lista dos itens **ativos** com busca, **Marcar todos / os achados**, **Limpar** e **Incluir as filiais de cada matriz escolhida** (marcado por padrão; a filial aparece como "vai com a matriz"). O botão mostra quantos vão: "Executar 12 empresa(s)".
+- Se a automação tem itens (os do manifesto ou, sem eles, os que ela declarou no `automation.yaml`; o pedido exige de 1 a 2000): lista dos itens **ativos** com busca, **Marcar todos / os achados**, **Limpar** e **Incluir as filiais de cada matriz escolhida** (marcado por padrão; a filial aparece como "vai com a matriz"). O botão mostra quantos vão: "Executar 12 empresa(s)".
 - **Informações do pedido**: os campos de entrada da automação (aba Entradas), já com os valores padrão. Campo com erro fica marcado com o motivo.
+- **Máquina (opcional)**, no fim e fechada: o pedido vai à máquina configurada para a automação. **Escolher outra** abre a lista das máquinas elegíveis (considera a configuração e a publicação da automação), só para mandar este pedido a uma delas. O início depende da disponibilidade da máquina e da admissão pelo Agent. Pela Janela da Máquina, a máquina já vem definida e o campo não aparece. Veja os [pacotes de teste do Agent](../../agent/exemplos/README.md).
 - O Portal confere tudo antes de pôr na fila: automação arquivada ou inativa é recusada; precisa haver versão publicada; de 1 a 2000 itens (automação sem itens roda sem escolher nada); parâmetros até 64 KB.
 - Ao pedir, a execução vai para a Fila com a última versão publicada. Pedido igual que já estava na fila não é repetido (o aviso diz quantos).
 

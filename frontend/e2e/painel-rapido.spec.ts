@@ -67,6 +67,7 @@ async function preparar(page: Page, tema: "light" | "dark" = "light") {
       itens: [{ chave: "5076", rotulo: "Filial de teste", grupo: "5081", atributos: {}, ativo: true },
               { chave: "5081", rotulo: "Matriz de teste", grupo: null, atributos: {}, ativo: true },
               { chave: "7310", rotulo: "Empresa fiscal de teste", grupo: null, atributos: {}, ativo: true }] });
+    if (/^\/automations\/\d+\/itens\/destinos$/.test(caminho)) return json([{ id: "mch_194", nome: "MAQ194" }]);
     if (/^\/automations\/\d+\/itens\/pedir-execucao$/.test(caminho)) return json({ execution_id: "exe_x", jobs: [{ job_id: "j", existente: false }], itens: [] }, 201);
     if (caminho === "/notificacoes") return json({ avisos: [], nao_lidas: 0 });
     return json([]);
@@ -107,12 +108,36 @@ test("executar automação: achar pelo nome e pedir, sem entrar na automação",
   const janela = page.getByTestId("executar");
   await janela.getByLabel("Escolher Empresa fiscal de teste").check();
   await janela.getByLabel("Competência").fill("10/2026");
+  // A máquina é opcional e vem fechada: sem escolher, o pedido vai à configurada (sem maquina_id).
+  await expect(janela.getByTestId("maquina-opcional")).toContainText("a configurada para esta automação");
+  await expect(janela.getByLabel("Máquina", { exact: true })).toBeHidden();
   await page.getByRole("button", { name: /Executar 1 empresa/ }).click();
   await expect(janela).toHaveCount(0);
   expect(pedidos.filter((p) => p.caminho === "/automations/7/itens/pedir-execucao").map((p) => p.corpo)).toEqual([
     { chaves: ["7310"], com_filiais: true, parametros: { competencia: "10/2026" } }]);
   // depois do pedido, o Painel relê
   await expect.poll(() => pedidos.filter((p) => p.caminho.startsWith("/painel/recentes")).length).toBeGreaterThan(1);
+  expect(erros).toEqual([]);
+});
+
+test("executar: escolher outra máquina manda o pedido só para ela", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const { pedidos, erros } = await preparar(page);
+  await abrir(page, "/dashboard");
+  await page.getByRole("button", { name: "Executar automação" }).click();
+  await page.getByTestId("busca-executar").getByLabel("Buscar automação para executar").fill("folha");
+  await page.keyboard.press("Enter");
+  const janela = page.getByTestId("executar");
+  await janela.getByLabel("Escolher Empresa fiscal de teste").check();
+  await janela.getByLabel("Competência").fill("10/2026");
+  await janela.getByText("Escolher outra").click();
+  await janela.getByLabel("Máquina", { exact: true }).selectOption("mch_194");
+  await expect(janela.getByTestId("maquina-opcional")).toContainText("(opcional): MAQ194");
+  await page.screenshot({ path: `${TELAS}/executar-maquina-opcional.png`, animations: "disabled" });
+  await page.getByRole("button", { name: /Executar 1 empresa/ }).click();
+  await expect(janela).toHaveCount(0);
+  expect(pedidos.filter((p) => p.caminho === "/automations/7/itens/pedir-execucao").map((p) => p.corpo)).toEqual([
+    { chaves: ["7310"], com_filiais: true, parametros: { competencia: "10/2026" }, maquina_id: "mch_194" }]);
   expect(erros).toEqual([]);
 });
 

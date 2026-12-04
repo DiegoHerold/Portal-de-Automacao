@@ -35,11 +35,11 @@ ROTULOS_DOS_TIPOS = {
 def _resposta(db: Session, user: Any, automation_id: int) -> dict[str, Any]:
     registro = SqlAlchemyItemRegistry(db)
     form = registro.formulario(automation_id)
-    spec = registro.spec_do_manifesto(automation_id)
     return {
         "origem": form.origem, "versao": registro.versao_do_formulario(automation_id),
         "pode_editar": acesso_por_automacao(db).pode(user, automation_id, EDITAR_ITENS),
-        "item": None if spec is None else {"nome": spec.label, "chave": spec.key, "grupo": spec.group_attribute},
+        # O mesmo item que o pedido exige: o do manifesto ou, sem ele, o que a automação declarou (automation.yaml).
+        "item": registro.item_da_automacao(automation_id),
         "entrada": [c.publico() for c in form.entrada],
         "colunas": [c.publico() for c in form.colunas],
         "tipos": [{"tipo": t, "rotulo": ROTULOS_DOS_TIPOS[t]} for t in TIPOS],

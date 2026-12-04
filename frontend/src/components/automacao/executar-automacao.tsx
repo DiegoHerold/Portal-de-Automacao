@@ -122,20 +122,6 @@ export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = []
         <div className="skeleton h-48 rounded-xl" />
       ) : (
         <div className="space-y-6" data-testid="executar">
-          {!maquinaId && !confirmarLocal && (
-            <div className="space-y-2">
-              <label className="block space-y-2 text-sm font-medium">
-                <span>Máquina de destino</span>
-                <select value={destino} onChange={(e) => setDestino(e.target.value)}
-                  disabled={enviando || destinos.loading || Boolean(destinos.error)}
-                  className="h-10 w-full rounded-md border border-input bg-background px-3">
-                  <option value="">Seleção automática pelo Portal</option>
-                  {destinos.data?.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
-                </select>
-              </label>
-              {destinos.error && <p role="status" className="text-sm text-muted-foreground">Não foi possível carregar as máquinas de destino.</p>}
-            </div>
-          )}
           {temItens && (
             <section className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -202,6 +188,28 @@ export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = []
               </div>
             )}
           </section>
+          {!maquinaId && !confirmarLocal && (
+            // Opcional e fechada: normalmente o pedido vai à máquina configurada para a automação.
+            <details className="group rounded-lg border border-border px-4 py-3" data-testid="maquina-opcional">
+              <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 text-sm">
+                <span>
+                  <span className="font-medium">Máquina</span> <span className="text-muted-foreground">(opcional):</span>{" "}
+                  {destinos.data?.find((m) => m.id === destino)?.nome ?? "a configurada para esta automação"}
+                </span>
+                <span className="text-primary group-open:hidden">Escolher outra</span>
+              </summary>
+              <label className="mt-3 block space-y-2 text-sm">
+                <span className="text-muted-foreground">Escolha só para mandar este pedido a uma máquina específica.</span>
+                <select value={destino} onChange={(e) => setDestino(e.target.value)} aria-label="Máquina"
+                  disabled={enviando || destinos.loading || Boolean(destinos.error)}
+                  className="h-10 w-full rounded-md border border-input bg-background px-3">
+                  <option value="">A configurada para esta automação</option>
+                  {destinos.data?.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
+                </select>
+              </label>
+              {destinos.error && <p role="status" className="mt-2 text-sm text-muted-foreground">Não foi possível carregar as máquinas.</p>}
+            </details>
+          )}
           {geral && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{geral}</p>}
         </div>
       )}
