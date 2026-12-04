@@ -87,6 +87,22 @@ def test_verificar_maquina_acha_programa_e_modulo(tmp_path) -> None:
     assert sem_programa[1]["ok"] is False and len(sem_programa) == 2  # sem programa, nem procura o módulo
 
 
+
+def test_job_roda_o_mesmo_programa_que_o_teste_conferiu(monkeypatch, tmp_path) -> None:
+    """No Windows, ``python`` sem caminho no processo filho achava o Python global (o de baixo da .venv), não o da
+    PATH: o teste de conexão passava e o job não achava o módulo. O job agora roda o caminho completo, na pasta."""
+    from portal_automacoes.instancia import Job
+
+    venv = tmp_path / ".venv" / "Scripts" / "python.exe"
+    monkeypatch.setattr(trabalhador.shutil, "which", lambda nome: str(venv) if nome == "python" else None)
+    rodados = []
+    monkeypatch.setattr(trabalhador.subprocess, "run",
+                        lambda comando, **kw: rodados.append((comando, kw["cwd"])) or SimpleNamespace(returncode=0))
+    job = Job("tsk_1", "exe_1", "t", 1, {}, [])
+    assert trabalhador.rodar_comando(["python", "-m", "eco.pela_janela"], job, {}, pasta=tmp_path) == 0
+    assert rodados == [([str(venv), "-m", "eco.pela_janela"], str(tmp_path))]
+    assert verificar_maquina(["python", "-m", "eco"], tmp_path)[1]["detalhe"] == str(venv)  # o mesmo do teste
+
 def test_inscrever_manda_o_cadastro_junto(monkeypatch, tmp_path, capsys) -> None:
     _yaml(tmp_path, _script(tmp_path, f"print('{EMPRESAS}')\n"))
     vistos = {}

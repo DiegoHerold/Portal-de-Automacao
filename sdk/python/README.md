@@ -243,6 +243,8 @@ receber jobs. Com ela, o Portal fica sabendo, sem cadastro manual:
   (o Portal converte como na pasta local). A inscrição aprovada já manda o mesmo, para a tela mostrar os campos.
   A `tabela` (os registros, ex.: as empresas) não está no yaml: com `direto: {cadastro: "python -m minha_automacao.cadastro"}`,
   o SDK roda esse comando na pasta da automação e manda a lista JSON que ele imprime (a última linha JSON vale).
+- O job roda o mesmo programa que o teste de conexão conferiu (SDK 0.9.2): o `python` do comando vira o
+  caminho completo achado na PATH (a `.venv` ativa), e o comando roda na pasta da automação.
 - Inscrever já liga (SDK 0.9.1): com o comando de início no `automation.yaml`, o `inscrever` segue direto para o
   `trabalhar` na mesma janela; `--nao-trabalhar` só inscreve. Para ligar de novo depois, o `trabalhar` de sempre.
 - Teste de conexão (SDK 0.9.0): ao ligar, o `trabalhar` confere o Portal, o programa da automação, o módulo do

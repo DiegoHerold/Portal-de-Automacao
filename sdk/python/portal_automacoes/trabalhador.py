@@ -70,15 +70,26 @@ def gravar_job(job: Job, pasta: Path) -> Path:
     return arquivo
 
 
-def rodar_comando(comando: list[str], job: Job, ambiente: dict[str, str], avisar: Any = print) -> int:
-    """Roda o comando para um job. Se ele sair com erro sem ter encerrado a execução, o
-    Portal fica sabendo (execução concluída com erro), em vez de esperar para sempre."""
+def programa_do_comando(comando: list[str], pasta: Path) -> str | None:
+    """O caminho completo do programa do comando: o que o teste de conexão confere é o que o job roda. Sem isso, no
+    Windows, ``python`` sem caminho num processo filho acha antes o Python de onde o SDK foi carregado (o global, por
+    baixo da .venv), e não o da PATH: o teste passava e o job não achava o módulo."""
+    local = pasta / comando[0]
+    return shutil.which(comando[0]) or (str(local) if local.is_file() else None)
+
+
+def rodar_comando(comando: list[str], job: Job, ambiente: dict[str, str], avisar: Any = print,
+                  pasta: Path | None = None) -> int:
+    """Roda o comando para um job, na pasta da automação (padrão: a atual). Se ele sair com erro sem ter encerrado a
+    execução, o Portal fica sabendo (execução concluída com erro), em vez de esperar para sempre."""
     from .automacao import Automacao
 
-    with tempfile.TemporaryDirectory(prefix="portal-job-") as pasta:
-        arquivo = gravar_job(job, Path(pasta))
+    pasta = pasta or Path.cwd()
+    programa = programa_do_comando(comando, pasta) or comando[0]
+    with tempfile.TemporaryDirectory(prefix="portal-job-") as temporaria:
+        arquivo = gravar_job(job, Path(temporaria))
         env = {**os.environ, **ambiente, "PORTAL_JOB_ARQUIVO": str(arquivo), "PORTAL_ENVIO_EM_SEGUNDO_PLANO": "1"}
-        codigo = subprocess.run(comando, env=env, check=False).returncode
+        codigo = subprocess.run([programa, *comando[1:]], env=env, cwd=str(pasta), check=False).returncode
     if codigo == 130:  # o SDK encerrou o processo depois de cancelar: o fim já foi registrado
         avisar(f"job {job.job_id}: encerrado pelo cancelamento")
     elif codigo != 0:
@@ -153,8 +164,7 @@ def verificar_maquina(comando: list[str], pasta: Path, leitura: LeituraDaPasta |
     """O teste de conexão do ``trabalhar``: o Portal responde (já respondeu, para chegar aqui), o programa da automação
     existe nesta máquina e, em ``python -m``, o Python dela acha o módulo; mais o que deu a leitura da pasta."""
     itens: list[dict[str, Any]] = [{"nome": "Portal responde", "ok": True, "detalhe": "sessão aberta, instância aprovada"}]
-    local = pasta / comando[0]
-    programa = shutil.which(comando[0]) or (str(local) if local.is_file() else None)
+    programa = programa_do_comando(comando, pasta)
     itens.append({"nome": f"Programa {comando[0]}", "ok": bool(programa),
                   "detalhe": programa or "não encontrado nesta máquina: ative a .venv da automação antes do trabalhar"})
     if programa and len(comando) >= 3 and comando[1] == "-m":
@@ -197,7 +207,7 @@ def ligar(instancia: Instancia, comando: list[str], pasta: Path, arquivo_declara
             except ManifestoInvalido:
                 return {}
         print(f"As entradas do {ARQUIVO} vão ao Portal quando a instância puder receber jobs.")
-    trabalhar(instancia, lambda job, ambiente: rodar_comando(comando, job, ambiente) and None, declaracao=declaracao,
+    trabalhar(instancia, lambda job, ambiente: rodar_comando(comando, job, ambiente, pasta=pasta) and None, declaracao=declaracao,
               verificacao=lambda: verificar_maquina(comando, pasta, leitura))
     return 0
 
