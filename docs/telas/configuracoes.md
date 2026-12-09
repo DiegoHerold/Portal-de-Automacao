@@ -1,6 +1,6 @@
 # Configurações
 
-As preferências de cada pessoa: o menu, os avisos que recebe, a senha e os navegadores confiáveis, a aparência. Também leva à integração com o GitHub, usada para importar automações, e (só administrador) à publicação assinada.
+As preferências de cada pessoa: o menu, os avisos que recebe, a senha e os navegadores confiáveis, a aparência. Também leva à integração com o GitHub, usada para publicar automações dos repositórios, e (só administrador) à publicação assinada.
 
 Fica sempre no rodapé do menu, fora das categorias.
 
@@ -80,14 +80,31 @@ O estado de cada versão (aguardando, assinada, sem assinatura) fica na própria
 
 ## Integrações (GitHub)
 
-Em `/settings/integrations`, o cartão **GitHub** lista as contas usadas para importar automações (Automações > Importar do GitHub).
+Em `/settings/integrations`, o cartão **GitHub** lista as conexões usadas para publicar automações dos repositórios (Automações › Publicar automação, origem GitHub; e a importação antiga).
 
-- Sem conta: "Nenhuma conta conectada" e o botão **Conectar GitHub**.
-- Com contas: login da conta, tipo (conta ou organização), como entrou (**pelo código** ou **GitHub App**), situação **Ativa** ou **Suspensa**, o botão de desconectar e **Conectar outra conta**.
-- **Conectar GitHub** (desde 04/12/2026, pelo código): a tela mostra um código grande, com **Abrir o GitHub** (github.com/login/device, em outra aba) e **Copiar código**. A pessoa entra com a conta dela no GitHub, digita o código e autoriza; a tela confere sozinha no ritmo que o GitHub pede e mostra a conta conectada. Código vencido (15 min) ou autorização recusada: a tela avisa e oferece **Pedir outro código**. A mesma conta de novo só troca o acesso guardado.
-- **Primeira vez, sem Client ID**: em vez do código, a tela mostra o passo a passo para registrar o Portal no GitHub uma vez (abaixo) e um campo para colar o **Client ID**. Salvou: já pede o código. Com o Client ID colado na tela, aparece **Trocar o Client ID**.
-- A conta enxerga os repositórios dela, os em que colabora e os das organizações de que faz parte. Organização com restrição a aplicativos de terceiros precisa aprovar o OAuth App (o GitHub mostra o pedido ao dono).
-- **Desconectar**: pede confirmação. Apaga do Portal o acesso guardado; para revogar também no GitHub, use github.com/settings/applications (conta pelo código) ou desinstale o App.
+- Sem conexão: "Nenhuma conexão com o GitHub" e o botão **Conectar com token** (a ação principal). Com conexões, o mesmo botão fica no alto do cartão.
+- **Conectar com token** (desde 09/12/2026; token *fine-grained*, só leitura): a tela mostra o passo a passo, com o link para criar o token no GitHub (github.com/settings/personal-access-tokens/new):
+  1. **Resource owner**: a conta ou a organização dos repositórios;
+  2. **Expiration**: uma validade (o Portal avisa 15 dias antes de vencer);
+  3. **Repository access**: **Only select repositories**, com os repositórios das automações;
+  4. **Repository permissions**: **Contents: Read-only**, nada além disso;
+  5. **Generate token**, copiar o token (começa com `github_pat_`) e colar na tela, com um **Nome** para a conexão (ex.: Automações da Biason).
+  - O Portal confere com o GitHub antes de gravar: de quem é o token, até quando vale e quantos repositórios enxerga. Token clássico (`ghp_`…) é recusado com o porquê (dá acesso a todos os repositórios); token errado, vencido ou revogado também. Token que não enxerga nenhum repositório entra, mas fica com a conferência em falha.
+  - O token só vai no corpo do pedido, fica cifrado no banco (a mesma chave dos segredos, `GOVERNANCE_LOCAL_ENCRYPTION_KEY`) e nunca volta à tela; o campo é limpo depois de conectar.
+- Cada conexão mostra:
+  - o nome (ou o login), a conta (**Conta** ou **Organização** e o login) e como entrou: **Token**, **Pelo código** ou **GitHub App**;
+  - a situação: **Ativa**, **Vence em breve** (15 dias ou menos), **Vencida**, **Falhou** (a última conferência deu erro) ou **Desativada**;
+  - a validade (só no token): "Vale até dd/mm/aaaa · vence em N dias", "Venceu em …: troque o token" ou "Sem data de validade";
+  - a última conferência e o que o GitHub disse (ex.: "Conferida há 2 h: 3 repositório(s) com acesso");
+  - quantas automações publicam por ela ("N automações usam").
+- Ações de cada conexão:
+  - **Testar**: confere de novo com o GitHub (conta, validade e repositórios) e mostra o resultado. Não aparece na desativada.
+  - **Trocar token** (só conexão por token): o token novo precisa ser da mesma conta do GitHub; de outra conta, é recusado com o porquê (as automações ligadas perderiam o acesso). As automações continuam ligadas à mesma conexão.
+  - **Desativar**: pede confirmação e diz o que acontece (o Portal deixa de preparar versões por ela; as versões já publicadas continuam valendo; nada é apagado). **Reativar** volta a usar o mesmo token. Preparar pela conexão desativada é recusado ("reative em Configurações > Integrações > GitHub").
+  - **Apagar** (lixeira): só aparece quando nenhuma automação usa a conexão; pede confirmação. Com automações ligadas, o backend recusa (409) e pede para desativar em vez de apagar. Para cancelar o token também no GitHub, apague-o em github.com/settings/personal-access-tokens.
+- **Conectar pelo código (conta pessoal)** (o botão secundário, embaixo; desde 04/12/2026): a tela mostra um código grande, com **Abrir o GitHub** (github.com/login/device, em outra aba) e **Copiar código**. A pessoa entra com a conta dela no GitHub, digita o código e autoriza; a tela confere sozinha no ritmo que o GitHub pede e mostra a conta conectada. Código vencido (15 min) ou autorização recusada: a tela avisa e oferece **Pedir outro código**. A mesma conta de novo só troca o acesso guardado.
+  - **Primeira vez, sem Client ID**: em vez do código, a tela mostra o passo a passo para registrar o Portal no GitHub uma vez (abaixo) e um campo para colar o **Client ID**. Salvou: já pede o código. Com o Client ID colado na tela, aparece **Trocar o Client ID**.
+  - A conta enxerga os repositórios dela, os em que colabora e os das organizações de que faz parte. Organização com restrição a aplicativos de terceiros precisa aprovar o OAuth App (o GitHub mostra o pedido ao dono). Para revogar também no GitHub, use github.com/settings/applications.
 - GitHub App (o caminho antigo, se configurado): o GitHub avisa o Portal (webhook) quando o App é desinstalado, suspenso ou reativado, e quando há `push` num repositório: as automações importadas daquela pasta e branch ficam marcadas com atualização disponível. Conta pelo código não tem webhook: a atualização aparece ao sincronizar a automação.
 
 ### Registrar o Portal no GitHub (conectar pelo código)
@@ -116,6 +133,7 @@ Só para quem quer webhook de `push`. Feito uma vez, por quem administra o GitHu
 
 Detalhes que o código confirma:
 
+- Conexão por token: aceita só token *fine-grained* (`github_pat_`); o Portal guarda a validade que o GitHub informa e recalcula a situação a cada leitura. Testar grava o resultado (`ok`, `token_invalido`, `sem_acesso`, `sem_rede`, `erro`) com a mensagem.
 - Conta pelo código: o token da pessoa fica cifrado no banco (a mesma chave dos segredos, `GOVERNANCE_LOCAL_ENCRYPTION_KEY`) e nunca volta à tela. O `device_code` do GitHub fica só no servidor, cifrado; a tela recebe só o código de digitar. O Portal não pergunta ao GitHub antes do intervalo pedido (`slow_down` aumenta o intervalo).
 - GitHub App: o Portal guarda só o número da instalação e pede ao GitHub tokens de curta duração a cada uso. Sem `GITHUB_APP_ID` e `GITHUB_APP_PRIVATE_KEY`, as rotas do App respondem 400 ("não configurado"); sem `GITHUB_APP_SLUG`, não dá para montar o link de instalação.
 - Com `GITHUB_APP_WEBHOOK_SECRET` preenchido, o webhook confere a assinatura de cada chamada e recusa a inválida (401). Sem ele, a assinatura não é conferida.
@@ -127,12 +145,12 @@ Detalhes que o código confirma:
 - **Conta Microsoft**: qualquer pessoa ativa liga a própria (usuário de conta de serviço não). Desligar é em Usuários, com `usuarios.gerenciar`.
 - **Menu e atalhos** mostra só as telas que o papel da pessoa abre.
 - Os avisos **Máquina offline** e **Fila parada** só aparecem para os papéis `admin` e `manager`.
-- **Integrações**: a página abre para qualquer pessoa logada, mas listar, conectar e desconectar exigem `automacoes.gerenciar` (sem ela, a lista mostra o erro do backend).
+- **Integrações**: a página abre para qualquer pessoa logada, mas listar, conectar, testar, trocar o token, desativar, reativar e apagar exigem `automacoes.gerenciar` (sem ela, a lista mostra o erro do backend).
 - **Publicação**: só o papel `admin` vê a aba e usa as rotas (`403` para os outros). Preparar a declaração exige também a conta Microsoft do publicador.
 
 ## Por dentro
 
-- Tela: `frontend/src/app/(dashboard)/settings/page.tsx`, `frontend/src/components/settings/settings-panel.tsx`, `frontend/src/components/settings/areas-do-portal.tsx`, `frontend/src/components/settings/notificacoes.tsx`, `frontend/src/components/settings/senha-e-acesso.tsx`, `frontend/src/components/settings/conta-microsoft.tsx`, `frontend/src/components/settings/publicacao.tsx` e `frontend/src/lib/publicacao.ts`; integrações em `frontend/src/app/(dashboard)/settings/integrations/page.tsx` e `frontend/src/components/settings/github-integrations-panel.tsx` (backend: `backend/modules/catalog/api/github_integrations.py`, `backend/modules/catalog/infrastructure/github_conexao.py`, `backend/infrastructure/github/device.py` e `client.py`)
+- Tela: `frontend/src/app/(dashboard)/settings/page.tsx`, `frontend/src/components/settings/settings-panel.tsx`, `frontend/src/components/settings/areas-do-portal.tsx`, `frontend/src/components/settings/notificacoes.tsx`, `frontend/src/components/settings/senha-e-acesso.tsx`, `frontend/src/components/settings/conta-microsoft.tsx`, `frontend/src/components/settings/publicacao.tsx` e `frontend/src/lib/publicacao.ts`; integrações em `frontend/src/app/(dashboard)/settings/integrations/page.tsx`, `frontend/src/components/settings/github-integrations-panel.tsx` e `frontend/src/components/settings/github-conexoes.tsx` (conectar com token, a linha de cada conexão e Trocar token; situações em `frontend/src/lib/status.ts`) (backend: `backend/modules/catalog/api/github_integrations.py`, `backend/modules/catalog/infrastructure/github_conexao.py`, `backend/infrastructure/github/device.py` e `client.py`)
 - Preferências locais: `frontend/src/lib/menu.ts` (itens e ordem do menu), `frontend/src/components/theme/theme-provider.tsx` (tema), `frontend/src/lib/auth.ts` (navegador confiável)
 - API:
   - `GET /notificacoes/preferencias` e `PUT /notificacoes/preferencias` (`{"tipos": [...], "fila_minutos": 30}`).
@@ -142,13 +160,17 @@ Detalhes que o código confirma:
   - `GET /auth/microsoft/conta` — `{"ligada", "desde"}` da pessoa logada.
   - `POST /auth/microsoft/ligar` — devolve `{url}` (a Microsoft) e o cookie do pedido; já ligada: 409. A volta (`GET /auth/microsoft/retorno`) manda para `/settings?microsoft=ligada#conta` ou `?microsoft=<motivo>#conta`, e a tela tira o `?microsoft=` do endereço.
   - Com o login Microsoft desligado, as rotas `/auth/microsoft/...` respondem 404.
-  - `GET /integrations/github` — contas conectadas (`auth_kind`: `oauth` ou `app`; `installation_id` só no App).
+  - `GET /integrations/github` — as conexões (`auth_kind`: `token`, `oauth` ou `app`; `installation_id` só no App), com `nome`, `account_login`, `account_type`, `token_expira_em`, `validada_em`, `validacao`, `validacao_mensagem`, `situacao` (`ativa`, `vence_em_breve`, `vencida`, `falhou`, `desativada`) e `projetos_vinculados`. Nunca traz o token.
+  - `POST /integrations/github/token` (`{nome, token}`) — `201` com a conexão; token clássico, inválido ou recusado pelo GitHub: 422 com o motivo.
+  - `PUT /integrations/github/{id}/token` (`{token}`) — troca o token; de outra conta ou conexão que não é por token: 422 com o motivo.
+  - `POST /integrations/github/{id}/testar`, `POST /integrations/github/{id}/desativar`, `POST /integrations/github/{id}/reativar` — devolvem a conexão atualizada.
+  - `GET /integrations/github/{id}/repositories`, `.../{dono}/{repositorio}/branches` e `.../tags` (`[{nome, commit}]`) — as escolhas da origem GitHub em Publicar automação.
   - `GET /integrations/github/oauth` — `{configurado, origem: "servidor"|"portal"|null, client_id}`.
   - `PUT /integrations/github/oauth` (`{"client_id"}`) — guarda o Client ID colado na tela; inválido: 422; com `GITHUB_OAUTH_CLIENT_ID` no `.env`: 409.
   - `POST /integrations/github/device/inicio` — pede o código ao GitHub: `{id, user_code, verification_uri, expires_in, interval, expira_em}`. Sem Client ID: 400; GitHub recusou (Client ID errado, Device Flow desligado): 422 com o motivo; sem rede: 502.
   - `POST /integrations/github/device/{id}/conferir` — `{situacao: "aguardando"|"conectado"|"vencido"|"negado", interval, conta?}`; pedido de outra pessoa ou inexistente: 404.
   - `POST /integrations/github/connect` — GitHub App: devolve o link de instalação.
-  - `DELETE /integrations/github/{id}` — desconecta (só no Portal).
+  - `DELETE /integrations/github/{id}` — apaga a conexão (só no Portal); com automações ligadas: 409 ("desative em vez de apagar").
   - `GET /integrations/github/callback` — volta do GitHub depois de instalar (sem login; redireciona para `/settings/integrations`).
   - `POST /webhooks/github` — eventos do GitHub.
   - `GET /publicacao/situacao` (admin) — `{segredos: {login, publicacao}, configurada, faltando, cofre, chaves_do_cofre, raiz, declaracao, declaracoes, pedidos_de_declaracao, assinaturas}`; cada segredo é `{ligado, vence_em, dias_restantes, data_invalida}` (dias negativos: já venceu). A tela usa `segredos`, `configurada`, `faltando`, `raiz` e `declaracao`.
@@ -159,7 +181,8 @@ Detalhes que o código confirma:
   - `backend/modules/telemetry/api/notificacoes.py` e `backend/modules/telemetry/domain/notificacoes.py` (tipos, só gestores, faixa da fila parada)
   - `backend/modules/access/api/acesso.py` e `backend/modules/access/application/acesso.py` (trocar senha, navegadores confiáveis)
   - `backend/modules/access/api/login_microsoft.py` e `backend/modules/access/application/login_microsoft.py` (ligar a conta Microsoft; ver [Login](login.md))
-  - `backend/modules/catalog/api/github_integrations.py` (conectar, callback, desconectar, `automacoes.gerenciar`)
+  - `backend/modules/catalog/api/github_integrations.py` (conectar por token ou pelo código, testar, trocar, desativar, apagar, callback, `automacoes.gerenciar`)
+  - `backend/modules/catalog/infrastructure/github_conexao.py` (token fine-grained: formato, conferência com o GitHub, situação, 15 dias para vencer; e o login pelo código)
   - `backend/modules/orchestration/triggers/api/webhooks.py` (webhook do GitHub)
   - `backend/infrastructure/github/client.py` (cliente do GitHub App, assinatura do webhook)
   - `backend/infrastructure/config.py` (variáveis `GITHUB_APP_*`; publicação: `MICROSOFT_PUBLICACAO_CLIENT_ID`, `MICROSOFT_PUBLICACAO_CLIENT_SECRET`, `PUBLICACAO_KEYVAULT_URL`, `PUBLICACAO_CHAVE_AGENT`, `PUBLICACAO_CHAVE_CONTEUDO`, `PUBLICACAO_OID_DO_PUBLICADOR`, com o `MICROSOFT_TENANT_ID` do login)

@@ -1,0 +1,90 @@
+{
+  "descricao": "Sem o bloco automation e sem id, name e version no topo.",
+  "schema": "manifests/automation-manifest.schema.json",
+  "documento": {
+    "schema_version": "1.1",
+    "runtime": {
+      "id": "python",
+      "version": "3.12"
+    },
+    "entrypoint": {
+      "type": "python-module",
+      "module": "notas_fiscais"
+    },
+    "execution": {
+      "mode": "navegador",
+      "timeout_seconds": 7200,
+      "graceful_cancellation_seconds": 30,
+      "seguro_repetir": false
+    },
+    "sdk": {
+      "minimo": "0.10.0"
+    },
+    "requisitos": {
+      "programas": [
+        "excel"
+      ]
+    },
+    "parametros": [
+      {
+        "chave": "competencia",
+        "rotulo": "Competência",
+        "tipo": "mes_ano",
+        "obrigatorio": true
+      },
+      {
+        "chave": "modo",
+        "rotulo": "O que fazer",
+        "tipo": "lista",
+        "opcoes": [
+          "completo",
+          "so_baixar"
+        ],
+        "padrao": "completo"
+      }
+    ],
+    "configuracao": [
+      {
+        "chave": "pasta_saida",
+        "rotulo": "Pasta de saída",
+        "tipo": "pasta",
+        "padrao": "C:/Notas"
+      }
+    ],
+    "itens": {
+      "nome": "Empresa",
+      "chave": "codigo",
+      "grupo": "matriz",
+      "atributos": {
+        "type": "object",
+        "properties": {
+          "codigo": {
+            "type": "string"
+          },
+          "matriz": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "etapas": [
+      {
+        "chave": "entrar",
+        "nome": "Entrar no site",
+        "por_item": false
+      },
+      {
+        "chave": "baixar",
+        "nome": "Baixar notas",
+        "por_tarefa": true
+      },
+      {
+        "chave": "conferir",
+        "nome": "Conferir"
+      }
+    ]
+  },
+  "erro_esperado": {
+    "codigo": "DOCUMENT_INVALID"
+  }
+}

@@ -51,8 +51,11 @@ arquivos e as rotas da API que ela usa. Mudou uma tela? Atualize o documento del
 
 ## Outras documentações
 
-- Contratos (protocolo Portal-Agent, eventos da automação, manifesto, fluxos): `contracts/`.
-- SDK para escrever automações: `sdk/python/README.md`.
+- Contratos (protocolo Portal-Agent, eventos da automação, manifesto, fluxos): `contracts/`. O manifesto da
+  automação (`automation.yaml`, contrato 1.2): `contracts/manifests/README.md`.
+- SDK para escrever automações (criar, validar e testar, lote padrão): `sdk/python/README.md`.
+- Skill para a IA criar ou levar ao padrão uma automação: `skills/portal-automacao/` (instala com
+  `skills\instalar.ps1`).
 - Ligar uma automação numa máquina Linux (usuário, pasta, serviço do systemd, portas): [automacao-no-linux.md](automacao-no-linux.md).
 - Agent novo (desenho, segurança, atualização automática e fases): [agent/plano.md](agent/plano.md).
 - Configurar o login Microsoft e a publicação assinada (Entra, Key Vault, chave raiz no pendrive):

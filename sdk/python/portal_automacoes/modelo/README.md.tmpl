@@ -1,0 +1,28 @@
+# $nome
+
+$descricao
+
+Criada com `portal-automacoes nova`, no padrão do Portal de Automações.
+
+## Como está organizada
+
+- `automation.yaml`: o manifesto. Diz como a automação inicia, o que se informa ao pedir uma execução
+  (`parametros`), o que é um item (`itens`) e as etapas. O Portal e o Agent leem só ele.
+- `$pacote/principal.py`: o código. `processar(a, item)` faz um item; o SDK percorre os itens do job
+  (`a.rodar_lote`).
+- `tests/`: os testes, que rodam sem o Portal. `tests/job_exemplo.json` é o job de exemplo.
+- `docs/etapas.md`: o que cada etapa faz e como se confere.
+
+## Rodar e conferir
+
+```powershell
+python -m venv .venv
+.venv\Scripts\activate
+pip install -e .[dev]           # o SDK do Portal precisa estar instalado antes (ver o guia do Portal)
+portal-automacoes validar       # confere o padrão (arquivo, linha, problema e como resolver)
+portal-automacoes testar --rodar  # testes + a automação de verdade, sem o Portal
+```
+
+## Publicar
+
+Com `validar` e `testar` sem erro, publique a pasta (ZIP, GitHub ou pasta local) pela tela Automações do Portal.

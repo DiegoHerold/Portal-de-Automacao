@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -44,14 +45,23 @@ class Transporte(Protocol):
 
 
 class TransporteDesligado:
-    """Sem Portal nem Agent (desenvolvimento): os eventos são validados e descartados."""
+    """Sem Portal nem Agent (desenvolvimento): os eventos são validados e descartados. Com ``registro`` (o
+    ``PORTAL_REGISTRO_ARQUIVO``), cada evento vai, uma linha JSON por evento, para esse arquivo: é o que o
+    ``portal-automacoes testar`` confere."""
 
     nome = "desligado"
+
+    def __init__(self, registro: str | Path | None = None) -> None:
+        self._registro = Path(registro) if registro else None
 
     def conectar(self) -> int:
         return 0
 
     def enviar(self, eventos: list[dict[str, Any]]) -> int:
+        if self._registro is not None and eventos:
+            with self._registro.open("a", encoding="utf-8") as arquivo:
+                for evento in eventos:
+                    arquivo.write(json.dumps(evento, ensure_ascii=False) + "\n")
         return max((e["sequence"] for e in eventos), default=0)
 
     def comandos(self) -> list[dict[str, Any]]:

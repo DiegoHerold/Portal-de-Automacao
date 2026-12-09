@@ -1,7 +1,13 @@
-"""Vínculos persistentes entre uma versão assinada e as máquinas que devem prepará-la."""
+"""Vínculos persistentes entre uma versão assinada e as máquinas que devem prepará-la.
+
+Fase 3 (09/12/2026): cada versão que declara programas ou acessos no ``automation.yaml`` leva ``requisitos`` no
+estado desejado, com as regras do catálogo de componentes. O ``agent.desired_state`` inteiro cabe no limite do
+contrato (64 KB): se não couber, ganham os requisitos primeiro as versões que a máquina ainda não contou prontas.
+"""
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from sqlalchemy import delete, exists, func, select
@@ -18,6 +24,8 @@ from modules.fleet.infrastructure.orm.models import AgentRecord, EstadoDesejadoR
 
 MAXIMO_POR_MAQUINA = 200  # desired-state/v1
 MAXIMO_POR_ENVIO = 100
+# O envelope, o comando e o resto do documento (agente, horário, runtimes) cabem folgados nisto.
+FOLGA_DO_ESTADO_DESEJADO = 4096
 
 
 def _agente_aprovado():
@@ -40,13 +48,57 @@ def _versoes_ativas():
                    PublicacaoRecord.package_id.is_not(None), RuntimeVersionRecord.status == "published"))
 
 
+def _tamanho(valor: Any) -> int:
+    return len(json.dumps(valor, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+
+
+def componentes_conhecidos(db: Session) -> dict[str, Any]:
+    """O catálogo de componentes (Catalog) como o Fleet usa: ``{chave: ComponenteConhecido}``."""
+    from modules.catalog.infrastructure.repositories.sqlalchemy_componentes import SqlAlchemyComponentes
+    from modules.fleet.domain.requisitos import ComponenteConhecido
+
+    return {c["chave"]: ComponenteConhecido(chave=c["chave"], nome=c["nome"],
+                                            regras=tuple(dict(r) for r in c["regras"] if isinstance(r, dict)),
+                                            instalacao=c["instalacao"], instrucoes=c["instrucoes"], ativo=c["ativo"])
+            for c in SqlAlchemyComponentes(db).para_deteccao()}
+
+
+def _prontas_no_andamento(db: Session, machine_id: str) -> set[tuple[str, str]]:
+    estado = db.get(EstadoDesejadoRecord, machine_id)
+    andamento = (estado.andamento or {}) if estado is not None else {}
+    return {(i.get("key"), i.get("version")) for i in andamento.get("items") or []
+            if isinstance(i, dict) and i.get("kind") == "automation" and i.get("state") == "ok"}
+
+
 def itens_desejados(db: Session, machine_id: str) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
-    consulta = _versoes_ativas().where(PreparoDeAutomacaoRecord.machine_id == machine_id)
+    from modules.fleet.domain.requisitos import requisitos_para_o_agent
+    from modules.shared.infrastructure.contracts import catalog
+
+    consulta = (_versoes_ativas().add_columns(CatalogAutomationVersionRecord.manifest)
+                .where(PreparoDeAutomacaoRecord.machine_id == machine_id))
     linhas = db.execute(consulta.order_by(PublicacaoRecord.chave, PublicacaoRecord.versao)).all()
     automacoes = [{"key": linha.chave, "version": linha.versao, "kind": "A", "direct_mode_active": False}
                   for linha in linhas]
     # Cada pacote fixa o próprio Python. O documento resume até 20 versões, limite do contrato.
     runtimes = [{"key": "python", "version": python} for python in sorted({l.python for l in linhas if l.python})[:20]]
+    # Requisitos (Fase 3): só das versões que declaram algo; a ordem dos itens não muda (o documento só muda quando
+    # o conteúdo muda), só quem ganha os requisitos quando não cabem todos.
+    declaram = [(i, linha.manifest) for i, linha in enumerate(linhas)
+                if isinstance(linha.manifest, dict) and isinstance(linha.manifest.get("requisitos"), dict)]
+    if declaram:
+        componentes = componentes_conhecidos(db)
+        prontas = _prontas_no_andamento(db, machine_id)
+        declaram.sort(key=lambda par: ((automacoes[par[0]]["key"], automacoes[par[0]]["version"]) in prontas, par[0]))
+        orcamento = (catalog().message_byte_limit("agent.desired_state") - FOLGA_DO_ESTADO_DESEJADO
+                     - _tamanho(automacoes) - _tamanho(runtimes))
+        for indice, manifesto in declaram:
+            requisitos = requisitos_para_o_agent(manifesto, componentes)
+            if requisitos is None:
+                continue
+            custo = _tamanho({"requisitos": requisitos})
+            if custo <= orcamento:
+                automacoes[indice]["requisitos"] = requisitos
+                orcamento -= custo
     return automacoes, runtimes
 
 

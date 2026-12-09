@@ -5,9 +5,10 @@ O Execution Plane do Portal de Automações, para Windows 11. Na máquina ele se
 
 Ele instala, se cadastra, é aprovado, fica conectado e **se atualiza sozinho** (Fase 4): a versão nova, assinada no
 PC de quem monta (`tools/publicacao`), chega às máquinas pelo anel (piloto primeiro, todas 24 h depois), é conferida
-com a raiz que veio no instalador e, se cair ou não conectar, volta sozinha para a anterior. **Ainda não executa
-automação**: a oferta de trabalho é recusada com `CAPABILITY_UNAVAILABLE` (ou `AGENT_UPDATING` durante a troca), que
-não é falha da automação.
+com a raiz que veio no instalador e, se cair ou não conectar, volta sozinha para a anterior. Prepara as versões que o
+Portal distribui (baixa, confere a assinatura e os requisitos da máquina, monta o Python e as dependências) e executa
+automações na sessão de quem instalou, pelo host de sessão (Fase 5). Sem host de sessão pronto, a oferta de trabalho é
+recusada com `CAPABILITY_UNAVAILABLE` (ou `AGENT_UPDATING` durante a troca), que não é falha da automação.
 
 **Leve:** as peças usam o **.NET 10 instalado no Windows** (Desktop Runtime) e ocupam cerca de 5 MB; o
 `PortalBiasonSetup.exe` tem cerca de 3,5 MB e instala o .NET 10 sozinho quando a máquina não tem (baixa da Microsoft,
@@ -89,6 +90,37 @@ Logs em `%LOCALAPPDATA%\Portal Biason\sessao\logs\sessao-AAAAMMDD.jsonl` (sem ar
 testes (`tests/Biason.Agent.Session.Tests`) sobem o servidor e o host de verdade num pipe de nome único, como o
 usuário atual.
 
+## Inventário e conferência antes de preparar
+
+Fase 3 (ADR-058). O núcleo manda o perfil da máquina (`agent.profile.updated`, até 256 KB) ao conectar, a cada 6 h,
+quando chega uma revisão nova do estado desejado, quando uma versão termina de ser preparada e quando o Portal pede as
+capacidades (`agent.capabilities.request`); pedidos seguidos viram um envio só (15 s). O Portal cruza o perfil com os
+requisitos das automações antes de distribuir (`Core\Inventario\`, `Core\Requisitos\`).
+
+- **O que vai:** hostname, Windows (nome, versão e build), arquitetura, processador, memória, discos fixos, se a máquina
+  tem área de trabalho (Server Core não tem) e o `inventario`: programas instalados (o Uninstall do `HKLM` nas duas
+  visões, sem componentes do sistema nem atualizações; até 800), executáveis do App Paths (só o nome e a versão do
+  arquivo), runtimes (o Python que o Portal Biason preparou e, da máquina, Python, .NET, .NET Desktop, Java, Node.js,
+  Windows PowerShell e PowerShell 7), navegadores (Chrome, Edge, Firefox), drivers ODBC, serviços (o início e, se der,
+  o estado), as automações preparadas (e se estão prontas), a conta do serviço, se ela é administradora e o espaço
+  livre na pasta de dados.
+- **O que nunca vai:** nada do perfil de quem usa a máquina (só o `HKLM`), nenhum caminho (executável em pasta de
+  usuário fica de fora), nenhum nome de pessoa (a conta do serviço só sai se for do Windows, como `LOCAL SERVICE`;
+  senão, "outra conta") e nenhum conteúdo de arquivo. Passou do limite: sai o fabricante dos programas, depois o fim das
+  listas maiores.
+- **Conferência antes de preparar:** a versão que traz `requisitos` no estado desejado é conferida com o inventário (de
+  no máximo 5 min): os programas obrigatórios pelas regras de detecção e a faixa de versão (`contracts/desired-state/v1`;
+  componente sem regras não barra), o modo `tela` ou `navegador` precisa de área de trabalho e cada acesso (`host:porta`
+  ou URL) precisa abrir conexão TCP em 5 s (nada é enviado). Faltou algo: o item fica `nao_atende`, com os motivos em
+  português (até 20, por exemplo "Achado excel.exe 15.0...: a versão não cabe em >=16."), e não é preparado; a próxima
+  volta confere de novo. Sem `requisitos`, prepara como antes.
+- **Andamento ao Portal** (`agent.desired_state.status`), a cada mudança: `verificando`, `baixando` (com o progresso,
+  no máximo a cada 10 s por item), `preparando`, `ok`, `falhou` (com o código) e `nao_atende`.
+- **Download que cai continua de onde parou:** o que chegou fica em `recebidos\<tipo>-<chave>@<versão>.parcial`, e a
+  próxima volta pede `Range: bytes=N-` (206 acrescenta; 200 recomeça do zero). Tamanho, SHA-256 e a cadeia são
+  conferidos do mesmo jeito; o parcial sai depois de preparado ou se não conferir (e o parado há mais de 7 dias, no
+  próximo download).
+
 ## Janela e pastas locais
 
 A página da janela pede à janela um catálogo fechado de coisas da máquina (`AreaDeTrabalho.cs`, só da origem do
@@ -105,16 +137,38 @@ SDK, prints, fim), mas quem lança é a janela, com o comando confirmado, na con
 (`RodadasLocais.cs`): `rodar` → `lancado`/`falhou` → `saida` → `terminou`; `parar` derruba a árvore. "No terminal" abre
 um console na pasta. O pipe da janela tem outro nome nos testes: `--pipe-da-janela`.
 
-**Assinar esta pasta (ADR-042):** a janela lista a pasta (`PastasLocais.ListarArquivos`, a mesma regra para assinar e
-para conferir), confere o manifesto que o Portal montou com a pasta e o `automation.yaml`, e assina com a chave de
-conteúdo deste PC (`AssinaturaDaPasta`: `%USERPROFILE%\Portal Biason - chaves\chave-conteudo-privada.pem`, PKCS#8 PBES2
-como a `tools/publicacao`; a senha só na caixa da janela). Antes, `ConfiguracaoDaAssinatura` (ADR-043) olha a situação do
-Portal: sem raiz, sem a chave deste PC declarada ou faltando 30 dias para vencer, pede a senha de assinatura (na primeira
-vez, cria) e cria com ela o que falta (`raiz-privada.pem`/`raiz.pem`, `chave-agent-*`, `chave-conteudo-*`, o formato da
-`tools/raiz`), e a raiz assina a declaração (as chaves que ela já declarava mais as deste PC). A chave de conteúdo aberta
-fica na memória por 5 minutos, para a assinatura logo em seguida. Para uma oferta `pasta_assinada`, o núcleo busca o envelope
-(`attempts/{id}/pasta/manifesto`), confere a cadeia com a raiz embutida e manda à janela `{arquivos, entrada}`; a janela
-confere cada arquivo e roda a entrada assinada, sem confirmação.
+**Assinar versões (09/12/2026):** as versões que o "Publicar automação" do Portal deixa esperando assinatura são assinadas
+na janela, em **Assinar versões** do console instalado. **O Portal nunca assina.** A página manda à casca só
+`assinar_versao {versao_id}`; o resto é da casca (`AssinaturaDaVersao.cs`, com a sessão da janela de
+`AcessoDoConsole.JanelaAsync`):
+
+1. `GET /janela/{agent}/assinatura` e `ConfiguracaoDaAssinatura.Avaliar` (ADR-043): pronto, assina; falta declarar ou
+   renovar a chave deste PC e a conta é de administrador, pede a senha de assinatura (na primeira vez, cria), cria o
+   que falta (`raiz-privada.pem`/`raiz.pem`, `chave-agent-*`, `chave-conteudo-*`, o formato da `tools/raiz`), a raiz
+   assina a declaração (as chaves que ela já declarava mais as deste PC) e `POST /janela/{agent}/assinatura` a entrega;
+   a chave de conteúdo aberta ali serve só para esta assinatura. Raiz de outro PC ou conta sem administrador: recusa
+   com o motivo.
+2. `GET /janela/{agent}/versoes-para-assinar` (a origem: repositório, tag, ramo, commit e SHA-256 do pacote) e
+   `POST /janela/{agent}/versoes/{id}/assinatura/pedido`.
+3. Antes da senha, `AssinaturaDaVersao.Conferir`: o `hash_do_manifesto` é o SHA-256 do JCS do manifesto que veio, o tipo é
+   `automacao`, o formato é `biason-release/1`, e o pacote, a versão e o commit são os da versão listada.
+4. Uma caixa do Windows mostra a automação, a versão, o repositório, a tag ou o ramo, o commit inteiro, o SHA-256 e o
+   tamanho do pacote, os arquivos, como roda (a entrada), o hash do manifesto e a validade do pedido; só o **Sim** segue.
+5. A senha na caixa da janela (`CaixaDaSenha`; nunca passa pela página nem pelo Portal) abre
+   `%USERPROFILE%\Portal Biason - chaves\chave-conteudo-privada.pem` (PKCS#8 PBES2, como a `tools/publicacao`); o
+   `key_id` dela precisa estar em `chaves_declaradas`. ES256 sobre o JCS → `{manifesto, assinaturas}` →
+   `POST /janela/{agent}/versoes/{id}/assinatura {envelope}`. A chave é descartada logo depois; cada assinatura pede a
+   senha. Nada disso vai para log nem para a página (ela recebe `ok`, `cancelada`, `recusada`, `sem_acesso` ou
+   `indisponivel`, com a mensagem).
+
+Testes: `tests/Biason.Agent.Core.Tests/AssinarVersaoTests.cs`.
+
+**Assinar esta pasta (ADR-042) não está ligada na janela atual:** desde o console instalado (04/12/2026), a janela não
+atende `assinar_pasta` nem `preparar_assinatura`, e a página legada que os pedia não é mais aberta. O código continua
+(`AssinaturaDaPasta.ConferirComAPasta`, `PastasLocais.ListarArquivos`), sem uso pela janela. Rodar uma pasta que já
+foi assinada continua: para uma oferta `pasta_assinada`, o núcleo busca o envelope (`attempts/{id}/pasta/manifesto`),
+confere a cadeia com a raiz embutida e manda à janela `{arquivos, entrada}`; a janela confere cada arquivo e roda a
+entrada assinada, sem confirmação.
 
 **Publicar esta pasta:** a janela zipa a pasta (sem `.git`, ambientes, caches e `.env`, até 50 MB) e a página manda pelo
 Importar .zip do Catálogo: vira uma versão nova, que só roda pelo Portal depois de assinada.

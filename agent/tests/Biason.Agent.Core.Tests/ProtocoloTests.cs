@@ -19,6 +19,7 @@ public sealed class ProtocoloTests
         Assert.Equal(P.EsperaDoHandshake.TotalSeconds, websocket["handshake_timeout_seconds"]!.GetValue<int>());
         var porTipo = websocket["max_message_bytes_by_type"]!.AsObject().ToDictionary(p => p.Key, p => p.Value!.GetValue<int>());
         Assert.Equal(porTipo.OrderBy(p => p.Key), P.MaximoPorTipo.OrderBy(p => p.Key));
+        Assert.Equal(262_144, P.MaximoDe("agent.profile.updated")); // o inventário (Fase 3)
     }
 
     [Fact]

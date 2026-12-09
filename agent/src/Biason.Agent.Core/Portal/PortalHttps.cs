@@ -57,6 +57,19 @@ public sealed class PortalHttps : IDisposable
         }
     }
 
+    /// <summary>Só nos testes: os pedidos HTTPS vão para <paramref name="paraOsPedidos"/> (um Portal falso, sem rede).</summary>
+    internal PortalHttps(Uri portal, HttpMessageHandler paraOsPedidos)
+    {
+        Origem = new Uri(portal.GetLeftPart(UriPartial.Authority));
+        Handler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false, UseCookies = false };
+        _cliente = new HttpClient(paraOsPedidos, disposeHandler: false)
+        {
+            BaseAddress = Origem,
+            Timeout = TimeSpan.FromSeconds(30),
+            MaxResponseContentBufferSize = MaximoDaResposta,
+        };
+    }
+
     public Uri Origem { get; }
 
     /// <summary>O mesmo handler (TLS e sem proxy) serve ao WebSocket.</summary>
@@ -156,6 +169,125 @@ public sealed class PortalHttps : IDisposable
             return true;
         }
     }
+
+    /// <summary>
+    /// <c>GET</c> com a sessão que continua um download cortado (Fase 3): o que já está em <paramref name="destino"/> fica,
+    /// e o pedido leva <c>Range: bytes=N-</c>. 206 com <c>Content-Range</c> começando em N (e o total, se vier, igual a
+    /// <paramref name="tamanho"/>): acrescenta. 200: o Portal mandou tudo, recomeça do zero. 416 ou 206 que não bate:
+    /// recomeça do zero, sem Range. No fim, o arquivo tem no máximo <paramref name="tamanho"/> bytes; quem chama confere
+    /// o tamanho, o SHA-256 e a cadeia. <c>false</c> se o Portal respondeu outra coisa (o que já chegou fica, para a
+    /// próxima vez). Corte no meio: <see cref="PortalInalcancavel"/>, e o que chegou também fica. Sem redirecionamento:
+    /// só a origem do Portal, com a CA fixada.
+    /// </summary>
+    /// <param name="andamento">Quantos bytes o arquivo já tem, a cada bloco gravado.</param>
+    public async Task<bool> BaixarRetomandoAsync(string rota, string token, FileStream destino, long tamanho, Action<long>? andamento,
+                                                 CancellationToken cancelamento)
+    {
+        ArgumentNullException.ThrowIfNull(destino);
+        if (destino.Length > tamanho)
+        {
+            destino.SetLength(0);
+        }
+
+        if (tamanho > 0 && destino.Length == tamanho)
+        {
+            andamento?.Invoke(tamanho); // já chegou inteiro numa volta anterior (o processo caiu antes de conferir)
+            return true;
+        }
+
+        for (int vez = 0; vez < 2; vez++)
+        {
+            long inicio = destino.Length;
+            using var pedido = new HttpRequestMessage(HttpMethod.Get, Rota(rota));
+            pedido.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            if (inicio > 0)
+            {
+                pedido.Headers.Range = new RangeHeaderValue(inicio, null);
+            }
+
+            using var prazo = CancellationTokenSource.CreateLinkedTokenSource(cancelamento);
+            prazo.CancelAfter(TimeSpan.FromMinutes(10));
+            HttpResponseMessage resposta;
+            try
+            {
+                resposta = await _cliente.SendAsync(pedido, HttpCompletionOption.ResponseHeadersRead, prazo.Token);
+            }
+            catch (HttpRequestException ex)
+            {
+                throw new PortalInalcancavel($"sem resposta do Portal: {ex.HttpRequestError}", ex);
+            }
+            catch (TaskCanceledException ex) when (!cancelamento.IsCancellationRequested)
+            {
+                throw new PortalInalcancavel("o Portal não respondeu a tempo", ex);
+            }
+
+            using (resposta)
+            {
+                if (resposta.StatusCode == HttpStatusCode.OK)
+                {
+                    inicio = 0;
+                    destino.SetLength(0);
+                }
+                else if (resposta.StatusCode is HttpStatusCode.PartialContent or HttpStatusCode.RequestedRangeNotSatisfiable)
+                {
+                    if (resposta.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable || inicio == 0
+                        || !FaixaCoerente(resposta.Content.Headers.ContentRange, inicio, tamanho))
+                    {
+                        destino.SetLength(0);
+                        continue; // de novo, do zero e sem Range
+                    }
+                }
+                else
+                {
+                    return false;
+                }
+
+                if (resposta.Content.Headers.ContentLength is long declarado && declarado > tamanho - inicio)
+                {
+                    throw new PortalInalcancavel($"resposta de {declarado} bytes, acima do que falta ({tamanho - inicio})");
+                }
+
+                destino.Seek(inicio, SeekOrigin.Begin);
+                long total = inicio;
+                try
+                {
+                    await using Stream corpo = await resposta.Content.ReadAsStreamAsync(prazo.Token);
+                    byte[] bloco = new byte[81920];
+                    int lidos;
+                    while ((lidos = await corpo.ReadAsync(bloco, prazo.Token)) > 0)
+                    {
+                        if (total + lidos > tamanho)
+                        {
+                            throw new PortalInalcancavel($"resposta acima do tamanho declarado de {tamanho} bytes");
+                        }
+
+                        await destino.WriteAsync(bloco.AsMemory(0, lidos), prazo.Token);
+                        total += lidos;
+                        andamento?.Invoke(total);
+                    }
+                }
+                catch (Exception ex) when (ex is HttpRequestException or IOException || (ex is OperationCanceledException && !cancelamento.IsCancellationRequested))
+                {
+                    throw new PortalInalcancavel("o download foi cortado", ex);
+                }
+                finally
+                {
+                    await destino.FlushAsync(CancellationToken.None);
+                }
+
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool FaixaCoerente(ContentRangeHeaderValue? faixa, long inicio, long tamanho) =>
+        faixa is { HasRange: true, From: long de }
+        && string.Equals(faixa.Unit, "bytes", StringComparison.OrdinalIgnoreCase)
+        && de == inicio
+        && (faixa.To is null || faixa.To < tamanho)
+        && (faixa.Length is null || faixa.Length == tamanho);
 
     /// <summary><c>PUT</c> de bytes com a sessão (upload de um artefato para a <c>upload_url</c> que o Portal deu). Só a origem do Portal.</summary>
     public async Task<HttpStatusCode> EnviarBytesAsync(string rota, string token, Stream conteudo, string tipo, CancellationToken cancelamento)

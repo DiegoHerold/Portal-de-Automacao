@@ -24,6 +24,7 @@ export type AutomationSource = {
   id: number;
   automation_id: number;
   type: "github" | "manual_upload";
+  integration_id?: number | null;
   owner?: string | null;
   repository?: string | null;
   branch?: string | null;
@@ -38,14 +39,26 @@ export type AutomationSource = {
 
 export type GithubIntegration = {
   id: number;
-  /** "app": instalação do GitHub App; "oauth": conta ligada pelo código em github.com/login/device. */
-  auth_kind: "app" | "oauth";
+  /**
+   * "token": token fine-grained (09/12/2026, a forma padrão); "app": instalação do GitHub App; "oauth": conta ligada
+   * pelo código em github.com/login/device.
+   */
+  auth_kind: "app" | "oauth" | "token";
   installation_id: number | null;
+  nome?: string | null;
   account_login: string;
   account_type: string;
   connected_at?: string | null;
   suspended_at?: string | null;
+  token_expira_em?: string | null;
+  validada_em?: string | null;
+  validacao?: "ok" | "token_invalido" | "sem_acesso" | "sem_rede" | "erro" | null;
+  validacao_mensagem?: string | null;
+  situacao?: "ativa" | "vence_em_breve" | "vencida" | "falhou" | "desativada";
+  projetos_vinculados?: number;
 };
+
+export type GithubTag = { nome: string; commit: string };
 
 /** Conectar pelo código (04/12/2026). */
 export type GithubOauthConfig = { configurado: boolean; origem: "servidor" | "portal" | null; client_id: string | null };

@@ -1,0 +1,54 @@
+# Estado desejado (`desired-state/v1`)
+
+- `desired-state.schema.json`: o que a máquina deve ter (`agent.desired_state`, do Portal para o Agent).
+- `desired-state-status.schema.json`: o andamento de cada item (`agent.desired_state.status`, do Agent para o Portal).
+- `deteccao-casos.json`: os casos que o Portal (`backend/modules/fleet/domain/deteccao.py`) e o Agent
+  (`agent/src/Biason.Agent.Core/Requisitos/`) conferem nos testes. Mudou uma regra abaixo: mude os casos, e os dois
+  lados precisam continuar passando.
+
+## Requisitos e regras de detecção (Fase 3, 09/12/2026)
+
+Cada automação do estado desejado pode trazer `requisitos`: o modo (`tela`, `navegador`, `segundo_plano`), os
+programas do `automation.yaml` com as regras do catálogo de componentes do Portal, e os acessos. O Agent confere antes
+de preparar a versão; faltando algo obrigatório, conta o item como `nao_atende`, com os motivos, e não prepara.
+O Portal usa as mesmas regras sobre o inventário (`agent.profile.updated.inventario`) para dizer, antes de distribuir,
+se cada máquina é compatível.
+
+As regras são declarativas: nada roda na máquina. Um componente é **achado** se qualquer uma das regras dele acha
+alguma coisa; as versões achadas são as de tudo o que as regras acharam.
+
+| Tipo | Onde procura | Como compara `padrao` | Versão |
+|---|---|---|---|
+| `programa` | `inventario.programas[].nome` | expressão regular, sem diferença de maiúsculas, em qualquer parte do nome | `versao` do programa |
+| `executavel` | `inventario.executaveis[].nome` | igual, sem diferença de maiúsculas | `versao` do executável |
+| `servico` | `inventario.servicos[].nome` | igual, sem diferença de maiúsculas | não tem |
+| `odbc` | `inventario.drivers_odbc[]` | expressão regular, sem diferença de maiúsculas, em qualquer parte | não tem |
+| `runtime` | `inventario.runtimes[].chave` | igual | `versao` do runtime |
+
+A expressão regular é o pedaço comum entre Python e .NET: letras, `.`, `[...]`, `^`, `$`, `*`, `+`, `?`, `{m,n}`,
+`|`, `(...)`, `\d`, `\s`, `\w` e `\` antes de um símbolo. O Portal recusa no cadastro qualquer `(?`, `\1`... e
+expressões com mais de 200 caracteres. O Agent roda com limite de 100 ms; passou disso, não achou.
+
+## Versões
+
+A versão instalada vale pelos números do começo, separados por ponto: `16.0.18129.20158` → 16, 0, 18129, 20158;
+`1.8.0_391` → 1, 8, 0; `2024 R1` → 2024. Sem número no começo, a versão é desconhecida.
+
+A faixa é como no pip: cláusulas separadas por vírgula, todas precisam valer. Operadores: `>=`, `<=`, `>`, `<`, `==`,
+`!=` e `~=`. Na comparação, a versão mais curta ganha zeros no fim (`16` é `16.0.0.0`). `==16.*` e `!=16.*` comparam
+só o começo. `~=2.1` é `>=2.1, ==2.*`; `~=2.1.3` é `>=2.1.3, ==2.1.*`.
+
+Um requisito **atende** quando o componente é achado e: não há faixa, ou alguma versão achada cabe na faixa. A versão
+que aparece é a maior achada (com faixa, a maior que cabe nela). Com faixa e
+sem versão conhecida (serviço, driver ou versão sem número), não atende. Sem regras (componente fora do catálogo), o
+requisito fica **não conferido**: o Portal mostra "requer intervenção" antes de distribuir, e o Agent não barra por ele
+(quem distribuiu já viu o aviso; os testes de prontidão da implantação conferem se funciona).
+
+O estado desejado precisa caber em `max_message_bytes` (64 KB, `protocol/v1/limits.json`). Se os requisitos não
+couberem, o Portal manda primeiro os das automações que ainda não estão prontas na máquina e deixa sem `requisitos` as
+que não couberem; sem `requisitos`, o Agent prepara sem conferir.
+
+## Acessos
+
+`https://host[:porta][/caminho]` ou `host:porta`. O Agent abre uma conexão TCP com até 5 s de espera (`https` sem porta
+usa 443, `http` usa 80) e não manda nada por ela. O Portal não confere acessos: só a máquina sabe se alcança.

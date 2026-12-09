@@ -50,7 +50,25 @@
           "key": "conferencia-fiscal",
           "version": "1.1.0",
           "kind": "A",
-          "direct_mode_active": false
+          "direct_mode_active": false,
+          "requisitos": {
+            "modo": "tela",
+            "programas": [
+              {
+                "chave": "excel",
+                "nome": "Microsoft Excel",
+                "versao": ">=16",
+                "obrigatorio": true,
+                "regras": [{ "tipo": "executavel", "padrao": "excel.exe" }]
+              },
+              {
+                "chave": "dominio",
+                "obrigatorio": false,
+                "regras": []
+              }
+            ],
+            "acessos": ["https://cav.receita.fazenda.gov.br", "sqlserver.biason.local:1433"]
+          }
         }
       ],
       "person_hours": null,

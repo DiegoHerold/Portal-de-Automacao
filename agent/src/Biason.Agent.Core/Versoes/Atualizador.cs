@@ -78,6 +78,9 @@ public sealed class Atualizador
     /// <summary>Há execução em andamento (o núcleo liga ao gerente das execuções).</summary>
     public Func<bool> MaquinaOcupada { get; set; } = () => false;
 
+    /// <summary>Chegou uma revisão nova do estado desejado (Fase 3: o núcleo manda o inventário de novo).</summary>
+    public Action? RevisaoNova { get; set; }
+
     /// <summary>A versão que está sendo preparada (para o status público).</summary>
     public string? VersaoEmPreparo { get; private set; }
 
@@ -114,6 +117,7 @@ public sealed class Atualizador
         }
 
         _mudou.Release();
+        RevisaoNova?.Invoke();
         return true;
     }
 
@@ -404,14 +408,54 @@ public sealed class Atualizador
         {
             foreach (JsonObject andamento in _preparo.Itens(revisao)) itens.Add(andamento.DeepClone());
         }
-        contar(new JsonObject
+        var status = new JsonObject
         {
             ["revision_applied"] = local.RevisaoAplicada,
             ["revision_target"] = revisao,
             ["observed_at"] = Tempo.Formatar(agora),
             ["items"] = itens,
-        });
+        };
+        Caber(status, P.MaximoDe("agent.desired_state.status") - 1_024);
+        contar(status);
     }
+
+    /// <summary>
+    /// O andamento cabe numa mensagem (<c>max_message_bytes</c>): passou, os motivos de cada item ficam em 5, depois em 1,
+    /// e por fim saem os últimos itens (o do Agent, o primeiro, nunca). Melhor um andamento curto que a mensagem recusada.
+    /// </summary>
+    internal static void Caber(JsonObject status, int limite)
+    {
+        if (Tamanho(status) <= limite || status["items"] is not JsonArray itens)
+        {
+            return;
+        }
+
+        foreach (int maximo in new[] { 5, 1 })
+        {
+            foreach (JsonObject item in itens.OfType<JsonObject>())
+            {
+                if (item["motivos"] is JsonArray motivos)
+                {
+                    while (motivos.Count > maximo)
+                    {
+                        motivos.RemoveAt(motivos.Count - 1);
+                    }
+                }
+            }
+
+            if (Tamanho(status) <= limite)
+            {
+                return;
+            }
+        }
+
+        while (itens.Count > 1 && Tamanho(status) > limite)
+        {
+            itens.RemoveAt(itens.Count - 1);
+        }
+    }
+
+    private static int Tamanho(JsonNode no) => System.Text.Encoding.UTF8.GetByteCount(no.ToJsonString());
 
     private string? LerRaiz()
     {

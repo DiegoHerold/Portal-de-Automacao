@@ -15,17 +15,21 @@ import {
   cadastrarMaquina,
   CAMINHO_DAS_MAQUINAS,
   camposDe,
+  AMBIENTES,
   descreverHorario,
+  GRUPO_MAXIMO,
+  grupoEAmbiente,
   mudarIdentidadeDoAgent,
   problemaNosCampos,
   rotuloDoTipo,
   type AcaoNaIdentidade,
+  type Ambiente,
   type CamposDaMaquina,
   type ListaDeMaquinas,
   type Maquina,
 } from "@/lib/maquinas-api";
 import type { BlocoNaLinha, LinhaDoTempo } from "@/lib/painel";
-import { podeGerenciar } from "@/lib/permissions";
+import { podeGerenciar, podeVer } from "@/lib/permissions";
 import { agentAdministrativeStatusMeta, agentIdentidadeMeta, identidadeMeta, trocaDeVersaoMeta, workerStatusMeta } from "@/lib/status";
 import { haQuanto } from "@/lib/tempo";
 import { cn } from "@/lib/utils";
@@ -42,6 +46,7 @@ import {
   type VersoesDoAgent,
 } from "@/lib/versoes-do-agent";
 import { CamposDaMaquinaForm } from "@/components/maquinas/campos-da-maquina";
+import { DetalheDaMaquina } from "@/components/maquinas/inventario-da-maquina";
 import { PedidosDeCadastro } from "@/components/maquinas/pedidos-de-cadastro";
 import { BaixarPortalBiason } from "@/components/agents/instalador-do-agent";
 import { ErrorState } from "@/components/shared/error-state";
@@ -80,6 +85,9 @@ const CORES: Record<BlocoNaLinha["tipo"], string> = {
 export function MaquinasView() {
   const { user } = useAuth();
   const gestor = podeGerenciar(user, "maquinas");
+  // Inventário (Fase 3): quem vê Máquinas abre o detalhe pelo nome, na linha do tempo ou na tabela do Gerenciar.
+  const verDetalhe = podeVer(user, "maquinas");
+  const [detalhe, setDetalhe] = useState<{ id: string; nome: string } | null>(null);
   const [janela, setJanela] = useState(JANELAS[1]);
   const [opcoes, setOpcoes] = useState(false);
   const caminho = `/painel/linha-do-tempo?horas_antes=${janela.antes}&horas_depois=${janela.depois}`;
@@ -126,17 +134,21 @@ export function MaquinasView() {
 
       {gestor && <PedidosDeCadastro maquinas={lista} mudou={mudou} />}
 
-      {opcoes && gestor && <Gerenciar maquinas={lista} versoes={versaoPorMaquina} erro={maquinas.error} mudou={mudou} />}
+      {opcoes && gestor && <Gerenciar maquinas={lista} versoes={versaoPorMaquina} erro={maquinas.error} mudou={mudou} abrir={setDetalhe} />}
 
       {linha.error && !linha.data ? (
         <ErrorState message={linha.error} onRetry={() => void linha.refetch()} />
       ) : !linha.data ? (
         <div className="skeleton h-80 w-full rounded-xl" />
       ) : (
-        <Gantt dados={linha.data} aoVivo={aoVivo} />
+        <Gantt dados={linha.data} aoVivo={aoVivo} abrir={verDetalhe ? setDetalhe : undefined} />
       )}
 
       {gestor && <Instancias maquinas={lista} />}
+
+      {detalhe && (
+        <DetalheDaMaquina maquina={lista.find((m) => m.id === detalhe.id) ?? detalhe} fechar={() => setDetalhe(null)} />
+      )}
     </div>
   );
 }
@@ -154,7 +166,7 @@ function rotuloDoDia(iso: string, agora: Date): string {
   return d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
 }
 
-function Gantt({ dados, aoVivo }: { dados: LinhaDoTempo; aoVivo: boolean }) {
+function Gantt({ dados, aoVivo, abrir }: { dados: LinhaDoTempo; aoVivo: boolean; abrir?: (m: { id: string; nome: string }) => void }) {
   const rolagem = useRef<HTMLDivElement>(null);
   const horas = Math.max((Date.parse(dados.fim) - Date.parse(dados.inicio)) / 3_600_000, 1);
 
@@ -203,7 +215,12 @@ function Gantt({ dados, aoVivo }: { dados: LinhaDoTempo; aoVivo: boolean }) {
           </div>
           {dados.maquinas.map((m) => (
             <div key={m.maquina_id} className="contents">
-              <p className="sticky left-0 z-20 truncate bg-card py-3 pl-5 font-semibold text-titulo" title={m.nome}>{m.nome}</p>
+              {abrir ? (
+                <button type="button" onClick={() => abrir({ id: m.maquina_id, nome: m.nome })} title={`${m.nome}: ver o inventário`}
+                  className="sticky left-0 z-20 truncate bg-card py-3 pl-5 text-left font-semibold text-titulo hover:text-primary hover:underline">{m.nome}</button>
+              ) : (
+                <p className="sticky left-0 z-20 truncate bg-card py-3 pl-5 font-semibold text-titulo" title={m.nome}>{m.nome}</p>
+              )}
               <div className="relative my-2 h-10 rounded-md bg-muted">
                 {marcas.map((marca) => (
                   <span key={marca.quando} className={cn("absolute inset-y-0 w-px", marca.dia ? "bg-primary/40" : "bg-border")} style={{ left: `${marca.posicao}%` }} />
@@ -255,8 +272,9 @@ type Vinculos = {
   rodando: number;
 };
 
-function Gerenciar({ maquinas, versoes, erro, mudou }: {
+function Gerenciar({ maquinas, versoes, erro, mudou, abrir }: {
   maquinas: Maquina[]; versoes: Map<string, VersaoNaMaquina>; erro: string | null; mudou: () => void;
+  abrir: (m: { id: string; nome: string }) => void;
 }) {
   const [apagando, setApagando] = useState<Maquina | null>(null);
   const [editando, setEditando] = useState<Maquina | "nova" | null>(null);
@@ -288,7 +306,9 @@ function Gerenciar({ maquinas, versoes, erro, mudou }: {
                 {maquinas.map((m) => (
                   <tr key={m.id} data-maquina={m.nome} className="border-b border-border align-top last:border-0">
                     <td className="px-4 py-3">
-                      <p className="text-base font-semibold text-titulo">{m.nome}</p>
+                      <button type="button" onClick={() => abrir(m)} title={`${m.nome}: ver o inventário`}
+                        className="text-left text-base font-semibold text-titulo hover:text-primary hover:underline">{m.nome}</button>
+                      <p className="text-sm text-muted-foreground" data-testid="grupo-e-ambiente">{grupoEAmbiente(m)}</p>
                       {m.status && m.status !== "ativa" && <p className="text-sm text-muted-foreground">{m.status}</p>}
                     </td>
                     <td className="px-4 py-3">
@@ -492,17 +512,23 @@ function EditarMaquina({ maquina, anelAtual, fechar, salva }: {
   const [nome, setNome] = useState(maquina?.nome ?? "");
   const [campos, setCampos] = useState<CamposDaMaquina>(camposDe(maquina));
   const [anel, setAnel] = useState<Anel>(anelAtual ?? ANEL_PADRAO);
+  // Grupo e ambiente (Fase 3, só ao editar): vão no PATCH só quando mudam.
+  const [grupo, setGrupo] = useState(maquina?.grupo ?? "");
+  const [ambiente, setAmbiente] = useState<Ambiente>(maquina?.ambiente ?? "producao");
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const nomeLimpo = nome.trim();
-  const problema = problemaNosCampos(campos);
+  const problema = problemaNosCampos(campos) ?? (grupo.trim().length > GRUPO_MAXIMO ? `Grupo: até ${GRUPO_MAXIMO} caracteres.` : null);
 
   async function salvar() {
     setEnviando(true);
     setErro(null);
     try {
       if (maquina) {
-        await alterarMaquina(token, maquina.id, nomeLimpo, campos);
+        const extras: { grupo?: string | null; ambiente?: Ambiente } = {};
+        if (grupo.trim() !== (maquina.grupo ?? "")) extras.grupo = grupo.trim() || null;
+        if (ambiente !== (maquina.ambiente ?? "producao")) extras.ambiente = ambiente;
+        await alterarMaquina(token, maquina.id, nomeLimpo, campos, extras);
         if (anel !== (anelAtual ?? ANEL_PADRAO)) await mudarAnelDaMaquina(token, maquina.id, anel);
       } else await cadastrarMaquina(token, nomeLimpo, campos);
       toast({ title: maquina ? `Máquina ${nomeLimpo} salva` : `Máquina ${nomeLimpo} cadastrada`, kind: "success" });
@@ -528,6 +554,28 @@ function EditarMaquina({ maquina, anelAtual, fechar, salva }: {
           <span className="text-sm font-semibold text-titulo">Nome</span>
           <Input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Nome, como MAQ194" aria-label="Nome da máquina" />
         </label>
+        {maquina && (
+          <div className="grid gap-4 sm:grid-cols-2" data-testid="grupo-e-ambiente-da-maquina">
+            <label className="block space-y-1.5">
+              <span className="text-sm font-semibold text-titulo">Grupo <span className="font-normal text-muted-foreground">(opcional)</span></span>
+              <Input value={grupo} onChange={(e) => setGrupo(e.target.value)} maxLength={GRUPO_MAXIMO} placeholder="Ex.: Fiscal, Folha"
+                aria-label="Grupo da máquina" />
+              <span className="block text-sm text-muted-foreground">Serve para filtrar ao distribuir uma versão.</span>
+            </label>
+            <fieldset className="space-y-1.5">
+              <legend className="text-sm font-semibold text-titulo">Ambiente</legend>
+              <div className="flex rounded-lg border border-border bg-card p-1">
+                {AMBIENTES.map((a) => (
+                  <button key={a.ambiente} type="button" onClick={() => setAmbiente(a.ambiente)} aria-pressed={ambiente === a.ambiente}
+                    className={cn("flex-1 rounded-md px-3 py-1.5 text-sm font-medium",
+                      ambiente === a.ambiente ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>
+                    {a.nome}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          </div>
+        )}
         <CamposDaMaquinaForm valor={campos} onChange={setCampos} {...(maquina ? { anel, onAnel: setAnel } : {})} />
         {problema && <p className="text-sm text-warning">{problema}</p>}
         {erro && <p role="alert" className="text-sm text-destructive">{erro}</p>}

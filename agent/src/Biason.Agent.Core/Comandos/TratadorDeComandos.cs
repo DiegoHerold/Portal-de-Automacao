@@ -46,19 +46,26 @@ public sealed class TratadorDeComandos
     private readonly Func<JsonObject> _capacidades;
     private readonly Atualizador? _atualizador;
     private readonly GerenteDeExecucoes? _execucoes;
+    private readonly Action? _pedirInventario;
 
+    /// <param name="pedirInventario">
+    /// Fase 3: o <c>agent.capabilities.request</c> também pede o inventário (<c>agent.profile.updated</c>), que o núcleo
+    /// monta fora do tratamento do comando e põe na fila.
+    /// </param>
     public TratadorDeComandos(
         FilaLocal fila,
         Func<DateTimeOffset> agoraNoPortal,
         Func<JsonObject> capacidades,
         Atualizador? atualizador = null,
-        GerenteDeExecucoes? execucoes = null)
+        GerenteDeExecucoes? execucoes = null,
+        Action? pedirInventario = null)
     {
         _fila = fila;
         _agoraNoPortal = agoraNoPortal;
         _capacidades = capacidades;
         _atualizador = atualizador;
         _execucoes = execucoes;
+        _pedirInventario = pedirInventario;
     }
 
     public ResultadoDoComando Tratar(JsonObject envelope)
@@ -153,6 +160,7 @@ public sealed class TratadorDeComandos
         if (tipo == "agent.capabilities.request")
         {
             paraAFila.Add(("agent.capabilities.updated", _capacidades()));
+            _pedirInventario?.Invoke();
             return Recebido();
         }
 

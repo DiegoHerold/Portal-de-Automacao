@@ -1,0 +1,128 @@
+# `automation.yaml` (contrato 1.2)
+
+O manifesto da automação: o único que o projeto tem, o mesmo nos dois modos (agente e direto). O Portal confere com o
+contrato ao importar; o `portal-automacoes validar` confere o mesmo contrato antes. Fonte:
+`contracts/manifests/automation-manifest.schema.json` no repositório do Portal (exemplos válidos e inválidos em
+`contracts/examples/*/documents/automation-manifest--*.json`).
+
+## Exemplo completo
+
+```yaml
+schema_version: '1.2'
+automation:
+  id: dominio.integracao_contabil      # minúsculas, números e . _ -; não muda depois de publicada
+  name: Integração Contábil · Folha    # o nome na tela
+  version: 1.2.0                       # semver; cada publicação, uma versão nova
+  description: Integração contábil da folha, por empresa.
+runtime:
+  id: python
+  version: '3.12'                      # entre aspas: sem aspas, 3.10 vira 3.1
+entrypoint:
+  type: python-module
+  module: dominio_folha.pela_janela    # python -m <module>, a partir da raiz do projeto
+execution:
+  mode: tela                           # tela | navegador | segundo_plano
+  timeout_seconds: 43200
+sdk:
+  minimo: 0.11.0                       # a versão do SDK que a automação precisa
+parametros:                            # o que se informa ao pedir uma execução
+- chave: competencia
+  rotulo: Competência
+  tipo: mes_ano
+  obrigatorio: true
+itens:                                 # o que é um item
+  nome: Empresa
+  chave: codigo
+  grupo: matriz_codigo
+  atributos:                           # JSON Schema dos dados de cada item
+    type: object
+    properties:
+      codigo: {type: string, title: Código}
+      matriz_codigo: {type: string, title: Matriz}
+etapas:                                # as chaves que o código usa em a.etapa(...)
+- chave: iniciar
+  nome: Abrir a Domínio
+  por_item: false
+- chave: rubricas
+  nome: Conferir rubricas
+configuracao:                          # o que muda de uma máquina para outra; o código lê com a.config("chave")
+- chave: pasta_dominio
+  rotulo: Pasta da Domínio
+  tipo: pasta
+  padrao: 'C:\Contabil'
+  obrigatorio: true
+segredos:                              # o que o código lê com a.segredo("chave"); o valor fica no cofre do Portal
+- chave: dominio
+  campos: [usuario, senha]
+requisitos:                            # o que a máquina precisa ter
+  programas:
+  - dominio-folha                      # pela chave do catálogo de componentes do Portal
+  - id: excel
+    versao: '>=16'
+    obrigatorio: false                 # sem ele, só avisa
+  acessos: ['DB-BIASON.intranet.biason.net:2638']
+testes:                                # rodam na máquina de destino ao instalar (portal-automacoes prontidao)
+  prontidao:
+  - chave: dominio_instalada
+    nome: A Domínio está instalada
+    funcao: dominio_folha.prontidao:dominio_instalada
+    tempo_limite_s: 30
+publicacao:                            # além do .gitignore e do .deployignore
+  incluir: ['modelos/*.xlsx']
+  excluir: ['planilhas_de_teste/']
+direto:                                # só para o modo direto
+  cadastro: python -m dominio_folha.cadastro_portal
+```
+
+## Campos
+
+| Campo | Obrigatório | O que é |
+|---|---|---|
+| `schema_version` | sim | `'1.2'` (aceita `'1'`, `'1.0'` e `'1.1'` das automações antigas; com `'1.2'` o validador cobra testes de prontidão e segredos declarados) |
+| `automation` | sim | identidade: `id`, `name`, `version` (obrigatórios), `description`, `category` |
+| `runtime` | sim | `id` (ex.: `python`) e `version` |
+| `entrypoint` | sim | como inicia: `type` e o que o tipo pede (abaixo) |
+| `execution` | sim | `mode` (obrigatório), `timeout_seconds` (sem ele, 300 s), `graceful_cancellation_seconds` |
+| `sdk` | não (o validador cobra) | `minimo`: a versão mínima do SDK |
+| `parametros` | não | campos do pedido de execução (abaixo); `parameters` é o nome antigo |
+| `configuracao` | não | o que muda de uma máquina para outra (mesmo formato de `parametros`); o código lê com `a.config("chave")`, o teste de prontidão com `t.config("chave")`. Valor vem do Portal para cada máquina, senão de `PORTAL_CONFIG_<CHAVE>`, senão do `padrao`. Senha não é configuração: é segredo |
+| `itens` | não | o que é um item: `nome`, `chave` (obrigatórios), `grupo`, `rotulo`, `atributos`, `afetam_trabalho` |
+| `etapas` | não (o validador cobra quando o código usa) | lista de `chave` (obrigatória), `nome`, `por_item`, `por_tarefa` |
+| `requisitos` | não | `programas`: os programas que a máquina precisa ter, pela chave (`dominio-folha`) ou com versão e obrigatoriedade (`{id: excel, versao: '>=16', obrigatorio: false}`); `acessos`: endereços que a automação precisa alcançar (`https://host` ou `host:porta`), conferidos no diagnóstico |
+| `segredos` | não (1.2 cobra quando o código usa) | os segredos que o código lê: `chave`, `campos`, `obrigatorio` (padrão true), `descricao`. O Portal mostra o que falta ligar antes de instalar |
+| `testes` | não (1.2 cobra no modo agente) | `prontidao`: lista de `chave`, `nome`, `funcao` (`modulo:funcao`), `obrigatorio` (padrão true), `tempo_limite_s` (padrão 120), `usa_a_tela`, `descricao`. Veja `prontidao.md` |
+| `publicacao` | não | `incluir` e `excluir`: padrões no formato do `.gitignore`, aplicados depois dele e do `.deployignore`. `incluir` nunca vence a regra de segurança (`.env`, chaves, certificados) |
+| `direto` | não | modo direto: `comando` (outro jeito de iniciar) e `cadastro` (comando que lista os itens da máquina) |
+| `resources`, `capabilities`, `exclusive_resources`, `schemas` | não | o que a máquina precisa ter e o que a automação ocupa sozinha |
+| `id`, `name`, `version` soltos no topo | não | forma antiga da identidade (1.0); use o bloco `automation` |
+
+### `entrypoint.type`
+
+| Tipo | Pede | Inicia com |
+|---|---|---|
+| `python-module` | `module` | `python -m <module>` |
+| `python-function` | `module` e `function` | `python -c "import <module>; <module>.<function>()"` |
+| `powershell-script` | `path` (relativo) | `powershell -File <path>` |
+| `executable` | `path` (relativo) | o executável |
+| `externa`, `local` | nada | a automação roda fora (modo direto ou pasta da máquina) |
+
+`argumentos`: lista de textos passados ao início. Caminhos sempre relativos à pasta, sem `..`.
+
+### Campos de `parametros` e `configuracao`
+
+Cada campo: `chave` (minúsculas, números e `_`) e `rotulo` (obrigatórios), `tipo`, e opcionalmente `obrigatorio`,
+`padrao`, `ajuda`, `opcoes` (para `lista`, de 1 a 100), `estrutura` (para `json`) e `afeta_trabalho`. Tipos: `texto`, `texto_longo`, `numero`, `inteiro`,
+`sim_nao`, `data`, `mes_ano`, `lista`, `email`, `pasta`, `json`.
+
+## Regras que o contrato confere
+
+- `id` no formato de chave; `version` semver completo (`1.0.0`, não `1.0`).
+- `execution.mode` declarado (ou `interactive_session: true`, a forma antiga de tela).
+- `python-module` com `module`; `python-function` com `module` e `function`; script e executável com `path`.
+- `lista` com `opcoes`; programas de `requisitos` sem repetir; versão de programa como no pip (`>=16`, `>=10,<11`).
+- `testes.prontidao[].funcao` no formato `modulo:funcao`; caminhos de `publicacao` relativos, sem `..`.
+- Até 60 etapas, 60 parâmetros, 32 argumentos.
+
+O validador do SDK confere também o que o contrato não alcança: se o módulo existe, se as etapas do código estão
+declaradas, se as funções de prontidão existem e conferem algo, se os segredos e a configuração que o código lê
+estão declarados, `.python-version`, dependências, SDK, segredos escritos no código e caminhos (veja `codigos.md`).

@@ -319,8 +319,11 @@ class PublicacaoAssinada:
         return manifesto
 
     # -- 2. a pessoa confirma e vai à Microsoft ---------------------------------------------------------
-    def revisar_para_envio(self, version_id: int, manifesto: dict[str, Any]) -> str | None:
-        """Valida a estrutura do ZIP e confere os bytes com a prévia ou publicação assinada."""
+    def revisar_para_envio(self, version_id: int, manifesto: dict[str, Any], *,
+                           exigir_python_publicado: bool = True) -> str | None:
+        """Valida a estrutura do ZIP e confere os bytes com a prévia ou publicação assinada. Devolve o Python exato do
+        pacote (``None`` fora do Python). ``exigir_python_publicado=False`` (a distribuição, Fase 3): o Python ainda
+        não publicado em Runtimes não recusa; a prévia mostra a máquina como "requer intervenção"."""
         from modules.catalog.infrastructure.package_validation import ZipPackageValidator
 
         versao = self.repo.versao(version_id)
@@ -350,11 +353,37 @@ class PublicacaoAssinada:
             raise PublicacaoRecusadaNoPortal("O pacote precisa declarar o Python em .python-version.") from exc
         if not re.fullmatch(r"[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}", python):
             raise PublicacaoRecusadaNoPortal("Informe uma versão exata do Python em .python-version.")
-        if self._conferir_python and not self._conferir_python(python):
+        if exigir_python_publicado and self._conferir_python and not self._conferir_python(python):
             raise PublicacaoRecusadaNoPortal(f"O runtime assinado python {python} está indisponível no Portal.")
         return python
 
-    def conferir_envio_assinado(self, version_id: int) -> str | None:
+    def python_publicado(self, python: str) -> bool:
+        """O runtime assinado ``python <versao>`` está em Runtimes e passa na cadeia."""
+        return bool(self._conferir_python(python)) if self._conferir_python else False
+
+    def python_declarado(self, version_id: int) -> str | None:
+        """O Python exato que o pacote declara em ``.python-version``, sem conferir o pacote inteiro (a prévia da
+        distribuição mostra; a criação confere tudo em ``conferir_envio_assinado``). ``None`` fora do Python ou sem
+        o marcador legível."""
+        publicacao = self.repo.publicacao_da_versao(version_id)
+        manifesto = (publicacao.envelope or {}).get("manifesto") if publicacao is not None else None
+        if not isinstance(manifesto, dict) or (manifesto.get("entrada") or {}).get("tipo") not in {"python-module", "python-function"}:
+            return None
+        versao = self.repo.versao(version_id)
+        pacote = versao.pacote if versao else None
+        if pacote is None or not pacote.bucket or not pacote.object_key or self._ler_pacote is None:
+            return None
+        try:
+            arquivo = self._ler_pacote(pacote.bucket, pacote.object_key)
+            with zipfile.ZipFile(BytesIO(arquivo) if isinstance(arquivo, bytes) else arquivo) as zip_:
+                with zip_.open(".python-version") as marcador:
+                    linhas = marcador.read(1024).decode("utf-8-sig").splitlines()
+        except (OSError, KeyError, UnicodeError, ValueError, zipfile.BadZipFile):
+            return None
+        python = next((t.strip() for t in linhas if t.strip() and not t.lstrip().startswith("#")), "")
+        return python if re.fullmatch(r"[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}", python) else None
+
+    def conferir_envio_assinado(self, version_id: int, *, exigir_python_publicado: bool = True) -> str | None:
         versao = self.repo.versao(version_id)
         publicacao = self.repo.publicacao_da_versao(version_id)
         if versao is None or versao.status != "published" or publicacao is None or publicacao.tipo != dominio.TIPO_DA_AUTOMACAO:
@@ -366,7 +395,8 @@ class PublicacaoAssinada:
         codigo = self.conferir_versao(version_id)
         if codigo:
             raise PublicacaoRecusadaNoPortal("A assinatura da versão foi recusada.", codigo=codigo)
-        return self.revisar_para_envio(version_id, publicacao.envelope["manifesto"])
+        return self.revisar_para_envio(version_id, publicacao.envelope["manifesto"],
+                                       exigir_python_publicado=exigir_python_publicado)
 
     def iniciar(self, pedido_id: str, version_id: int, user_id: int, *, destinos: list[str] | None = None) -> str:
         """O pedido passa a esperar a volta da Microsoft. Devolve a referência que vai no fluxo."""

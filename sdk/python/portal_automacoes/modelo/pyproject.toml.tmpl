@@ -1,0 +1,22 @@
+[project]
+name = "$distribuicao"
+version = "0.1.0"
+description = "$descricao"
+requires-python = ">=3.10"
+# Toda biblioteca que o código importa, com versão: é daqui que o pacote da automação é montado.
+dependencies = [
+    "portal-automacoes-sdk>=$versao_sdk",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["$pacote*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

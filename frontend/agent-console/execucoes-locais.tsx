@@ -20,7 +20,7 @@ type Tentativa = {
 };
 type Linha = { em: string | null; nivel: string | null; texto: string };
 type Estado = "ok" | "expirado" | "sem_acesso" | "indisponivel" | "parando" | "encerrada" | "lease_expirado" | "codigo" | "credenciais"
-  | "pedido";
+  | "pedido" | "cancelada" | "recusada";
 type Resposta = {
   consulta: number;
   estado: Estado;
@@ -38,7 +38,8 @@ type Resposta = {
 };
 type Pedido = {
   acao: "listar" | "logs" | "parar" | "catalogo" | "entrar" | "codigo" | "sair" | "opcoes" | "windows"
-    | "catalogo_portal" | "historico_portal" | "formulario" | "itens" | "executar" | "recadastrar";
+    | "catalogo_portal" | "historico_portal" | "formulario" | "itens" | "executar" | "recadastrar"
+    | "versoes_para_assinar" | "assinar_versao";
   tentativa?: string;
   antes?: number;
   email?: string;
@@ -50,6 +51,8 @@ type Pedido = {
   chaves?: string[];
   parametros?: Record<string, unknown>;
   com_filiais?: boolean;
+  /** Só o id: o manifesto, a senha e a assinatura ficam na janela. */
+  versao_id?: number;
 };
 type Consultar = (pedido: Pedido, signal?: AbortSignal) => Promise<Resposta>;
 
@@ -87,6 +90,8 @@ const avisos = {
   codigo: "Confirme o código para continuar.",
   credenciais: "A conta ou o código não foi aceito.",
   pedido: "Pedido enviado ao Portal.",
+  cancelada: "Assinatura cancelada. Nada foi enviado ao Portal.",
+  recusada: "A assinatura foi recusada. Nada foi assinado.",
 };
 
 function useConsulta(consultar: Consultar, acao: Pedido["acao"], tentativa?: string, antes?: number, intervalo = 3000, habilitada = true) {

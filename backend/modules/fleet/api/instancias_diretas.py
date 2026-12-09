@@ -153,7 +153,7 @@ def cadastrar_maquina(corpo: dict[str, Any] = Body(...), db: Session = Depends(g
 @router.patch("/maquinas/{machine_id}")
 def alterar_maquina(machine_id: str, corpo: dict[str, Any] = Body(...), db: Session = Depends(get_db),
                     user: Any = Depends(get_current_user)) -> dict[str, Any]:
-    """``{nome?, tipo?, horario_da_pessoa?, simultaneas_segundo_plano?}``. Só o que vier muda."""
+    """``{nome?, tipo?, horario_da_pessoa?, simultaneas_segundo_plano?, grupo?, ambiente?}``. Só o que vier muda."""
     por = _gestor(db, user)
     maquinas = SqlAlchemyMachineStore(db)
     maquina = maquinas.obter(machine_id)
@@ -170,11 +170,13 @@ def alterar_maquina(machine_id: str, corpo: dict[str, Any] = Body(...), db: Sess
     depois = SqlAlchemyMachineStore.descrever(maquina)
     build_governance_adapters(db).audit.append(AuditEvent(
         id=f"aud_{uuid4().hex}", actor_type="user", actor_id=por, action="maquina.alterada", resource_type="machine",
-        resource_id=machine_id, before={k: antes[k] for k in ("nome", "tipo", "horario_da_pessoa", "simultaneas_segundo_plano")},
-        after={k: depois[k] for k in ("nome", "tipo", "horario_da_pessoa", "simultaneas_segundo_plano")},
+        resource_id=machine_id, before={k: antes[k] for k in AUDITADOS}, after={k: depois[k] for k in AUDITADOS},
         occurred_at=datetime.now(UTC)))
     db.commit()
     return depois
+
+
+AUDITADOS = ("nome", "tipo", "horario_da_pessoa", "simultaneas_segundo_plano", "grupo", "ambiente")
 
 
 def _remover(db: Session) -> RemoverMaquina:

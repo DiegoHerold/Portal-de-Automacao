@@ -19,9 +19,11 @@ from infrastructure.database import SessionLocal
 from infrastructure.logging import configure_logging
 from infrastructure.orm_metadata import initialize_orm_metadata
 from modules.access.api.routes import router as access_module_router
+from modules.catalog.api.componentes import router as componentes_router
 from modules.catalog.api.github_integrations import router as github_integrations_router
 from modules.catalog.api.imports import router as automation_imports_router
 from modules.catalog.api.publicacao import router as publicacao_router
+from modules.catalog.api.rascunhos import router as rascunhos_router
 from modules.catalog.api.routes import router as catalog_module_router
 from modules.dispatch.api.routes import router as dispatch_module_router
 from gateway.direct_gateway.instancias import router as instancias_diretas_router
@@ -36,6 +38,8 @@ from modules.fleet.api.cadastro_agents import router as cadastro_agents_router
 from modules.fleet.api.instalador_agent import router as instalador_agent_router
 from modules.fleet.api.versoes_do_agent import router as versoes_do_agent_router
 from modules.fleet.api.instancias_diretas import router as admin_instancias_router
+from modules.fleet.api.distribuicoes import router as distribuicoes_router
+from modules.fleet.api.inventario import router as inventario_router
 from modules.dispatch.api.fila import router as fila_router
 from modules.fleet.api.routes import router as fleet_module_router
 from modules.governance.api.routes import router as governance_module_router
@@ -145,7 +149,9 @@ def register_access_routes(router: APIRouter) -> None:
 
 def register_catalog_routes(router: APIRouter) -> None:
     router.include_router(catalog_module_router, tags=["catalog"])
+    router.include_router(rascunhos_router)  # antes de /publicacao/...: /publicacao/rascunhos
     router.include_router(publicacao_router)
+    router.include_router(componentes_router)
 
 
 def register_fleet_routes(router: APIRouter) -> None:
@@ -153,6 +159,8 @@ def register_fleet_routes(router: APIRouter) -> None:
     router.include_router(instalador_agent_router)  # antes de /agents/{agent_id}: /agents/instalador
     router.include_router(versoes_do_agent_router)  # antes de /agents/{agent_id}: /agents/versoes
     router.include_router(fleet_module_router, tags=["fleet"])
+    router.include_router(inventario_router)
+    router.include_router(distribuicoes_router)
     router.include_router(agent_gateway_router)
     router.include_router(direct_gateway_router)
 

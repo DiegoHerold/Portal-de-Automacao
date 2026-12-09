@@ -1,0 +1,127 @@
+{
+  "descricao": "Casos comuns ao Portal e ao Agent para as regras de detecção e as faixas de versão (README.md desta pasta). esperado.atende null = não conferido (componente sem regras).",
+  "inventario": {
+    "programas": [
+      { "nome": "Microsoft 365 Apps for business - pt-br", "versao": "16.0.18129.20158", "fabricante": "Microsoft Corporation", "arquitetura": "x64" },
+      { "nome": "Microsoft Visual C++ 2015-2022 Redistributable (x64) - 14.40.33810", "versao": "14.40.33810.0", "fabricante": "Microsoft Corporation", "arquitetura": "x86" },
+      { "nome": "Java 8 Update 391 (64-bit)", "versao": "8.0.3910.13", "fabricante": "Oracle Corporation", "arquitetura": "x64" },
+      { "nome": "Programa Sem Versao" },
+      { "nome": "Leitor Antigo", "versao": "9.1" },
+      { "nome": "Leitor Novo", "versao": "11.2" }
+    ],
+    "executaveis": [
+      { "nome": "EXCEL.EXE", "versao": "16.0.18129.20158" },
+      { "nome": "chrome.exe", "versao": "131.0.6778.86" }
+    ],
+    "runtimes": [
+      { "chave": "python", "versao": "3.12.10", "origem": "portal" },
+      { "chave": "dotnet-desktop", "versao": "10.0.0", "origem": "maquina" },
+      { "chave": "java", "versao": "1.8.0_391", "origem": "maquina" }
+    ],
+    "drivers_odbc": ["SQL Server", "PostgreSQL Unicode(x64)"],
+    "servicos": [
+      { "nome": "Spooler", "estado": "executando", "inicio": "automatico" }
+    ]
+  },
+  "casos": [
+    {
+      "nome": "executável achado sem diferença de maiúsculas",
+      "requisito": { "chave": "excel", "versao": ">=16", "obrigatorio": true, "regras": [{ "tipo": "executavel", "padrao": "excel.exe" }] },
+      "esperado": { "encontrado": true, "versao": "16.0.18129.20158", "atende": true }
+    },
+    {
+      "nome": "achado, mas a versão não cabe",
+      "requisito": { "chave": "excel", "versao": ">=17", "obrigatorio": true, "regras": [{ "tipo": "executavel", "padrao": "excel.exe" }] },
+      "esperado": { "encontrado": true, "versao": "16.0.18129.20158", "atende": false }
+    },
+    {
+      "nome": "faixa com duas cláusulas",
+      "requisito": { "chave": "excel", "versao": ">=16,<17", "obrigatorio": true, "regras": [{ "tipo": "executavel", "padrao": "excel.exe" }] },
+      "esperado": { "encontrado": true, "versao": "16.0.18129.20158", "atende": true }
+    },
+    {
+      "nome": "== com .* compara só o começo",
+      "requisito": { "chave": "excel", "versao": "==16.*", "obrigatorio": true, "regras": [{ "tipo": "executavel", "padrao": "excel.exe" }] },
+      "esperado": { "encontrado": true, "versao": "16.0.18129.20158", "atende": true }
+    },
+    {
+      "nome": "== sem .* compara a versão inteira, com zeros no fim",
+      "requisito": { "chave": "excel", "versao": "==16", "obrigatorio": true, "regras": [{ "tipo": "executavel", "padrao": "excel.exe" }] },
+      "esperado": { "encontrado": true, "versao": "16.0.18129.20158", "atende": false }
+    },
+    {
+      "nome": "programa por expressão, sem faixa",
+      "requisito": { "chave": "vcredist", "obrigatorio": true, "regras": [{ "tipo": "programa", "padrao": "Visual C\\+\\+ 20(15|17|19|22).*Redistributable \\(x64\\)" }] },
+      "esperado": { "encontrado": true, "versao": "14.40.33810.0", "atende": true }
+    },
+    {
+      "nome": "programa que não está na máquina",
+      "requisito": { "chave": "acrobat", "obrigatorio": true, "regras": [{ "tipo": "programa", "padrao": "^Adobe Acrobat" }] },
+      "esperado": { "encontrado": false, "versao": null, "atende": false }
+    },
+    {
+      "nome": "serviço achado, sem faixa",
+      "requisito": { "chave": "spooler", "obrigatorio": true, "regras": [{ "tipo": "servico", "padrao": "spooler" }] },
+      "esperado": { "encontrado": true, "versao": null, "atende": true }
+    },
+    {
+      "nome": "serviço não tem versão: com faixa, não atende",
+      "requisito": { "chave": "spooler", "versao": ">=1", "obrigatorio": true, "regras": [{ "tipo": "servico", "padrao": "Spooler" }] },
+      "esperado": { "encontrado": true, "versao": null, "atende": false }
+    },
+    {
+      "nome": "driver ODBC por expressão",
+      "requisito": { "chave": "odbc-postgresql", "obrigatorio": true, "regras": [{ "tipo": "odbc", "padrao": "postgresql" }] },
+      "esperado": { "encontrado": true, "versao": null, "atende": true }
+    },
+    {
+      "nome": "runtime com versão que tem sufixo",
+      "requisito": { "chave": "java", "versao": ">=1.8,<1.9", "obrigatorio": true, "regras": [{ "tipo": "runtime", "padrao": "java" }] },
+      "esperado": { "encontrado": true, "versao": "1.8.0_391", "atende": true }
+    },
+    {
+      "nome": "qualquer regra que ache serve",
+      "requisito": { "chave": "excel", "obrigatorio": true, "regras": [{ "tipo": "programa", "padrao": "Office 2019" }, { "tipo": "executavel", "padrao": "EXCEL.exe" }] },
+      "esperado": { "encontrado": true, "versao": "16.0.18129.20158", "atende": true }
+    },
+    {
+      "nome": "achado sem versão conhecida e com faixa",
+      "requisito": { "chave": "sem-versao", "versao": ">=1", "obrigatorio": true, "regras": [{ "tipo": "programa", "padrao": "Programa Sem Versao" }] },
+      "esperado": { "encontrado": true, "versao": null, "atende": false }
+    },
+    {
+      "nome": "duas versões achadas: aparece a maior que cabe na faixa",
+      "requisito": { "chave": "leitor", "versao": "<10", "obrigatorio": true, "regras": [{ "tipo": "programa", "padrao": "^Leitor" }] },
+      "esperado": { "encontrado": true, "versao": "9.1", "atende": true }
+    },
+    {
+      "nome": "duas versões achadas sem faixa: aparece a maior",
+      "requisito": { "chave": "leitor", "obrigatorio": true, "regras": [{ "tipo": "programa", "padrao": "^Leitor" }] },
+      "esperado": { "encontrado": true, "versao": "11.2", "atende": true }
+    },
+    {
+      "nome": "sem regras: não conferido",
+      "requisito": { "chave": "dominio", "obrigatorio": true, "regras": [] },
+      "esperado": { "encontrado": false, "versao": null, "atende": null }
+    }
+  ],
+  "versoes": [
+    { "instalada": "16.0.18129.20158", "faixa": ">=16", "atende": true },
+    { "instalada": "16.0.18129.20158", "faixa": ">16", "atende": true },
+    { "instalada": "16", "faixa": ">16", "atende": false },
+    { "instalada": "16.0", "faixa": "==16", "atende": true },
+    { "instalada": "16.0", "faixa": "<=16", "atende": true },
+    { "instalada": "1.10", "faixa": ">1.9", "atende": true },
+    { "instalada": "2.1.9", "faixa": "~=2.1", "atende": true },
+    { "instalada": "3.0", "faixa": "~=2.1", "atende": false },
+    { "instalada": "2.0.9", "faixa": "~=2.1", "atende": false },
+    { "instalada": "2.1.3", "faixa": "~=2.1.3", "atende": true },
+    { "instalada": "2.2.0", "faixa": "~=2.1.3", "atende": false },
+    { "instalada": "1.8.0_391", "faixa": ">=1.8,<1.9", "atende": true },
+    { "instalada": "2024 R1", "faixa": "==2024", "atende": true },
+    { "instalada": "R2024", "faixa": ">=1", "atende": false },
+    { "instalada": "10.4", "faixa": "!=10.*", "atende": false },
+    { "instalada": "11.0", "faixa": "!=10.*", "atende": true },
+    { "instalada": "131.0.6778.86", "faixa": " >= 120 , < 200 ", "atende": true }
+  ]
+}

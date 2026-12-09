@@ -4,6 +4,7 @@ import hashlib
 import tempfile
 from pathlib import Path
 from typing import Any, BinaryIO
+from uuid import uuid4
 
 from fastapi import UploadFile
 from sqlalchemy.orm import Session
@@ -66,7 +67,6 @@ class CatalogImportPackagingService:
                 errors.extend(validate_entrypoint_on_disk(manifest, manifest_dir))
 
             package_result = None
-            stored = None
             if manifest is not None:
                 package_zip_path = tmp_dir / "package.zip"
                 package_result = build_package(
@@ -78,9 +78,8 @@ class CatalogImportPackagingService:
                 )
                 package_validation = ZipPackageValidator().validate_zip_package(package_result.zip_path, max_bytes)
                 errors.extend(_issue_to_message(issue) for issue in package_validation["issues"])
-                stored = self.storage.put(self.settings.packages_bucket_name, f"{manifest.id}/{manifest.version}/package.zip", package_result.zip_path)
 
-            if manifest is None or package_result is None or stored is None:
+            if manifest is None or package_result is None:
                 return _preview(
                     source_type="manual_upload",
                     validation_status="invalid",
@@ -91,6 +90,7 @@ class CatalogImportPackagingService:
             already_imported = _already_imported(self.db, manifest.id, manifest.version)
             staging_id = None
             if not errors and not already_imported:
+                stored = self._guardar_previa(manifest, package_result.zip_path)
                 staging_id = create_staging_entry(
                     {
                         "source_type": "manual_upload",
@@ -176,10 +176,13 @@ class CatalogImportPackagingService:
                 )
                 package_validation = ZipPackageValidator().validate_zip_package(package_result.zip_path, self.settings.max_upload_size_mb * 1024 * 1024)
                 errors.extend(_issue_to_message(issue) for issue in package_validation["issues"])
-                stored = self.storage.put(self.settings.packages_bucket_name, f"{manifest.id}/{manifest.version}/package.zip", package_result.zip_path)
+                already_imported = _already_imported(self.db, manifest.id, manifest.version)
+                stored = None
+                if not errors and not already_imported:
+                    stored = self._guardar_previa(manifest, package_result.zip_path)
 
             staging_id = None
-            if not errors:
+            if stored is not None:
                 staging_id = create_staging_entry(
                     {
                         "source_type": "github",
@@ -206,7 +209,7 @@ class CatalogImportPackagingService:
                 path=automation_path,
                 manifest_path=manifest_path,
                 commit_sha=commit_sha,
-                already_imported=_already_imported(self.db, manifest.id, manifest.version),
+                already_imported=already_imported,
                 validation_status="valid" if not errors else "invalid",
                 errors=errors,
                 package_sha256=package_result.sha256,
@@ -214,6 +217,12 @@ class CatalogImportPackagingService:
             )
         finally:
             client.close()
+
+    def _guardar_previa(self, manifest: Any, zip_path: Path) -> Any:
+        """Guarda o pacote de uma prévia válida e nova num caminho só dela. Versão já importada não grava nada, e duas
+        prévias da mesma versão nunca dividem o arquivo: confirmar uma delas entrega os bytes que ela conferiu."""
+        return self.storage.put(self.settings.packages_bucket_name,
+                                f"{manifest.id}/{manifest.version}/{uuid4().hex}/package.zip", zip_path)
 
     def _describe_github_manifest(self, client: GithubAppClient, installation_id: GithubCredencial, owner: str, repo: str, branch: str, manifest_path: str, commit_sha: str) -> dict[str, Any]:
         automation_path = str(Path(manifest_path).parent)

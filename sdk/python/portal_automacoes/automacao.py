@@ -26,6 +26,11 @@ Parar e cancelar (0.4.0): o SDK atende os comandos do Portal sozinho, em qualque
   PORTAL_LIMITE_SEM_PORTAL_S), ou o Portal dizendo que o job não vale mais (401/409), o SDK
   avisa no log local e cancela a execução do mesmo jeito: a automação não roda às cegas.
 
+Lote padrão (0.10.0): ``a.rodar_lote(processar)`` percorre os itens do job e decide pelo tipo do erro
+(``ItemIgnorado``, ``ErroDeNegocio``, ``ErroTemporario``, ``ErroFatal``; ver ``lote.py``). ``a.tentar`` repete o que
+falha de passagem; ``a.dormir`` espera atendendo o cancelamento; ``a.parametros`` e ``a.itens`` são os do job;
+``a.handler_de_log()`` manda o ``logging`` do Python para o Portal.
+
 Segredos (0.5.0): ``a.segredo("dominio")`` devolve os campos do segredo ligado à automação no
 Portal (aba Técnico), só durante a execução; ``a.segredo("dominio", "senha")``, um campo. Os
 valores ficam na memória e os campos ocultos viram ``***`` em todo evento e no log local. Ver
@@ -41,6 +46,7 @@ from __future__ import annotations
 
 import _thread
 import hashlib
+import logging
 import mimetypes
 import os
 import sys
@@ -49,18 +55,19 @@ import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Callable, Iterator, Sequence
+from typing import Any, Callable, Iterable, Iterator, Mapping, Sequence, TypeVar
 
 from . import eventos, imagens
 from .emails import EmailIndisponivel, EmailRecusado, ler_anexos, lista
+from .erros import ErroTemporario
 from .segredos import Segredo, SegredoIndisponivel, mascarar, normalizar
 from .fila import FilaLocal
 from .transporte import FalhaDeTransporte, Recusado, Transporte, TransporteDesligado
 from .transporte_agente import TransporteAgente
 from .enderecos import ligado
 from .transporte_direto import TransporteDireto
+from ._versao import VERSAO as VERSAO_SDK
 
-VERSAO_SDK = "0.9.2"
 INTERVALO_COMANDOS_S = 2.0
 PRAZO_CANCELAR_S = 60.0  # depois de "cancelar", quanto a automação tem para parar sozinha
 FOLGA_ENCERRAR_S = 15.0  # depois da interrupção, quanto até encerrar o processo (só processo próprio)
@@ -79,6 +86,10 @@ def interrompida_pelo_sdk(limpar: bool = True) -> bool:
     return houve
 ESPERA_MAXIMA_S = 30.0  # segundo plano: maior intervalo entre tentativas com o Portal fora do ar
 LIMITE_ARQUIVO = 100 * 1024 * 1024  # o mesmo do Portal
+FATIA_DE_ESPERA_S = 0.5  # dormir(): de quanto em quanto confere o cancelamento
+NIVEIS_DO_LOGGING = {logging.DEBUG: "debug", logging.INFO: "info", logging.WARNING: "aviso", logging.ERROR: "erro",
+                     logging.CRITICAL: "critico"}
+T = TypeVar("T")
 
 
 class ParadaSolicitada(Exception):
@@ -101,7 +112,8 @@ class Automacao:
     def __init__(self, transporte: Transporte, fila: FilaLocal, versao_automacao: str | None = None,
                  log_local: Any = None, segundo_plano: bool = False, *, prazo_cancelar_s: float = PRAZO_CANCELAR_S,
                  limite_sem_portal_s: float = LIMITE_SEM_PORTAL_S, processo_proprio: bool = False,
-                 interromper: Callable[[], None] | None = None, encerrar_processo: Callable[[int], None] | None = None) -> None:
+                 interromper: Callable[[], None] | None = None, encerrar_processo: Callable[[int], None] | None = None,
+                 ambiente: Mapping[str, str] | None = None) -> None:
         self._transporte = transporte
         self._fila = fila
         self._versao = versao_automacao
@@ -112,6 +124,9 @@ class Automacao:
         self._item_atencao = False
         self._item_resumo: str | None = None
         self._execucao_atencao = False
+        self._resumo_execucao: str | None = None
+        self._ambiente = ambiente  # None: os.environ (para ler o job)
+        self._entrada: dict[str, Any] | None = None
         self._parar = False
         self._cancelar = False
         self._motivo: str | None = None
@@ -139,6 +154,7 @@ class Automacao:
         self._arquivos: list[tuple[Path, str, str | None]] = []  # entregues e ainda não enviados
         self._trava_arquivos = threading.Lock()  # só protege a lista; nunca segura outra trava
         self._enviador: threading.Thread | None = None
+        self._configuracao: Any = None  # Configuracao, lida no primeiro a.config
         self._segredos: dict[str, Segredo] = {}  # só na memória
         self._mascarar: list[str] = []  # valores a trocar por *** (o mais longo primeiro)
         self._trava_segredos = threading.Lock()
@@ -170,7 +186,8 @@ class Automacao:
                                           permitir_http=ligado(env.get("PORTAL_PERMITIR_HTTP")))
             chave = env.get("PORTAL_JOB_ID", "")
         elif modo == "desligado":
-            transporte, chave = TransporteDesligado(), f"local-{os.getpid()}-{time.time_ns()}"
+            transporte = TransporteDesligado(env.get("PORTAL_REGISTRO_ARQUIVO") or None)
+            chave = f"local-{os.getpid()}-{time.time_ns()}"
         else:
             raise ValueError(f"PORTAL_MODO inválido: {modo!r} (use agente, direto ou desligado)")
         padrao = Path(env["AUTOMATION_TEMP_PATH"]) / "portal-fila" if env.get("AUTOMATION_TEMP_PATH") \
@@ -183,7 +200,7 @@ class Automacao:
                    prazo_cancelar_s=_segundos(env.get("PORTAL_PRAZO_CANCELAR_S"), PRAZO_CANCELAR_S),
                    limite_sem_portal_s=_segundos(env.get("PORTAL_LIMITE_SEM_PORTAL_S"), LIMITE_SEM_PORTAL_S),
                    # Rodando por "portal-automacoes trabalhar -- comando": o processo é só desta execução.
-                   processo_proprio=bool(os.environ.get("PORTAL_JOB_ARQUIVO")) and ambiente is None)
+                   processo_proprio=bool(os.environ.get("PORTAL_JOB_ARQUIVO")) and ambiente is None, ambiente=ambiente)
 
     @property
     def modo(self) -> str:
@@ -212,7 +229,7 @@ class Automacao:
         else:
             situacao = "erro"
         resumo = _curto(str(erro)) if erro and situacao == "erro" else (
-            _curto(self._motivo) if situacao == "interrompida" and self._motivo else None)
+            _curto(self._motivo) if situacao == "interrompida" and self._motivo else self._resumo_execucao)
         self._concluir(situacao, resumo)
         self.fechar()
 
@@ -344,6 +361,77 @@ class Automacao:
 
     def item_ignorado(self, chave: Any, motivo: str) -> None:
         self._emitir("item.concluido", {"item": str(chave), "situacao": "ignorado", "resumo": _curto(motivo)})
+
+    @property
+    def item_com_atencao(self) -> bool:
+        """O item aberto pediu atenção (``atencao()``): ele termina como atenção, não como ok."""
+        return self._item is not None and self._item_atencao
+
+    def marcar_atencao(self) -> None:
+        """A execução termina com atenção (concluída, mas com algo a olhar) mesmo sem item com atenção."""
+        self._execucao_atencao = True
+
+    def resumo_da_execucao(self, texto: str | None) -> None:
+        """Resumo do fim da execução (ex.: "8 ok, 1 com erro"), mostrado no Portal. Sem valores sensíveis."""
+        self._resumo_execucao = _curto(texto) if texto else None
+
+    # -- o job: parâmetros e itens, e o lote padrão ------------------------------------------
+    @property
+    def parametros(self) -> dict[str, Any]:
+        """Os parâmetros do job (o que se informou ao pedir a execução). Fora de um job, vazio."""
+        return dict(self._ler_entrada().get("parametros") or {})
+
+    @property
+    def itens(self) -> list[dict[str, Any]]:
+        """Os itens do job (chave, rotulo, grupo, configuracao, atributos e, na continuação, retomada)."""
+        return list(self._ler_entrada().get("itens") or [])
+
+    def _ler_entrada(self) -> dict[str, Any]:
+        if self._entrada is None:
+            from .trabalhador import job_atual
+
+            self._entrada = job_atual(None if self._ambiente is None else dict(self._ambiente))
+        return self._entrada
+
+    def rodar_lote(self, processar: Callable[[Any], Any], itens: Iterable[Any] | None = None, **opcoes: Any) -> Any:
+        """O laço por item padrão (ver ``lote.py``): ``processar(item)`` para cada item do job."""
+        from .lote import rodar_lote
+
+        return rodar_lote(self, processar, itens, **opcoes)
+
+    def tentar(self, funcao: Callable[[], T], *, vezes: int = 3, espera_s: float = 5.0,
+               erros: tuple[type[BaseException], ...] = (ErroTemporario,), rotulo: str | None = None) -> T:
+        """Roda ``funcao()`` e, se ela levantar um dos ``erros`` (padrão: ``ErroTemporario``), tenta de novo até
+        ``vezes`` vezes, esperando ``espera_s`` a mais a cada vez (atende o cancelamento na espera). Cada falha vai
+        ao log como aviso; a última sobe."""
+        nome = rotulo or getattr(funcao, "__name__", "tentativa")
+        for tentativa in range(1, max(vezes, 1) + 1):
+            try:
+                return funcao()
+            except erros as exc:
+                if tentativa >= vezes:
+                    raise
+                espera = espera_s * tentativa
+                self.log(f"{nome}: {exc or exc.__class__.__name__} (tentativa {tentativa} de {vezes}; de novo em "
+                         f"{espera:g} s)", nivel="aviso")
+                self.dormir(espera)
+        raise AssertionError("inalcançável")  # pragma: no cover
+
+    def dormir(self, segundos: float) -> None:
+        """``time.sleep`` que atende o cancelamento: se o Portal cancelar durante a espera, levanta
+        ``ParadaSolicitada`` na hora (sem esperar o fim nem ser interrompida à força)."""
+        fim = time.monotonic() + max(segundos, 0.0)
+        while True:
+            if self.cancelamento_pedido():
+                raise ParadaSolicitada(self._motivo or "cancelada no Portal")
+            falta = fim - time.monotonic()
+            if falta <= 0:
+                return
+            time.sleep(min(falta, FATIA_DE_ESPERA_S))
+
+    def handler_de_log(self, nivel: int = logging.INFO) -> logging.Handler:
+        """Manda o ``logging`` do Python para o Portal (``logging.getLogger().addHandler(a.handler_de_log())``)."""
+        return _HandlerDoPortal(self, nivel)
 
     # -- telemetria ---------------------------------------------------------------
     def progresso(self, atual: int, total: int, rotulo: str | None = None) -> None:
@@ -606,6 +694,17 @@ class Automacao:
                 self._receber(comando["type"], motivo)
 
     # -- segredos -------------------------------------------------------------------
+    def config(self, chave: str, padrao: Any = ...) -> Any:
+        """A configuração desta máquina para ``chave``, declarada em ``configuracao`` do automation.yaml (0.11.0): o
+        valor definido no Portal para a máquina, senão ``PORTAL_CONFIG_<CHAVE>``, senão o ``padrao`` do yaml.
+        Obrigatório sem valor levanta ``ConfiguracaoAusente``; chave não declarada, ``KeyError``."""
+        from .configuracao import Configuracao
+
+        if self._configuracao is None:
+            ambiente = os.environ if self._ambiente is None else self._ambiente
+            self._configuracao = Configuracao.da_pasta(ambiente=ambiente)
+        return self._configuracao.valor(chave) if padrao is ... else self._configuracao.valor(chave, padrao)
+
     def segredo(self, chave: str, campo: str | None = None) -> Any:
         """O segredo ligado a esta automação no Portal: ``Segredo`` (os campos, como um dict) ou,
         com ``campo``, só aquele valor em texto. Levanta ``SegredoIndisponivel``; campo que não
@@ -771,6 +870,23 @@ class Automacao:
             print(f"[portal-automacoes] {mascarar(texto, self._mascarar)}", file=self._log_local, flush=True)
         except (OSError, ValueError):
             pass
+
+
+class _HandlerDoPortal(logging.Handler):
+    def __init__(self, automacao: Automacao, nivel: int) -> None:
+        super().__init__(nivel)
+        self._automacao = automacao
+
+    def emit(self, registro: logging.LogRecord) -> None:
+        if registro.name.startswith("portal_automacoes"):
+            return  # o que o próprio SDK registra não volta para o Portal (evita laço)
+        try:
+            texto = self.format(registro).strip()
+            if texto:
+                nivel = max((n for n in NIVEIS_DO_LOGGING if n <= registro.levelno), default=logging.DEBUG)
+                self._automacao.log(texto[:4000], nivel=NIVEIS_DO_LOGGING[nivel])
+        except Exception:  # noqa: BLE001 - log nunca derruba a automação
+            self.handleError(registro)
 
 
 def _segundos(texto: str | None, padrao: float) -> float:

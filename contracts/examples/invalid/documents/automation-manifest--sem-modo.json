@@ -1,0 +1,94 @@
+{
+  "descricao": "Sem execution.mode: o Portal não sabe se a automação ocupa a tela.",
+  "schema": "manifests/automation-manifest.schema.json",
+  "documento": {
+    "schema_version": "1.1",
+    "automation": {
+      "id": "exemplo.notas_fiscais",
+      "name": "Notas fiscais",
+      "version": "1.2.0",
+      "description": "Baixa as notas de cada empresa e confere com o sistema."
+    },
+    "runtime": {
+      "id": "python",
+      "version": "3.12"
+    },
+    "entrypoint": {
+      "type": "python-module",
+      "module": "notas_fiscais"
+    },
+    "execution": {
+      "timeout_seconds": 60
+    },
+    "sdk": {
+      "minimo": "0.10.0"
+    },
+    "requisitos": {
+      "programas": [
+        "excel"
+      ]
+    },
+    "parametros": [
+      {
+        "chave": "competencia",
+        "rotulo": "Competência",
+        "tipo": "mes_ano",
+        "obrigatorio": true
+      },
+      {
+        "chave": "modo",
+        "rotulo": "O que fazer",
+        "tipo": "lista",
+        "opcoes": [
+          "completo",
+          "so_baixar"
+        ],
+        "padrao": "completo"
+      }
+    ],
+    "configuracao": [
+      {
+        "chave": "pasta_saida",
+        "rotulo": "Pasta de saída",
+        "tipo": "pasta",
+        "padrao": "C:/Notas"
+      }
+    ],
+    "itens": {
+      "nome": "Empresa",
+      "chave": "codigo",
+      "grupo": "matriz",
+      "atributos": {
+        "type": "object",
+        "properties": {
+          "codigo": {
+            "type": "string"
+          },
+          "matriz": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "etapas": [
+      {
+        "chave": "entrar",
+        "nome": "Entrar no site",
+        "por_item": false
+      },
+      {
+        "chave": "baixar",
+        "nome": "Baixar notas",
+        "por_tarefa": true
+      },
+      {
+        "chave": "conferir",
+        "nome": "Conferir"
+      }
+    ]
+  },
+  "erro_esperado": {
+    "codigo": "DOCUMENT_INVALID",
+    "caminho": "/execution"
+  }
+}

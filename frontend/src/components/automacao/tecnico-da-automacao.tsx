@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
-import { CalendarClock, GitBranch, KeyRound, Monitor, PlugZap, RotateCw, ShieldCheck, Webhook, X } from "lucide-react";
+import { CalendarClock, GitBranch, KeyRound, Monitor, PackageCheck, PlugZap, RotateCw, ShieldCheck, Webhook, X } from "lucide-react";
 
 import { LigacaoDaAutomacao } from "@/components/automacao/ligacao-da-automacao";
 import { AutomationVersionsPanel } from "@/components/automations/automation-versions-panel";
@@ -98,8 +98,19 @@ export function TecnicoDaAutomacao({ id }: { id: string }) {
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]" data-testid="tecnico">
       <div className="min-w-0 space-y-6">
         <Bloco titulo="Versões e publicação" icone={<GitBranch className="h-5 w-5 text-primary" />} testid="tecnico-versoes"
-          acao={listaDeOrigens.some((o) => o.type === "github") && (
-            <Button size="sm" variant="outline" onClick={() => void verificarAtualizacao()}><RotateCw className="h-4 w-4" /> Verificar atualização</Button>
+          acao={(
+            <div className="flex flex-wrap gap-2">
+              {listaDeOrigens.some((o) => o.type === "github") && (
+                <Button size="sm" variant="outline" onClick={() => void verificarAtualizacao()}><RotateCw className="h-4 w-4" /> Verificar atualização</Button>
+              )}
+              {podeGerenciar(user, "automacoes") && (
+                <Button size="sm" variant="outline" asChild>
+                  <Link href={`/automations/publicar?automacao=${a.id}`} data-testid="publicar-nova-versao">
+                    <PackageCheck className="h-4 w-4" /> Publicar nova versão
+                  </Link>
+                </Button>
+              )}
+            </div>
           )}>
           <p className="text-sm text-muted-foreground">
             Origem do pacote: {listaDeOrigens.length === 0 ? "cadastrada à mão, sem importação." : listaDeOrigens.map((o) => (

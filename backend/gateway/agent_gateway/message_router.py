@@ -213,9 +213,13 @@ def _handle_heartbeat(db: Session, envelope: dict[str, Any]) -> Any:
 
 
 def _handle_profile(db: Session, envelope: dict[str, Any]) -> Any:
+    """Perfil do Agent e, desde a Fase 3, o último inventário da máquina (a prévia da distribuição lê dele)."""
+    from modules.fleet.infrastructure.inventarios import SqlAlchemyInventarios
+
     agent_id, instance_id, payload = _agent(envelope)
     a = build_fleet_adapters(db)
-    return RecordAgentMachineProfile(a.agents, a.profiles, a.outbox, a.transaction).execute(agent_id, instance_id, payload)
+    return RecordAgentMachineProfile(a.agents, a.profiles, a.outbox, a.transaction,
+                                     inventarios=SqlAlchemyInventarios(db)).execute(agent_id, instance_id, payload)
 
 
 def _handle_capabilities(db: Session, envelope: dict[str, Any]) -> Any:
@@ -276,7 +280,9 @@ def _handle_update_progress(db: Session, envelope: dict[str, Any]) -> dict[str, 
 
 def _handle_desired_state_status(db: Session, envelope: dict[str, Any]) -> dict[str, Any]:
     """Andamento do estado desejado (Fase 4: a versão do Portal Biason). Guarda o que a máquina contou; se ela voltou
-    para a versão anterior, pausa aquela versão e o anel volta para a anterior em todas as máquinas."""
+    para a versão anterior, pausa aquela versão e o anel volta para a anterior em todas as máquinas. Fase 3: depois do
+    commit, o andamento move as linhas da distribuição da máquina e a fila anda (transações próprias)."""
+    from modules.fleet.infrastructure.distribuicoes import andamento_na_distribuicao
     from modules.fleet.infrastructure.versoes_do_agent import avisar, montar_estado_desejado
 
     agent_id, instance_id, payload = _agent(envelope)
@@ -288,6 +294,7 @@ def _handle_desired_state_status(db: Session, envelope: dict[str, Any]) -> dict[
     resultado = estado.receber_andamento(agent_id, payload)
     a.transaction.commit()
     avisar(estado.agents_avisar)
+    andamento_na_distribuicao(db, agent_id, payload)
     return {"revision_applied": payload.get("revision_applied"), "pausou_versao": resultado.get("pausou", False)}
 
 

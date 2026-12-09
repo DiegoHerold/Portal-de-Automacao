@@ -21,7 +21,9 @@ public static partial class Presenca
 
     private static readonly DateTimeOffset InicioDasRevisoes = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
-    public static JsonObject SinalDeVida(DateTimeOffset agoraNoPortal, string versao, TimeSpan noAr, string pastaDeDados, GerenteDeExecucoes? execucoes = null)
+    /// <param name="revisaoAplicada">A última revisão do estado desejado aplicada por inteiro (a do <c>agent.connect</c>).</param>
+    public static JsonObject SinalDeVida(DateTimeOffset agoraNoPortal, string versao, TimeSpan noAr, string pastaDeDados, long revisaoAplicada,
+                                         GerenteDeExecucoes? execucoes = null)
     {
         var pool = () => new JsonObject { ["recommended_total"] = 0, ["used"] = 0, ["reserved"] = 0 };
         var rodando = new JsonArray();
@@ -43,8 +45,15 @@ public static partial class Presenca
                 : new JsonObject { ["available"] = false, ["session_type"] = "none" },
             ["pools"] = execucoes?.Pools() ?? new JsonObject { ["interactive"] = pool(), ["browser"] = pool(), ["background"] = pool() },
             ["running_attempts"] = rodando,
-            ["desired_state_revision_applied"] = 0,
+            ["desired_state_revision_applied"] = Math.Max(0, revisaoAplicada),
         };
+    }
+
+    /// <summary>A memória física total (o inventário usa); <c>null</c> se o Windows não disse.</summary>
+    internal static long? MemoriaTotalMb()
+    {
+        var memoria = new EstadoDaMemoria { Tamanho = (uint)Marshal.SizeOf<EstadoDaMemoria>() };
+        return GlobalMemoryStatusEx(ref memoria) ? (long)(memoria.TotalFisica / (1024 * 1024)) : null;
     }
 
     /// <summary>A lista inteira. A revisão cresce com o tempo, então nunca volta atrás quando o núcleo reinicia.</summary>

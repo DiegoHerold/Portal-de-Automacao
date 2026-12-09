@@ -30,10 +30,12 @@ cadastram, editam e apagam máquinas e onde se aprovam as automações em modo d
   - ao passar o mouse: automação, itens e horário de início → fim;
   - bloco de automação que a pessoa não vê aparece como "Ocupada", sem nome nem itens e sem link.
   - Janela longa rola na horizontal; ao abrir, o "agora" fica a um terço da área visível.
+  - O nome de cada máquina abre o **detalhe da máquina** com o Inventário (ver abaixo).
 - Rodapé: "Atualiza sozinha" quando recebe avisos ao vivo; senão "Relendo a cada minuto".
 - Para quem gerencia, o botão **Gerenciar** (no topo) abre:
   - **Máquinas cadastradas**, em tabela:
-    - **Máquina**: nome (e a situação quando não está "ativa");
+    - **Máquina**: nome (clicar abre o detalhe com o Inventário), grupo e ambiente ("Fiscal · Produção"; sem
+      grupo, só o ambiente) e a situação quando não está "ativa";
     - **Tipo**: Dedicada ou PC de funcionário; no PC de funcionário, o horário da pessoa
       ("Seg a Sex, 07:00–19:00"); "Até N em segundo plano"; e o anel de atualização ("Anel: Piloto" ou
       "Anel: Todas");
@@ -55,6 +57,30 @@ cadastram, editam e apagam máquinas e onde se aprovam as automações em modo d
 A tela relê a linha do tempo, a lista de máquinas e as versões do Portal Biason a cada 60 s, a linha do tempo também quando
 chega aviso de mudança (com 1,5 s de espera para juntar avisos), e os pedidos de cadastro a cada
 15 s.
+
+## Inventário da máquina
+
+O que o Portal Biason da máquina achou nela: sistema, runtimes, navegadores, programas e serviços. É com isso que a tela
+Distribuir decide se a máquina roda uma versão (ver [automacoes.md](automacoes.md), "Distribuir uma versão").
+
+Abre num painel lateral, pelo nome da máquina na linha do tempo ou em Gerenciar. O painel traz o nome, o grupo e o
+ambiente e, embaixo:
+
+- **Visto há…** (com a hora) e a versão do Portal Biason que mandou.
+- **Desatualizado**, em âmbar, quando passou mais de 24 h sem inventário novo: ao distribuir, a máquina aparece como
+  Não verificada.
+- O resumo: sistema (nome, versão e build), arquitetura, processador e núcleos, memória, tela (tem sessão interativa
+  ou só segundo plano), a conta com que o Portal Biason roda (com ou sem administrador), a pasta de dados (espaço livre,
+  e se não dá para gravar) e cada disco com a barra do uso (vermelha a partir de 90%).
+- **Runtimes** ("python 3.12.7 · do Portal" ou "da máquina") e **Navegadores** com a versão.
+- **Automações preparadas**: cada automação e versão, **Pronta** ou **Preparando**.
+- Recolhidos, com a quantidade no título: **Programas instalados** (nome, versão, fabricante e arquitetura),
+  **Executáveis**, **Drivers ODBC** e **Serviços do Windows** (estado e início). Programas, executáveis e serviços têm
+  busca.
+- Máquina que ainda não mandou: "Esta máquina ainda não mandou o inventário. Ela manda quando o Portal Biason dela for
+  atualizado." Outro erro mostra a mensagem e o botão para ler de novo.
+
+O inventário só se lê aqui; quem manda é a máquina.
 
 ## O que dá para fazer
 
@@ -87,6 +113,9 @@ chega aviso de mudança (com 1,5 s de espera para juntar avisos), e os pedidos d
     sex, 07:00 às 19:00. Nesse horário o robô não usa a tela; em segundo plano roda a qualquer hora.
     Voltar para Dedicada apaga o horário;
   - **em segundo plano ao mesmo tempo**: 1 a 20, padrão 2. Automação de tela é sempre uma por vez.
+  - **grupo** (opcional, até 80 caracteres; ex.: "Fiscal") e **ambiente** (**Produção**, o padrão, ou **Homologação**),
+    só ao editar. Servem para filtrar as máquinas ao distribuir uma versão. Vão no mesmo `PATCH`, e só quando mudam;
+    grupo apagado volta a ficar sem grupo.
   - **anel de atualização** (só ao editar): **Piloto (recebe primeiro)** recebe a versão nova do Portal Biason assim
     que ela sai; **Todas (estável)**, o padrão, recebe depois que ela passou pelo piloto. É salvo à parte, depois do
     resto e só quando muda; erro aparece no topo da janela, sem fechar. As versões e os anéis ficam em
@@ -128,7 +157,8 @@ na auditoria.
 ## Quem pode
 
 - `maquinas.ver` (ou `painel.ver`): vê a linha do tempo. Nome, itens e link de cada bloco só das
-  automações em que a pessoa pode ver execuções. Não vê pedidos de cadastro, nem o botão
+  automações em que a pessoa pode ver execuções. Com `maquinas.ver`, o nome da máquina abre o Inventário (o backend
+  pede `maquinas.ver` em `GET /maquinas/{id}/inventario`; com só `painel.ver`, o nome não abre nada). Não vê pedidos de cadastro, nem o botão
   Gerenciar, nem Automações diretas; a tela nem pede `/agents/cadastros` ou `/maquinas`.
 - `maquinas.gerenciar`: Baixar o Portal Biason, pedidos de cadastro (aprovar, recusar), Gerenciar (cadastrar, editar e
   apagar máquinas; escolher o anel de atualização; ver a versão do Portal Biason de cada máquina; quarentena, aprovar
@@ -145,8 +175,9 @@ na auditoria.
   `frontend/src/lib/instalador-do-agent.ts` (baixar com a sessão),
   `frontend/src/components/maquinas/aprovar-agent.tsx` (aprovação),
   `frontend/src/components/maquinas/campos-da-maquina.tsx` (tipo, horário da pessoa e segundo plano,
-  usado em cadastrar, editar e aprovar; o anel só ao editar), `frontend/src/lib/maquinas-api.ts` (tipos, chamadas,
-  código de conferência), `frontend/src/lib/versoes-do-agent.ts` (anéis, versão e andamento por máquina, `PUT` do
+  usado em cadastrar, editar e aprovar; o anel só ao editar),
+  `frontend/src/components/maquinas/inventario-da-maquina.tsx` (detalhe da máquina e Inventário),
+  `frontend/src/lib/maquinas-api.ts` (tipos, chamadas, código de conferência, grupo e ambiente), `frontend/src/lib/versoes-do-agent.ts` (anéis, versão e andamento por máquina, `PUT` do
   anel), `frontend/src/lib/status.ts` (`agentIdentidadeMeta`, `identidadeMeta`, `trocaDeVersaoMeta`).
 - API:
   - `GET /painel/linha-do-tempo?horas_antes=&horas_depois=` — blocos por máquina (1 a 48 h).
@@ -154,15 +185,20 @@ na auditoria.
   - `GET /agents/instalador` — o instalador que vem no projeto (`maquinas.gerenciar` ou `agent.read`).
   - `GET /agents/instalador/arquivo` — o `PortalBiasonSetup.exe` (mesmas permissões; confere o SHA-256; auditado
     como `agent.instalador.baixado`).
+  - `GET /maquinas/{id}/inventario` (`maquinas.ver`) — `{maquina_id, observado_em, recebido_em, desatualizado,
+    agent_versao, sistema {nome, versao, build, arquitetura, processador, nucleos_logicos, memoria_mb, discos,
+    sessao_interativa}, inventario}` (o `inventario` vem como a máquina mandou: runtimes, navegadores, automações,
+    programas, executáveis, drivers ODBC, serviços, conta do serviço e pasta de dados); `404` sem inventário.
   - `GET /maquinas` — cada máquina com `tipo`, `horario_da_pessoa`, `simultaneas_segundo_plano`,
-    `capacidade`, `anel` (`piloto` ou `estavel`) e `agent` (`{id, nome, hostname, identidade, forca, conectividade,
+    `capacidade`, `grupo`, `ambiente` (`producao` ou `homologacao`), `anel` (`piloto` ou `estavel`) e `agent` (`{id, nome, hostname, identidade, forca, conectividade,
     situacao, versao, ultimo_sinal}` ou `null`; `null` também depois de o Agent revogado ser apagado em Agents).
   - `PUT /maquinas/{id}/anel` — `{anel: "piloto" | "estavel"}`; 422 outro valor; 404 máquina que não existe. Manda o
     estado desejado novo à máquina; auditado como `maquina.anel_alterado`.
   - `GET /agents/versoes` — em `maquinas`, por `maquina_id`: anel, `atual`, `desejada` e `andamento` (`state` e
     `error_code`). A tela só lê com `maquinas.gerenciar`; se falhar, a tabela só não mostra a versão.
   - `POST /maquinas` (`{nome, tipo?, horario_da_pessoa?, simultaneas_segundo_plano?}`, tipo padrão
-    `dedicada`) e `PATCH /maquinas/{id}` (só o que vier muda) — 422 campo inválido (horário em
+    `dedicada`) e `PATCH /maquinas/{id}` (só o que vier muda; aceita também `grupo`, texto até 80 ou `null`, e
+    `ambiente`, `producao` ou `homologacao`, que a tela manda só quando mudam) — 422 campo inválido (horário em
     máquina dedicada, dias fora de 1–7, hora fora de HH:MM, início igual ao fim, limite fora de
     1–20); 409 nome em uso.
   - `GET /maquinas/{id}/vinculos` — o que depende da máquina (as automações também aparecem no detalhe do Agent, em
@@ -190,7 +226,9 @@ na auditoria.
   `backend/modules/fleet/api/cadastro_agents.py` (pedidos, aprovar, recusar, quarentena, revogar),
   `backend/modules/fleet/api/versoes_do_agent.py` (anel da máquina e versões),
   `backend/modules/fleet/application/use_cases/cadastro_agent.py`,
-  `backend/modules/fleet/domain/maquina.py` (tipo, horário da pessoa, limite em segundo plano),
+  `backend/modules/fleet/domain/maquina.py` (tipo, horário da pessoa, limite em segundo plano, grupo e ambiente),
+  `backend/modules/fleet/api/inventario.py` e `backend/modules/fleet/infrastructure/inventarios.py` (inventário; o
+  "desatualizado" vem de `backend/modules/fleet/domain/compatibilidade.py`),
   `backend/modules/fleet/domain/identidade.py` (código de conferência, situações e transições),
   `backend/modules/fleet/application/remover_maquina.py`,
   `backend/modules/fleet/domain/instancia_direta.py`.
@@ -198,4 +236,5 @@ na auditoria.
   revogar, editar, papel que só vê), `frontend/e2e/times-e-maquinas.spec.ts` (apagar máquina),
   `frontend/e2e/versoes-do-agent.spec.ts` (anel da máquina e versão do Portal Biason com o andamento) e
   `frontend/e2e/instalador-do-agent.spec.ts` e `frontend/e2e/agents-enxuto.spec.ts` (só o botão Baixar o Portal
-  Biason, sem passo a passo).
+  Biason, sem passo a passo) e `frontend/e2e/distribuicao.spec.ts` (Inventário e o `404`, grupo e ambiente na lista e
+  no Editar, quem só vê abre o Inventário pela linha do tempo).

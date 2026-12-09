@@ -153,7 +153,7 @@ class SqlAlchemyMachineStore:
         agents = self._agents_das_maquinas([m.id for m in maquinas])
         return [{"id": m.id, "nome": m.name, "status": m.status, "capacidade": m.pool_capacity, "tipo": m.tipo,
                  "horario_da_pessoa": m.horario_da_pessoa, "simultaneas_segundo_plano": simultaneas_de(m.pool_capacity),
-                 "anel": m.anel, "agent": agents.get(m.id)} for m in maquinas]
+                 "anel": m.anel, "grupo": m.grupo, "ambiente": m.ambiente, "agent": agents.get(m.id)} for m in maquinas]
 
     def _agents_das_maquinas(self, ids: list[str]) -> dict[str, dict[str, Any]]:
         from modules.fleet.infrastructure.orm.models import AgentRecord
@@ -179,7 +179,7 @@ class SqlAlchemyMachineStore:
                                                               MachineRecord.status != "removida")) is not None
 
     def adicionar(self, *, machine_id: str, nome: str, campos: dict[str, Any] | None = None) -> MachineRecord:
-        maquina = MachineRecord(id=machine_id, name=nome, tipo=DEDICADA, anel="estavel")
+        maquina = MachineRecord(id=machine_id, name=nome, tipo=DEDICADA, anel="estavel", ambiente="producao")
         self.db.add(maquina)
         self.ajustar(maquina, campos or {})
         self.db.flush()
@@ -202,6 +202,10 @@ class SqlAlchemyMachineStore:
             capacidade = dict(maquina.pool_capacity or {"interactive": 1, "browser": 1, "background": SIMULTANEAS_PADRAO})
             capacidade["background"] = campos["simultaneas_segundo_plano"]
             maquina.pool_capacity = capacidade
+        if "grupo" in campos:
+            maquina.grupo = campos["grupo"]
+        if "ambiente" in campos:
+            maquina.ambiente = campos["ambiente"]
         self.db.flush()
 
     @staticmethod
@@ -209,7 +213,7 @@ class SqlAlchemyMachineStore:
         return {"id": maquina.id, "nome": maquina.name, "status": maquina.status, "tipo": maquina.tipo,
                 "horario_da_pessoa": maquina.horario_da_pessoa,
                 "simultaneas_segundo_plano": simultaneas_de(maquina.pool_capacity), "capacidade": maquina.pool_capacity,
-                "anel": maquina.anel}
+                "anel": maquina.anel, "grupo": maquina.grupo, "ambiente": maquina.ambiente or "producao"}
 
     # -- apagar uma máquina do cadastro ---------------------------------------------------------
     def obter(self, machine_id: str) -> MachineRecord | None:

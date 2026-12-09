@@ -43,8 +43,14 @@ public sealed class AmbientesPython
     }
 
     /// <summary>O <c>python.exe</c> do venv da versão, pronto (monta na primeira vez).</summary>
-    public async Task<string> PrepararAsync(PortalHttps portal, string sessao, PacoteInstalado pacote, string modulo, CancellationToken cancelamento)
+    public Task<string> PrepararAsync(PortalHttps portal, string sessao, PacoteInstalado pacote, string modulo, CancellationToken cancelamento) =>
+        PrepararAsync(portal, sessao, pacote, modulo, null, cancelamento);
+
+    /// <param name="andamentoDoRuntime">O download e a conferência do runtime Python (o preparo antecipado conta ao Portal).</param>
+    public async Task<string> PrepararAsync(PortalHttps portal, string sessao, PacoteInstalado pacote, string modulo,
+                                            AndamentoDoPreparo? andamentoDoRuntime, CancellationToken cancelamento)
     {
+        ArgumentNullException.ThrowIfNull(pacote);
         string versao = VersaoPedida(pacote.Pasta);
         string venv = PastaDoAmbiente(pacote);
         string pronto = venv + ".pronto";
@@ -54,7 +60,7 @@ public sealed class AmbientesPython
         await _umPorVez.WaitAsync(cancelamento);
         try
         {
-            PacoteInstalado runtime = await _pacotes.PrepararRuntimeAsync(portal, sessao, ChaveDoRuntime, versao, cancelamento);
+            PacoteInstalado runtime = await _pacotes.PrepararRuntimeAsync(portal, sessao, ChaveDoRuntime, versao, andamentoDoRuntime, cancelamento);
             if (File.Exists(python) && File.Exists(pronto) && File.ReadAllText(pronto) == marca)
             {
                 return python;
@@ -140,9 +146,14 @@ public sealed class AmbientesPython
     public string PastaDoAmbiente(PacoteInstalado pacote)
     {
         ArgumentNullException.ThrowIfNull(pacote);
-        byte[] resumo = System.Security.Cryptography.SHA256.HashData(
-            Encoding.UTF8.GetBytes($"{pacote.Manifesto.Manifesto.Chave}/{pacote.Manifesto.Manifesto.Versao}"));
-        return Path.Combine(_pacotes.PastaDosAmbientes, Convert.ToHexStringLower(resumo)[..12]);
+        return PastaDoAmbiente(_pacotes.PastaDosAmbientes, pacote.Manifesto.Manifesto.Chave, pacote.Manifesto.Manifesto.Versao);
+    }
+
+    /// <summary>O venv de uma versão pela chave e pela versão (o inventário confere se está pronto).</summary>
+    public static string PastaDoAmbiente(string pastaDosAmbientes, string chave, string versao)
+    {
+        byte[] resumo = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes($"{chave}/{versao}"));
+        return Path.Combine(pastaDosAmbientes, Convert.ToHexStringLower(resumo)[..12]);
     }
 
     /// <summary>A versão do Python que o pacote assinado pede (<c>.python-version</c>, só <c>x.y.z</c>).</summary>

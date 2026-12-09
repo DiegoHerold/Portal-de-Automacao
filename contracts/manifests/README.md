@@ -1,0 +1,23 @@
+# Manifesto da automação (`automation.yaml`)
+
+Contrato 1.2: [`automation-manifest.schema.json`](automation-manifest.schema.json). Aceita os manifestos 1.0 e 1.1.
+
+| Versão | O que trouxe |
+|---|---|
+| 1.0 | identidade, runtime, entrada, execução, parâmetros, itens, etapas |
+| 1.1 (09/12/2026) | `sdk.minimo`, `requisitos.programas`, `configuracao` |
+| 1.2 (09/12/2026) | programas com versão e obrigatoriedade, `requisitos.acessos`, `segredos`, `testes.prontidao` e `publicacao` (regras do pacote). Declarar `'1.2'` liga as regras mais exigentes do validador (teste de prontidão e segredos declarados viram erro) |
+
+Mudança no contrato é sempre compatível com o que já foi publicado: campo novo é opcional e regra nova mais exigente
+vale só para quem declara a versão nova.
+
+- **Guia campo a campo, com exemplo completo:**
+  [`skills/portal-automacao/references/manifesto.md`](../../skills/portal-automacao/references/manifesto.md)
+  (um teste confere que o guia cita todo campo do contrato e que o exemplo passa nele).
+- **Exemplos válidos e inválidos:** `contracts/examples/{valid,invalid}/documents/automation-manifest--*.json`.
+- **Quem confere:** o Portal, ao importar (ZIP, GitHub, pasta da máquina, nova versão), recusa o que estiver fora,
+  com o campo e o motivo (`MANIFEST_CONTRACT_INVALID`); o SDK confere o mesmo contrato antes, na máquina de quem
+  escreve (`portal-automacoes validar`). Versões já guardadas continuam sendo lidas mesmo se o contrato ficou mais
+  exigente.
+- **Cópia no SDK:** `sdk/python/portal_automacoes/contrato/` tem uma cópia idêntica (um teste do SDK confere).
+  Mudou o contrato aqui, copie para lá.

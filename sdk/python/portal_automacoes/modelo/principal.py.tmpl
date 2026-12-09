@@ -1,0 +1,47 @@
+"""$nome: o que esta automação faz com cada $item_minusculo.
+
+Roda pelo Portal (modo agente ou direto) e aqui mesmo, sem o Portal: ``portal-automacoes testar --rodar``.
+O SDK cuida do resto: abre e fecha cada item no Portal, mostra o progresso, atende parar e cancelar e decide pelo tipo
+do erro (``ItemIgnorado``, ``ErroDeNegocio``, ``ErroTemporario``, ``ErroFatal``).
+"""
+
+from __future__ import annotations
+
+from portal_automacoes import Automacao, ErroDeNegocio, Item, ItemIgnorado, ResultadoDoLote
+
+
+def preparar(a: Automacao) -> None:
+    """Uma vez, antes dos itens (ex.: abrir o programa, entrar no site)."""
+    with a.etapa("preparar"):
+        a.log("Preparando")
+
+
+def processar(a: Automacao, item: Item) -> None:
+    """Um item. Cada etapa declarada no automation.yaml vira um ``with a.etapa(...)``."""
+    if item.atributos.get("ativo") is False:
+        raise ItemIgnorado("inativo")
+    competencia = a.parametros.get("competencia")
+    if not competencia:
+        raise ErroDeNegocio("falta a competência")
+    with a.etapa("processar"):
+        a.log(f"{item.nome}: competência {competencia}")
+        a.resumo(f"competência {competencia} feita")
+
+
+def finalizar(a: Automacao, resultado: ResultadoDoLote) -> None:
+    """Uma vez, depois dos itens (também quando pedem para parar; não no cancelamento)."""
+    a.log(f"Fim: {resultado.resumo()}")
+
+
+def executar(a: Automacao) -> ResultadoDoLote:
+    return a.rodar_lote(lambda item: processar(a, item), preparar=lambda: preparar(a),
+                        finalizar=lambda resultado: finalizar(a, resultado))
+
+
+def main() -> None:
+    with Automacao.conectar() as a:
+        executar(a)
+
+
+if __name__ == "__main__":
+    main()

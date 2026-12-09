@@ -85,6 +85,10 @@ LIMITES: tuple[Limite, ...] = (
            "Quantos pedidos de cadastro de Agent podem esperar aprovação ao mesmo tempo. Acima disso, "
            "o pedido novo é recusado até alguém aprovar ou recusar os que estão esperando.",
            "quantidade", 20, 1, 1000, "Pedido de cadastro de um Agent."),
+    Limite("distribuicao.simultaneas", "Máquinas", "Máquinas preparando ao mesmo tempo",
+           "Quantas máquinas conectadas podem estar baixando e preparando uma versão distribuída ao mesmo tempo, somando "
+           "todas as distribuições. Acima disso, as máquinas esperam na fila da distribuição.",
+           "quantidade", 10, 1, 200, "Distribuição de uma versão para várias máquinas."),
     # Os limites do canal com o Agent (tamanho de mensagem, taxa) vêm do contrato
     # (contracts/protocol/v1/limits.json), iguais no Portal e no Agent: não mudam por aqui.
     # Tempo real
@@ -179,6 +183,12 @@ LIMPEZAS: tuple[Limpeza, ...] = (
             "Cada bloco executado por um fluxo (o que a tela ao vivo mostra).",
             "Passos de execuções de fluxo terminadas há mais tempo que o prazo. A execução e o resultado ficam.",
             90, 7, 3650),
+    # Publicação
+    Limpeza("publicacao.rascunhos", "Publicação", "Rascunhos de publicação",
+            "O que veio do GitHub ou de uma pasta local para virar versão (arquivos e relatório do pacote).",
+            "Rascunhos mais antigos que o prazo, publicados ou não. Os arquivos de um rascunho somem já ao publicar, "
+            "descartar ou vencer; a versão publicada fica.",
+            2, 1, 30),
     # Guardado sempre (consulta)
     Limpeza("sempre.auditoria", "Guardado sempre", "Auditoria",
             "Quem fez o quê e quando. Prova de cada mudança.",

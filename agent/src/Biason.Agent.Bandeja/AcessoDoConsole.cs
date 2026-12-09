@@ -126,6 +126,7 @@ internal sealed class AcessoDoConsole
             string? acao = Texto(pedido, "acao");
             if (acao == "catalogo_portal") return await LerPortalAsync(cliente, janela);
             if (acao == "historico_portal") return await LerPortalAsync(cliente, $"{janela}/execucoes");
+            if (acao == "versoes_para_assinar") return await LerPortalAsync(cliente, $"{janela}/versoes-para-assinar");
             if (pedido["automacao"] is not JsonValue id || !id.TryGetValue(out long automacao) || automacao <= 0)
                 return Estado("indisponivel");
             string baseDaAutomacao = $"automations/{automacao}";
@@ -169,6 +170,29 @@ internal sealed class AcessoDoConsole
         }
     }
 
+    /// <summary>
+    /// A sessão desta janela num caminho de <c>janela/{agent}/</c> (o "Assinar versões"): sem corpo, GET; com corpo, POST.
+    /// O token fica aqui; a resposta é <c>{estado, dados?, mensagem?}</c>. Prazo maior: o Portal confere o pacote.
+    /// </summary>
+    public async Task<JsonObject> JanelaAsync(Uri? portal, string agentId, string rota, JsonObject? corpo,
+        Func<JsonObject, Task<JsonObject>> consultar)
+    {
+        if (portal is null) return Estado("indisponivel");
+        await RenovarAsync(portal, agentId, consultar);
+        if (_maquina != agentId || _token is not { } token) return Estado("sem_acesso");
+        try
+        {
+            using var cliente = CriarCliente(portal, TimeSpan.FromSeconds(60));
+            cliente.BaseAddress = new Uri(portal, "/api/v1/");
+            cliente.DefaultRequestHeaders.Authorization = new("Bearer", token);
+            return await LerPortalAsync(cliente, $"janela/{Uri.EscapeDataString(agentId)}/{rota}", corpo);
+        }
+        catch (Exception ex) when (FalhaEsperada(ex))
+        {
+            return Estado("indisponivel");
+        }
+    }
+
     private static JsonObject? Encontrar(JsonNode? lista, long id) =>
         (lista as JsonArray)?.OfType<JsonObject>().FirstOrDefault(ficha => ficha["id"]?.GetValue<long>() == id);
 
@@ -185,7 +209,8 @@ internal sealed class AcessoDoConsole
         return new JsonObject
         {
             ["estado"] = "indisponivel",
-            ["mensagem"] = Texto(dados, "detail") ?? Texto(erro, "message"),
+            // A recusa da publicação vem como {erro, codigo, motivo}.
+            ["mensagem"] = Texto(dados, "detail") ?? Texto(erro, "message") ?? Texto(dados, "erro"),
             ["campos"] = detalhes?["campos"]?.DeepClone()
         };
     }
@@ -250,13 +275,13 @@ internal sealed class AcessoDoConsole
             ? await resposta.Content.ReadFromJsonAsync<JsonObject>() : null;
     }
 
-    private static HttpClient CriarCliente(Uri portal)
+    private static HttpClient CriarCliente(Uri portal, TimeSpan? prazo = null)
     {
         var handler = new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false };
         handler.ServerCertificateCustomValidationCallback = (_, certificado, _, erro) =>
             erro == System.Net.Security.SslPolicyErrors.None || certificado is X509Certificate2 cert
                 && ConfiancaDoPortal.ConfereComACaDoAgent(cert, portal.Host);
-        return new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(5), MaxResponseContentBufferSize = 4 * 1024 * 1024 };
+        return new HttpClient(handler) { Timeout = prazo ?? TimeSpan.FromSeconds(5), MaxResponseContentBufferSize = 4 * 1024 * 1024 };
     }
 
     private static bool FalhaEsperada(Exception ex) =>

@@ -70,7 +70,8 @@ class SqlAlchemyItemRegistry:
                             group_attribute=normalizado.get("group_attribute"),
                             attributes_schema=normalizado.get("attributes_schema"),
                             work_attributes=tuple(normalizado.get("work_attributes") or ()))
-        lido, _ = parse_automation_manifest(json.dumps(manifesto))  # manifesto ainda no formato de origem
+        # Manifesto ainda no formato de origem, já guardado: relido sem a conferência do contrato (vale para o que entra).
+        lido, _ = parse_automation_manifest(json.dumps(manifesto), conferir_contrato=False)
         return getattr(lido, "items", None) if lido is not None else None
 
     # -- campos da automação (Fase 7) ---------------------------------------------------------

@@ -12,7 +12,10 @@ from modules.catalog.domain.value_objects import AutomationKey, SemVer
 from modules.fleet.domain.capability import CapabilityRequirement
 
 DEFAULT_MANIFEST_FILENAME = "automation.yaml"
-SUPPORTED_SCHEMA_VERSIONS = {"1", "1.0"}
+# 1.1 (09/12/2026): sdk.minimo, requisitos e configuracao. 1.2 (09/12/2026): programas com versão, acessos, segredos,
+# testes de prontidão e regras do pacote. O contrato é contracts/manifests/automation-manifest.schema.json.
+SUPPORTED_SCHEMA_VERSIONS = {"1", "1.0", "1.1", "1.2"}
+CONTRATO_DO_MANIFESTO = "manifests/automation-manifest.schema.json"
 SUPPORTED_ENTRYPOINT_TYPES = {
     "python-function",
     "python-module",
@@ -190,7 +193,9 @@ class AutomationManifest:
         return self.execution.mode == "interactive"
 
 
-def parse_automation_manifest(raw_yaml: str) -> tuple[AutomationManifest | None, ValidationResult]:
+def parse_automation_manifest(raw_yaml: str, conferir_contrato: bool = True) -> tuple[AutomationManifest | None, ValidationResult]:
+    """``conferir_contrato=False`` só para reler o que já está guardado: o contrato vale para o que entra, e uma
+    versão antiga não deixa de ser lida porque o contrato ficou mais exigente."""
     result = ValidationResult()
     data, parse_error = _load_manifest_mapping(raw_yaml)
     if parse_error:
@@ -244,6 +249,8 @@ def parse_automation_manifest(raw_yaml: str) -> tuple[AutomationManifest | None,
     steps = _parse_steps(data.get("etapas"), result)
     parameters = _parse_parameters(data.get("parametros", data.get("parameters")), result)
 
+    if result.is_valid and conferir_contrato:
+        _conferir_contrato(data, result)
     if not result.is_valid:
         return None, result
 
@@ -494,6 +501,18 @@ def _normalize_schema_version(value: Any, result: ValidationResult) -> str:
     return schema_version
 
 
+def _conferir_contrato(data: Any, result: ValidationResult) -> None:
+    """O manifesto contra o contrato oficial, o mesmo que o validador do SDK usa. Roda por último, quando as regras
+    acima já passaram: pega o que só o contrato diz (ex.: programa repetido em requisitos, script sem path) sem
+    repetir o mesmo problema duas vezes."""
+    from modules.shared.infrastructure.contracts import validate_document
+
+    erro = validate_document(CONTRATO_DO_MANIFESTO, data)
+    if erro is not None:
+        caminho = ".".join(parte for parte in erro.path.strip("/").split("/") if parte)
+        result.add("MANIFEST_CONTRACT_INVALID", caminho, erro.message, {"contrato": CONTRATO_DO_MANIFESTO})
+
+
 def _required_string(data: dict[str, Any], key: str, result: ValidationResult, path: str) -> str | None:
     value = data.get(key)
     if not isinstance(value, str) or not value.strip():
@@ -534,6 +553,8 @@ def _parse_entrypoint(raw_entrypoint: Any, result: ValidationResult) -> dict[str
             {"supported": sorted(SUPPORTED_ENTRYPOINT_TYPES), "value": entrypoint_type},
         )
     entrypoint = dict(raw_entrypoint)
+    if entrypoint_type == "python-module":
+        _required_string(entrypoint, "module", result, "entrypoint.module")
     if entrypoint_type == "python-function":
         _required_string(entrypoint, "module", result, "entrypoint.module")
         function = entrypoint.get("function") or entrypoint.get("callable")

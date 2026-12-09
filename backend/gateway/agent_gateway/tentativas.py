@@ -6,9 +6,10 @@
 - ``GET /api/v1/agent-gateway/attempts/{id}/package``: o pacote publicado da versão, só se a publicação
   passa na cadeia inteira (``verificar_publicacao``: raiz do repositório, declaração vigente, envelope
   assinado, tamanho e SHA-256 do pacote e de cada arquivo); senão ``409`` com o código e
-  ``agent.tentativa.recusada`` na auditoria. Armazenamento local: o Portal serve o arquivo. S3: ``302``
-  para uma URL do armazenamento válida por 60 s (a única outra origem que o Agent aceita). Desde a
-  oferta (o Agent pode preparar antes do commit).
+  ``agent.tentativa.recusada`` na auditoria. O Portal sempre serve os bytes (nunca redireciona ao
+  armazenamento; no S3, baixa para um arquivo temporário, confere e serve). Aceita ``Range`` (206 com
+  ``Content-Range``; 416 fora do tamanho), para o Agent retomar um download interrompido; o
+  ``X-Content-SHA256`` vale para o arquivo inteiro. Desde a oferta (o Agent pode preparar antes do commit).
 - ``GET /api/v1/agent-gateway/attempts/{id}/package/manifesto``: o envelope assinado do pacote
   (``contracts/release/v1/manifesto-assinado``), com as mesmas regras da tentativa.
 - ``GET /api/v1/agent-gateway/confianca/declaracao``: a declaração de chaves vigente, como chegou.
@@ -31,7 +32,7 @@ from typing import Any
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from gateway.agent_gateway.authentication import AgentAutenticado, agent_autenticado
 from gateway.agent_gateway.outbound import strict_outbound
@@ -61,9 +62,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/agent-gateway", tags=["agent-gateway"])
 
 ATTEMPT_INPUT = "enrollment/v1/attempt-input.schema.json"
-# O 302 do S3 vale só o suficiente para o Agent começar o download.
-VALIDADE_DA_URL_DO_PACOTE_S = 60
-
 
 def _erro(codigo: int, mensagem: str) -> JSONResponse:
     return JSONResponse(status_code=codigo, content={"erro": mensagem})
@@ -124,26 +122,51 @@ def pacote_da_tentativa(attempt_id: str, request: Request, agente: AgentAutentic
         return _servir_pacote(db, request, agente, pacote, "agent.tentativa.recusada", attempt_id)
 
 
+def _apagar_temporario(caminho: Path) -> None:
+    try:
+        caminho.unlink(missing_ok=True)
+    except OSError:
+        logger.warning("arquivo temporário do pacote ficou em %s", caminho)
+
+
+class _PacoteTemporario(FileResponse):
+    """O pacote baixado do S3 para servir: o temporário some depois de qualquer resposta (200, 206, 400, 416 ou queda
+    da conexão; a tarefa de fundo do ``FileResponse`` não roda nas recusas do ``Range``)."""
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            _apagar_temporario(Path(self.path))
+
+
 def _servir_pacote(db: Any, request: Request, agente: AgentAutenticado, pacote: PacoteDaTentativa,
                    acao: str, recurso: str) -> Any:
+    """Confere a publicação pela cadeia e serve os bytes (com ``Range``: o ``FileResponse`` responde 206/416).
+    No S3, o arquivo vem para um temporário, que some depois da resposta."""
     armazenamento = get_package_storage()
-    s3 = get_settings().storage_backend == "s3"
-    caminho = None if s3 else armazenamento.open_local_path(pacote.bucket, pacote.object_key)
-    if caminho is not None and not caminho.is_file():
+    temporario = get_settings().storage_backend == "s3"
+    try:
+        caminho = armazenamento.open_local_path(pacote.bucket, pacote.object_key)
+    except Exception:  # noqa: BLE001 - objeto ausente no S3 (ou o S3 fora): recusa como pacote indisponível
+        logger.exception("pacote %s não veio do armazenamento", pacote.package_id)
+        caminho = None
+    if caminho is None or not caminho.is_file():
+        if temporario and caminho is not None:
+            _apagar_temporario(caminho)
         auditar_recusa(db, request, agente, acao=acao, recurso=recurso,
                        motivo=f"arquivo do pacote {pacote.package_id} não está no armazenamento")
         return _erro(409, "pacote indisponível")
-    codigo = _conferir_publicacao(db, pacote, caminho if caminho is not None else
-                                  (lambda: armazenamento.read_bytes(pacote.bucket, pacote.object_key)))
+    codigo = _conferir_publicacao(db, pacote, caminho)
     if codigo is not None:
+        if temporario:
+            _apagar_temporario(caminho)
         auditar_recusa(db, request, agente, acao=acao, recurso=recurso,
                        motivo=f"publicação do pacote {pacote.package_id} recusada: {codigo[0]} ({codigo[1]})"[:500])
         return JSONResponse(status_code=409, content={"erro": "pacote sem publicação assinada válida", "codigo": codigo[0]})
-    if s3:
-        url = armazenamento.get_download_url(pacote.bucket, pacote.object_key, VALIDADE_DA_URL_DO_PACOTE_S)
-        return RedirectResponse(url, status_code=302)
     cabecalhos = {"X-Content-SHA256": pacote.sha256} if pacote.sha256 else {}
-    return FileResponse(caminho, media_type="application/zip", filename=f"{pacote.package_id}.zip", headers=cabecalhos)
+    resposta = _PacoteTemporario if temporario else FileResponse
+    return resposta(caminho, media_type="application/zip", filename=f"{pacote.package_id}.zip", headers=cabecalhos)
 
 
 def _pacote_do_preparo(db: Any, agente: AgentAutenticado, chave: str, versao: str) -> PacoteDaTentativa | None:

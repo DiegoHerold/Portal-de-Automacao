@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://portal-automacoes.local/contracts/desired-state/v1/desired-state-status.schema.json",
   "title": "Andamento do estado desejado",
-  "description": "O que a máquina já aplicou e o estado de cada item (plano, seção 9). error_code é obrigatório em falhou.",
+  "description": "O que a máquina já aplicou e o estado de cada item (plano, seção 9). error_code é obrigatório em falhou; motivos, em nao_atende (Fase 3: a máquina conferiu os requisitos e falta algo obrigatório).",
   "type": "object",
   "required": ["revision_applied", "revision_target", "observed_at", "items"],
   "additionalProperties": false,
@@ -39,8 +39,30 @@
               "aplicando",
               "em_observacao",
               "voltou_para_anterior",
-              "falhou"
+              "falhou",
+              "nao_atende"
             ]
+          },
+          "progresso": {
+            "description": "Em baixando: quanto do pacote já chegou, de 0 a 100.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "motivos": {
+            "description": "Em nao_atende: o que faltou, um por requisito.",
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "required": ["requisito", "detalhe"],
+              "additionalProperties": false,
+              "properties": {
+                "requisito": { "type": "string", "maxLength": 120 },
+                "detalhe": { "type": "string", "maxLength": 300 }
+              }
+            }
           },
           "since": {
             "description": "Desde quando está neste estado.",
@@ -48,8 +70,16 @@
           },
           "error_code": { "$ref": "../../protocol/v1/common.schema.json#/$defs/error_code" }
         },
-        "if": { "required": ["state"], "properties": { "state": { "const": "falhou" } } },
-        "then": { "required": ["error_code"] }
+        "allOf": [
+          {
+            "if": { "required": ["state"], "properties": { "state": { "const": "falhou" } } },
+            "then": { "required": ["error_code"] }
+          },
+          {
+            "if": { "required": ["state"], "properties": { "state": { "const": "nao_atende" } } },
+            "then": { "required": ["motivos"] }
+          }
+        ]
       }
     }
   }

@@ -59,6 +59,7 @@ Por quanto tempo o Portal guarda cada coisa. A tela tem duas partes: a **limpeza
 | `execucoes.reconciliacoes` | Execuções | Reconciliações | 90 dias | 30 a 3650 | Reconciliações concluídas. |
 | `execucoes.webhooks` | Execuções | Chamadas de webhook | 90 dias | 7 a 3650 | Histórico de chamadas recebidas pelos webhooks. |
 | `fluxos.passos` | Execuções | Linha do tempo dos fluxos | 90 dias | 7 a 3650 | Passos de execuções de fluxo já terminadas. A execução e o resultado ficam. |
+| `publicacao.rascunhos` | Publicação | Rascunhos de publicação | 2 dias | 1 a 30 | Rascunhos (do GitHub ou de pasta local) publicados, descartados ou vencidos. Os arquivos de cada rascunho já somem ao publicar, descartar ou vencer (24 horas sem publicar); a versão publicada fica. |
 | `sempre.auditoria` | Guardado sempre | Auditoria | — | — | Nada. |
 | `sempre.execucoes` | Guardado sempre | Execuções, etapas e itens | — | — | Nada. Imagens, logs e arquivos têm o prazo por automação. |
 | `sempre.tempos` | Guardado sempre | Histórico de tempos | — | — | Nada. Apagar mudaria as estimativas. |

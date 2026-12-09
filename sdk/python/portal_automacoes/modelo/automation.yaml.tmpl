@@ -1,0 +1,67 @@
+# Manifesto da automação (contrato 1.2): o Portal e o Agent leem só este arquivo, nos dois modos.
+# Guia de cada campo: contracts/manifests/README.md no repositório do Portal. Confira com: portal-automacoes validar
+schema_version: '1.2'
+automation:
+  id: $id
+  name: $nome
+  version: 0.1.0
+  description: $descricao
+runtime:
+  id: python
+  version: '$python'
+entrypoint:
+  type: python-module
+  module: $pacote.principal
+execution:
+  mode: $modo
+  timeout_seconds: 3600
+sdk:
+  minimo: $versao_sdk
+# O que se informa ao pedir uma execução.
+parametros:
+- chave: competencia
+  rotulo: Competência
+  tipo: mes_ano
+  obrigatorio: true
+  ajuda: Mês e ano (MM/AAAA).
+# O que é um item: o Portal deixa escolher os itens e mostra cada um na execução.
+itens:
+  nome: $item
+  chave: codigo
+  atributos:
+    type: object
+    properties:
+      codigo:
+        type: string
+        title: Código
+      ativo:
+        type: boolean
+        title: Ativo
+# As etapas que o código usa (a.etapa): o Portal mostra o nome, mede o tempo e estima o que falta.
+etapas:
+- chave: preparar
+  nome: Preparar
+  por_item: false
+- chave: processar
+  nome: Processar
+# O que muda de uma máquina para outra: a automação lê com a.config("chave"); o valor de cada máquina vem do Portal.
+configuracao:
+- chave: pasta_de_trabalho
+  rotulo: Pasta de trabalho
+  tipo: pasta
+  padrao: ~/$pacote/trabalho
+  ajuda: Onde a automação grava o que produz nesta máquina.
+# Segredos do cofre do Portal que o código lê com a.segredo("chave") (nunca no código nem no pacote). Exemplo:
+# segredos:
+# - chave: sistema_x
+#   campos: [usuario, senha]
+# O que a máquina precisa ter: programas pela chave do catálogo do Portal e endereços que a automação usa. Exemplo:
+# requisitos:
+#   programas: [excel]
+#   acessos: ['https://www.gov.br']
+# Testes de prontidão: o Agent roda na máquina de destino ao instalar; a versão só fica disponível se passarem.
+testes:
+  prontidao:
+  - chave: pasta_de_trabalho
+    nome: Dá para gravar na pasta de trabalho
+    funcao: $pacote.prontidao:pasta_de_trabalho

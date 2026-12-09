@@ -30,7 +30,37 @@
       "network_summary": {
         "domain": "biason.local"
       },
-      "interactive_session_supported": true
+      "interactive_session_supported": true,
+      "inventario": {
+        "programas": [
+          { "nome": "Microsoft 365 Apps for business - pt-br", "versao": "16.0.18129.20158", "fabricante": "Microsoft Corporation", "arquitetura": "x64" },
+          { "nome": "Microsoft Visual C++ 2015-2022 Redistributable (x64) - 14.40.33810", "versao": "14.40.33810.0", "arquitetura": "x86" }
+        ],
+        "executaveis": [
+          { "nome": "EXCEL.EXE", "versao": "16.0.18129.20158" },
+          { "nome": "chrome.exe", "versao": "131.0.6778.86" }
+        ],
+        "runtimes": [
+          { "chave": "python", "versao": "3.12.10", "origem": "portal" },
+          { "chave": "dotnet-desktop", "versao": "10.0.0", "origem": "maquina" },
+          { "chave": "powershell", "versao": "5.1.26100.2161", "origem": "maquina" }
+        ],
+        "navegadores": [
+          { "chave": "chrome", "versao": "131.0.6778.86", "origem": "maquina" },
+          { "chave": "edge", "versao": "131.0.2903.70", "origem": "maquina" }
+        ],
+        "drivers_odbc": ["SQL Server"],
+        "servicos": [
+          { "nome": "Spooler", "estado": "executando", "inicio": "automatico" },
+          { "nome": "PortalBiason", "estado": "executando", "inicio": "automatico" }
+        ],
+        "automacoes": [
+          { "chave": "conferencia-fiscal", "versao": "1.1.0", "pronta": true }
+        ],
+        "conta_do_servico": "LOCAL SERVICE",
+        "servico_e_administrador": false,
+        "pasta_de_dados": { "livre_mb": 120000, "gravavel": true }
+      }
     }
   }
 }

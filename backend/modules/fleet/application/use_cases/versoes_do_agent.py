@@ -238,8 +238,11 @@ class EstadoDesejadoDasMaquinas:
         self.conteudo = conteudo
         self.agents_avisar: set[str] = set()
 
-    def atualizar(self, machine_id: str | None = None, alvos: dict[str, str | None] | None = None) -> int:
-        """Recalcula o estado desejado de uma máquina (ou de todas). Devolve quantas revisões novas saíram."""
+    def atualizar(self, machine_id: str | None = None, alvos: dict[str, str | None] | None = None, *,
+                  forcar: bool = False) -> int:
+        """Recalcula o estado desejado de uma máquina (ou de todas). Devolve quantas revisões novas saíram.
+        ``forcar`` (a distribuição admitiu uma versão na máquina): revisão nova mesmo com o documento igual, para a
+        máquina aplicar de novo (tentar de novo depois de falhou ou não atende)."""
         alvos = alvos if alvos is not None else self.versoes.alvos()
         novas = 0
         for maquina in self.repo.maquinas(machine_id):
@@ -256,7 +259,7 @@ class EstadoDesejadoDasMaquinas:
                 machine_id=maquina.id, tipo=maquina.tipo, anel=maquina.anel, versao=desejada,
                 minimo=alvos.get("piso") or dominio.PISO_INICIAL, horario=maquina.horario_da_pessoa,
                 simultaneas=simultaneas_de(maquina.capacidade), automacoes=automacoes, runtimes=runtimes)
-            if atual is not None and atual.documento == documento:
+            if atual is not None and atual.documento == documento and not forcar:
                 continue
             revisao = (atual.revisao if atual else 0) + 1
             self.repo.gravar_estado(maquina.id, revisao, documento, self._agora())

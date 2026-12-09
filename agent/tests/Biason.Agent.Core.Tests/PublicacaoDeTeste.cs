@@ -55,21 +55,28 @@ internal sealed class PublicacaoDeTeste : IDisposable
         return Encoding.UTF8.GetBytes(documento.ToJsonString());
     }
 
+    /// <summary>Uma versão de automação (tipo <c>automacao</c>, assinada pela chave de conteúdo) com a entrada dada.</summary>
+    public (byte[] Envelope, byte[] Pacote) Automacao(string chaveDaAutomacao, string versao, IReadOnlyDictionary<string, byte[]> arquivos, JsonObject entrada) =>
+        Versao(versao, arquivos, chave: Conteudo, tipo: "automacao", chaveDoManifesto: chaveDaAutomacao, entrada: entrada);
+
     /// <summary>O pacote (ZIP) e o envelope assinado de uma versão com estes arquivos.</summary>
     public (byte[] Envelope, byte[] Pacote) Versao(
         string versao,
         IReadOnlyDictionary<string, byte[]> arquivos,
         string versaoMinima = "0.0.0",
         ECDsa? chave = null,
-        Action<JsonObject>? mexerDepoisDeAssinar = null)
+        Action<JsonObject>? mexerDepoisDeAssinar = null,
+        string tipo = "agent",
+        string chaveDoManifesto = Chave,
+        JsonObject? entrada = null)
     {
         using var memoria = new MemoryStream();
         using (var zip = new ZipArchive(memoria, ZipArchiveMode.Create, leaveOpen: true))
         {
             foreach ((string caminho, byte[] conteudo) in arquivos.OrderBy(a => a.Key, StringComparer.Ordinal))
             {
-                using Stream entrada = zip.CreateEntry(caminho).Open();
-                entrada.Write(conteudo);
+                using Stream fluxo = zip.CreateEntry(caminho).Open();
+                fluxo.Write(conteudo);
             }
         }
 
@@ -83,14 +90,18 @@ internal sealed class PublicacaoDeTeste : IDisposable
         var manifesto = new JsonObject
         {
             ["formato"] = "biason-release/1",
-            ["tipo"] = "agent",
-            ["chave"] = Chave,
+            ["tipo"] = tipo,
+            ["chave"] = chaveDoManifesto,
             ["versao"] = versao,
             ["versao_minima"] = versaoMinima,
             ["publicado_em"] = "2026-11-30T12:00:00Z",
             ["pacote"] = new JsonObject { ["sha256"] = Convert.ToHexStringLower(SHA256.HashData(pacote)), ["tamanho"] = pacote.Length },
             ["arquivos"] = lista,
         };
+        if (entrada is not null)
+        {
+            manifesto["entrada"] = entrada.DeepClone();
+        }
         ECDsa quem = chave ?? Agent;
         string assinatura = Assinar(quem, manifesto);
         mexerDepoisDeAssinar?.Invoke(manifesto);

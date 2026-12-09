@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, func
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -312,8 +312,66 @@ class MachineRecord(Base):
     horario_da_pessoa: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     # Anel de atualização do Portal Biason (Fase 4): piloto recebe a versão nova primeiro.
     anel: Mapped[str] = mapped_column(String(20), nullable=False, server_default="estavel")
+    # Fase 3 (09/12/2026): para achar e filtrar na distribuição. Grupo é texto livre; ambiente, producao | homologacao.
+    grupo: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    ambiente: Mapped[str] = mapped_column(String(20), nullable=False, server_default="producao")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class InventarioDeMaquinaRecord(Base):
+    """O último ``agent.profile.updated`` de cada máquina (Fase 3), como veio: sistema, discos e o bloco
+    ``inventario`` (programas, runtimes, navegadores, drivers, serviços, automações preparadas)."""
+
+    __tablename__ = "inventarios_de_maquina"
+
+    machine_id: Mapped[str] = mapped_column(ForeignKey("machines.id", ondelete="CASCADE"), primary_key=True)
+    agent_id: Mapped[str | None] = mapped_column(ForeignKey("agents.id", ondelete="SET NULL"))
+    observado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    recebido_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    perfil: Mapped[dict] = mapped_column(JSONB, nullable=False)
+
+
+class DistribuicaoRecord(Base):
+    """Uma versão publicada e assinada para várias máquinas (Fase 3)."""
+
+    __tablename__ = "distribuicoes"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    automation_version_id: Mapped[int] = mapped_column(ForeignKey("automation_versions.id", ondelete="CASCADE"),
+                                                       nullable=False, index=True)
+    automation_id: Mapped[int] = mapped_column(ForeignKey("automations.id", ondelete="CASCADE"), nullable=False, index=True)
+    chave: Mapped[str] = mapped_column(String(120), nullable=False)
+    versao: Mapped[str] = mapped_column(String(64), nullable=False)
+    python: Mapped[str | None] = mapped_column(String(20))
+    criada_por: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    criada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    cancelada_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancelada_por: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+
+class DistribuicaoMaquinaRecord(Base):
+    """A implantação de uma versão numa máquina, dentro de uma distribuição (estados em ``domain/distribuicao.py``)."""
+
+    __tablename__ = "distribuicao_maquinas"
+    __table_args__ = (UniqueConstraint("distribuicao_id", "machine_id", name="uq_distribuicao_maquina"),)
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    distribuicao_id: Mapped[str] = mapped_column(ForeignKey("distribuicoes.id", ondelete="CASCADE"), nullable=False)
+    machine_id: Mapped[str] = mapped_column(ForeignKey("machines.id", ondelete="CASCADE"), nullable=False)
+    classe_na_previa: Mapped[str | None] = mapped_column(String(30))
+    estado: Mapped[str] = mapped_column(String(20), nullable=False)
+    progresso: Mapped[int | None] = mapped_column(Integer)
+    motivos: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    erro_codigo: Mapped[str | None] = mapped_column(String(80))
+    erro: Mapped[str | None] = mapped_column(Text)
+    historico: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    # A revisão do estado desejado que levou a versão (o andamento de revisão anterior não vale para a linha).
+    revisao_enviada: Mapped[int | None] = mapped_column(Integer)
+    na_fila_desde: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    iniciado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    terminado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class AgentVersaoRecord(Base):

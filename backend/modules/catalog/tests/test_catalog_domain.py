@@ -136,7 +136,7 @@ def test_zip_validator_allows_extensions_required_by_declared_entrypoint_type() 
             "name": "Demo PowerShell",
             "version": "1.0.0",
             "runtime": {"id": "powershell", "version": "system"},
-            "entrypoint": {"type": "powershell-script", "script": "automation/main.ps1"},
+            "entrypoint": {"type": "powershell-script", "path": "automation/main.ps1"},
             "execution": {"mode": "segundo_plano"},
         }
     )

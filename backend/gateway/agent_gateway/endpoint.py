@@ -481,16 +481,19 @@ async def _recusar_antes_de_abrir(websocket: WebSocket, status_code: int, code: 
 def _estado_desejado_na_conexao(db: Any, agent_id: str, revisao_aplicada: Any) -> str | None:
     """Fase 4: o estado desejado da máquina em dia (e reenviado se o Agent ainda não aplicou). Falha aqui não impede
     a conexão: o Agent só fica sem a versão nova até a próxima."""
+    from modules.fleet.infrastructure.distribuicoes import admitir_na_fila
     from modules.fleet.infrastructure.versoes_do_agent import montar_estado_desejado
 
     try:
         desejada = montar_estado_desejado(db).na_conexao(agent_id, revisao_aplicada)
         db.commit()
-        return desejada
     except Exception:  # noqa: BLE001 - a conexão vale mesmo sem o estado desejado
         db.rollback()
         logger.exception("estado desejado do Agent %s não saiu na conexão", agent_id)
         return None
+    # Fase 3: a máquina voltou; a fila da distribuição pode andar (transação própria, falha não derruba a conexão).
+    admitir_na_fila(db)
+    return desejada
 
 
 def _registrar_hostname(agent_id: str, hostname: Any) -> None:

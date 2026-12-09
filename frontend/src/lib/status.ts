@@ -1,6 +1,12 @@
 import {
   AlarmClockOff,
+  AlertTriangle,
   CircleDashed,
+  CircleHelp,
+  Download,
+  Send,
+  WifiOff,
+  Wrench,
   Clock,
   FlaskConical,
   Hourglass,
@@ -433,6 +439,103 @@ export function serviceAccountStatusMeta(
 
 export function secretStatusMeta(status?: string | null): StatusMeta {
   return (status && SECRET_STATUS[status]) || { label: status || "—", tone: "neutral", icon: Circle, dot: "bg-muted-foreground" };
+}
+
+/** Conexão com o GitHub (``situacao`` de GET /integrations/github; 09/12/2026). */
+export const CONEXAO_DO_GITHUB: Record<string, StatusMeta> = {
+  ativa: { label: "Ativa", tone: "success", icon: CheckCircle2, dot: "bg-success" },
+  vence_em_breve: { label: "Vence em breve", tone: "warning", icon: Hourglass, dot: "bg-warning" },
+  vencida: { label: "Vencida", tone: "destructive", icon: AlarmClockOff, dot: "bg-destructive" },
+  falhou: { label: "Falhou", tone: "destructive", icon: XCircle, dot: "bg-destructive" },
+  desativada: { label: "Desativada", tone: "neutral", icon: Ban, dot: "bg-muted-foreground" },
+};
+
+export function conexaoDoGithubMeta(situacao?: string | null): StatusMeta {
+  return (situacao && CONEXAO_DO_GITHUB[situacao]) || { label: situacao || "—", tone: "neutral", icon: Circle, dot: "bg-muted-foreground" };
+}
+
+/** Rascunho de publicação (Publicar automação; ``situacao`` de /publicacao/rascunhos/{id}). */
+export const RASCUNHO_DE_PUBLICACAO: Record<string, StatusMeta> = {
+  aguardando_envio: { label: "Aguardando envio", tone: "info", icon: Clock, dot: "bg-info" },
+  enviando: { label: "Enviando", tone: "info", icon: Loader, dot: "bg-info" },
+  pronto: { label: "Pronto para publicar", tone: "success", icon: CheckCircle2, dot: "bg-success" },
+  com_pendencias: { label: "Com pendências", tone: "destructive", icon: XCircle, dot: "bg-destructive" },
+  publicado: { label: "Publicado", tone: "success", icon: ShieldCheck, dot: "bg-success" },
+  descartado: { label: "Descartado", tone: "neutral", icon: Ban, dot: "bg-muted-foreground" },
+};
+
+export function rascunhoDePublicacaoMeta(situacao?: string | null): StatusMeta {
+  return (situacao && RASCUNHO_DE_PUBLICACAO[situacao]) || { label: situacao || "—", tone: "neutral", icon: Circle, dot: "bg-muted-foreground" };
+}
+
+/*
+ * Distribuição (Fase 3, 09/12/2026): a classe de cada máquina antes de distribuir (GET /distribuicoes/previa), a
+ * situação de cada motivo, o estado de cada máquina numa distribuição e a situação da distribuição.
+ * As regras ficam no backend (backend/modules/fleet/domain/compatibilidade.py); aqui só o rótulo, o tom e o ícone.
+ */
+export const CLASSE_DE_COMPATIBILIDADE: Record<string, StatusMeta> = {
+  compativel: { label: "Compatível", tone: "success", icon: CheckCircle2, dot: "bg-success", order: 1,
+    description: "Tem tudo o que a versão pede." },
+  compativel_com_instalacao: { label: "Compatível com instalação", tone: "info", icon: Download, dot: "bg-info", order: 2,
+    description: "Falta algo que o Portal Biason instala sozinho (ex.: o Python da versão)." },
+  requer_intervencao: { label: "Requer intervenção", tone: "warning", icon: Wrench, dot: "bg-warning", order: 3,
+    description: "Falta algo que alguém precisa instalar ou conferir na máquina." },
+  incompativel: { label: "Incompatível", tone: "destructive", icon: XCircle, dot: "bg-destructive", order: 4,
+    description: "A máquina não roda esta versão (sistema, tela ou memória)." },
+  offline: { label: "Offline", tone: "neutral", icon: WifiOff, dot: "bg-muted-foreground", order: 5,
+    description: "O Portal Biason da máquina não está conectado agora. Espera na fila até voltar." },
+  nao_verificada: { label: "Não verificada", tone: "outline", icon: CircleHelp, dot: "bg-muted-foreground", order: 6,
+    description: "Sem inventário ou com inventário de mais de 24 h: a máquina confere ao receber." },
+};
+
+export const CLASSES_DE_COMPATIBILIDADE = Object.keys(CLASSE_DE_COMPATIBILIDADE);
+
+export function classeDeCompatibilidadeMeta(classe?: string | null): StatusMeta {
+  return (classe && CLASSE_DE_COMPATIBILIDADE[classe]) || { label: classe || "—", tone: "neutral", icon: Circle, dot: "bg-muted-foreground" };
+}
+
+/** Situação de cada motivo da prévia (``motivos[].situacao``). */
+export const SITUACAO_DO_REQUISITO: Record<string, StatusMeta> = {
+  ok: { label: "Atende", tone: "success", icon: CheckCircle2, dot: "bg-success", order: 6 },
+  instalar: { label: "O Portal instala", tone: "info", icon: Download, dot: "bg-info", order: 3 },
+  intervencao: { label: "Precisa de alguém", tone: "warning", icon: Wrench, dot: "bg-warning", order: 2 },
+  impeditivo: { label: "Impede", tone: "destructive", icon: Ban, dot: "bg-destructive", order: 1 },
+  a_conferir: { label: "A máquina confere", tone: "info", icon: CircleHelp, dot: "bg-info", order: 4 },
+  opcional_ausente: { label: "Opcional, não tem", tone: "neutral", icon: CircleDashed, dot: "bg-muted-foreground", order: 5 },
+};
+
+export function situacaoDoRequisitoMeta(situacao?: string | null): StatusMeta {
+  return (situacao && SITUACAO_DO_REQUISITO[situacao]) || { label: situacao || "—", tone: "neutral", icon: Circle, dot: "bg-muted-foreground", order: 9 };
+}
+
+/** Estado de uma máquina numa distribuição (``maquinas[].estado`` de GET /distribuicoes/{id}). */
+export const ESTADO_NA_DISTRIBUICAO: Record<string, StatusMeta> = {
+  na_fila: { label: "Na fila", tone: "neutral", icon: Hourglass, dot: "bg-muted-foreground" },
+  enviada: { label: "Enviada", tone: "info", icon: Send, dot: "bg-info" },
+  baixando: { label: "Baixando", tone: "info", icon: Download, dot: "bg-info" },
+  verificando: { label: "Conferindo", tone: "info", icon: Loader, dot: "bg-info" },
+  preparando: { label: "Preparando", tone: "info", icon: Loader, dot: "bg-info" },
+  pronta: { label: "Pronta", tone: "success", icon: CheckCircle2, dot: "bg-success" },
+  falhou: { label: "Falhou", tone: "destructive", icon: XCircle, dot: "bg-destructive" },
+  nao_atende: { label: "Não atende", tone: "warning", icon: Wrench, dot: "bg-warning" },
+  bloqueada: { label: "Bloqueada", tone: "destructive", icon: Ban, dot: "bg-destructive" },
+  cancelada: { label: "Cancelada", tone: "neutral", icon: Ban, dot: "bg-muted-foreground" },
+};
+
+export function estadoNaDistribuicaoMeta(estado?: string | null): StatusMeta {
+  return (estado && ESTADO_NA_DISTRIBUICAO[estado]) || { label: estado || "—", tone: "neutral", icon: Circle, dot: "bg-muted-foreground" };
+}
+
+/** Situação da distribuição inteira (``situacao``). */
+export const SITUACAO_DA_DISTRIBUICAO: Record<string, StatusMeta> = {
+  em_andamento: { label: "Em andamento", tone: "info", icon: Loader, dot: "bg-info" },
+  concluida: { label: "Concluída", tone: "success", icon: CheckCircle2, dot: "bg-success" },
+  com_problemas: { label: "Com problemas", tone: "warning", icon: AlertTriangle, dot: "bg-warning" },
+  cancelada: { label: "Cancelada", tone: "neutral", icon: Ban, dot: "bg-muted-foreground" },
+};
+
+export function situacaoDaDistribuicaoMeta(situacao?: string | null): StatusMeta {
+  return (situacao && SITUACAO_DA_DISTRIBUICAO[situacao]) || { label: situacao || "—", tone: "neutral", icon: Circle, dot: "bg-muted-foreground" };
 }
 
 // Ver backend/modules/telemetry/domain/states.py::ExecutionEventType — apenas os tipos

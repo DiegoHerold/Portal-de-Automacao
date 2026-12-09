@@ -438,6 +438,104 @@ def receber_assinatura_da_pasta(agent_id: str, automation_id: int, request: Requ
     return resultado
 
 
+# -- assinar versões publicadas pelo Portal (09/12/2026, Fase 2) --------------------------------------------------------
+# O que o "Publicar automação" do Portal deixa esperando assinatura (GitHub ou pasta local enviada pelo navegador): a
+# janela deste PC lista, mostra o que vai assinar e assina com a chave de conteúdo e a senha. O Portal não assina.
+@router.get("/janela/{agent_id}/versoes-para-assinar")
+def versoes_para_assinar(agent_id: str, db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> dict[str, Any]:
+    from sqlalchemy import select
+
+    from modules.access.api.authorization import ensure_automation_action
+    from modules.catalog.infrastructure.orm.models import CatalogAutomationRecord, CatalogAutomationVersionRecord
+    from modules.catalog.infrastructure.publicacao import montar_publicacao
+
+    _maquina_ou_404(db, agent_id)
+    caso = montar_publicacao(db)
+    linhas = db.execute(select(CatalogAutomationVersionRecord, CatalogAutomationRecord.name)
+                        .join(CatalogAutomationRecord, CatalogAutomationRecord.id == CatalogAutomationVersionRecord.automation_id)
+                        .where(CatalogAutomationVersionRecord.package_id.is_not(None),
+                               CatalogAutomationVersionRecord.status.not_in(("blocked", "deprecated")))
+                        .order_by(CatalogAutomationVersionRecord.created_at.desc())).all()
+    estados: dict[int, dict[str, Any]] = {}
+    versoes = []
+    for versao, nome in linhas:
+        if versao.automation_id not in estados:
+            try:
+                ensure_automation_action(db, user, versao.automation_id, "can_approve")
+            except HTTPException:
+                estados[versao.automation_id] = {}
+                continue
+            estados[versao.automation_id] = caso.estado_das_versoes(versao.automation_id)["versoes"]
+        estado = estados[versao.automation_id].get(str(versao.id))
+        if not estado or not estado["pode_assinar"]:
+            continue
+        versoes.append({"versao_id": versao.id, "automation_id": versao.automation_id, "automacao": nome,
+                        "versao": versao.version, "repositorio": versao.source_repository,
+                        "commit": versao.source_commit_sha, "tag": versao.source_tag, "ramo": versao.source_branch,
+                        "pacote_sha256": versao.artifact_sha256, "criada_em": versao.created_at.isoformat()
+                        if versao.created_at else None})
+    return {"pronta": caso.pronta_no_pc(), "versoes": versoes[:100]}
+
+
+@router.post("/janela/{agent_id}/versoes/{version_id}/assinatura/pedido", status_code=201)
+def pedir_assinatura_da_versao(agent_id: str, version_id: int, request: Request, db: Session = Depends(get_db),
+                               user: Any = Depends(get_current_user)) -> Any:
+    """O pedido (como "Assinar neste PC", válido por 24 h): o manifesto que a janela mostra, confere e assina."""
+    from modules.access.api.authorization import ensure_automation_action
+    from modules.catalog.application.publicacao import PublicacaoRecusadaNoPortal
+    from modules.catalog.infrastructure.orm.models import CatalogAutomationVersionRecord
+    from modules.catalog.infrastructure.publicacao import montar_publicacao
+
+    _maquina_ou_404(db, agent_id)
+    versao = db.get(CatalogAutomationVersionRecord, version_id)
+    if versao is None:
+        raise HTTPException(status_code=404, detail="Versão não encontrada.")
+    ensure_automation_action(db, user, versao.automation_id, "can_approve")
+    try:
+        previa = montar_publicacao(db).preparar(version_id, int(user.id), request.client.host if request.client else None,
+                                                request.headers.get("user-agent"), no_pc=True)
+        db.commit()
+    except PublicacaoRecusadaNoPortal as exc:
+        db.rollback()
+        return _recusa_da_publicacao(exc)
+    previa.pop("documento", None)  # a janela assina o manifesto; o documento é do caminho por arquivo
+    return previa
+
+
+@router.post("/janela/{agent_id}/versoes/{version_id}/assinatura", status_code=201)
+def receber_assinatura_da_versao(agent_id: str, version_id: int, request: Request, corpo: dict[str, Any] = Body(...),
+                                 db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> Any:
+    """``{envelope}``: o manifesto assinado na janela → a cadeia conferida, o pacote conferido e a versão publicada."""
+    import json
+
+    from modules.access.api.authorization import ensure_automation_action
+    from modules.catalog.application.publicacao import PublicacaoRecusadaNoPortal
+    from modules.catalog.domain import publicacao as dominio
+    from modules.catalog.infrastructure.orm.models import CatalogAutomationVersionRecord
+    from modules.catalog.infrastructure.publicacao import montar_publicacao
+
+    _maquina_ou_404(db, agent_id)
+    versao = db.get(CatalogAutomationVersionRecord, version_id)
+    if versao is None:
+        raise HTTPException(status_code=404, detail="Versão não encontrada.")
+    ensure_automation_action(db, user, versao.automation_id, "can_approve")
+    envelope = corpo.get("envelope")
+    if not isinstance(envelope, dict):
+        raise HTTPException(status_code=422, detail="Envie o manifesto assinado.")
+    conteudo = json.dumps(envelope, ensure_ascii=False).encode("utf-8")
+    if len(conteudo) > dominio.LIMITE_DO_ENVELOPE_NO_PC:
+        raise HTTPException(status_code=413, detail="Manifesto assinado grande demais.")
+    try:
+        resultado = montar_publicacao(db).receber_assinatura(version_id, conteudo, int(user.id),
+                                                             request.client.host if request.client else None,
+                                                             request.headers.get("user-agent"))
+        db.commit()
+    except PublicacaoRecusadaNoPortal as exc:
+        db.commit()  # a recusa fica na auditoria
+        return _recusa_da_publicacao(exc)
+    return resultado
+
+
 @router.delete("/janela/{agent_id}/pastas/{automation_id}", status_code=204, response_model=None,
                dependencies=[Depends(precisa("maquinas.gerenciar"))])
 def tirar_pasta(agent_id: str, automation_id: int, db: Session = Depends(get_db)) -> None:

@@ -208,12 +208,19 @@ class AutomationImportConfirmRequest(BaseModel):
 
 class GithubIntegrationResponse(BaseModel):
     id: int
-    auth_kind: str = "app"
+    auth_kind: str = "app"  # app | oauth | token
     installation_id: int | None = None
+    nome: str | None = None
     account_login: str
     account_type: str
     connected_at: datetime | None = None
     suspended_at: datetime | None = None
+    token_expira_em: datetime | None = None
+    validada_em: datetime | None = None
+    validacao: str | None = None
+    validacao_mensagem: str | None = None
+    situacao: str = "ativa"  # ativa | vence_em_breve | vencida | falhou | desativada
+    projetos_vinculados: int = 0
 
 
 class GithubConnectResponse(BaseModel):

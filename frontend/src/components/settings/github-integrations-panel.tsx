@@ -2,12 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Check, Copy, ExternalLink, Github, Trash2 } from "lucide-react";
+import { Check, Copy, ExternalLink, Github, KeyRound } from "lucide-react";
 
+import { ConectarComToken, LinhaDaConexao, nomeDaConexao } from "@/components/settings/github-conexoes";
 import { SectionCard } from "@/components/shared/section-card";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -19,14 +19,22 @@ import { apiRequest } from "@/lib/api";
 import type { GithubCodigo, GithubConferencia, GithubIntegration, GithubOauthConfig } from "@/types/automation-import";
 
 /*
- * Conectar o GitHub pelo código (04/12/2026, OAuth device flow): o Portal pede um código ao GitHub, a
- * pessoa digita em github.com/login/device e esta tela confere sozinha no ritmo que o GitHub manda.
- * Sem Client ID no servidor, o primeiro passo é registrar um OAuth App uma vez e colar o Client ID aqui.
+ * Conexões com o GitHub (Configurações > Integrações).
+ * - Token fine-grained (09/12/2026, a forma padrão): nome e token, com o passo a passo para criar o token no GitHub;
+ *   cada conexão tem Testar, Trocar token, Desativar/Reativar e Apagar (só sem automação ligada).
+ * - Pelo código (04/12/2026, OAuth device flow, opção secundária para conta pessoal): o Portal pede um código ao
+ *   GitHub, a pessoa digita em github.com/login/device e esta tela confere sozinha no ritmo que o GitHub manda. Sem
+ *   Client ID no servidor, o primeiro passo é registrar um OAuth App uma vez e colar o Client ID aqui.
  */
 
 const NOVO_OAUTH_APP = "https://github.com/settings/applications/new";
 
-type Etapa = { tipo: "lista" } | { tipo: "client_id" } | { tipo: "codigo"; codigo: GithubCodigo } | { tipo: "fim"; motivo: "vencido" | "negado" };
+type Etapa =
+  | { tipo: "lista" }
+  | { tipo: "token" }
+  | { tipo: "client_id" }
+  | { tipo: "codigo"; codigo: GithubCodigo }
+  | { tipo: "fim"; motivo: "vencido" | "negado" };
 
 export function GithubIntegrationsPanel() {
   const { token } = useAuth();
@@ -52,8 +60,8 @@ export function GithubIntegrationsPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
 
-  /** ``jaTemClientId``: acabou de salvar o Client ID (os dados da tela ainda não recarregaram). */
-  async function conectar(jaTemClientId = false) {
+  /** Pelo código. ``jaTemClientId``: acabou de salvar o Client ID (os dados da tela ainda não recarregaram). */
+  async function conectarPeloCodigo(jaTemClientId = false) {
     if (!token) return;
     if (!jaTemClientId && !oauth.data?.configurado) {
       setEtapa({ tipo: "client_id" });
@@ -76,27 +84,35 @@ export function GithubIntegrationsPanel() {
     await integrations.refetch();
   }
 
-  async function disconnect(integration: GithubIntegration) {
-    if (!token) return;
-    if (!window.confirm(`Desconectar a conta GitHub "${integration.account_login}"?`)) return;
-    try {
-      await apiRequest(`/integrations/github/${integration.id}`, { method: "DELETE", token });
-      toast({ title: "Conta desconectada", kind: "success" });
-      await integrations.refetch();
-    } catch (err) {
-      toast({ title: "Não deu para desconectar", description: err instanceof Error ? err.message : undefined, kind: "error" });
-    }
+  async function conectadaPorToken(conexao: GithubIntegration) {
+    const falhou = conexao.validacao && conexao.validacao !== "ok";
+    toast({ title: `Conexão ${nomeDaConexao(conexao)} criada`, description: conexao.validacao_mensagem ?? undefined,
+      kind: falhou ? "warning" : "success" });
+    setEtapa({ tipo: "lista" });
+    await integrations.refetch();
   }
 
   const lista = integrations.data ?? [];
+  const botaoPeloCodigo = (
+    <Button variant="ghost" size="sm" onClick={() => void conectarPeloCodigo()} disabled={pedindo} data-testid="conectar-pelo-codigo">
+      {pedindo ? <Spinner className="h-4 w-4" /> : <Github className="h-4 w-4" />} Conectar pelo código (conta pessoal)
+    </Button>
+  );
 
   return (
-    <SectionCard title="GitHub" description="Contas usadas para importar automações dos repositórios.">
-      {etapa.tipo === "client_id" ? (
+    <SectionCard title="GitHub" description="Conexões usadas para publicar automações dos repositórios."
+      actions={etapa.tipo === "lista" && lista.length > 0 && (
+        <Button size="sm" onClick={() => setEtapa({ tipo: "token" })} data-testid="conectar-com-token">
+          <KeyRound className="h-4 w-4" /> Conectar com token
+        </Button>
+      )}>
+      {etapa.tipo === "token" ? (
+        <ConectarComToken onConectada={(c) => void conectadaPorToken(c)} onCancelar={() => setEtapa({ tipo: "lista" })} />
+      ) : etapa.tipo === "client_id" ? (
         <RegistrarClientId
           onSalvo={async () => {
             await oauth.refetch();
-            await conectar(true);
+            await conectarPeloCodigo(true);
           }}
           onCancelar={() => setEtapa({ tipo: "lista" })}
         />
@@ -113,7 +129,7 @@ export function GithubIntegrationsPanel() {
             {etapa.motivo === "vencido" ? "O código venceu antes da confirmação." : "A autorização foi recusada no GitHub."}
           </p>
           <div className="flex gap-2">
-            <Button onClick={() => void conectar()} disabled={pedindo}>
+            <Button onClick={() => void conectarPeloCodigo()} disabled={pedindo}>
               {pedindo ? <Spinner className="h-4 w-4" /> : <Github className="h-4 w-4" />} Pedir outro código
             </Button>
             <Button variant="ghost" onClick={() => setEtapa({ tipo: "lista" })}>
@@ -126,46 +142,26 @@ export function GithubIntegrationsPanel() {
       ) : integrations.loading || oauth.loading ? (
         <Skeleton className="h-24 rounded-lg" />
       ) : lista.length === 0 ? (
-        <EmptyState
-          icon={Github}
-          title="Nenhuma conta conectada"
-          description="Entre com a sua conta do GitHub para importar automações dos repositórios."
-          action={
-            <Button onClick={() => void conectar()} disabled={pedindo}>
-              {pedindo ? <Spinner className="h-4 w-4" /> : <Github className="h-4 w-4" />} Conectar GitHub
-            </Button>
-          }
-        />
+        <div className="space-y-3">
+          <EmptyState
+            icon={Github}
+            title="Nenhuma conexão com o GitHub"
+            description="Conecte com um token fine-grained, que só lê os repositórios das automações."
+            action={
+              <Button onClick={() => setEtapa({ tipo: "token" })} data-testid="conectar-com-token">
+                <KeyRound className="h-4 w-4" /> Conectar com token
+              </Button>
+            }
+          />
+          <div className="flex justify-center">{botaoPeloCodigo}</div>
+        </div>
       ) : (
         <div className="space-y-3">
-          <ul className="divide-y divide-border rounded-lg border border-border">
-            {lista.map((i) => (
-              <li key={i.id} className="flex items-center justify-between gap-3 px-4 py-3">
-                <div className="flex items-center gap-3">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-muted">
-                    <Github className="h-4 w-4" />
-                  </span>
-                  <div>
-                    <p className="text-base font-medium">{i.account_login}</p>
-                    <p className="text-sm text-muted-foreground">
-                      {i.account_type === "Organization" ? "Organização" : "Conta"} ·{" "}
-                      {i.auth_kind === "oauth" ? "entrou pelo código" : "GitHub App"}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Badge tone={i.suspended_at ? "warning" : "success"}>{i.suspended_at ? "Suspensa" : "Ativa"}</Badge>
-                  <Button variant="ghost" size="icon" aria-label={`Desconectar ${i.account_login}`} onClick={() => disconnect(i)}>
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </div>
-              </li>
-            ))}
+          <ul className="divide-y divide-border rounded-lg border border-border" data-testid="conexoes-github">
+            {lista.map((i) => <LinhaDaConexao key={i.id} conexao={i} onMudou={integrations.refetch} />)}
           </ul>
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" onClick={() => void conectar()} disabled={pedindo}>
-              {pedindo ? <Spinner className="h-4 w-4" /> : <Github className="h-4 w-4" />} Conectar outra conta
-            </Button>
+            {botaoPeloCodigo}
             {oauth.data?.origem === "portal" && (
               <Button variant="ghost" size="sm" onClick={() => setEtapa({ tipo: "client_id" })}>
                 Trocar o Client ID

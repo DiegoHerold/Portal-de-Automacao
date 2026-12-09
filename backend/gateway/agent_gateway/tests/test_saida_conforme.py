@@ -508,5 +508,6 @@ def test_os_limites_do_gateway_sao_os_do_contrato() -> None:
     gateway = load_gateway_limits()
     assert gateway.websocket_block() == limits()["websocket"]
     assert gateway.message_limit("execution.event.batch") == catalog().message_byte_limit("execution.event.batch")
-    assert gateway.message_limit("agent.profile.updated") == limits()["websocket"]["max_message_bytes"]
+    assert gateway.message_limit("agent.profile.updated") == catalog().message_byte_limit("agent.profile.updated") == 262_144
+    assert gateway.message_limit("agent.desired_state.status") == limits()["websocket"]["max_message_bytes"]
     assert gateway.max_frame_bytes == 1_048_576

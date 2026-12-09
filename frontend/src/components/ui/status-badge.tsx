@@ -9,6 +9,7 @@ import {
   serviceAccountStatusMeta,
   webhookStatusMeta,
   workerStatusMeta,
+  type StatusMeta,
 } from "@/lib/status";
 
 export function StatusBadge({ status, className }: { status?: string | null; className?: string }) {
@@ -94,4 +95,17 @@ export function ServiceAccountStatusBadge({ account, className }: { account: { s
 export function StatusDot({ status, className }: { status?: string | null; className?: string }) {
   const meta = jobStatusMeta(status);
   return <span className={cn("inline-block h-2.5 w-2.5 rounded-full", meta.dot, className)} />;
+}
+
+/** Selo de qualquer status já resolvido em ``lib/status.ts`` (ex.: ``classeDeCompatibilidadeMeta(classe)``). */
+export function MetaBadge({ meta, girando = false, className, ...resto }: {
+  meta: StatusMeta; girando?: boolean; className?: string; "data-testid"?: string; title?: string;
+}) {
+  const Icon = meta.icon;
+  return (
+    <Badge tone={meta.tone} className={className} title={resto.title ?? meta.description} data-testid={resto["data-testid"]}>
+      <Icon className={cn("h-3.5 w-3.5", girando && "animate-spin")} aria-hidden />
+      {meta.label}
+    </Badge>
+  );
 }

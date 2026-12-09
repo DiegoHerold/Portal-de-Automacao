@@ -1,67 +1,125 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://portal-automacoes.local/contracts/manifests/automation-manifest.schema.json",
-  "title": "Automation manifest",
+  "title": "automation.yaml",
+  "description": "Manifesto de uma automação (contrato oficial, versão 1.2; aceita os da 1.0 e da 1.1). É o mesmo arquivo nos dois modos de conexão e o único manifesto do projeto. Quem confere: o validador do SDK (portal-automacoes validar), o Portal na importação e os testes. Guia: contracts/manifests/README.md.",
   "type": "object",
-  "required": [
-    "schema_version",
-    "id",
-    "name",
-    "version",
-    "runtime",
-    "entrypoint",
-    "execution"
+  "required": ["schema_version", "runtime", "entrypoint", "execution"],
+  "anyOf": [
+    { "required": ["automation"] },
+    { "required": ["id", "name", "version"] }
   ],
   "additionalProperties": true,
   "properties": {
     "schema_version": {
-      "type": "integer",
-      "minimum": 1
+      "description": "Versão do formato. Novo projeto: \"1.2\". \"1\", \"1.0\", \"1.1\" e 1 continuam aceitos. Declarar 1.2 liga as regras mais exigentes do validador (testes de prontidão obrigatórios no modo agente, segredos declarados).",
+      "anyOf": [
+        { "type": "string", "enum": ["1", "1.0", "1.1", "1.2"] },
+        { "type": "number", "enum": [1, 1.1, 1.2] }
+      ]
     },
-    "id": {
-      "type": "string"
-    },
-    "name": {
-      "type": "string"
-    },
-    "version": {
-      "type": "string"
-    },
-    "description": {
-      "type": "string"
-    },
-    "category": {
-      "type": "string"
-    },
+    "automation": { "$ref": "#/$defs/identidade" },
+    "id": { "$ref": "#/$defs/chave", "description": "Forma antiga (1.0): identidade solta no topo. Use o bloco automation." },
+    "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "version": { "$ref": "#/$defs/semver" },
+    "description": { "type": "string" },
+    "category": { "type": "string" },
     "runtime": {
+      "description": "Com o que a automação roda. Python: id python e a versão (a exata fica no .python-version).",
       "type": "object",
-      "required": [
-        "id"
-      ],
+      "required": ["id"],
       "properties": {
-        "id": {
-          "type": "string"
+        "id": { "type": "string", "minLength": 1 },
+        "version": { "type": ["string", "number"] }
+      }
+    },
+    "entrypoint": { "$ref": "#/$defs/entrada" },
+    "direto": {
+      "description": "Só no modo direto: outro comando de início no lugar do entrypoint e o comando que imprime o cadastro de itens da máquina.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "comando": { "$ref": "#/$defs/linha_de_comando" },
+        "cadastro": { "$ref": "#/$defs/linha_de_comando" }
+      }
+    },
+    "execution": { "$ref": "#/$defs/execucao" },
+    "parametros": { "$ref": "#/$defs/campos", "description": "O que se informa ao pedir uma execução." },
+    "parameters": { "$ref": "#/$defs/campos", "description": "Nome antigo de parametros." },
+    "configuracao": {
+      "$ref": "#/$defs/campos",
+      "description": "1.1: o que muda de uma máquina para outra (ex.: caminho do programa). A automação lê com a.config; o padrão vem daqui."
+    },
+    "itens": { "$ref": "#/$defs/itens" },
+    "etapas": {
+      "description": "As etapas, na ordem em que rodam. Toda etapa usada no código precisa estar aqui.",
+      "type": "array",
+      "maxItems": 60,
+      "items": { "$ref": "#/$defs/etapa" }
+    },
+    "sdk": {
+      "description": "1.1: a menor versão do SDK com que a automação funciona.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "minimo": { "$ref": "#/$defs/semver" } }
+    },
+    "requisitos": {
+      "description": "O que a máquina precisa ter. programas (1.1): os programas instalados, pela chave do catálogo de componentes; 1.2 aceita a versão e se é obrigatório. acessos (1.2): os endereços que a automação precisa alcançar, conferidos no diagnóstico da máquina.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "programas": {
+          "type": "array",
+          "maxItems": 30,
+          "uniqueItems": true,
+          "items": {
+            "anyOf": [
+              { "$ref": "#/$defs/chave" },
+              { "$ref": "#/$defs/programa" }
+            ]
+          }
         },
-        "version": {
-          "type": "string"
+        "acessos": {
+          "type": "array",
+          "maxItems": 30,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/acesso" }
         }
       }
     },
-    "entrypoint": {
+    "segredos": {
+      "description": "1.2: os segredos do cofre do Portal que a automação lê com a.segredo(chave). O Portal mostra o que falta ligar antes de instalar; o valor nunca vai no pacote.",
+      "type": "array",
+      "maxItems": 30,
+      "items": { "$ref": "#/$defs/segredo" }
+    },
+    "testes": {
+      "description": "1.2: os testes de prontidão, que o Agent roda na máquina de destino ao instalar (portal-automacoes prontidao). Conferem se a máquina está pronta (programa, pasta, acesso, configuração) sem fazer nenhuma operação real.",
       "type": "object",
-      "required": [
-        "type"
-      ],
+      "additionalProperties": false,
       "properties": {
-        "type": {
-          "type": "string"
-        },
-        "module": {
-          "type": "string"
-        },
-        "callable": {
-          "type": "string"
+        "prontidao": {
+          "type": "array",
+          "maxItems": 30,
+          "items": { "$ref": "#/$defs/teste_de_prontidao" }
         }
+      }
+    },
+    "publicacao": {
+      "description": "1.2: regras do pacote, além do .gitignore e do .deployignore. incluir põe de volta o que essas regras tirariam (nunca o que a regra de segurança tira, como .env e chaves); excluir tira mais. Padrões no formato do .gitignore, relativos à raiz do projeto.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "incluir": { "type": "array", "maxItems": 100, "items": { "$ref": "#/$defs/padrao_de_arquivo" } },
+        "excluir": { "type": "array", "maxItems": 100, "items": { "$ref": "#/$defs/padrao_de_arquivo" } }
+      }
+    },
+    "resources": {
+      "type": "object",
+      "properties": {
+        "cpu_units": { "type": "integer", "minimum": 1 },
+        "memory_mb": { "type": "integer", "minimum": 1 },
+        "disk_mb": { "type": "integer", "minimum": 1 }
       }
     },
     "capabilities": {
@@ -70,130 +128,247 @@
         "required": {
           "type": "array",
           "items": {
-            "oneOf": [
-              {
-                "type": "string"
-              },
-              {
-                "$ref": "../capabilities/capability-requirement.schema.json"
-              }
+            "anyOf": [
+              { "type": "string", "minLength": 1 },
+              { "$ref": "../capabilities/capability-requirement.schema.json" }
             ]
           }
         }
       }
     },
-    "execution": {
+    "exclusive_resources": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "schemas": {
       "type": "object",
-      "description": "Como a automação executa (ADR-019, decisão 10 da Fase 0). O modo é obrigatório.",
-      "required": [
-        "mode"
+      "properties": {
+        "input": { "$ref": "#/$defs/caminho_relativo" },
+        "output": { "$ref": "#/$defs/caminho_relativo" }
+      }
+    }
+  },
+  "$defs": {
+    "chave": {
+      "description": "Minúsculas, números e . _ - entre eles (ex.: dominio.integracao_contabil).",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*([._-][a-z0-9]+)*$",
+      "maxLength": 120
+    },
+    "semver": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"
+    },
+    "identidade": {
+      "type": "object",
+      "required": ["id", "name", "version"],
+      "properties": {
+        "id": { "$ref": "#/$defs/chave" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "version": { "$ref": "#/$defs/semver" },
+        "description": { "type": ["string", "null"] },
+        "category": { "type": ["string", "null"] }
+      }
+    },
+    "programa": {
+      "type": "object",
+      "required": ["id"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/chave" },
+        "versao": {
+          "description": "Faixa de versões aceitas, como no pip: \">=10.4\", \">=16,<17\", \"==2024.1\".",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "pattern": "^\\s*(~=|==|!=|<=|>=|<|>)\\s*[0-9][0-9A-Za-z.*+!-]*(\\s*,\\s*(~=|==|!=|<=|>=|<|>)\\s*[0-9][0-9A-Za-z.*+!-]*)*\\s*$"
+        },
+        "obrigatorio": { "type": "boolean", "description": "Sem ele, true. false: falta vira aviso e não bloqueia a instalação." }
+      }
+    },
+    "acesso": {
+      "description": "Um endereço que a máquina precisa alcançar: https://host[:porta][/caminho] ou host:porta.",
+      "type": "string",
+      "maxLength": 300,
+      "pattern": "^(https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[^\\s]*)?|[A-Za-z0-9.-]+:[0-9]{1,5})$"
+    },
+    "segredo": {
+      "type": "object",
+      "required": ["chave"],
+      "additionalProperties": false,
+      "properties": {
+        "chave": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,159}$" },
+        "campos": {
+          "description": "Os campos que a automação lê (ex.: usuario, senha). Sem eles, o Portal só confere que o segredo está ligado.",
+          "type": "array",
+          "maxItems": 20,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{1,60}$" }
+        },
+        "obrigatorio": { "type": "boolean", "description": "Sem ele, true: sem o segredo ligado, a instalação espera." },
+        "descricao": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "teste_de_prontidao": {
+      "type": "object",
+      "required": ["chave", "nome", "funcao"],
+      "additionalProperties": false,
+      "properties": {
+        "chave": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,59}$" },
+        "nome": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "descricao": { "type": "string", "maxLength": 500 },
+        "funcao": {
+          "description": "modulo:funcao, a partir da raiz do projeto. A função recebe o verificador (t) e confere com t.conferir.",
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*:[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "obrigatorio": { "type": "boolean", "description": "Sem ele, true: falhou ou não deu para conferir, a instalação não fica disponível." },
+        "tempo_limite_s": { "type": "integer", "minimum": 1, "maximum": 3600, "description": "Sem ele, 120 s." },
+        "usa_a_tela": { "type": "boolean", "description": "Abre janela ou programa visível: só roda com a sessão da pessoa aberta." }
+      }
+    },
+    "padrao_de_arquivo": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "not": { "pattern": "(^[A-Za-z]:|(^|[/\\\\])\\.\\.([/\\\\]|$)|^\\\\\\\\)" }
+    },
+    "modulo": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$" },
+    "funcao": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+    "caminho_relativo": {
+      "type": "string",
+      "minLength": 1,
+      "not": { "pattern": "(^/|^\\\\|^[A-Za-z]:|(^|[/\\\\])\\.\\.([/\\\\]|$))" }
+    },
+    "linha_de_comando": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500,
+      "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+    },
+    "entrada": {
+      "description": "Como a automação inicia. python-module e python-function: o Agent roda o Python da versão; powershell-script e executable: um arquivo do pacote; externa: instalada na máquina (modo direto); local: pasta local da janela da máquina.",
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "enum": ["python-module", "python-function", "powershell-script", "executable", "externa", "local", "browser-playwright"]
+        },
+        "module": { "$ref": "#/$defs/modulo" },
+        "function": { "$ref": "#/$defs/funcao" },
+        "callable": { "$ref": "#/$defs/funcao" },
+        "path": { "$ref": "#/$defs/caminho_relativo" },
+        "argumentos": {
+          "type": "array",
+          "maxItems": 32,
+          "items": { "type": "string", "maxLength": 1000, "pattern": "^[^\\u0000-\\u001f\\u007f]*$" }
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "const": "python-module" } } },
+          "then": { "required": ["module"] }
+        },
+        {
+          "if": { "properties": { "type": { "const": "python-function" } } },
+          "then": { "required": ["module"], "anyOf": [{ "required": ["function"] }, { "required": ["callable"] }] }
+        },
+        {
+          "if": { "properties": { "type": { "enum": ["powershell-script", "executable"] } } },
+          "then": { "required": ["path"] }
+        }
+      ]
+    },
+    "execucao": {
+      "type": "object",
+      "anyOf": [
+        { "required": ["mode"] },
+        { "required": ["interactive_session"], "properties": { "interactive_session": { "const": true } } }
       ],
       "properties": {
         "mode": {
-          "enum": [
-            "tela",
-            "navegador",
-            "segundo_plano",
-            "interactive",
-            "browser",
-            "background"
-          ],
-          "description": "tela: uma por máquina, somando os dois modos de conexão. navegador e segundo_plano: capacidade do pool."
+          "description": "tela: ocupa a máquina sozinha. navegador e segundo_plano: dividem a máquina até o limite dela.",
+          "enum": ["tela", "navegador", "segundo_plano", "interactive", "browser", "background"]
         },
-        "timeout_seconds": {
-          "type": "integer",
-          "minimum": 1
-        },
+        "interactive_session": { "type": "boolean", "description": "Forma antiga de declarar tela." },
+        "timeout_seconds": { "type": "integer", "minimum": 1, "description": "Tempo máximo da execução. Sem ele, 300 s." },
         "graceful_cancellation_seconds": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Depois de \"cancelar\", quanto a automação tem para parar sozinha. Sem ele, 60 s no SDK."
         },
-        "seguro_repetir": {
-          "type": "boolean",
-          "default": false,
-          "description": "Pode repetir sozinha depois de falha. Automação de tela só repete se declarar true."
-        },
-        "estado_central": {
-          "type": "boolean",
-          "default": false,
-          "description": "O estado fica fora da máquina: continuar de onde parou pode ir para outra máquina."
-        },
-        "aceita_partes": {
-          "type": "boolean",
-          "default": false,
-          "description": "Aceita rodar com o trabalho de um item repartido (fluxos: 'Dividir automação' por partes do trabalho). Cada job recebe o parâmetro _parte = {indice, total, fatias} (SDK: job.parte)."
-        }
+        "seguro_repetir": { "type": "boolean" },
+        "estado_central": { "type": "boolean" },
+        "aceita_partes": { "type": "boolean" },
+        "safe_to_retry": { "type": "boolean" },
+        "central_state": { "type": "boolean" },
+        "split_work": { "type": "boolean" }
       }
     },
-    "itens": {
-      "type": "object",
-      "description": "O que é um item desta automação (Empresa, Nota, Cliente). Opcional.",
-      "required": [
-        "nome",
-        "chave"
-      ],
-      "properties": {
-        "nome": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Nome do item na tela."
-        },
-        "chave": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9_]{1,60}$",
-          "description": "Atributo que identifica o item."
-        },
-        "rotulo": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9_]{1,60}$",
-          "description": "Atributo mostrado como nome do item."
-        },
-        "grupo": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9_]{1,60}$",
-          "description": "Atributo com a chave do item que lidera o grupo (ex.: a matriz)."
-        },
-        "atributos": {
-          "type": "object",
-          "description": "JSON Schema (objeto) dos atributos do item no cadastro."
-        },
-        "afetam_trabalho": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9_]{1,60}$"
-          },
-          "description": "Atributos que mudam o trabalho do item; mudar um deles zera a base da estimativa."
-        }
-      }
-    },
-    "etapas": {
+    "campos": {
       "type": "array",
-      "description": "Etapas na ordem em que rodam. A estimativa da automação é a soma das etapas.",
-      "items": {
-        "type": "object",
-        "required": [
-          "chave"
-        ],
-        "properties": {
-          "chave": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9_.:-]{1,120}$"
-          },
-          "nome": {
-            "type": "string"
-          },
-          "por_item": {
-            "type": "boolean",
-            "default": true,
-            "description": "false: etapa da execução (ex.: iniciar), estimada com todas as execuções da automação."
-          },
-          "por_tarefa": {
-            "type": "boolean",
-            "default": false,
-            "description": "true: cresce com o número de tarefas (ex.: centros de custo)."
+      "maxItems": 60,
+      "items": { "$ref": "#/$defs/campo" }
+    },
+    "campo": {
+      "type": "object",
+      "required": ["chave", "rotulo"],
+      "properties": {
+        "chave": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,59}$" },
+        "rotulo": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "tipo": {
+          "enum": ["texto", "texto_longo", "numero", "inteiro", "sim_nao", "data", "mes_ano", "lista", "email", "pasta", "json"]
+        },
+        "obrigatorio": { "type": "boolean" },
+        "padrao": {},
+        "opcoes": { "type": "array", "maxItems": 100, "items": { "type": ["string", "number"] } },
+        "ajuda": { "type": "string" },
+        "afeta_trabalho": { "type": "boolean" },
+        "estrutura": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "required": ["chave"],
+            "properties": {
+              "chave": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,59}$" },
+              "rotulo": { "type": "string" },
+              "tipo": { "enum": ["texto", "inteiro", "numero"] },
+              "obrigatorio": { "type": "boolean" }
+            }
           }
         }
+      },
+      "if": { "properties": { "tipo": { "const": "lista" } }, "required": ["tipo"] },
+      "then": { "required": ["opcoes"], "properties": { "opcoes": { "minItems": 1 } } }
+    },
+    "atributo": { "type": "string", "pattern": "^[A-Za-z0-9_]{1,60}$" },
+    "itens": {
+      "description": "O que é um item desta automação (Empresa, Nota, Cliente).",
+      "type": "object",
+      "required": ["nome", "chave"],
+      "properties": {
+        "nome": { "type": "string", "minLength": 1 },
+        "chave": { "$ref": "#/$defs/atributo" },
+        "rotulo": { "$ref": "#/$defs/atributo" },
+        "grupo": { "$ref": "#/$defs/atributo" },
+        "atributos": {
+          "description": "JSON Schema de objeto com os atributos de cada item.",
+          "type": "object",
+          "properties": { "type": { "const": "object" } }
+        },
+        "afetam_trabalho": { "type": "array", "items": { "$ref": "#/$defs/atributo" } }
+      }
+    },
+    "etapa": {
+      "type": "object",
+      "required": ["chave"],
+      "properties": {
+        "chave": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,120}$" },
+        "nome": { "type": "string" },
+        "por_item": { "type": "boolean", "description": "true (padrão): roda uma vez por item. false: uma vez na execução." },
+        "por_tarefa": { "type": "boolean", "description": "Conta tarefas (tarefas_previstas e tarefa_concluida)." }
       }
     }
   }

@@ -14,6 +14,77 @@ pip install .\sdk\python            # eventos
 pip install .\sdk\python[imagens]   # com imagens dos passos (Pillow)
 ```
 
+## Criar, conferir, testar e empacotar (0.10.0; prontidão, configuração e pacote na 0.11.0)
+
+```powershell
+portal-automacoes nova minha_automacao --nome "Minha automação" --item Empresa --modo tela
+portal-automacoes validar [pasta] [--corrigir] [--json]
+portal-automacoes testar [pasta] [--rodar] [--job tests/job_exemplo.json]
+portal-automacoes prontidao [pasta] [--json] [--so CHAVE] [--configuracao maquina.json]
+portal-automacoes pacote [pasta] [--saida pacote.zip] [--json] [--sem-validar]
+```
+
+- `nova` cria o projeto já no padrão: `automation.yaml` (contrato 1.2), o código no lote padrão, um teste de
+  prontidão, `pyproject.toml` com o SDK, `.python-version` com a versão exata (`--python 3.12.10`; com `3.12`, a
+  deste Python quando é a mesma), testes que rodam sem o Portal, `tests/job_exemplo.json` e `docs/etapas.md`.
+- `validar` confere o projeto: o `automation.yaml` contra o contrato
+  ([`contracts/manifests`](../../contracts/manifests/README.md)), a entrada, o uso do SDK, as etapas do código contra
+  as declaradas, `.python-version`, dependências, segredos e caminhos fixos. Cada achado traz código, arquivo, linha
+  e como resolver (lista em [`skills/portal-automacao/references/codigos.md`](../../skills/portal-automacao/references/codigos.md));
+  `--corrigir` aplica só o que não tem risco. Sai com 1 se houver erro.
+- `testar` valida, roda os testes do projeto e, com `--rodar`, a automação de verdade com o Portal desligado
+  (`PORTAL_MODO=desligado`; os eventos vão para o arquivo de `PORTAL_REGISTRO_ARQUIVO`), conferindo que a execução
+  terminou bem, que cada item do job foi feito e que as etapas usadas estão declaradas.
+- `prontidao` (0.11.0) roda os testes de prontidão: os do padrão (Python do `.python-version`, dependências
+  instaladas, SDK mínimo, entrada encontrada, configuração obrigatória com valor, endereços de `requisitos.acessos`)
+  e os de `testes.prontidao` do `automation.yaml`, cada um num processo próprio com tempo limite. Teste que não
+  confere nada é reprovado; `t.nao_verificavel` num obrigatório deixa a máquina não pronta. Sai com 0 só se todos os
+  obrigatórios passaram; `--json` é o resultado que o Agent manda ao Portal. Também roda como
+  `python -m portal_automacoes prontidao`. Guia: [`skills/portal-automacao/references/prontidao.md`](../../skills/portal-automacao/references/prontidao.md).
+- `pacote` (0.11.0) é o empacotador único, o mesmo que o Portal usa ao publicar do GitHub ou de uma pasta
+  (`portal_automacoes/pacote.py`). Decide o que entra nesta ordem: segurança (`.env`, chaves, `.git/`: nunca entra) →
+  ambientes e caches (`.venv/`, pasta com `pyvenv.cfg`, `node_modules/`) → `publicacao.incluir` → padrões do Portal,
+  `.gitignore`, `.deployignore` e `publicacao.excluir` (a última linha que casa vence). Mostra o relatório (o que
+  entra, o que fica fora e por quê, os maiores arquivos, os sensíveis e as pendências), roda o `validar` e procura
+  chaves em formato conhecido nos arquivos que entram. Com `--saida` e sem erro, monta o ZIP determinístico (mesmo conteúdo,
+  mesmo SHA-256) com o manifesto de publicação ao lado. `--json` devolve o relatório inteiro. Sai com 1 se algo impede.
+
+A skill [`skills/portal-automacao`](../../skills/portal-automacao/SKILL.md) ensina a IA a seguir esse caminho
+(`skills\instalar.ps1` instala no Claude Code desta máquina).
+
+### Lote padrão (0.10.0)
+
+```python
+from portal_automacoes import Automacao, ErroDeNegocio, Item, ItemIgnorado
+
+def processar(a: Automacao, item: Item) -> None:
+    if item.atributos.get("ativo") is False:
+        raise ItemIgnorado("inativo")
+    with a.etapa("rubricas"):
+        if not a.parametros.get("competencia"):
+            raise ErroDeNegocio("falta a competência")
+        ...
+
+with Automacao.conectar() as a:
+    a.rodar_lote(lambda item: processar(a, item), preparar=abrir, finalizar=lambda r: a.log(r.resumo()))
+```
+
+`a.rodar_lote` lê os itens do job (`a.itens`), põe cada grupo junto (a matriz primeiro), abre e fecha cada item,
+mostra o progresso, atende "parar depois do item" e decide pelo tipo do erro: `ItemIgnorado` (ignorado, com o
+motivo), `ErroDeNegocio` e `ErroTemporario` (erro do item, o lote segue), `ErroFatal` (o lote para). Qualquer outra
+exceção vira erro do item com o lugar do código no log. Algum item com erro: a execução termina com atenção;
+nenhum deu certo: `ErroDoLote` e erro. O resumo ("8 ok, 1 com erro") vai para o Portal. Na execução continuada,
+`item.ja_feita("etapa")` diz o que já terminou antes.
+
+| Método (0.10.0) | O que faz |
+|---|---|
+| `a.parametros`, `a.itens` | Os do job (vazios fora de um job) |
+| `a.rodar_lote(processar, itens=None, preparar=, finalizar=, por_grupo=True, grupo_depende_do_primeiro=False)` | O laço por item padrão; devolve `ResultadoDoLote` |
+| `a.tentar(funcao, vezes=3, espera_s=5, erros=(ErroTemporario,))` | Repete o que falha de passagem, esperando mais a cada vez |
+| `a.dormir(segundos)` | Espera que atende o cancelamento na hora |
+| `a.handler_de_log(nivel)` | `logging` do Python para o Portal |
+| `a.marcar_atencao()`, `a.resumo_da_execucao(texto)` | Situação e resumo do fim da execução |
+
 ## Uso
 
 ```python
@@ -188,6 +259,9 @@ Garantias:
 | `PORTAL_FILA_DIR` | todos | Pasta da fila local |
 | `PORTAL_PRAZO_CANCELAR_S` | todos | Prazo para a automação parar sozinha depois de "cancelar" (60) |
 | `PORTAL_LIMITE_SEM_PORTAL_S` | agente, direto | Tempo sem comunicação até cancelar a execução (120) |
+| `PORTAL_CONFIGURACAO_ARQUIVO` | todos | JSON `{"chave": valor}` com a configuração desta máquina (0.11.0): é o primeiro lugar onde `a.config` e `t.config` procuram |
+| `PORTAL_CONFIG_<CHAVE>` | todos | Valor de um campo de `configuracao` para testar nesta máquina, depois do arquivo e antes do `padrao` do yaml |
+| `PORTAL_PASTA_DA_AUTOMACAO` | todos | Pasta com o `automation.yaml` (padrão: a pasta atual), de onde `a.config` lê os campos e o padrão |
 
 Não existe opção para desligar a validação do certificado.
 

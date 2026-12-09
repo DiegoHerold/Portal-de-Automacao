@@ -14,6 +14,7 @@ import hashlib
 import hmac
 import time
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -170,13 +171,52 @@ class GithubAppClient:
         return repos
 
     def list_branches(self, cred: Cred, owner: str, repo: str) -> list[str]:
-        response = self._http.get(
-            f"/repos/{owner}/{repo}/branches",
-            params={"per_page": 100},
-            headers=self._headers(cred),
-        )
+        return [branch["name"] for branch in self._paginas(cred, f"/repos/{owner}/{repo}/branches")]
+
+    def list_tags(self, cred: Cred, owner: str, repo: str) -> list[dict[str, str]]:
+        """As tags do repositório (09/12/2026): ``{nome, commit}``, da mais nova para a mais antiga (ordem do GitHub)."""
+        return [{"nome": tag["name"], "commit": tag["commit"]["sha"]}
+                for tag in self._paginas(cred, f"/repos/{owner}/{repo}/tags")]
+
+    def _paginas(self, cred: Cred, caminho: str, maximo: int = 10) -> list[dict[str, Any]]:
+        itens: list[dict[str, Any]] = []
+        for pagina in range(1, maximo + 1):
+            response = self._http.get(caminho, params={"per_page": 100, "page": pagina}, headers=self._headers(cred))
+            self._raise_for_status(response)
+            lote = response.json()
+            itens.extend(lote)
+            if len(lote) < 100:
+                break
+        return itens
+
+    def conferir_token(self, token: str) -> dict[str, Any]:
+        """Quem é o dono do token e até quando ele vale (09/12/2026). O GitHub manda a validade de um token
+        fine-grained no cabeçalho ``github-authentication-token-expiration``; token sem validade não tem o
+        cabeçalho. O token nunca vai para o log nem para a resposta."""
+        response = self._http.get("/user", headers={"Authorization": f"Bearer {token}",
+                                                    "Accept": "application/vnd.github+json"})
         self._raise_for_status(response)
-        return [branch["name"] for branch in response.json()]
+        dados = response.json()
+        return {"login": str(dados.get("login") or ""), "type": str(dados.get("type") or "User"),
+                "expira_em": _validade(response.headers.get("github-authentication-token-expiration")),
+                "escopos": response.headers.get("x-oauth-scopes")}
+
+    def download_tarball(self, cred: Cred, owner: str, repo: str, sha: str, destino: Path, limite: int) -> int:
+        """Baixa o repositório no commit exato (tar.gz) para ``destino``, sem passar de ``limite`` bytes. O GitHub
+        redireciona para o codeload, e o httpx não leva o token para outro endereço."""
+        tamanho = 0
+        with self._http.stream("GET", f"/repos/{owner}/{repo}/tarball/{sha}", headers=self._headers(cred),
+                               follow_redirects=True, timeout=120.0) as response:
+            if response.status_code >= 400:
+                response.read()
+                self._raise_for_status(response)
+            with destino.open("wb") as saida:
+                for bloco in response.iter_bytes(1024 * 1024):
+                    tamanho += len(bloco)
+                    if tamanho > limite:
+                        raise GithubApiError(413, f"O repositório passa de {limite // (1024 * 1024)} MB.")
+                    saida.write(bloco)
+        return tamanho
 
     def get_file_content(self, cred: Cred, owner: str, repo: str, path: str, ref: str) -> str:
         response = self._http.get(
@@ -244,6 +284,18 @@ class GithubAppClient:
 
     def close(self) -> None:
         self._http.close()
+
+
+def _validade(texto: str | None) -> datetime | None:
+    if not texto:
+        return None
+    for formato in ("%Y-%m-%d %H:%M:%S %Z", "%Y-%m-%d %H:%M:%S %z"):
+        try:
+            valor = datetime.strptime(texto.strip(), formato)
+        except ValueError:
+            continue
+        return valor if valor.tzinfo else valor.replace(tzinfo=UTC)
+    return None
 
 
 def verify_webhook_signature(payload_body: bytes, signature_header: str | None, secret: str) -> bool:

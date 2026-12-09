@@ -9,8 +9,10 @@ using Biason.Agent.Core.Conexao;
 using Biason.Agent.Core.Execucao;
 using Biason.Agent.Core.Fila;
 using Biason.Agent.Core.Identidade;
+using Biason.Agent.Core.Inventario;
 using Biason.Agent.Core.Portal;
 using Biason.Agent.Core.Protocolo;
+using Biason.Agent.Core.Requisitos;
 using Biason.Agent.Core.Status;
 using Biason.Agent.Core.Versoes;
 using P = Biason.Agent.Core.Protocolo.Protocolo;
@@ -32,6 +34,12 @@ public sealed class Nucleo
 
     public static readonly TimeSpan IntervaloDoVivo = TimeSpan.FromSeconds(15);
 
+    /// <summary>Fase 3: o inventário vai na conexão e de novo depois disto, mesmo sem pedido.</summary>
+    public static readonly TimeSpan IntervaloDoInventario = TimeSpan.FromHours(6);
+
+    /// <summary>Pedidos de inventário que chegam juntos (revisão nova, cada versão preparada) viram um só.</summary>
+    public static readonly TimeSpan JuntarPedidosDeInventario = TimeSpan.FromSeconds(15);
+
     public static readonly string Versao = LerVersao();
 
     private readonly Configuracao _config;
@@ -50,6 +58,8 @@ public sealed class Nucleo
     private CancellationTokenSource _acordar = new();
     private volatile bool _recadastrar;
     private readonly Atualizador _atualizador;
+    private readonly ColetorDoInventario _inventario;
+    private readonly SemaphoreSlim _pedidoDeInventario = new(0);
     private readonly GerenteDeExecucoes? _gerente;
     private readonly ServidorDaJanela? _janela;
     private SaidaDoNucleo? _saida;
@@ -69,7 +79,11 @@ public sealed class Nucleo
         _status = new StatusPublico(config.PastaDoStatus, relogio, Versao, config.Portal);
         var pacotes = new PacotesDeAutomacao(config, relogio, registro);
         var python = new AmbientesPython(pacotes, registro);
-        _atualizador = new Atualizador(config, registro, relogio, Versao, new PreparoAntecipado(pacotes, python, registro, relogio));
+        // Fase 3: o inventário (agent.profile.updated) e a conferência dos requisitos antes de preparar usam o mesmo.
+        _inventario = new ColetorDoInventario(new FonteDoWindows(), config.PastaDeDados, config.Hostname, relogio, AgoraNoPortal, registro);
+        var conferencia = new ConferenciaDosRequisitos(() => _inventario.Recente(ColetorDoInventario.IdadeParaConferir));
+        var preparo = new PreparoAntecipado(pacotes, python, registro, relogio, conferencia) { Preparou = PedirInventario };
+        _atualizador = new Atualizador(config, registro, relogio, Versao, preparo) { RevisaoNova = PedirInventario };
         if (lancador is not null)
         {
             _gerente = new GerenteDeExecucoes(lancador, pacotes, config, registro, relogio, () => _atualizador.Atualizando, janela, python);
@@ -346,7 +360,7 @@ public sealed class Nucleo
         {
             using var fim = CancellationTokenSource.CreateLinkedTokenSource(parar);
             var contexto = new ContextoDaConexao(conexao, agentId, fila, fim.Token) { Token = sessao.Token };
-            var tratador = new TratadorDeComandos(fila, AgoraNoPortal, () => Capacidades(identidade), _atualizador, _gerente);
+            var tratador = new TratadorDeComandos(fila, AgoraNoPortal, () => Capacidades(identidade), _atualizador, _gerente, PedirInventario);
             _saida?.Conectar(contexto.Avisar, () => contexto.Token);
             Task leitura = LerAsync(contexto, tratador);
 
@@ -385,10 +399,11 @@ public sealed class Nucleo
             Task envio = EsvaziarFilaAsync(contexto);
             Task renovacao = RenovarSessaoAsync(identidade, rotas, agentId, sessao, contexto);
             Task atualizacao = AtualizarAsync(contexto, portal);
-            await Task.WhenAny(leitura, batidas, envio, renovacao, atualizacao);
+            Task inventario = MandarInventarioAsync(contexto);
+            await Task.WhenAny(leitura, batidas, envio, renovacao, atualizacao, inventario);
             fim.Cancel();
             _saida?.Desconectar();
-            await Silenciar(leitura, batidas, envio, renovacao, atualizacao);
+            await Silenciar(leitura, batidas, envio, renovacao, atualizacao, inventario);
 
             if (_relogio.GetUtcNow() - conectadoEm > TimeSpan.FromMinutes(1))
             {
@@ -582,7 +597,8 @@ public sealed class Nucleo
                 contexto.Avisar();
             }
 
-            JsonObject sinal = Presenca.SinalDeVida(AgoraNoPortal(), Versao, _relogio.GetUtcNow() - _iniciadoEm, _config.PastaDeDados, _gerente);
+            JsonObject sinal = Presenca.SinalDeVida(AgoraNoPortal(), Versao, _relogio.GetUtcNow() - _iniciadoEm, _config.PastaDeDados,
+                _atualizador.RevisaoAplicada, _gerente);
             await EnviarAsync(contexto, "agent.heartbeat", sinal, P.NovoMessageId());
             _status.Ajustar(d => d.UltimoSinal = Tempo.Formatar(_relogio.GetUtcNow()));
         }
@@ -738,6 +754,43 @@ public sealed class Nucleo
             await _atualizador.EsperarAsync(espera, contexto.Fim);
         }
     }
+
+    /// <summary>
+    /// Fase 3: o inventário (<c>agent.profile.updated</c>) pela fila em disco, na conexão, a cada 6 horas e quando pedem
+    /// (revisão nova do estado desejado, versão preparada, <c>agent.capabilities.request</c>). Pedidos que chegam juntos
+    /// viram um só. Falhar em montar não derruba a conexão: tenta de novo no próximo pedido.
+    /// </summary>
+    private async Task MandarInventarioAsync(ContextoDaConexao contexto)
+    {
+        while (_pedidoDeInventario.Wait(0))
+        {
+            // O que foi pedido sem conexão já vai agora.
+        }
+
+        while (!contexto.Fim.IsCancellationRequested)
+        {
+            try
+            {
+                JsonObject perfil = await Task.Run(_inventario.Coletar, contexto.Fim);
+                contexto.Fila.Enfileirar("agent.profile.updated", perfil);
+                contexto.Avisar();
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _registro.Aviso("inventario.falhou", "não deu para montar o inventário agora", new { tipo = ex.GetType().Name, erro = ex.Message });
+            }
+
+            if (await _pedidoDeInventario.WaitAsync(IntervaloDoInventario, contexto.Fim))
+            {
+                await EsperarAsync(JuntarPedidosDeInventario, contexto.Fim);
+                while (_pedidoDeInventario.Wait(0))
+                {
+                }
+            }
+        }
+    }
+
+    private void PedirInventario() => _pedidoDeInventario.Release();
 
     private JsonObject Capacidades(IdentidadeLocal identidade) =>
         Presenca.Capacidades(AgoraNoPortal(), Versao, identidade.Chave.NoTpm, _gerente?.PodeExecutar == true);

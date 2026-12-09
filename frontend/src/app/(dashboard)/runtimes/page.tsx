@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { RuntimesManager } from "@/components/runtimes/runtimes-manager";
+import { RuntimesEComponentes } from "@/components/runtimes/runtimes-e-componentes";
 import { PageTitle } from "@/components/shared/page-title";
 
 export const metadata: Metadata = { title: "Runtimes" };
@@ -11,10 +11,9 @@ export default function RuntimesPage() {
       <PageTitle
         eyebrow="Catálogo"
         title="Runtimes"
-        description="Gestao de runtimes, versões publicadas e compatibilidade informativa com Agents."
+        description="Runtimes e versões publicadas, e os componentes que as automações pedem das máquinas."
       />
-      <RuntimesManager />
+      <RuntimesEComponentes />
     </div>
   );
 }
-

@@ -11,6 +11,7 @@ from datetime import datetime
 
 from sqlalchemy.orm import Session
 
+from modules.catalog.infrastructure import limpeza as catalog
 from modules.dispatch.infrastructure import limpeza as dispatch
 from modules.fleet.infrastructure import limpeza as fleet
 from modules.orchestration.fluxos import limpeza as fluxos
@@ -36,6 +37,7 @@ LIMPADORES: dict[str, Limpador] = {
     "execucoes.reconciliacoes": dispatch.reconciliacoes,
     "execucoes.webhooks": orchestration.chamadas_de_webhook,
     "fluxos.passos": fluxos.passos,
+    "publicacao.rascunhos": catalog.rascunhos_de_publicacao,
 }
 
 

@@ -14,10 +14,8 @@ arquivo na pasta de artefatos, e segredos e e-mail avisam que não estão dispon
 
 from __future__ import annotations
 
-import _winapi
 import base64
 import json
-import msvcrt
 import shutil
 import threading
 import time
@@ -193,6 +191,11 @@ class TransporteAgente:
     def _esperar_dados(self, espera: float | None = None) -> None:
         """Leitura síncrona não tem tempo limite: espera os dados chegarem antes de ler."""
         assert self._arquivo is not None
+        # Só existem no Windows, onde há o pipe do Agent: importados aqui, o SDK carrega em qualquer sistema
+        # (no Linux, só o modo direto e o desligado; ver docs/automacao-no-linux.md).
+        import _winapi
+        import msvcrt
+
         handle = msvcrt.get_osfhandle(self._arquivo.fileno())
         espera = ESPERA_RESPOSTA_S if espera is None else espera
         limite = time.monotonic() + espera

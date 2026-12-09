@@ -77,13 +77,16 @@ def _tela() -> Image.Image:
 
 # -- contrato ---------------------------------------------------------------------
 
-@pytest.mark.parametrize("nome", ["automation-event.schema.json", "automation-command.schema.json"])
-def test_copia_do_contrato_no_sdk_e_identica_a_de_contracts(nome: str) -> None:
-    oficial = RAIZ_REPO / "contracts" / "automation-events" / "v1" / nome
-    copia = RAIZ_REPO / "sdk" / "python" / "portal_automacoes" / "contrato" / nome
+@pytest.mark.parametrize("origem", ["automation-events/v1/automation-event.schema.json",
+                                    "automation-events/v1/automation-command.schema.json",
+                                    "manifests/automation-manifest.schema.json",
+                                    "capabilities/capability-requirement.schema.json"])
+def test_copia_do_contrato_no_sdk_e_identica_a_de_contracts(origem: str) -> None:
+    oficial = RAIZ_REPO / "contracts" / origem
+    copia = RAIZ_REPO / "sdk" / "python" / "portal_automacoes" / "contrato" / Path(origem).name
     if not oficial.is_file():
         pytest.skip("contracts/ não está ao lado (branch sdk-python, só com o SDK)")
-    assert copia.read_bytes() == oficial.read_bytes(), "rode: copie contracts/automation-events/v1/*.schema.json para o SDK"
+    assert copia.read_bytes() == oficial.read_bytes(), f"rode: copie contracts/{origem} para portal_automacoes/contrato/"
 
 
 def test_evento_montado_cumpre_o_contrato_e_omite_campos_vazios() -> None:

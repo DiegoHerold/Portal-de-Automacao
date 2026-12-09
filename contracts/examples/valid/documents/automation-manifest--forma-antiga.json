@@ -1,0 +1,21 @@
+{
+  "descricao": "Formato 1.0 ainda aceito: identidade solta no topo, schema_version inteiro e modo em inglês.",
+  "schema": "manifests/automation-manifest.schema.json",
+  "documento": {
+    "schema_version": 1,
+    "id": "exemplo.antiga",
+    "name": "Antiga",
+    "version": "1.0.0",
+    "runtime": {
+      "id": "powershell",
+      "version": "5.1.0"
+    },
+    "entrypoint": {
+      "type": "powershell-script",
+      "path": "rodar.ps1"
+    },
+    "execution": {
+      "mode": "background"
+    }
+  }
+}

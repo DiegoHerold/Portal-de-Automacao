@@ -1,0 +1,27 @@
+"""Testes de prontidão de $nome: o Agent roda estes testes na máquina de destino ao instalar cada versão, e a versão só
+fica disponível ali se os obrigatórios passarem.
+
+Cada teste confere algo real da máquina (programa instalado, pasta, acesso, configuração) com ``t.conferir`` e nunca
+faz operação de verdade (gravar no sistema, transmitir, enviar). Quando não der para conferir sozinho, diga com
+``t.nao_verificavel("motivo")``: a máquina fica esperando alguém conferir, nunca aprovada sem olhar.
+
+Rode aqui: portal-automacoes prontidao
+"""
+
+from __future__ import annotations
+
+import tempfile
+from pathlib import Path
+
+from portal_automacoes import Verificador
+
+
+def pasta_de_trabalho(t: Verificador) -> None:
+    """A pasta de trabalho existe (ou dá para criar) e aceita gravar um arquivo, que é apagado em seguida."""
+    pasta = Path(t.config("pasta_de_trabalho")).expanduser()
+    pasta.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=pasta, prefix=".prontidao-") as arquivo:
+        arquivo.write(b"ok")
+        arquivo.flush()
+        tamanho = Path(arquivo.name).stat().st_size
+    t.conferir(tamanho == 2, f"gravar um arquivo em {pasta}", f"{tamanho} bytes gravados")

@@ -6,6 +6,7 @@ sem ``code``/``state`` do retorno."""
 from __future__ import annotations
 
 import base64
+import copy
 import json
 import logging
 import sys
@@ -80,8 +81,13 @@ def test_entrada_vem_do_automation_yaml(entrypoint, modo, entrada) -> None:
 def test_entrada_recusa_o_que_o_agent_nao_roda() -> None:
     with pytest.raises(dominio.EntradaInvalida, match="browser-playwright ainda não roda"):
         dominio.entrada_da_versao(_manifesto_da_versao({"type": "browser-playwright", "module": "a.b"}, "navegador"))
+    # Executável sem path: o contrato já recusa na leitura do automation.yaml; e, se chegar aqui, a entrada também.
+    with pytest.raises(AssertionError, match="entrypoint.path"):
+        _manifesto_da_versao({"type": "executable"})
+    sem_caminho = copy.deepcopy(_manifesto_da_versao({"type": "executable", "path": "a.exe"}))
+    sem_caminho["entrypoint"].pop("path")
     with pytest.raises(dominio.EntradaInvalida, match="entrypoint.path"):
-        dominio.entrada_da_versao(_manifesto_da_versao({"type": "executable"}))
+        dominio.entrada_da_versao(sem_caminho)
     with pytest.raises(dominio.EntradaInvalida, match="lista de textos"):
         dominio.entrada_da_versao(_manifesto_da_versao({"type": "executable", "path": "a.exe", "args": "-x -y"}))
     for vazio in (None, {}, {"entrypoint": {"type": "externa"}, "execution": {"mode": "tela"}},

@@ -1,8 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
-import { ArrowLeft, FileArchive, Github, MonitorCog } from "lucide-react";
+import { ArrowLeft, FileArchive, Github, MonitorCog, PackageCheck } from "lucide-react";
 
+import { Badge } from "@/components/ui/badge";
 import { Modal } from "@/components/ui/modal";
 import { NovaInstalada } from "@/components/automations/nova-instalada";
 import { ZipImportFlow } from "@/components/automations/zip-import-flow";
@@ -35,7 +37,7 @@ export function NewAutomationDialog({
   const titles: Record<Mode, { title: string; description: string }> = {
     choose: {
       title: "Nova automação",
-      description: "Onde ela fica: instalada numa máquina, ou num pacote que o Agent roda.",
+      description: "Publique o pacote que o Agent roda, ou ligue uma automação já instalada numa máquina.",
     },
     instalada: {
       title: "Instalada numa máquina",
@@ -58,11 +60,29 @@ export function NewAutomationDialog({
 
       {mode === "choose" && (
         <div className="space-y-3">
-          <button
-            onClick={() => setMode("instalada")}
+          <Link
+            href="/automations/publicar"
+            data-testid="publicar-do-github-ou-pasta"
             className="flex w-full items-start gap-4 rounded-lg border-2 border-primary/40 p-5 text-left transition-colors hover:border-primary hover:bg-primary/5"
           >
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+              <PackageCheck className="h-6 w-6" />
+            </span>
+            <span className="space-y-1">
+              <span className="flex flex-wrap items-center gap-2 text-lg font-semibold text-titulo">
+                Publicar do GitHub ou de uma pasta <Badge tone="primary">Recomendado</Badge>
+              </span>
+              <span className="block text-sm text-muted-foreground">
+                O Portal mostra o que entra no pacote, o que fica fora e as pendências antes de publicar. Depois, a
+                versão é assinada no Portal Biason e vai para as máquinas pelo Agent.
+              </span>
+            </span>
+          </Link>
+          <button
+            onClick={() => setMode("instalada")}
+            className="flex w-full items-start gap-4 rounded-lg border border-border p-5 text-left transition-colors hover:border-primary hover:bg-primary/5"
+          >
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-muted text-foreground">
               <MonitorCog className="h-6 w-6" />
             </span>
             <span className="space-y-1">
@@ -73,7 +93,7 @@ export function NewAutomationDialog({
               </span>
             </span>
           </button>
-          <p className="pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Pacote para o Agent</p>
+          <p className="pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Importação antiga (pacote para o Agent)</p>
           <div className="grid gap-3 sm:grid-cols-2">
             <ChoiceCard
               icon={Github}

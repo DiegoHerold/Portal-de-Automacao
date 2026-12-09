@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func, true
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func, true
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -78,7 +78,8 @@ class GithubIntegrationRecord(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     # "app": instalação do GitHub App (installation_id). "oauth": conta ligada pelo código em
-    # github.com/login/device (04/12/2026), com o token da pessoa cifrado (Fernet do Portal).
+    # github.com/login/device (04/12/2026), com o token da pessoa cifrado (Fernet do Portal). "token": token
+    # fine-grained colado na tela (09/12/2026, só leitura de Contents nos repositórios escolhidos), também cifrado.
     auth_kind: Mapped[str] = mapped_column(String(10), nullable=False, default="app", server_default="app")
     installation_id: Mapped[int | None] = mapped_column(Integer, unique=True, nullable=True, index=True)
     access_token_encrypted: Mapped[str | None] = mapped_column(Text)
@@ -87,7 +88,12 @@ class GithubIntegrationRecord(Base):
     account_type: Mapped[str] = mapped_column(String(30), nullable=False)
     connected_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     connected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # desativada
+    nome: Mapped[str | None] = mapped_column(String(100))
+    token_expira_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    validada_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    validacao: Mapped[str | None] = mapped_column(String(30))  # ok | token_invalido | sem_acesso | sem_rede | erro
+    validacao_mensagem: Mapped[str | None] = mapped_column(String(300))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
@@ -199,6 +205,10 @@ class AutomationPackageRecord(Base):
     signing_key_id: Mapped[str | None] = mapped_column(String(120))
     status: Mapped[str] = mapped_column(String(30), nullable=False, index=True)
     validation_result: Mapped[dict | None] = mapped_column(JSONB)
+    # 09/12/2026: a identidade do conteúdo (lista de arquivos com hash, ``portal_automacoes.pacote``) e o manifesto de
+    # publicação (arquivos, origem, o que ficou fora). Só os pacotes publicados por rascunho têm.
+    conteudo_sha256: Mapped[str | None] = mapped_column(String(64), index=True)
+    manifesto_de_publicacao: Mapped[dict | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     validated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -401,3 +411,64 @@ class AutomacaoLocalRecord(Base):
     pasta: Mapped[str] = mapped_column(String(255), nullable=False)
     registrada_por: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     registrada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class RascunhoDePublicacaoRecord(Base):
+    """Uma publicação em preparo (09/12/2026): do GitHub (o commit exato) ou de uma pasta local enviada pelo navegador.
+    Guarda o relatório do pacote; os arquivos ficam na pasta de rascunhos do Portal até publicar ou vencer."""
+
+    __tablename__ = "catalogo_rascunhos_de_publicacao"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    origem: Mapped[str] = mapped_column(String(10), nullable=False)  # github | pasta
+    # aguardando_envio | enviando | pronto | com_pendencias | publicado | descartado | falhou
+    situacao: Mapped[str] = mapped_column(String(20), nullable=False)
+    integration_id: Mapped[int | None] = mapped_column(ForeignKey("github_integrations.id", ondelete="SET NULL"))
+    repositorio: Mapped[str | None] = mapped_column(String(300))  # dono/repositorio
+    referencia: Mapped[str | None] = mapped_column(String(255))  # o ramo, a tag ou o commit escolhido
+    tipo_de_referencia: Mapped[str | None] = mapped_column(String(10))  # ramo | tag | commit
+    commit_sha: Mapped[str | None] = mapped_column(String(64))
+    nome_da_pasta: Mapped[str | None] = mapped_column(String(255))
+    chave: Mapped[str | None] = mapped_column(String(160))
+    versao: Mapped[str | None] = mapped_column(String(60))
+    plano: Mapped[dict | None] = mapped_column(JSONB)
+    arquivos: Mapped[list | None] = mapped_column(JSONB)  # pasta: os arquivos aprovados (caminho, tamanho)
+    envio_tamanho: Mapped[int | None] = mapped_column(BigInteger)
+    envio_sha256: Mapped[str | None] = mapped_column(String(64))
+    envio_recebido: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, server_default="0")
+    pacote_sha256: Mapped[str | None] = mapped_column(String(64))
+    pacote_tamanho: Mapped[int | None] = mapped_column(BigInteger)
+    conteudo_sha256: Mapped[str | None] = mapped_column(String(64))
+    automation_version_id: Mapped[int | None] = mapped_column(ForeignKey("automation_versions.id", ondelete="SET NULL"))
+    erro: Mapped[str | None] = mapped_column(Text)
+    criado_por: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False,
+                                                index=True)
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    expira_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class ComponenteRecord(Base):
+    """Catálogo de componentes (Fase 3, 09/12/2026): o que as automações pedem em ``requisitos.programas``, com as
+    regras de detecção (``contracts/desired-state/v1/README.md``) e como instalar."""
+
+    __tablename__ = "componentes"
+
+    chave: Mapped[str] = mapped_column(String(120), primary_key=True)
+    nome: Mapped[str] = mapped_column(String(120), nullable=False)
+    tipo: Mapped[str] = mapped_column(String(20), nullable=False)
+    descricao: Mapped[str | None] = mapped_column(Text)
+    regras: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    instalacao: Mapped[str] = mapped_column(String(10), nullable=False)
+    runtime_chave: Mapped[str | None] = mapped_column(String(120))
+    instrucoes: Mapped[str | None] = mapped_column(Text)
+    origem_oficial: Mapped[str | None] = mapped_column(String(300))
+    licenca: Mapped[str | None] = mapped_column(String(120))
+    precisa_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    precisa_reiniciar: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    politica_de_atualizacao: Mapped[str | None] = mapped_column(String(300))
+    sistemas: Mapped[list] = mapped_column(JSONB, nullable=False, default=lambda: ["windows"])
+    arquiteturas: Mapped[list] = mapped_column(JSONB, nullable=False, default=lambda: ["x64"])
+    ativo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

@@ -1,5 +1,5 @@
 import {
-  Activity, ArrowRight, CircleAlert, CircleCheck, CircleDashed, Copy, Cpu, HardDrive, HeartPulse, History, KeyRound,
+  Activity, ArrowRight, CircleAlert, CircleCheck, CircleDashed, Copy, Cpu, FilePenLine, HardDrive, HeartPulse, History, KeyRound,
   LayoutDashboard, ListOrdered, LogIn, LogOut, Monitor, Package, Play, RotateCcw, ShieldCheck, Wifi, WifiOff,
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -12,6 +12,7 @@ import {
   type Consultar, type Pedido as PedidoDeLeitura, type Resposta,
 } from "./execucoes-locais";
 import { CatalogoLocal, HistoricoDaMaquina } from "./automacoes";
+import { AssinarVersoes } from "./assinar-versoes";
 import { MarcaPortalBiason, SimboloPortalBiason } from "./marca";
 
 type Estado = {
@@ -56,8 +57,9 @@ const consultar: Consultar = (pedido, signal) => new Promise(resolve => {
   function cancelar() {
     terminar({ consulta, estado: "indisponivel" });
   }
-  const tempo = pedido.acao === "windows" || pedido.acao === "executar" ? 200000 :
-    pedido.acao === "entrar" || pedido.acao === "codigo" || pedido.acao === "sair" ? 15000 : 7000;
+  // Assinar espera a pessoa conferir e digitar a senha nas caixas do Windows.
+  const tempo = pedido.acao === "assinar_versao" ? 1800000 : pedido.acao === "windows" || pedido.acao === "executar" ? 200000 :
+    pedido.acao === "entrar" || pedido.acao === "codigo" || pedido.acao === "sair" || pedido.acao === "versoes_para_assinar" ? 15000 : 7000;
   const prazo = window.setTimeout(cancelar, tempo);
   signal?.addEventListener("abort", cancelar, { once: true });
   ponte.addEventListener("message", receber);
@@ -67,8 +69,11 @@ const abas = [
   { nome: "Visão geral", Icone: LayoutDashboard },
   { nome: "Automações", Icone: Package },
   { nome: "Execuções", Icone: History },
+  { nome: "Assinar versões", Icone: FilePenLine },
   { nome: "Diagnóstico", Icone: Activity },
 ] as const;
+const ASSINAR = 3;
+const DIAGNOSTICO = 4;
 
 function AcessoLocal({ acesso, expirou, conectado }: { acesso: boolean; expirou: boolean; conectado: boolean }) {
   const [contaWindows, setContaWindows] = useState(false);
@@ -477,7 +482,7 @@ function Console() {
               <EstadoDoPortal aria-hidden className="size-3.5 shrink-0" /> {estado?.portal ?? "Consultando Portal…"}
             </span>
           </div>
-          {recente && <Button variant="outline" size="sm" onClick={() => abrirAba(3)}>
+          {recente && <Button variant="outline" size="sm" onClick={() => abrirAba(DIAGNOSTICO)}>
             {contaConfirmada ? <ShieldCheck aria-hidden className="size-4 text-success" /> : <LogIn aria-hidden className="size-4" />}
             {contaConfirmada ? "Conta confirmada" : "Entrar"}
           </Button>}
@@ -487,18 +492,19 @@ function Console() {
             {aba === 0 && <>
               <CadastroDeNovo estado={estado} />
               <ResumoDaMaquina estado={estado} recente={recente} conectado={conectado} abrirAba={abrirAba} />
-              <ExecucoesLocais consultar={consultar} recente={recente} visaoGeral abrirDiagnostico={() => abrirAba(3)} />
+              <ExecucoesLocais consultar={consultar} recente={recente} visaoGeral abrirDiagnostico={() => abrirAba(DIAGNOSTICO)} />
               <div className={`grid items-start gap-4 ${contaConfirmada ? "lg:grid-cols-2" : ""}`}>
                 {contaConfirmada && <AtividadeRecente recente={recente} abrirExecucoes={() => abrirAba(2)} />}
-                <SaudeDaMaquina estado={estado} recente={recente} abrirDiagnostico={() => abrirAba(3)} />
+                <SaudeDaMaquina estado={estado} recente={recente} abrirDiagnostico={() => abrirAba(DIAGNOSTICO)} />
               </div>
             </>}
-            {aba === 1 && <CatalogoLocal consultar={consultar} conectado={conectado} abrirDiagnostico={() => abrirAba(3)} acompanhar={() => abrirAba(2)} />}
+            {aba === 1 && <CatalogoLocal consultar={consultar} conectado={conectado} abrirDiagnostico={() => abrirAba(DIAGNOSTICO)} acompanhar={() => abrirAba(2)} />}
             {aba === 2 && <>
-              <ExecucoesLocais consultar={consultar} recente={recente} visaoGeral={false} abrirDiagnostico={() => abrirAba(3)} />
+              <ExecucoesLocais consultar={consultar} recente={recente} visaoGeral={false} abrirDiagnostico={() => abrirAba(DIAGNOSTICO)} />
               <HistoricoDaMaquina consultar={consultar} />
             </>}
-            {aba === 3 && <div className="grid items-start gap-4 lg:grid-cols-2">
+            {aba === ASSINAR && <AssinarVersoes consultar={consultar} conectado={conectado} abrirDiagnostico={() => abrirAba(DIAGNOSTICO)} />}
+            {aba === DIAGNOSTICO && <div className="grid items-start gap-4 lg:grid-cols-2">
               <div className="space-y-4">
                 <SaudeDaMaquina estado={estado} recente={recente} />
                 <AcessoLocal acesso={contaConfirmada} expirou={recente?.estado === "expirado"} conectado={conectado} />

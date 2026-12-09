@@ -40,7 +40,7 @@ class ConfirmStagedAutomationImport:
             automation = self.catalog.create_automation(
                 {
                     "name": manifest.name,
-                    "slug": _slugify(manifest.name),
+                    "slug": self._slug_livre(manifest.name),
                     "key": manifest.id,
                     "description": manifest.description,
                     "category_id": category_id,
@@ -71,19 +71,22 @@ class ConfirmStagedAutomationImport:
 
         source = self.catalog.create_source(automation.id, _source_payload(staged, actor))
         package_payload = staged["package"]
-        stored_object = self.stored_objects.add(
-            StoredObject(
-                id=str(uuid4()),
-                bucket=package_payload["bucket"],
-                object_key=package_payload["object_key"],
-                content_type="application/zip",
-                size_bytes=package_payload["size"],
-                sha256=package_payload["sha256"],
-                etag=None,
-                provider="legacy_package_storage",
-                status=StoredObjectStatus.VERIFIED,
-            )
-        )
+        # Pacote guardado por conteúdo (publicação por rascunho, 09/12/2026): o mesmo objeto serve de novo.
+        stored_object_id = package_payload.get("stored_object_id")
+        if not stored_object_id:
+            stored_object_id = self.stored_objects.add(
+                StoredObject(
+                    id=str(uuid4()),
+                    bucket=package_payload["bucket"],
+                    object_key=package_payload["object_key"],
+                    content_type="application/zip",
+                    size_bytes=package_payload["size"],
+                    sha256=package_payload["sha256"],
+                    etag=None,
+                    provider="legacy_package_storage",
+                    status=StoredObjectStatus.VERIFIED,
+                )
+            ).id
         first_version = self.catalog.get_latest_published_version(automation.id) is None
         runtime_version = self.catalog.find_runtime_version(manifest.runtime_id, manifest.runtime_version)
         version = self.catalog.create_version(
@@ -118,7 +121,7 @@ class ConfirmStagedAutomationImport:
         package = self.catalog.create_package(
             {
                 "automation_version_id": version.id,
-                "stored_object_id": stored_object.id,
+                "stored_object_id": stored_object_id,
                 "package_format": "zip",
                 "file_name": PurePosixPath(package_payload["object_key"]).name,
                 "size_bytes": package_payload["size"],
@@ -174,6 +177,16 @@ class ConfirmStagedAutomationImport:
         return version
 
 
+    def _slug_livre(self, nome: str) -> str:
+        """Duas automações podem ter o mesmo nome (chaves diferentes): o endereço ganha -2, -3..."""
+        base = _slugify(nome)
+        slug, n = base, 1
+        while self.catalog.get_automation_by_slug(slug) is not None:
+            n += 1
+            slug = f"{base}-{n}"
+        return slug
+
+
 def _source_payload(staged: dict, actor: ActorDTO) -> dict:
     if staged["source_type"] == "github":
         github = staged["github"]
@@ -209,6 +222,8 @@ def _source_repository(staged: dict) -> str | None:
 
 def _slugify(value: str) -> str:
     import re
+    import unicodedata
 
-    slug = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
-    return slug or "automation"
+    sem_acento = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode("ascii")  # Robô -> Robo
+    slug = re.sub(r"[^a-z0-9]+", "-", sem_acento.lower()).strip("-")
+    return slug[:120] or "automation"

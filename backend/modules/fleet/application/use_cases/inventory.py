@@ -21,11 +21,16 @@ from modules.fleet.domain.states import DEFAULT_AGENT_POOLS
 
 
 class RecordAgentMachineProfile:
-    def __init__(self, agents: AgentRepository, profiles: AgentMachineProfileRepository, outbox_repo: FleetOutbox | None, transaction: TransactionManager) -> None:
+    """``agent.profile.updated``: guarda o perfil do Agent e (Fase 3) o último inventário da máquina dele, como veio
+    (``inventarios``: ``guardar(machine_id, agent_id, observado_em, recebido_em, perfil)``)."""
+
+    def __init__(self, agents: AgentRepository, profiles: AgentMachineProfileRepository, outbox_repo: FleetOutbox | None, transaction: TransactionManager,
+                 inventarios: Any = None) -> None:
         self.agents = agents
         self.profiles = profiles
         self.outbox = outbox_repo
         self.transaction = transaction
+        self.inventarios = inventarios
 
     def execute(self, agent_id: str, agent_instance_id: str, payload: dict[str, Any]) -> MachineProfileDTO:
         agent = self.agents.get(agent_id)
@@ -61,6 +66,8 @@ class RecordAgentMachineProfile:
                 machine_fingerprint=payload.get("machine_fingerprint") or agent.machine_fingerprint,
             )
         )
+        if self.inventarios is not None and agent.machine_id:
+            self.inventarios.guardar(agent.machine_id, agent_id, observed_at, utcnow(), dict(payload))
         outbox(self.outbox, "agent.profile.updated", agent_id, {"agent_id": agent_id, "agent_instance_id": agent_instance_id, "profile_id": profile.id})
         self.transaction.commit()
         return profile

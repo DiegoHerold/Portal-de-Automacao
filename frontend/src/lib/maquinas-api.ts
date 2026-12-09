@@ -43,7 +43,28 @@ export type Maquina = {
   agent?: AgentDaMaquina | null;
   /** Anel de atualização do Portal Biason (Fase 4): "piloto" recebe primeiro; "estavel" é "Todas". */
   anel?: Anel;
+  /** Fase 3 (distribuição): grupo livre (até 80 caracteres) e ambiente, para filtrar ao distribuir. */
+  grupo?: string | null;
+  ambiente?: Ambiente | null;
 };
+
+export type Ambiente = "producao" | "homologacao";
+
+export const AMBIENTES: Array<{ ambiente: Ambiente; nome: string }> = [
+  { ambiente: "producao", nome: "Produção" },
+  { ambiente: "homologacao", nome: "Homologação" },
+];
+
+export const GRUPO_MAXIMO = 80;
+
+export function rotuloDoAmbiente(ambiente: string | null | undefined): string {
+  return AMBIENTES.find((a) => a.ambiente === ambiente)?.nome ?? "Produção";
+}
+
+/** "Fiscal · Homologação": o grupo (quando há) e o ambiente. */
+export function grupoEAmbiente(maquina: { grupo?: string | null; ambiente?: string | null }): string {
+  return [maquina.grupo?.trim() || null, rotuloDoAmbiente(maquina.ambiente)].filter(Boolean).join(" · ");
+}
 
 export type ListaDeMaquinas = { maquinas: Maquina[] };
 
@@ -169,8 +190,10 @@ export function cadastrarMaquina(token: string | null, nome: string, campos: Cam
   return apiRequest<Maquina>("/maquinas", { method: "POST", token, body: JSON.stringify({ nome, ...corpoDosCampos(campos) }) });
 }
 
-export function alterarMaquina(token: string | null, id: string, nome: string, campos: CamposDaMaquina) {
-  return apiRequest<Maquina>(`/maquinas/${id}`, { method: "PATCH", token, body: JSON.stringify({ nome, ...corpoDosCampos(campos) }) });
+/** PATCH: só o que vier muda. ``extras`` leva o grupo e o ambiente, e só quando mudaram. */
+export function alterarMaquina(token: string | null, id: string, nome: string, campos: CamposDaMaquina,
+  extras: { grupo?: string | null; ambiente?: Ambiente } = {}) {
+  return apiRequest<Maquina>(`/maquinas/${id}`, { method: "PATCH", token, body: JSON.stringify({ nome, ...corpoDosCampos(campos), ...extras }) });
 }
 
 export type DestinoDaAprovacao = { maquina_id: string } | { nova_maquina: { nome: string } };

@@ -1,0 +1,42 @@
+"""Testes da automação sem o Portal: o SDK fica desligado e grava os eventos num arquivo."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from portal_automacoes import Automacao, ErroDoLote
+from $pacote import principal
+
+JOB_EXEMPLO = Path(__file__).with_name("job_exemplo.json")
+
+
+def conectar(tmp_path: Path, job: dict) -> tuple[Automacao, Path]:
+    arquivo_job = tmp_path / "job.json"
+    arquivo_job.write_text(json.dumps(job), encoding="utf-8")
+    registro = tmp_path / "eventos.jsonl"
+    ambiente = {"PORTAL_MODO": "desligado", "PORTAL_FILA_DIR": str(tmp_path / "fila"),
+                "PORTAL_JOB_ARQUIVO": str(arquivo_job), "PORTAL_REGISTRO_ARQUIVO": str(registro)}
+    return Automacao.conectar(ambiente=ambiente), registro
+
+
+def eventos(registro: Path) -> list[dict]:
+    return [json.loads(linha) for linha in registro.read_text(encoding="utf-8").splitlines()]
+
+
+def test_job_de_exemplo_roda_e_ignora_o_inativo(tmp_path: Path) -> None:
+    a, registro = conectar(tmp_path, json.loads(JOB_EXEMPLO.read_text(encoding="utf-8")))
+    with a:
+        resultado = principal.executar(a)
+    assert resultado.ok == ["1"] and resultado.ignorados == {"2": "inativo"}
+    fim = [e["payload"] for e in eventos(registro) if e["type"] == "execucao.concluida"]
+    assert fim == [{"situacao": "ok", "resumo": "1 ok, 1 ignorado(s)"}]
+
+
+def test_sem_competencia_nenhum_item_da_certo(tmp_path: Path) -> None:
+    a, _ = conectar(tmp_path, {"parametros": {}, "itens": [{"chave": "1", "atributos": {"ativo": True}}]})
+    with pytest.raises(ErroDoLote):
+        with a:
+            principal.executar(a)

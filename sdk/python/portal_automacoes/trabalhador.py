@@ -1,5 +1,8 @@
-"""Comando ``portal-automacoes``: liga qualquer automação ao Portal no modo direto.
+"""Comando ``portal-automacoes``: liga qualquer automação ao Portal no modo direto e confere se ela segue o padrão.
 
+    portal-automacoes nova minha_automacao --nome "Minha automação"   (ver ``modelo``)
+    portal-automacoes validar [pasta] [--corrigir] [--json]   (ver ``conformidade``)
+    portal-automacoes testar [pasta] [--rodar] [--job job.json]   (ver ``testar``)
     portal-automacoes inscrever --portal https://MAQ65.intranet.biason.net --codigo ABCD-EFGH-JKLM-NPQR --nome folha
     portal-automacoes status --nome folha
     portal-automacoes trabalhar --nome folha -- python -m minha_automacao
@@ -212,6 +215,21 @@ def ligar(instancia: Instancia, comando: list[str], pasta: Path, arquivo_declara
     return 0
 
 
+def validar_pasta(pasta: Path, corrigir: bool = False, em_json: bool = False, completo: bool = False) -> int:
+    from .conformidade import como_json, formatar, validar
+
+    if not pasta.is_dir():
+        print(f"pasta não encontrada: {pasta}", file=sys.stderr)
+        return 2
+    resultado = validar(pasta, corrigir=corrigir)
+    texto = como_json(resultado) if em_json else formatar(resultado, completo=completo)
+    try:
+        print(texto)
+    except UnicodeEncodeError:  # console antigo do Windows: troca o que não cabe
+        print(texto.encode(sys.stdout.encoding or "ascii", errors="replace").decode(sys.stdout.encoding or "ascii"))
+    return 0 if resultado.ok else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="portal-automacoes", description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="comando_cli", required=True)
@@ -238,7 +256,62 @@ def main(argv: list[str] | None = None) -> int:
                    help="pasta da automação, com o automation.yaml (padrão: a pasta atual)")
     s.add_argument("comando", nargs=argparse.REMAINDER, help="-- comando da automação")
 
+    s = sub.add_parser("validar", help="confere se a automação segue o padrão do Portal (sai com 1 se houver erro)")
+    s.add_argument("pasta", nargs="?", type=Path, default=Path("."), help="pasta da automação (padrão: a atual)")
+    s.add_argument("--corrigir", action="store_true", help="aplica as correções sem risco antes de conferir")
+    s.add_argument("--json", action="store_true", help="resultado em JSON, com todos os achados")
+    s.add_argument("--completo", action="store_true", help="no texto, mostra todos os achados (sem resumir)")
+
+    s = sub.add_parser("nova", help="cria o projeto de uma automação já no padrão do Portal")
+    s.add_argument("pasta", type=Path, help="pasta nova; o nome dela vira o nome do pacote Python")
+    s.add_argument("--nome", help='nome que aparece no Portal (ex.: "Integração Contábil")')
+    s.add_argument("--id", dest="id_", help="identidade no Portal (padrão: o nome do pacote; ex.: dominio.folha)")
+    s.add_argument("--item", help="o que é um item (padrão: Item; ex.: Empresa)")
+    s.add_argument("--modo", choices=["segundo_plano", "tela", "navegador"],
+                   help="tela: usa a tela da máquina (sozinha nela); navegador; segundo_plano (padrão)")
+    s.add_argument("--descricao", help="uma linha sobre o que a automação faz")
+    s.add_argument("--python", help="versão exata do Python (padrão: a deste Python; ex.: 3.12.10)")
+
+    s = sub.add_parser("testar", help="valida, roda os testes do projeto e, com --rodar, a automação sem o Portal")
+    s.add_argument("pasta", nargs="?", type=Path, default=Path("."), help="pasta da automação (padrão: a atual)")
+    s.add_argument("--rodar", action="store_true", help="roda a automação de verdade, com o Portal desligado")
+    s.add_argument("--job", type=Path, help="JSON do job de exemplo (padrão: tests/job_exemplo.json)")
+    s.add_argument("--sem-pytest", action="store_true", help="não roda os testes do projeto")
+
+    s = sub.add_parser("prontidao", help="roda os testes de prontidão: esta máquina consegue rodar a automação? "
+                                         "(sai com 1 se algum obrigatório não passou)")
+    s.add_argument("pasta", nargs="?", type=Path, default=Path("."), help="pasta da automação (padrão: a atual)")
+    s.add_argument("--json", action="store_true", help="resultado em JSON (o que o Agent manda ao Portal)")
+    s.add_argument("--so", action="append", metavar="CHAVE", help="roda só este teste (pode repetir)")
+    s.add_argument("--configuracao", type=Path, help="JSON com a configuração da máquina (padrão: PORTAL_CONFIGURACAO_ARQUIVO)")
+    s.add_argument("--evidencias", type=Path, help="pasta onde guardar as evidências (padrão: uma pasta temporária)")
+
+    s = sub.add_parser("pacote", help="mostra o que vai para as máquinas (e por que o resto fica fora) e, com --saida, "
+                                      "monta o pacote; sai com 1 se algo impede publicar")
+    s.add_argument("pasta", nargs="?", type=Path, default=Path("."), help="pasta da automação (padrão: a atual)")
+    s.add_argument("--saida", type=Path, help="arquivo .zip onde montar o pacote (sem isto, só o relatório)")
+    s.add_argument("--json", action="store_true", help="relatório em JSON (o mesmo que o Portal mostra)")
+    s.add_argument("--sem-validar", action="store_true", help="não roda o validador junto")
+
     a = p.parse_args(argv)
+    if a.comando_cli == "pacote":
+        from .pacote import main as pacote
+
+        return pacote(str(a.pasta), saida=str(a.saida) if a.saida else None, em_json=a.json, validar=not a.sem_validar)
+    if a.comando_cli == "prontidao":
+        from .prontidao import main as prontidao
+
+        return prontidao(a.pasta, em_json=a.json, so=a.so, configuracao=a.configuracao, evidencias=a.evidencias)
+    if a.comando_cli == "validar":
+        return validar_pasta(a.pasta, corrigir=a.corrigir, em_json=a.json, completo=a.completo)
+    if a.comando_cli == "nova":
+        from .modelo import main as nova
+
+        return nova(a.pasta, nome=a.nome, id_=a.id_, item=a.item, modo=a.modo, descricao=a.descricao, python=a.python)
+    if a.comando_cli == "testar":
+        from .testar import main as testar
+
+        return testar(a.pasta.resolve(), rodar_tambem=a.rodar, arquivo_job=a.job, pytest=not a.sem_pytest)
     if a.comando_cli == "inscrever":
         codigo = a.codigo or os.environ.get("PORTAL_CODIGO_INSCRICAO")
         if not codigo:

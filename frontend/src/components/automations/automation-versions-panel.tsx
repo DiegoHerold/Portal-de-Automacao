@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
-import { Archive, Ban, FileArchive, KeyRound, Monitor, Package, Plus, Rocket, ShieldCheck, Upload } from "lucide-react";
+import { Archive, Ban, FileArchive, KeyRound, Monitor, Package, Plus, Rocket, Send, ShieldCheck, Upload } from "lucide-react";
 
 import { AssinarVersao, SeloDaAssinatura } from "@/components/automations/assinar-versao";
 import { DestinosDaVersao } from "@/components/automations/destinos-da-versao";
@@ -32,6 +33,7 @@ import {
   type UploadProgress,
 } from "@/lib/catalog-api";
 import { defaultAutomationManifest, formatBytes, normalizeValidationErrors, sha256File } from "@/lib/catalog-utils";
+import { telaDeDistribuir } from "@/lib/distribuicao";
 import { createIdempotencyKey } from "@/lib/idempotency";
 import { podeGerenciar } from "@/lib/permissions";
 import { MOTIVOS, resultadoNoEndereco, type PublicacaoDaAutomacao } from "@/lib/publicacao";
@@ -192,9 +194,17 @@ export function AutomationVersionsPanel({ automation }: { automation: Automation
                   <div className="flex flex-wrap items-center gap-2">
                     {podeEnviar && version.status === "published" && version.package_id &&
                       publicacao.data?.versoes?.[String(version.id)]?.estado === "assinada" && (
-                      <Button size="sm" variant="outline" onClick={() => setEnviando(version)}>
-                        <Monitor className="h-4 w-4" /> Enviar e acompanhar
-                      </Button>
+                      <>
+                        {/* Fase 3: a prévia por máquina, a confirmação e o acompanhamento (tela própria). */}
+                        <Button size="sm" asChild>
+                          <Link href={telaDeDistribuir(automation.id, version.id)} data-testid="distribuir-versao">
+                            <Send className="h-4 w-4" /> Distribuir
+                          </Link>
+                        </Button>
+                        <Button size="sm" variant="outline" onClick={() => setEnviando(version)}>
+                          <Monitor className="h-4 w-4" /> Enviar e acompanhar
+                        </Button>
+                      </>
                     )}
                     <VersionActions
                     version={version}

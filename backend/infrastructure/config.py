@@ -120,6 +120,14 @@ class Settings(BaseSettings):
 
     max_upload_size_mb: int = 200
     import_staging_ttl_seconds: int = 1800
+    # 09/12/2026: a pasta de trabalho dos rascunhos de publicação (o que veio do GitHub ou da pasta local, antes de
+    # virar versão). Limpa sozinha quando o rascunho vence ou é publicado.
+    publicacao_rascunhos_path: str = "data/rascunhos"
+    publicacao_rascunho_horas: int = 24
+    # O tarball de um commit traz o repositório inteiro: o limite é maior que o do pacote.
+    github_tarball_max_mb: int = 500
+    # Aberto, o tarball não pode passar disto (arquivos que comprimem muito enchem o disco do Portal).
+    github_extraido_max_mb: int = 2048
 
     github_app_id: str | None = None
     github_app_slug: str | None = None

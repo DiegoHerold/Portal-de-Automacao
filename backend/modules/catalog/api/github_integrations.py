@@ -6,6 +6,13 @@ Conectar pelo código (04/12/2026, OAuth device flow, ``github_conexao.py``):
 - ``POST /integrations/github/device/inicio`` → ``{id, user_code, verification_uri, expires_in, interval, expira_em}``.
 - ``POST /integrations/github/device/{id}/conferir`` → ``{situacao: aguardando|conectado|vencido|negado, interval, conta?}``.
 GitHub App (caminho antigo): ``POST /connect`` e ``GET /callback``.
+
+Token fine-grained (09/12/2026, a forma padrão; o token nunca volta nas respostas):
+- ``POST /integrations/github/token`` ``{nome, token}`` → 201, a conexão (conferida no GitHub).
+- ``PUT /integrations/github/{id}/token`` ``{token}``: troca o token (mesma conta); as automações continuam ligadas.
+- ``POST /integrations/github/{id}/testar``, ``/desativar`` e ``/reativar``.
+- ``DELETE /integrations/github/{id}``: 409 se alguma automação usa a conexão (desative em vez de apagar).
+- ``GET /integrations/github/{id}/repositories/{owner}/{repository}/tags`` → ``[{nome, commit}]``.
 """
 
 from __future__ import annotations
@@ -49,7 +56,71 @@ def list_integrations(
 ) -> list[GithubIntegrationResponse]:
     _ensure_admin_or_manager(db, user)
     records = db.scalars(select(GithubIntegrationRecord).order_by(GithubIntegrationRecord.account_login)).all()
-    return [GithubIntegrationResponse.model_validate(record, from_attributes=True) for record in records]
+    return [GithubIntegrationResponse(**github_conexao.descrever(db, record)) for record in records]
+
+
+@router.post("/token", status_code=201, response_model=GithubIntegrationResponse)
+def conectar_por_token(corpo: dict[str, Any] = Body(...), db: Session = Depends(get_db),
+                       user: Any = Depends(get_current_user)) -> GithubIntegrationResponse:
+    _ensure_admin_or_manager(db, user)
+    try:
+        registro = github_conexao.ConexaoPorToken(db).criar(str(corpo.get("nome") or ""), str(corpo.get("token") or ""),
+                                                           int(user.id))
+    except github_conexao.ConexaoInvalida as exc:
+        db.rollback()
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    db.commit()
+    return GithubIntegrationResponse(**github_conexao.descrever(db, registro))
+
+
+@router.put("/{integration_id}/token", response_model=GithubIntegrationResponse)
+def trocar_token(integration_id: int, corpo: dict[str, Any] = Body(...), db: Session = Depends(get_db),
+                 user: Any = Depends(get_current_user)) -> GithubIntegrationResponse:
+    _ensure_admin_or_manager(db, user)
+    try:
+        registro = github_conexao.ConexaoPorToken(db).trocar(integration_id, str(corpo.get("token") or ""), int(user.id))
+    except LookupError as exc:
+        db.rollback()
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except github_conexao.ConexaoInvalida as exc:
+        db.rollback()
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    db.commit()
+    return GithubIntegrationResponse(**github_conexao.descrever(db, registro))
+
+
+@router.post("/{integration_id}/testar", response_model=GithubIntegrationResponse)
+def testar_conexao(integration_id: int, db: Session = Depends(get_db),
+                   user: Any = Depends(get_current_user)) -> GithubIntegrationResponse:
+    return _acao_na_conexao(db, user, integration_id, "testar")
+
+
+@router.post("/{integration_id}/desativar", response_model=GithubIntegrationResponse)
+def desativar_conexao(integration_id: int, db: Session = Depends(get_db),
+                      user: Any = Depends(get_current_user)) -> GithubIntegrationResponse:
+    return _acao_na_conexao(db, user, integration_id, "desativar")
+
+
+@router.post("/{integration_id}/reativar", response_model=GithubIntegrationResponse)
+def reativar_conexao(integration_id: int, db: Session = Depends(get_db),
+                     user: Any = Depends(get_current_user)) -> GithubIntegrationResponse:
+    return _acao_na_conexao(db, user, integration_id, "reativar")
+
+
+def _acao_na_conexao(db: Session, user: Any, integration_id: int, acao: str) -> GithubIntegrationResponse:
+    _ensure_admin_or_manager(db, user)
+    conexao = github_conexao.ConexaoPorToken(db)
+    acoes = {"testar": conexao.testar, "desativar": conexao.desativar, "reativar": conexao.reativar}
+    try:
+        registro = acoes[acao](integration_id)
+    except LookupError as exc:
+        db.rollback()
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except github_conexao.ConexaoDesativada as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    db.commit()
+    return GithubIntegrationResponse(**github_conexao.descrever(db, registro))
 
 
 @router.get("/oauth")
@@ -177,6 +248,10 @@ def disconnect(integration_id: int, db: Session = Depends(get_db), user: Any = D
     integration = db.get(GithubIntegrationRecord, integration_id)
     if integration is None:
         raise HTTPException(status_code=404, detail="Integracao nao encontrada.")
+    vinculadas = github_conexao.descrever(db, integration)["projetos_vinculados"]
+    if vinculadas:
+        raise HTTPException(status_code=409, detail=f"{vinculadas} automação(ões) publicam por esta conexão: desative "
+                                                    "em vez de apagar, ou troque o token.")
     db.delete(integration)
     db.commit()
 
@@ -210,6 +285,19 @@ def list_branches(
     client, credencial = _abrir_or_http(db, integration_id)
     try:
         return client.list_branches(credencial, owner, repository)
+    except GithubApiError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    finally:
+        client.close()
+
+
+@router.get("/{integration_id}/repositories/{owner}/{repository}/tags")
+def list_tags(integration_id: int, owner: str, repository: str, db: Session = Depends(get_db),
+              user: Any = Depends(get_current_user)) -> list[dict[str, str]]:
+    _ensure_admin_or_manager(db, user)
+    client, credencial = _abrir_or_http(db, integration_id)
+    try:
+        return client.list_tags(credencial, owner, repository)
     except GithubApiError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     finally:
@@ -272,6 +360,8 @@ def _abrir_or_http(db: Session, integration_id: int) -> tuple[GithubAppClient, G
         return github_conexao.abrir(db, integration_id)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail="Integracao nao encontrada.") from exc
+    except github_conexao.ConexaoDesativada as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except GithubAppNotConfiguredError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

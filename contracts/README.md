@@ -17,7 +17,7 @@ mesmos vetores.
 | `errors/` | Códigos de recusa de oferta (`rejection-codes.json`) e do `portal.error` (`portal-error-codes.json`), ambos JSON Schema |
 | `enrollment/v1/` | HTTPS do Agent: cadastro, desafio, sessão, entrada da tentativa, vetores de teste. Ver o README de lá |
 | `release/v1/` | Publicação assinada: manifesto, envelope assinado, declaração de chaves, pedido de declaração, códigos de recusa, raiz pública e vetores. Ver o README de lá |
-| `desired-state/v1/` | Estado desejado da máquina e o andamento (só contrato nesta fase) |
+| `desired-state/v1/` | Estado desejado da máquina e o andamento, com os requisitos de cada automação e as regras de detecção (Fase 3). Ver o README de lá |
 | `actions/v1/` | Catálogo fechado de ações que o Portal pode pedir ao Agent |
 | `examples/` | Exemplos válidos e inválidos de toda mensagem e documento |
 | `events/`, `capabilities/`, `capacity/`, `artifacts/` | Peças usadas pelas mensagens (evento de execução, capacidade, retrato de capacidade do Portal, artefato) |
@@ -188,8 +188,12 @@ a cria e assina a declaração está em `tools/raiz/`.
 - `desired-state/v1/desired-state.schema.json`: o que a máquina deve ter (tipo, anel, versão do
   Agent e piso, runtimes, navegadores, automações com tipo A ou B e plano B, horário da pessoa,
   simultâneas em segundo plano). `desired-state-status.schema.json`: revisão aplicada e estado
-  de cada item (`ok`, `baixando`, ..., `falhou` com `error_code`). Vão nas mensagens
-  `agent.desired_state` e `agent.desired_state.status`. O Portal ainda não produz.
+  de cada item (`ok`, `baixando`, ..., `falhou` com `error_code`, `nao_atende` com `motivos`). Vão nas
+  mensagens `agent.desired_state` e `agent.desired_state.status`. Desde a Fase 3 (09/12/2026), cada automação
+  pode levar `requisitos` (modo, programas com as regras do catálogo de componentes, acessos), que o Agent confere
+  antes de preparar; as regras e a comparação de versões estão em `desired-state/v1/README.md`, com os casos
+  comuns ao Portal e ao Agent em `deteccao-casos.json`. O inventário da máquina vai em
+  `agent.profile.updated.inventario`.
 - `actions/v1/actions.schema.json`: uma opção por ação, com `x-validade-s`,
   `x-intervalo-minimo-s`, `x-confirmacao` e `x-desligada-por-padrao`. O Portal manda só a chave
   e os argumentos declarados; o que a ação faz está compilado no Agent (regra S3). Ação

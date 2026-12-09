@@ -1,0 +1,25 @@
+{
+  "descricao": "Automação instalada na máquina (modo direto), com o comando de início e o do cadastro.",
+  "schema": "manifests/automation-manifest.schema.json",
+  "documento": {
+    "schema_version": "1.1",
+    "automation": {
+      "id": "exemplo.direto",
+      "name": "No modo direto",
+      "version": "1.0.0"
+    },
+    "runtime": {
+      "id": "externa"
+    },
+    "entrypoint": {
+      "type": "externa"
+    },
+    "direto": {
+      "comando": "python -m minha_automacao",
+      "cadastro": "python -m minha_automacao.cadastro"
+    },
+    "execution": {
+      "mode": "tela"
+    }
+  }
+}

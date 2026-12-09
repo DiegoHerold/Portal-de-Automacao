@@ -69,7 +69,8 @@
           "direct_mode_active": {
             "description": "Plano B ligado: o cadastro direto pronto passa a pegar os jobs (D20).",
             "type": "boolean"
-          }
+          },
+          "requisitos": { "$ref": "#/$defs/requisitos" }
         }
       }
     },
@@ -116,6 +117,60 @@
     "hour_minute": {
       "type": "string",
       "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+    },
+    "requisitos": {
+      "description": "Fase 3 (09/12/2026): o que a versão precisa da máquina, do automation.yaml, com as regras do catálogo de componentes. O Agent confere antes de preparar; faltando algo obrigatório, conta nao_atende com os motivos (desired-state-status). Regras e comparação de versões: desired-state/v1/README.md.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "modo": { "enum": ["tela", "navegador", "segundo_plano"] },
+        "programas": {
+          "type": "array",
+          "maxItems": 30,
+          "items": {
+            "type": "object",
+            "required": ["chave", "obrigatorio", "regras"],
+            "additionalProperties": false,
+            "properties": {
+              "chave": { "$ref": "#/$defs/chave_de_componente" },
+              "nome": { "type": "string", "maxLength": 120 },
+              "versao": {
+                "description": "Faixa como no pip: >=16, >=16,<17, ==2024.*.",
+                "type": "string",
+                "maxLength": 60
+              },
+              "obrigatorio": { "type": "boolean" },
+              "regras": {
+                "description": "Vazio: o componente não está no catálogo do Portal; não conferido, o Agent não barra por ele.",
+                "type": "array",
+                "maxItems": 10,
+                "items": { "$ref": "#/$defs/regra_de_deteccao" }
+              }
+            }
+          }
+        },
+        "acessos": {
+          "description": "https://host[:porta][/caminho] ou host:porta. O Agent abre uma conexão TCP (5 s); https sem porta usa 443, http usa 80.",
+          "type": "array",
+          "maxItems": 30,
+          "items": { "type": "string", "maxLength": 300 }
+        }
+      }
+    },
+    "chave_de_componente": {
+      "type": "string",
+      "maxLength": 120,
+      "pattern": "^[a-z][a-z0-9]*([._-][a-z0-9]+)*$"
+    },
+    "regra_de_deteccao": {
+      "description": "Regra declarativa: nada roda na máquina. programa: expressão sobre o nome em Uninstall; executavel: nome exato em App Paths (sem diferença de maiúsculas); servico: nome exato do serviço; odbc: expressão sobre o nome do driver; runtime: chave do runtime (python, dotnet, dotnet-desktop, java, node, powershell).",
+      "type": "object",
+      "required": ["tipo", "padrao"],
+      "additionalProperties": false,
+      "properties": {
+        "tipo": { "enum": ["programa", "executavel", "servico", "odbc", "runtime"] },
+        "padrao": { "type": "string", "minLength": 1, "maxLength": 200 }
+      }
     }
   }
 }
