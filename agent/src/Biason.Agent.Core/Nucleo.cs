@@ -9,6 +9,7 @@ using Biason.Agent.Core.Conexao;
 using Biason.Agent.Core.Execucao;
 using Biason.Agent.Core.Fila;
 using Biason.Agent.Core.Identidade;
+using Biason.Agent.Core.Implantacao;
 using Biason.Agent.Core.Inventario;
 using Biason.Agent.Core.Portal;
 using Biason.Agent.Core.Protocolo;
@@ -58,6 +59,7 @@ public sealed class Nucleo
     private CancellationTokenSource _acordar = new();
     private volatile bool _recadastrar;
     private readonly Atualizador _atualizador;
+    private readonly RecursosDoPortal _recursos;
     private readonly ColetorDoInventario _inventario;
     private readonly SemaphoreSlim _pedidoDeInventario = new(0);
     private readonly GerenteDeExecucoes? _gerente;
@@ -82,12 +84,24 @@ public sealed class Nucleo
         // Fase 3: o inventário (agent.profile.updated) e a conferência dos requisitos antes de preparar usam o mesmo.
         _inventario = new ColetorDoInventario(new FonteDoWindows(), config.PastaDeDados, config.Hostname, relogio, AgoraNoPortal, registro);
         var conferencia = new ConferenciaDosRequisitos(() => _inventario.Recente(ColetorDoInventario.IdadeParaConferir));
-        var preparo = new PreparoAntecipado(pacotes, python, registro, relogio, conferencia) { Preparou = PedirInventario };
-        _atualizador = new Atualizador(config, registro, relogio, Versao, preparo) { RevisaoNova = PedirInventario };
+        // Fase 4: a implantação (configuração, testes de prontidão na conta que executa, registro das versões disponíveis).
+        var implantacao = new PecasDaImplantacao(
+            new ConfiguracoesDasAutomacoes(config.PastaDeDados, registro),
+            new VersoesDisponiveis(config.PastaDoEstado, registro),
+            new TestesDeProntidao(lancador, config.PastaDeDados, registro, relogio));
+        var preparo = new PreparoAntecipado(pacotes, python, registro, relogio, conferencia, implantacao) { Preparou = PedirInventario };
+        _recursos = new RecursosDoPortal(config.PastaDoEstado);
+        _atualizador = new Atualizador(config, registro, relogio, Versao, preparo, _recursos) { RevisaoNova = PedirInventario };
+        preparo.Atualizando = () => _atualizador.Atualizando;
         if (lancador is not null)
         {
-            _gerente = new GerenteDeExecucoes(lancador, pacotes, config, registro, relogio, () => _atualizador.Atualizando, janela, python);
+            _gerente = new GerenteDeExecucoes(lancador, pacotes, config, registro, relogio, () => _atualizador.Atualizando, janela, python)
+            {
+                ConferirVersao = oferta => preparo.ConferirExecucao(oferta, _atualizador.Desejado(), _recursos.ComImplantacao),
+                Testando = () => preparo.Testando,
+            };
             _atualizador.MaquinaOcupada = () => _gerente.Executando;
+            preparo.MaquinaOcupada = () => _gerente.Executando;
         }
     }
 
@@ -595,6 +609,10 @@ public sealed class Nucleo
                 podiaExecutar = _gerente.PodeExecutar;
                 contexto.Fila.Enfileirar("agent.capabilities.updated", Capacidades(identidade));
                 contexto.Avisar();
+                if (podiaExecutar == true)
+                {
+                    _atualizador.Acordar(); // Fase 4: os testes de prontidão que esperavam alguém entrar no Windows rodam agora
+                }
             }
 
             JsonObject sinal = Presenca.SinalDeVida(AgoraNoPortal(), Versao, _relogio.GetUtcNow() - _iniciadoEm, _config.PastaDeDados,
@@ -734,7 +752,12 @@ public sealed class Nucleo
                     contexto.Avisar();
                 },
                 contarDeNovo,
-                contexto.Fim);
+                contexto.Fim,
+                relatorio =>
+                {
+                    contexto.Fila.Enfileirar("agent.implantacao.relatorio", relatorio);
+                    contexto.Avisar();
+                });
             contarDeNovo = false;
             if (desfecho == DesfechoDaAtualizacao.TrocarDeVersao)
             {
@@ -759,6 +782,8 @@ public sealed class Nucleo
     /// Fase 3: o inventário (<c>agent.profile.updated</c>) pela fila em disco, na conexão, a cada 6 horas e quando pedem
     /// (revisão nova do estado desejado, versão preparada, <c>agent.capabilities.request</c>). Pedidos que chegam juntos
     /// viram um só. Falhar em montar não derruba a conexão: tenta de novo no próximo pedido.
+    /// Fase 4: só para o Portal que manda o recurso <c>inventario</c> (o antigo recusa a mensagem); o recurso chegando
+    /// pede o inventário (<see cref="Atualizador.RevisaoNova"/>).
     /// </summary>
     private async Task MandarInventarioAsync(ContextoDaConexao contexto)
     {
@@ -771,9 +796,12 @@ public sealed class Nucleo
         {
             try
             {
-                JsonObject perfil = await Task.Run(_inventario.Coletar, contexto.Fim);
-                contexto.Fila.Enfileirar("agent.profile.updated", perfil);
-                contexto.Avisar();
+                if (_recursos.ComInventario)
+                {
+                    JsonObject perfil = await Task.Run(_inventario.Coletar, contexto.Fim);
+                    contexto.Fila.Enfileirar("agent.profile.updated", perfil);
+                    contexto.Avisar();
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

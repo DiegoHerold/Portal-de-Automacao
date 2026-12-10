@@ -46,6 +46,8 @@ from modules.catalog.api.schemas import (
 from modules.catalog.application.dto import ActorDTO, RuntimeDTO, RuntimeVersionDTO
 from modules.catalog.application.use_cases import (
     AbortPackageUpload,
+    ApagarAutomacao,
+    AutomacaoRodando,
     ArchiveAutomation,
     RestoreAutomation,
     ArchiveCategory,
@@ -293,6 +295,53 @@ def archive_automation(
         ArchiveAutomation(adapters.catalog, adapters.audit, adapters.outbox, adapters.transaction).execute(automation_id, _actor(user))
     except CatalogError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+def _apagar(db: Session) -> ApagarAutomacao:
+    """O Catalog apaga; a Orquestração cancela o que espera e desliga os disparos; o Fleet revoga as
+    instâncias diretas. Tudo na mesma transação (ninguém faz commit antes do Catalog)."""
+    from modules.dispatch.infrastructure.repositories import SqlAlchemyResourceLockRepository
+    from modules.fleet.application.use_cases.instancias_diretas import revogar_instancias_da_automacao
+    from modules.fleet.infrastructure.repositories.sqlalchemy_direct_instances import SqlAlchemyDirectInstanceStore
+    from modules.governance.infrastructure.adapters import build_governance_adapters
+    from modules.orchestration.application.use_cases.queue import CancelarEsperandoDaAutomacao
+    from modules.orchestration.infrastructure.adapters import build_orchestration_adapters
+    from modules.orchestration.infrastructure.repositories.sqlalchemy_queue import SqlAlchemyQueueStore
+    from modules.orchestration.infrastructure.repositories.trabalho_da_automacao import SqlAlchemyTrabalhoDaAutomacao
+
+    adapters = build_catalog_adapters(db)
+    trabalho = SqlAlchemyTrabalhoDaAutomacao(db)
+    orch = build_orchestration_adapters(db)
+    cancelar = CancelarEsperandoDaAutomacao(orch.executions, orch.tasks, SqlAlchemyQueueStore(db),
+                                            SqlAlchemyResourceLockRepository(db))
+    instancias, audit_fleet = SqlAlchemyDirectInstanceStore(db), build_governance_adapters(db).audit
+    return ApagarAutomacao(
+        adapters.catalog, adapters.audit, adapters.outbox, adapters.transaction,
+        rodando=trabalho.rodando,
+        cancelar_esperando=lambda automation_id, agora: cancelar.execute(job_ids=trabalho.esperando(automation_id), now=agora),
+        desligar_disparos=trabalho.desligar_disparos,
+        revogar_instancias=lambda automation_id, por, agora: revogar_instancias_da_automacao(
+            instancias, audit_fleet, automation_id=automation_id, por=por, agora=agora),
+    )
+
+
+@router.post("/automations/{automation_id}/apagar")
+def apagar_automation(
+    automation_id: int,
+    db: Session = Depends(get_db),
+    user: Any = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Apagar de vez: some das telas (também das Arquivadas) e não volta; o histórico fica. 409 com execução
+    rodando; 404 se não existe ou já foi apagada."""
+    ensure_automation_action(db, user, automation_id, "can_delete")
+    try:
+        return _apagar(db).execute(automation_id, _actor(user))
+    except AutomacaoRodando as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except CatalogError as exc:
+        db.rollback()
+        raise HTTPException(status_code=404, detail="Automação não encontrada.") from exc
 
 
 @router.post("/automations/{automation_id}/restaurar", response_model=AutomationResponse)

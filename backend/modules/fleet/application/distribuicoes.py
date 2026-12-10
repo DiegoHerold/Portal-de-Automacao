@@ -176,7 +176,8 @@ class ServicoDeDistribuicao:
             nomes = ", ".join(maquinas[i].nome for i in ids if i in abertas)
             raise DistribuicaoRecusada(f"Já em distribuição desta versão: {nomes}. Acompanhe a distribuição aberta ou "
                                        "tire a máquina da escolha.", 409, "MAQUINA_EM_DISTRIBUICAO",
-                                       {"maquinas": sorted(abertas)})
+                                       {"maquinas": sorted(abertas),
+                                        "distribuicoes": {m: a["distribuicao_id"] for m, a in sorted(abertas.items())}})
         lista = [maquinas[i] for i in ids]
         inventarios = self.repo.inventarios(ids)
         avaliacoes = self._avaliacoes(versao, lista, inventarios, self.repo.componentes(), python)
@@ -257,12 +258,20 @@ class ServicoDeDistribuicao:
                 "nome": maquinas[x.machine_id].nome if x.machine_id in maquinas else x.machine_id,
                 "online": maquinas[x.machine_id].online if x.machine_id in maquinas else False,
                 "classe_na_previa": x.classe_na_previa, "estado": x.estado, "progresso": x.progresso,
+                "etapa": x.etapa,
                 "motivos": [{"requisito": m.get("requisito"), "detalhe": m.get("detalhe")} for m in x.motivos],
                 "erro_codigo": x.erro_codigo, "erro": x.erro, "historico": x.historico,
                 "atualizado_em": _iso(x.atualizado_em), "iniciado_em": _iso(x.iniciado_em),
                 "terminado_em": _iso(x.terminado_em),
             } for x in linhas],
         }
+
+    def versao_na_maquina(self, dist_id: str, machine_id: str) -> tuple[str, str]:
+        """A chave e a versão da distribuição, se a máquina está nela (para o relatório da implantação)."""
+        dist = self.distribuicao(dist_id)
+        if self.repo.linha(dist_id, machine_id) is None:
+            raise DistribuicaoRecusada("Esta máquina não está nesta distribuição.", 404, "NOT_FOUND")
+        return dist.chave, dist.versao
 
     # -- tentar de novo e cancelar ----------------------------------------------------------------
     def tentar_de_novo(self, dist_id: str, machine_id: str, user_id: int | None) -> None:
@@ -296,7 +305,7 @@ class ServicoDeDistribuicao:
         agora = self._agora()
         quem = self.repo.nome_da_pessoa(user_id)
         linha.estado, linha.na_fila_desde = dominio.NA_FILA, agora
-        linha.progresso = linha.erro_codigo = linha.erro = linha.revisao_enviada = None
+        linha.progresso = linha.erro_codigo = linha.erro = linha.revisao_enviada = linha.etapa = None
         linha.iniciado_em = linha.terminado_em = None
         linha.motivos = []
         linha.historico = dominio.com_historico(linha.historico, dominio.NA_FILA, agora,
@@ -324,7 +333,7 @@ class ServicoDeDistribuicao:
                                                     f"Cancelada{f' por {quem}' if quem else ''}.")
             self.repo.gravar(linha)
             canceladas += 1
-        seguem = sum(1 for x in linhas if x.estado in dominio.OCUPAM_VAGA)
+        seguem = sum(1 for x in linhas if x.estado in dominio.NA_MAQUINA)
         self.repo.cancelar(dist_id, agora, user_id)
         self._auditar("distribuicao.cancelada", user_id, dist_id, after={
             "versao_id": dist.version_id, "chave": dist.chave, "versao": dist.versao, "canceladas": canceladas,
@@ -369,7 +378,7 @@ class ServicoDeDistribuicao:
                 continue
             self.repo.gravar_preparo(linha.machine_id, linha.version_id, linha.python)
             linha.estado, linha.iniciado_em, linha.atualizado_em = dominio.ENVIADA, agora, agora
-            linha.progresso = None
+            linha.progresso = linha.etapa = None
             linha.historico = dominio.com_historico(linha.historico, dominio.ENVIADA, agora)
             por_maquina.setdefault(linha.machine_id, []).append(linha)
         if not por_maquina:
@@ -393,7 +402,8 @@ class ServicoDeDistribuicao:
         return enviadas
 
     def receber_andamento(self, agent_id: str, payload: Mapping[str, Any]) -> int:
-        """``agent.desired_state.status``: move as linhas abertas da máquina. Devolve quantas mudaram."""
+        """``agent.desired_state.status``: move as linhas abertas da máquina e guarda a etapa da implantação (Fase 4;
+        um estado que não muda a linha, como ``aplicando``, ainda muda a etapa). Devolve quantas mudaram."""
         machine_id = self.repo.maquina_do_agent(agent_id)
         if machine_id is None:
             return 0
@@ -407,22 +417,31 @@ class ServicoDeDistribuicao:
         mudaram = 0
         for linha in self.repo.linhas_abertas_da_maquina(machine_id):
             item = itens.get((linha.chave, linha.versao))
-            mudanca = dominio.mudanca_pelo_andamento(item) if item is not None else None
-            if mudanca is None:
+            if item is None:
                 continue
+            mudanca = dominio.mudanca_pelo_andamento(item)
+            etapa = dominio.etapa_do_andamento(item) or linha.etapa
             if linha.estado == dominio.NA_FILA:
-                if mudanca["estado"] != dominio.PRONTA:
+                if mudanca is None or mudanca["estado"] != dominio.PRONTA:
                     continue  # na fila, só conta a versão que já ficou pronta por outro caminho
                 detalhe = "Já estava pronta na máquina."
             elif linha.revisao_enviada is not None and alvo < linha.revisao_enviada:
                 continue  # andamento de uma revisão de antes do envio
+            elif mudanca is None:
+                if etapa != linha.etapa:  # o estado não muda a linha, só a etapa
+                    linha.etapa, linha.atualizado_em = etapa, agora
+                    self.repo.gravar(linha)
+                    mudaram += 1
+                continue
             else:
                 detalhe = _detalhe_da_mudanca(mudanca)
-            if mudanca["estado"] == linha.estado and mudanca["progresso"] == linha.progresso:
+            if ((mudanca["estado"], mudanca["progresso"], mudanca["motivos"], etapa)
+                    == (linha.estado, linha.progresso, linha.motivos, linha.etapa)):
                 continue
             if mudanca["estado"] != linha.estado:
                 linha.historico = dominio.com_historico(linha.historico, mudanca["estado"], agora, detalhe)
             linha.estado, linha.progresso, linha.atualizado_em = mudanca["estado"], mudanca["progresso"], agora
+            linha.etapa = etapa
             linha.motivos = mudanca["motivos"]
             linha.erro_codigo, linha.erro = mudanca["erro_codigo"], mudanca["erro"]
             if linha.estado in dominio.TERMINAIS:
@@ -451,6 +470,9 @@ class ServicoDeDistribuicao:
 def _detalhe_da_mudanca(mudanca: Mapping[str, Any]) -> str | None:
     if mudanca["estado"] == dominio.NAO_ATENDE and mudanca["motivos"]:
         return "Não atende: " + "; ".join(m["requisito"] for m in mudanca["motivos"] if m["requisito"])
+    if mudanca["estado"] == dominio.AGUARDANDO_CONFIGURACAO:
+        campos = [m["requisito"].removeprefix("configuracao:") for m in mudanca["motivos"] if m["requisito"]]
+        return "Aguardando a configuração" + (f": {', '.join(campos)}." if campos else ".")
     if mudanca["estado"] == dominio.FALHOU:
         return mudanca["erro"]
     return None
@@ -479,7 +501,7 @@ class _Linha:
 
         return SimpleNamespace(id=_nova_linha_id(), distribuicao_id=dist_id, machine_id=self.machine_id,
                                estado=self.estado, classe_na_previa=self.classe_na_previa, progresso=None,
-                               motivos=self.motivos, erro_codigo=None, erro=self.erro, historico=self.historico,
+                               etapa=None, motivos=self.motivos, erro_codigo=None, erro=self.erro, historico=self.historico,
                                revisao_enviada=None, na_fila_desde=self.na_fila_desde, atualizado_em=self.atualizado_em,
                                iniciado_em=None, terminado_em=self.terminado_em)
 

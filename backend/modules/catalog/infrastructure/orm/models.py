@@ -44,6 +44,8 @@ class CatalogAutomationRecord(Base):
     created_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+    # Apagada (10/12/2026): some de todas as telas, sem volta; a linha fica para o histórico e a auditoria.
+    apagada_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class CatalogAutomationSourceRecord(Base):
@@ -428,6 +430,7 @@ class RascunhoDePublicacaoRecord(Base):
     referencia: Mapped[str | None] = mapped_column(String(255))  # o ramo, a tag ou o commit escolhido
     tipo_de_referencia: Mapped[str | None] = mapped_column(String(10))  # ramo | tag | commit
     commit_sha: Mapped[str | None] = mapped_column(String(64))
+    caminho: Mapped[str | None] = mapped_column(String(300))  # GitHub: a pasta do automation.yaml ("" = a raiz)
     nome_da_pasta: Mapped[str | None] = mapped_column(String(255))
     chave: Mapped[str | None] = mapped_column(String(160))
     versao: Mapped[str | None] = mapped_column(String(60))
@@ -472,3 +475,27 @@ class ComponenteRecord(Base):
     ativo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class ConfiguracaoDaAutomacaoRecord(Base):
+    """Configuração geral de uma automação (Fase 4, 10/12/2026): só os campos de ``configuracao`` do automation.yaml,
+    nunca segredo. Valor vazio não é guardado."""
+
+    __tablename__ = "configuracoes_de_automacao"
+
+    automation_id: Mapped[int] = mapped_column(ForeignKey("automations.id", ondelete="CASCADE"), primary_key=True)
+    valores: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    atualizado_por: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+
+class ConfiguracaoDaMaquinaRecord(Base):
+    """A configuração de uma automação numa máquina: vale por cima da geral (Fase 4)."""
+
+    __tablename__ = "configuracoes_de_automacao_por_maquina"
+
+    automation_id: Mapped[int] = mapped_column(ForeignKey("automations.id", ondelete="CASCADE"), primary_key=True)
+    machine_id: Mapped[str] = mapped_column(ForeignKey("machines.id", ondelete="CASCADE"), primary_key=True)
+    valores: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    atualizado_por: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))

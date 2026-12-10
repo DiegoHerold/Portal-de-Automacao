@@ -156,8 +156,9 @@ def test_modo_agente_copia_para_os_artefatos_sem_sobrescrever(tmp_path: Path) ->
     origem = _arquivo(tmp_path, "Resumo.xlsx")
     transporte.enviar_arquivo(origem, "Resumo.xlsx", "5081", "application/octet-stream")
     transporte.enviar_arquivo(origem, "Resumo.xlsx", "5082", "application/octet-stream")
-    assert sorted(p.name for p in artefatos.iterdir()) == ["Resumo (2).xlsx", "Resumo.xlsx"]
-    assert (artefatos / "Resumo (2).xlsx").read_bytes() == CONTEUDO and origem.exists()
+    # 0.11.2: o número vai com hífen; "Resumo (2).xlsx" o Portal recusava (contrato do artifact-created)
+    assert sorted(p.name for p in artefatos.iterdir()) == ["Resumo-2.xlsx", "Resumo.xlsx"]
+    assert (artefatos / "Resumo-2.xlsx").read_bytes() == CONTEUDO and origem.exists()
     assert not list(artefatos.glob("*.tmp"))
 
 

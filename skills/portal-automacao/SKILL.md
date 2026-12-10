@@ -139,5 +139,6 @@ Com `validar` e `testar` sem erro, rode `portal-automacoes pacote`: ele mostra o
 quê, e as pendências que impedem publicar (lista em `references/codigos.md`). Não monte ZIP à mão. Um repositório é
 uma automação: publique pela tela Automações do Portal > Publicar automação, do GitHub (ramo, tag ou commit) ou da
 pasta do projeto; o Portal usa o mesmo empacotador e o mesmo contrato, e a versão só roda depois de assinada na janela
-do Portal Biason. No modo agente, o pacote leva o Python exato (`.python-version` com `3.N.M`), o `requirements.txt`
-travado com `--hash` e as wheels em `wheels/`.
+do Portal Biason. No modo agente, o pacote leva o Python exato (`.python-version` com `3.N.M`) e as dependências do
+`requirements.txt`: escreva só `nome==versão` em cada linha (sem faixas), e o Portal busca a wheel de cada uma para
+Windows no PyPI, confere os hashes e põe tudo no pacote; o `portal-automacoes-sdk` vem do Portal, na versão dele.

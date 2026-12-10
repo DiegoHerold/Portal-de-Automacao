@@ -95,7 +95,7 @@ def test_toda_referencia_resolve() -> None:
 TIPOS_OBRIGATORIOS = {
     AGENT_TO_PORTAL: {
         "agent.connect", "agent.heartbeat", "agent.profile.updated", "agent.capacity.updated", "agent.capabilities.updated",
-        "agent.diagnostic.result", "agent.update.progress", "agent.sync_state", "agent.desired_state.status", "agent.command.ack",
+        "agent.diagnostic.result", "agent.update.progress", "agent.sync_state", "agent.desired_state.status", "agent.implantacao.relatorio", "agent.command.ack",
         "execution.accepted", "execution.rejected", "execution.lease.renew", "execution.started", "execution.event.batch",
         "execution.completed", "execution.failed", "execution.cancelled", "execution.timed_out",
         "artifact.created", "artifact.uploaded", "artifact.failed",
@@ -271,6 +271,7 @@ def test_limites_sao_fonte_unica_e_batem_com_os_schemas() -> None:
         "agent.heartbeat": 24_576,
         "agent.sync_state": 262_144,
         "agent.profile.updated": 262_144,  # Fase 3: o inventário da máquina
+        "agent.implantacao.relatorio": 262_144,  # Fase 4: etapas e testes de prontidão
         "agent.capabilities.updated": 65_536,
         "execution.event.batch": 1_000_000,
     }

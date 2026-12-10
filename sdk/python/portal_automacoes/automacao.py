@@ -455,6 +455,7 @@ class Automacao:
             try:
                 jpeg = imagens.preparar(imagem)
                 imagem_id = imagens.novo_id()
+                self._abrir_conexao()
                 self._transporte.enviar_imagem(imagem_id, jpeg)
             except imagens.ImagemRecusada as exc:
                 self._avisar(f"imagem do passo '{rotulo}' não enviada: {exc}")
@@ -724,10 +725,13 @@ class Automacao:
                 if buscar is None:
                     raise SegredoIndisponivel(f"o modo {self.modo} não entrega segredos")
                 try:
+                    self._abrir_conexao()
                     resposta = buscar(faltam)
                 except FalhaDeTransporte as exc:
+                    self._segredo_nao_veio(faltam, f"o Portal não respondeu ao pedido ({exc})")
                     raise SegredoIndisponivel(f"Portal indisponível para entregar {', '.join(faltam)}: {exc}") from exc
                 except Recusado as exc:
+                    self._segredo_nao_veio(faltam, f"o Portal recusou o pedido ({exc})")
                     raise SegredoIndisponivel(f"o Portal recusou o pedido de segredos: {exc}") from exc
                 for chave, dados in (resposta.get("segredos") or {}).items():
                     if chave not in faltam or not isinstance(dados, dict) or not isinstance(dados.get("campos"), dict):
@@ -739,9 +743,22 @@ class Automacao:
                 negados = {c: m for c, m in (resposta.get("negados") or {}).items() if c in faltam}
                 ausentes = [c for c in faltam if c not in self._segredos]
                 if ausentes:
+                    for c in ausentes:
+                        self._segredo_nao_veio([c], negados.get(c, "o Portal não o entregou"))
                     motivos = "; ".join(f"{c}: {negados.get(c, 'não veio do Portal')}" for c in ausentes)
                     raise SegredoIndisponivel(f"segredo indisponível ({motivos})")
             return {c: self._segredos[c] for c in pedidas}
+
+    def _segredo_nao_veio(self, chaves: list[str], motivo: str) -> None:
+        """Aviso no log da execução (o Portal e a janela da máquina mostram): qual segredo faltou, por quê e onde ligar.
+        Só a chave e o motivo; valor de segredo nunca passa por aqui."""
+        nomes = ", ".join(repr(c) for c in chaves)
+        rotulo = "Segredo" if len(chaves) == 1 else "Segredos"
+        if self.modo == "desligado":  # desenvolvimento: o motivo já diz qual variável definir
+            self.log(f"{rotulo} {nomes} indisponível: {motivo}", nivel="aviso")
+            return
+        self.log(f"{rotulo} {nomes} não veio do Portal: {motivo}. Confira em Segurança › Segredos (ativo, com os campos "
+                 "que a automação lê) e ligue-o na automação em Técnico › Segredos que usa.", nivel="aviso")
 
     # -- e-mail pelo Portal ------------------------------------------------------------
     def email(self, para: Any, assunto: str, *, html: str | None = None, texto: str | None = None, cc: Any = None,
@@ -762,6 +779,7 @@ class Automacao:
         if pedir is None:
             raise EmailIndisponivel(f"o modo {self.modo} não manda e-mails")
         try:
+            self._abrir_conexao()
             resposta = pedir(dados)
         except FalhaDeTransporte as exc:
             raise EmailIndisponivel(f"Portal indisponível para mandar o e-mail: {exc}") from exc
@@ -784,6 +802,7 @@ class Automacao:
         try:
             if registrar is None:
                 raise EmailIndisponivel(f"o modo {self.modo} não registra e-mails")
+            self._abrir_conexao()
             resposta = registrar(dados)
         except (FalhaDeTransporte, Recusado, EmailIndisponivel) as exc:
             self._avisar(f"e-mail mandado pela máquina não ficou registrado no Portal: {exc}")
@@ -822,6 +841,15 @@ class Automacao:
             else:
                 espera = min(espera * 2, ESPERA_MAXIMA_S)
                 self._fora_do_ar_ate = time.monotonic() + espera
+
+    def _abrir_conexao(self) -> None:
+        """Pedidos fora da fila (segredos, e-mail, imagem do passo) usam a conexão dos eventos. Em segundo plano, quem
+        conecta é a thread de envio, e um pedido logo no começo da execução chegava antes dela ("sem conexão com o
+        Agent local"): abre aqui se ainda não estiver aberta. ``FalhaDeTransporte`` se não abrir. Só o modo agente
+        precisa (pedido e evento vão pelo mesmo pipe); no direto cada pedido é um HTTPS próprio."""
+        if not self._conectado and getattr(self._transporte, "pedidos_pela_conexao", False):
+            with self._trava_envio:
+                self._garantir_conexao()
 
     def _garantir_conexao(self) -> None:
         if not self._conectado:

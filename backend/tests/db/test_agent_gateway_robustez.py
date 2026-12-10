@@ -134,6 +134,10 @@ def test_cada_exemplo_valido_recebe_portal_ack_e_a_recusa_devolve_o_job(portal_r
                      "agent.capabilities.updated", "agent.desired_state.status", "agent.update.progress",
                      "agent.sync_state"):
             mandar(nome)
+        # Relatório da implantação (Fase 4): fica o último da máquina, chave e versão.
+        assert mandar("agent.implantacao.relatorio")["result"] == {"guardado": True}
+        assert tuple(_linha(sessao, "SELECT situacao, revisao FROM implantacoes_de_maquina WHERE machine_id = :m"
+                                    " AND chave = 'relatorio-folha' AND versao = '1.0.0'", m=machine_id)) == ("reprovada", 42)
 
         # Acks de dois comandos deste Agent: feito e vencido.
         feito, seq_feito = _comando_guardado(sessao, ag)

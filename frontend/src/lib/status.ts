@@ -16,7 +16,9 @@ import {
   Ban,
   Circle,
   PauseCircle,
+  Recycle,
   SkipForward,
+  SlidersHorizontal,
   ShieldAlert,
   ShieldCheck,
   Undo2,
@@ -515,6 +517,9 @@ export const ESTADO_NA_DISTRIBUICAO: Record<string, StatusMeta> = {
   baixando: { label: "Baixando", tone: "info", icon: Download, dot: "bg-info" },
   verificando: { label: "Conferindo", tone: "info", icon: Loader, dot: "bg-info" },
   preparando: { label: "Preparando", tone: "info", icon: Loader, dot: "bg-info" },
+  // Fase 4: rodando os testes de prontidão (ocupa vaga) e esperando um valor obrigatório da configuração (não ocupa).
+  testando: { label: "Testando", tone: "info", icon: FlaskConical, dot: "bg-info" },
+  aguardando_configuracao: { label: "Aguardando configuração", tone: "warning", icon: SlidersHorizontal, dot: "bg-warning" },
   pronta: { label: "Pronta", tone: "success", icon: CheckCircle2, dot: "bg-success" },
   falhou: { label: "Falhou", tone: "destructive", icon: XCircle, dot: "bg-destructive" },
   nao_atende: { label: "Não atende", tone: "warning", icon: Wrench, dot: "bg-warning" },
@@ -536,6 +541,49 @@ export const SITUACAO_DA_DISTRIBUICAO: Record<string, StatusMeta> = {
 
 export function situacaoDaDistribuicaoMeta(situacao?: string | null): StatusMeta {
   return (situacao && SITUACAO_DA_DISTRIBUICAO[situacao]) || { label: situacao || "—", tone: "neutral", icon: Circle, dot: "bg-muted-foreground" };
+}
+
+/*
+ * Implantação (Fase 4, 10/12/2026): o relatório que o Portal Biason da máquina manda
+ * (contracts/desired-state/v1/implantacao-relatorio.schema.json). Situação da implantação, de cada etapa e de cada teste.
+ */
+export const SITUACAO_DA_IMPLANTACAO: Record<string, StatusMeta> = {
+  em_andamento: { label: "Em andamento", tone: "info", icon: Loader, dot: "bg-info" },
+  disponivel: { label: "Disponível", tone: "success", icon: CheckCircle2, dot: "bg-success" },
+  reprovada: { label: "Reprovada nos testes", tone: "destructive", icon: XCircle, dot: "bg-destructive" },
+  aguardando_configuracao: { label: "Aguardando configuração", tone: "warning", icon: SlidersHorizontal, dot: "bg-warning" },
+  nao_atende: { label: "Não atende", tone: "warning", icon: Wrench, dot: "bg-warning" },
+  falhou: { label: "Falhou", tone: "destructive", icon: XCircle, dot: "bg-destructive" },
+};
+
+export function situacaoDaImplantacaoMeta(situacao?: string | null): StatusMeta {
+  return (situacao && SITUACAO_DA_IMPLANTACAO[situacao]) || { label: situacao || "—", tone: "neutral", icon: Circle, dot: "bg-muted-foreground" };
+}
+
+export const SITUACAO_DA_ETAPA: Record<string, StatusMeta> = {
+  pendente: { label: "Pendente", tone: "neutral", icon: CircleDashed, dot: "bg-muted-foreground/40" },
+  em_andamento: { label: "Em andamento", tone: "info", icon: Loader, dot: "bg-info" },
+  concluida: { label: "Concluída", tone: "success", icon: CheckCircle2, dot: "bg-success" },
+  reaproveitada: { label: "Reaproveitada", tone: "success", icon: Recycle, dot: "bg-success",
+    description: "Já estava feita e ainda vale: a máquina não refez." },
+  falhou: { label: "Falhou", tone: "destructive", icon: XCircle, dot: "bg-destructive" },
+  aguardando: { label: "Aguardando", tone: "warning", icon: Hourglass, dot: "bg-warning" },
+  pulada: { label: "Pulada", tone: "neutral", icon: SkipForward, dot: "bg-muted-foreground" },
+};
+
+export function situacaoDaEtapaMeta(situacao?: string | null): StatusMeta {
+  return (situacao && SITUACAO_DA_ETAPA[situacao]) || { label: situacao || "—", tone: "neutral", icon: Circle, dot: "bg-muted-foreground" };
+}
+
+export const SITUACAO_DO_TESTE: Record<string, StatusMeta> = {
+  aprovado: { label: "Aprovado", tone: "success", icon: CheckCircle2, dot: "bg-success", order: 3 },
+  reprovado: { label: "Reprovado", tone: "destructive", icon: XCircle, dot: "bg-destructive", order: 1 },
+  nao_verificavel: { label: "Não verificável", tone: "warning", icon: CircleHelp, dot: "bg-warning", order: 2,
+    description: "A máquina não conseguiu conferir sozinha. Nunca conta como aprovado." },
+};
+
+export function situacaoDoTesteMeta(situacao?: string | null): StatusMeta {
+  return (situacao && SITUACAO_DO_TESTE[situacao]) || { label: situacao || "—", tone: "neutral", icon: Circle, dot: "bg-muted-foreground", order: 9 };
 }
 
 // Ver backend/modules/telemetry/domain/states.py::ExecutionEventType — apenas os tipos

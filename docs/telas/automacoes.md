@@ -13,7 +13,7 @@ O Catálogo das automações: o que dá para rodar, de que categoria é, se est�
   - marcas: **Arquivada**, **Inativa**, **Rodando (N)** (pisca enquanto há execução) e **N na fila**;
   - descrição (ou "Sem descrição.");
   - a última execução ("Última há 2 h · Concluída") ou "Ainda não rodou";
-  - botões **Executar** ou **Restaurar** (nas arquivadas), e os ícones **Editar** e **Arquivar** para quem gerencia.
+  - botões **Executar** ou **Restaurar** (nas arquivadas), e os ícones **Editar**, **Arquivar** e **Apagar** para quem gerencia (nas arquivadas, só **Apagar**).
 - A lista mostra só as automações das categorias que a pessoa pode ver (admin vê todas). Rodando, fila e última execução se atualizam sozinhos (a cada 30 s ou 60 s, e ao vivo quando há aviso do Painel).
 
 ### O que dá para fazer
@@ -26,6 +26,12 @@ O Catálogo das automações: o que dá para rodar, de que categoria é, se est�
   - Workers por prioridade: é gravado, mas o despacho pela Fila não usa essa preferência.
 - **Arquivar** (caixa): pede confirmação. A automação sai do Catálogo e não pode mais ser executada; histórico, itens, campos e auditoria ficam guardados.
 - **Restaurar**: volta a automação ao Catálogo (ativa).
+- **Apagar** (lixeira, também nas arquivadas): **definitivo**. A janela diz o que acontece antes de chamar o Portal; com execução rodando (ou já entregue a uma máquina), o Portal recusa e a janela mostra o motivo.
+  - a automação sai do Catálogo **e** das Arquivadas, e não tem Restaurar; a página dela passa a dar "não encontrada";
+  - o que esperava na fila (e job perdido esperando decisão) é cancelado;
+  - agendamentos são arquivados, webhooks desligados e as instâncias diretas revogadas (sessões cortadas na hora; códigos de inscrição ainda não usados deixam de valer); como fica arquivada por baixo, sai também da distribuição para as máquinas;
+  - o histórico das execuções e a auditoria continuam guardados, com o nome;
+  - a chave fica livre: publicar a mesma automação de novo cria uma automação **nova**, sem o histórico da apagada (diferente de arquivada, que publicar traz de volta).
 - **Nova automação**: ver "Como uma automação entra no Portal".
 
 ## Página da automação (`/automations/{id}`)
@@ -34,7 +40,7 @@ O Catálogo das automações: o que dá para rodar, de que categoria é, se est�
 
 Nome, link para o Catálogo, "Rodando agora (N)" ou "Parada", quantos estão na fila, a descrição e o botão **Executar** (desabilitado se arquivada). Automação arquivada mostra um aviso com o botão **Restaurar**.
 
-As abas ficam no endereço (`#geral`, `#itens`, `#campos`, `#arquivos`, `#historico`, `#tecnico`), então dá para mandar o link de uma aba. A volta da assinatura chega como `#tecnico&assinatura=...`: vale a aba (a primeira parte), e o resto a tela lê e tira do endereço.
+As abas ficam no endereço (`#geral`, `#itens`, `#campos`, `#configuracao`, `#arquivos`, `#historico`, `#tecnico`), então dá para mandar o link de uma aba. A volta da assinatura chega como `#tecnico&assinatura=...`: vale a aba (a primeira parte), e o resto a tela lê e tira do endereço.
 
 ### Janela Executar
 
@@ -84,6 +90,15 @@ Regras:
 - Se outra pessoa salvou antes, a gravação é recusada ("Recarregue e refaça").
 - Os mesmos campos conferem o pedido do botão Executar e dos webhooks.
 
+### Aba Configuração
+
+Os valores que a automação lê em cada máquina (os campos de `configuracao` do `automation.yaml` da versão publicada mais nova; nunca segredo).
+
+- **Geral**: um campo por item, pelo tipo (texto, texto longo, número, inteiro, sim/não, data, mês/ano, lista, e-mail, pasta, JSON), com o obrigatório marcado, a ajuda e o padrão como dica. Campo sem valor usa o padrão. Obrigatório sem valor nem padrão aparece em "Falta preencher".
+- **Por máquina**: as máquinas que têm alguma versão da automação ou valores próprios. Cada uma mostra o que usa (o próprio, o geral ou o padrão); **Mudar nesta máquina** abre só os campos e **Usar o geral em tudo** tira os valores próprios.
+- Salvar manda a mudança às máquinas afetadas, que refazem a configuração, os testes de prontidão e o registro da versão.
+- Sem versão publicada: "Nenhuma versão publicada"; versão sem campos: "Esta versão não pede configuração". Quem não pode editar só vê.
+
 ### Aba Arquivos
 
 O que a automação entregou (planilhas, TXT, o resultado de cada lote), do mais novo ao mais antigo, 50 por vez, com busca por parte do nome ou pelo código exato do item e **Carregar mais**. Só entram arquivos na situação "disponível". Cada arquivo mostra o item (ou "do lote"), quando e o tamanho, e o botão **Baixar**. As imagens dos passos não entram aqui. Cada download vai para a auditoria.
@@ -95,7 +110,7 @@ Todas as execuções desta automação, 30 por vez, com **Carregar mais**. Cada 
 ### Aba Técnico
 
 - **Versões e publicação**: a origem do pacote (GitHub `dono/repositório @ branch`, upload de um ZIP ou "cadastrada à mão") e a lista de versões, com situação e runtime.
-  - **Publicar nova versão** (para quem gerencia automações): abre Publicar automação já com esta automação (`/automations/publicar?automacao={id}`); com origem GitHub, a conexão, o repositório e o ramo dela já vêm escolhidos. Ver "Publicar automação".
+  - **Publicar nova versão** (para quem gerencia automações): abre Publicar automação já com esta automação (`/automations/publicar?automacao={id}`); com origem GitHub, a conexão, o repositório e o ramo dela já vêm escolhidos e, num repositório com várias automações, a dela já vem marcada. Ver "Publicar automação".
   - **Verificar atualização** (só com origem GitHub): compara o último commit da pasta da automação com o importado e avisa se há versão nova. Não importa nada sozinho.
   - **Nova versão**: manifesto YAML (precisa ter `schema_version`, `runtime` e `entrypoint`; o `automation.id` deve ser a chave da automação), notas da versão e origem (repositório, branch, tag, commit, build).
   - Por versão: **Pacote** (envia o ZIP; limite de tamanho em Governança > Limites), **Validar** (manifesto com erro deixa a versão bloqueada), **Publicar** (exige pacote válido e a versão de runtime publicada, salvo automação externa; a versão publicada anterior passa a depreciada), **Depreciar** e **Bloquear** (motivo opcional). Todas pedem confirmação.
@@ -115,7 +130,7 @@ Todas as execuções desta automação, 30 por vez, com **Carregar mais**. Cada 
   - **Enviar e acompanhar**: em versão já publicada e assinada, adiciona ou retira destinos e mostra **Aguardando Agent**, **Preparando ambiente**, **Pronta** ou **Falha no preparo**. Cada Agent baixa e confere o pacote. Para Python, baixa também a versão assinada indicada no pacote e monta o ambiente virtual com as wheels locais. Quando ficar pronta, use **Executar** para pedir a execução.
   - Clicar numa versão abre o detalhe: Resumo, Pacote, Validação (erros com campo, valor recebido e esperado), Origem e Técnico (JSON).
 - **Ligação na máquina** (só automação direta e só para quem gerencia máquinas): a mesma lista da Nova automação > Instalada numa máquina (máquina inscrita, conectada, se apresentou, primeiro teste), conferida sozinha. A contagem total do Portal e a quantidade enviada na última declaração da máquina aparecem como informações distintas. Durante a consulta ou em caso de erro, a tela indica o estado da contagem. Sem nenhuma máquina inscrita, escolhe-se a máquina e **Gerar código** mostra os comandos para a máquina.
-- **Como roda**: tipo (executor), prioridade padrão, tempo limite e tentativas extras; e **Onde roda**: as máquinas inscritas para esta automação no modo direto, com versão, último sinal e situação (Aprovada, Esperando aprovação, Em quarentena, Revogada). Só quem gerencia máquinas vê essa lista. Link "Gerenciar em Máquinas".
+- **Como roda**: tipo (executor), prioridade padrão, tempo limite e tentativas extras; e **Onde roda**: as máquinas inscritas para esta automação no modo direto, com versão, último sinal e situação (Aprovada, Esperando aprovação, Em quarentena, Revogada). Só quem gerencia máquinas vê essa lista, e é aqui que decide cada instância (desde 10/12/2026 a seção saiu da tela Máquinas): **Aprovar** (pendente ou em quarentena, escolhendo a máquina ativa), **Quarentena** (aprovada: deixa de receber jobs até ser aprovada de novo) e **Revogar** (definitivo; para voltar, a automação se inscreve de novo). Link "Gerenciar em Máquinas".
 - **Disparos automáticos**: os agendamentos da automação (regra e Ligado/Desligado) e os webhooks dela (último uso e situação), com links para a Agenda e para Webhooks. Sem nenhum: "Roda só quando alguém pede."
 - **Segredos que usa** (só para quem vê Segredos): os segredos ligados, que a automação lê com `a.segredo("chave")`, com campos, último uso e situação. Quem gerencia Segredos pode **Ligar** um segredo e desligar (X).
 - **Acessos**: explica que o acesso normal vem dos times (pela categoria) e leva às **Exceções de acesso**.
@@ -166,6 +181,8 @@ Manda uma versão assinada para as máquinas escolhidas. Antes, mostra o que cad
   - as offline (recebem quando voltarem), as não verificadas (conferem ao receber), as que já estão prontas nesta versão (entram já prontas), as que já estão em outra distribuição e as incompatíveis que ficaram de fora;
   - o que acontece: até N máquinas (o limite do Portal todo) baixam ou preparam ao mesmo tempo; as outras esperam na fila.
 - **Distribuir** (no resumo) cria a distribuição e abre a tela dela. Erro do Portal aparece na própria janela, sem fechar.
+  Se uma máquina entrou noutra distribuição desta versão enquanto a tela estava aberta (`MAQUINA_EM_DISTRIBUICAO`), o
+  aviso traz **Acompanhar a distribuição aberta**, que leva à tela dela.
 - Versão sem assinatura: a tela mostra o motivo do Portal ("Assine a versão na janela do Portal Biason antes de distribuir.").
 
 ## Distribuição (`/automations/{id}/distribuicoes/{distribuicaoId}`)
@@ -175,44 +192,74 @@ Acompanha uma distribuição: em que pé está cada máquina, o que espera e por
 ### O que aparece
 
 - No alto: "Distribuição de vX", quem criou e quando, o link **distribuir de novo** (volta à tela Distribuir) e a situação: **Em andamento**, **Concluída**, **Com problemas** (acabou e alguma falhou, não atende ou ficou bloqueada) ou **Cancelada**.
-- **Andamento**: "X de Y máquinas prontas", uma barra com as partes prontas, em curso, na fila e com problema, a contagem por estado e o limite de máquinas ao mesmo tempo. Em andamento, "Relendo a cada 5 s"; no fim, "Terminou" (com quantos problemas).
+- **Andamento**: "X de Y máquinas prontas", uma barra e o resumo: **Concluídas**, **Em andamento**, **Aguardando intervenção** (aguardando configuração ou não atende), **Falharam** (falhou ou bloqueada) e **Na fila**, com as offline e as canceladas numa nota e o limite de máquinas ao mesmo tempo. Em andamento, "Relendo a cada 5 s"; no fim, "Terminou" (com quantos problemas).
 - Uma linha por máquina, com os problemas primeiro, depois as que estão andando, as da fila e as prontas:
-  - o ponto de conexão, o nome e o estado: **Na fila**, **Enviada**, **Baixando** (com a barra e a porcentagem), **Conferindo** (assinatura e pacote), **Preparando** (Python e dependências), **Pronta**, **Falhou**, **Não atende**, **Bloqueada** ou **Cancelada**;
-  - por quê: "Esperando vaga: até N máquinas baixam ou preparam ao mesmo tempo.", "Esperando a máquina voltar: ela está offline.", o erro (com o código) ou, em Não atende e Bloqueada, os requisitos que faltam;
+  - o ponto de conexão, o nome, o estado — **Na fila**, **Enviada**, **Baixando** (com a barra e a porcentagem), **Conferindo** (assinatura e pacote), **Preparando** (Python e dependências), **Testando** (testes de prontidão), **Aguardando configuração**, **Pronta**, **Falhou**, **Não atende**, **Bloqueada** ou **Cancelada** — e a etapa da implantação em que a máquina está;
+  - por quê: "Esperando vaga: até N máquinas baixam ou preparam ao mesmo tempo.", "Esperando a máquina voltar: ela está offline.", o erro (com o código; `READINESS_FAILED` = reprovada nos testes de prontidão), em Não atende e Bloqueada os requisitos que faltam, e em Aguardando configuração os campos sem valor com o link **Abrir a configuração**;
   - os horários: quando começou e terminou, ou há quanto tempo mudou;
   - **Histórico (N)**: abre a linha do tempo dos estados da máquina, com hora e detalhe.
+  - **Implantação**: o relatório que o Agent manda, com as dez etapas na ordem — Diagnóstico, Download, Integridade, Ambiente, Pré-instalação, Dependências, Configuração, Testes, Registro e Disponível — e, antes delas, "Aguardando agente" enquanto a máquina não mandou relatório. Cada etapa mostra a situação (pendente, em andamento, concluída, reaproveitada, falhou, aguardando ou pulada), a duração, o detalhe e o código do erro; o download mostra bytes, velocidade e tentativas. Os testes de prontidão aparecem item a item (obrigatório ou não, aprovado, reprovado ou não verificável, esperado e obtido); sem testes, o motivo (a versão fica disponível, mas não conta como aprovada). Só há barra quando a máquina manda o número.
 - A tela relê a cada 5 s enquanto a distribuição está em andamento e para quando ela termina.
 - Vaga: só conta máquina com o Portal Biason conectado. A que cai no meio do download libera a vaga para a próxima da fila e, quando volta, continua de onde parou.
 - Se a versão sai da máquina antes de ficar pronta (alguém tirou a máquina nos destinos da versão, ou a automação ficou inativa), a linha termina como **Falhou** (`RETIRADA_DOS_DESTINOS` ou `VERSAO_INDISPONIVEL`) e libera a vaga.
 
 ### O que dá para fazer
 
-- **Tentar de novo** (em Falhou, Não atende e Bloqueada): a máquina volta para a fila. Bloqueada é conferida de novo; se ainda for incompatível, o aviso mostra o motivo do Portal.
+- **Tentar de novo** (em Falhou, Não atende e Bloqueada): a máquina volta para a fila. Aguardando configuração não tem o botão: salvar a configuração faz a máquina continuar. Bloqueada é conferida de novo; se ainda for incompatível, o aviso mostra o motivo do Portal.
 - **Cancelar a fila** (só em andamento e com máquina na fila): a janela diz o que acontece — as que ainda estão na fila saem dela e ficam como **Cancelada**; as já enviadas continuam: baixam, conferem e preparam até o fim.
 
 ## Publicar automação (`/automations/publicar`)
 
 Publica uma versão no catálogo a partir do GitHub ou de uma pasta deste computador. Antes de publicar, o Portal mostra o relatório: o que entra no pacote, o que fica fora e por quê, e as pendências. Quem empacota é sempre o Portal, com o empacotador do SDK (`portal_automacoes.pacote`): as regras do que entra e do que fica fora são as mesmas pelos dois caminhos. O Agent nunca fala com o GitHub.
 
-Entra-se por **Nova automação › Publicar do GitHub ou de uma pasta** (a primeira opção, marcada **Recomendado**) ou pela aba Técnico › **Publicar nova versão** (`?automacao={id}`: o título diz "Nova versão de X"). O alto da tela mostra os passos: Origem, Relatório, Envio (só pasta) e Publicar.
+Entra-se por **Nova automação › Do GitHub** (a primeira opção, marcada **Recomendado**) ou **De uma pasta deste PC** (`?origem=pasta`), ou pela aba Técnico › **Publicar nova versão** (`?automacao={id}`: o título diz "Nova versão de X"). O alto da tela mostra os passos: no GitHub, Conexão, Repositório, Ramo, Automações, Conferência e Publicar; na pasta, Origem, Relatório, Envio e Publicar.
 
-### Origem
+### Origem: GitHub (o assistente)
 
-- **GitHub**: a conexão (só as que não estão desativadas; ver Configurações › Integrações), o repositório (vem escolhido quando há um só) e a referência:
-  - **Ramo** (começa no ramo padrão), **Tag** (com o commit dela) ou **Commit** (o hash inteiro, 40 caracteres; o abreviado é recusado na tela);
-  - **Preparar**: o Portal baixa do GitHub aquele commit exato e monta o relatório. Sem conexão, a tela leva a Integrações.
-- **Pasta local**: **Escolher a pasta** (o navegador pergunta se pode enviar os arquivos; nada sai ainda).
+Como o "Importar do GitHub" de antes, um passo de cada vez, na própria tela. A seta no alto de cada passo volta ao anterior.
+
+- **Conexão**: só as que não estão desativadas (ver Configurações › Integrações). Com uma só, ou vindo do Técnico (a da automação), segue sozinho. Sem nenhuma, a tela leva a Integrações.
+- **Repositório**: a lista para clicar, com a marca "privado"; acima de 8, uma busca. Com um só, ou vindo do Técnico (o da automação), segue sozinho.
+- **Ramo**: começa no ramo da automação (vindo do Técnico) ou no padrão. **Usar uma tag ou um commit** troca para **Tag** (com o commit dela) ou **Commit** (o hash inteiro, 40 caracteres; o abreviado é recusado na tela). **Procurar automações**: o Portal lê o commit mais novo do ramo (ou o da tag, ou o commit) e acha cada `automation.yaml`, sem baixar o repositório.
+- **Automações**: quase sempre o repositório tem uma só, na raiz.
+  - Uma só, sem erro: não há o que escolher, e a tela vai direto para a conferência.
+  - Várias: uma caixa por automação, com o nome, `chave · vX · pasta <pasta ou "raiz do repositório">`, "Já no catálogo: X" ou "Apagada do catálogo — publicar traz de volta" e, em vermelho, o erro (essa não se escolhe). Vindo do Técnico, a da automação já vem marcada. **Conferir N automações**.
+  - Nenhuma: "Nenhum automation.yaml neste commit", o texto para a IA criar a automação (ver "Texto para a IA") e **Procurar de novo**.
+  - Repositório grande demais ou com mais de 50 automações: a tela avisa que pode haver outra fora da lista.
+- **Conferência**: um rascunho para cada automação escolhida, um de cada vez ("Conferindo 2 de 3: X…"), todos do mesmo commit, o lido em Automações. Uma que não deu para conferir não impede as outras: o motivo aparece no alto do relatório.
+
+### Origem: pasta deste PC
+
+- **Escolher a pasta** (o navegador pergunta se pode enviar os arquivos; nada sai ainda).
   - A tela manda ao Portal só a lista (caminho e tamanho de cada arquivo) e o texto das regras: `.gitignore` e `.deployignore` de qualquer pasta e, na raiz, `automation.yaml`, `.python-version` e `requirements.txt` (até 1 MB cada).
   - Pastas que nunca entram (`.git`, `.hg`, `.svn`, `.venv`, `venv`, `node_modules`, `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.tox`, `.nox` e qualquer pasta com `pyvenv.cfg`) vão numa linha só cada, com quantos arquivos e o tamanho. O resumo diz quantos arquivos foram lidos e quantas pastas foram somadas.
 
 ### Relatório
 
-- No alto: nome e versão do `automation.yaml`, a origem (GitHub `dono/repositório @ referência (ramo, tag ou commit) · commit abc1234`, ou a pasta), a chave e a situação: **Aguardando envio**, **Enviando**, **Pronto para publicar**, **Com pendências**, **Publicado** ou **Descartado**.
+- Várias automações do mesmo repositório: no alto, uma troca com o nome e a situação de cada uma; embaixo, o relatório da escolhida. O endereço guarda todas (`?rascunho=<atual>&lote=<ids>`): recarregou, a tela abre as mesmas, na mesma escolha.
+- No alto do relatório: nome e versão do `automation.yaml`, a origem (GitHub `dono/repositório @ referência (ramo, tag ou commit) · commit abc1234`, com `· pasta X` quando a automação não está na raiz, ou a pasta deste PC), a chave e a situação: **Aguardando envio**, **Enviando**, **Pronto para publicar**, **Com pendências**, **Publicado** ou **Descartado**.
 - **Resumo**: quantos arquivos entram e o tamanho, quantos ficam fora e o pacote (o começo do SHA-256; na pasta, "Depois do envio"). Se a versão já está no catálogo com o mesmo conteúdo, avisa: publicar só aponta para ela, e nada muda nas máquinas.
 - **Pendências**: os erros primeiro. Cada uma com o código, onde (`arquivo:linha`), o que acontece e **Como resolver**. Erro impede publicar; aviso não.
 - **Sensíveis**: o que parece ter senha ou chave (ex.: `.env`) e ficou fora pela regra de segurança.
+- **Dependências** (automação Python com `requirements.txt`): cada biblioteca com a versão, de onde veio (**PyPI**, **SDK do Portal** ou **Do repositório**), o tamanho e o começo do SHA-256; **Acrescentada** marca a que entrou por ser pedida por outra.
+  - No `requirements.txt` basta `nome==versão` em cada linha (faixa como `>=6`, URL ou opção do pip é erro). O Portal busca no PyPI a wheel de cada uma para Windows 64 bits e o Python do `.python-version`, confere o SHA-256 com o publicado (e com o `--hash` da linha, quando há) e lê o que cada uma pede: a que falta entra na versão mais nova aceita, com aviso para fixar. Wheel só para Linux, versão retirada ou conflito entre versões é erro.
+  - O `portal-automacoes-sdk` não está no PyPI: a wheel sai do SDK do próprio Portal, na versão dele (outra versão na linha é erro).
+- O pacote leva também `.portal/automacao.json`, o `automation.yaml` já lido pelo Portal, para o Portal Biason da máquina saber os campos de configuração e se há testes de prontidão (ele não lê YAML). Fica nos arquivos assinados, com hash. Se o projeto trouxer um arquivo com esse nome, ele é trocado, com o aviso `DESCRICAO_SUBSTITUIDA`.
+  - O pacote leva as wheels em `wheels/` e o `requirements.txt` reescrito com o hash de cada uma; o do repositório não muda. As wheels baixadas ficam guardadas no Portal pelo hash: preparar de novo não baixa outra vez.
 - **Por que ficam fora**: cada motivo (Segurança, Sempre fora, Padrão do Portal, `.gitignore`, `.deployignore`, `publicacao.excluir`), com quantos arquivos, o tamanho e exemplos.
 - **O que entra**: os maiores arquivos e a lista inteira (recolhida; mostra até 2000 e "e mais N"), com a regra que trouxe o arquivo de volta, quando há.
+
+### Texto para a IA
+
+- No fim do relatório, quando há alguma pendência (erro ou aviso), o cartão **Texto para corrigir com a IA**: o texto pronto, só para ler, e **Copiar** (vira "Copiado"; se o navegador recusar, o texto fica selecionado para o Ctrl+C). Com pendências, o cartão ao lado leva até ele.
+- O texto leva:
+  - o contexto: nome, chave e versão da automação, o repositório, o ramo ou a tag com o commit curto e a pasta (ou a raiz); na pasta deste PC, a pasta;
+  - todas as pendências numeradas, os erros primeiro: `[ERRO]` ou `[AVISO]`, o código, `arquivo:linha`, o que acontece, o impacto e como resolver;
+  - como corrigir: seguir o padrão do Portal (a skill `portal-automacao`, se a IA tiver), corrigir os erros e os avisos que fizerem sentido, explicando os que ficarem; nunca pôr senha, token ou dado de cliente no repositório (os segredos vêm do Portal); testes sem operação real e irreversível;
+  - antes de terminar: `portal-automacoes validar` na pasta da automação até não sobrar erro e, se ela declara testes de prontidão, `portal-automacoes prontidao`; com a versão já no catálogo, subir o `version` do `automation.yaml` (com a sugestão, ex.: 1.2.0 → 1.2.1);
+  - para fechar: commit e push no mesmo ramo (na tag, no ramo de onde ela saiu) e um resumo do que mudou.
+- Embaixo: "Depois do push, clique em Preparar de novo.", com o botão.
+- Sem nenhum `automation.yaml` no commit, o texto pede para levar o repositório ao padrão: criar o `automation.yaml` e a estrutura padrão com a skill, validar, commit e push no mesmo ramo. Depois, **Procurar de novo**.
 
 ### Envio (só pasta)
 
@@ -225,44 +272,50 @@ Entra-se por **Nova automação › Publicar do GitHub ou de uma pasta** (a prim
 
 ### Publicar
 
-- **Com pendências**: a tela pede para corrigir e mostra **Preparar de novo** (no GitHub, prepara de novo a mesma referência e descarta o rascunho antigo; na pasta, descarta e volta à escolha da pasta).
+- **Com pendências**: a tela pede para corrigir e mostra **Preparar de novo** (no GitHub, prepara de novo a mesma referência e a mesma pasta, sem fixar o commit: o Portal lê o commit mais novo, o do push; o rascunho antigo é descartado e o novo fica no lugar dele; na pasta, descarta e volta à escolha da pasta).
 - **Pronto para publicar**: "Nova versão de X" (a chave já existe no catálogo) ou "Automação nova no catálogo", que pede a **Categoria**. Vindo do Técnico de uma automação e com outra chave no `automation.yaml`, a tela avisa que a versão vai para outra automação.
-- **Publicar versão X**: grava a versão no catálogo (não muda depois). Deu certo: "Versão X publicada no catálogo. Falta assinar: abra o Portal Biason neste PC › Assinar versões", com **Abrir a automação** (aba Técnico). Só a versão assinada vai para as máquinas. Versão repetida com o mesmo conteúdo: "A versão X já estava no catálogo".
-- **Descartar e voltar** (enquanto o rascunho está aberto): pede confirmação e diz o que acontece (o relatório e o que já foi enviado saem do Portal; nada é publicado; para publicar depois, começa-se de novo pela origem).
+- **Automação apagada do catálogo** (aviso `AUTOMACAO_APAGADA`): a tela avisa que publicar traz a automação de volta ao catálogo, com o histórico e os itens dela.
+- **Publicar versão X**: grava a versão no catálogo (não muda depois). Versão repetida com o mesmo conteúdo: "A versão X já estava no catálogo". Com várias automações, cada uma se publica pelo próprio relatório; a publicada fica **Publicado** na troca do alto e as outras continuam abertas.
+- **Depois de publicar**, os dois últimos passos:
+  1. **Assinar**: "Abra o Portal Biason neste PC › Assinar versões e assine a vX." A tela confere sozinha a cada 5 s; assinada, o passo ganha o visto e a data ("Assinada em 10/12/2026"), e a tela para de reler.
+  2. **Enviar para as máquinas**: leva à tela Distribuir da versão (ver "Distribuir uma versão"), onde se escolhem as máquinas e se acompanham as dez etapas da implantação no Agent. Antes da assinatura fica desligado, com o motivo ao lado; também diz o motivo quem não gerencia máquinas ou não publica versões da automação.
+  - Embaixo, **Abrir a automação** (aba Técnico) e **Publicar outra**.
+- **Descartar e voltar** (enquanto o rascunho está aberto): pede confirmação e diz o que acontece (o relatório e o que já foi enviado saem do Portal; nada é publicado; para publicar depois, começa-se de novo pela origem). Com várias automações, só a descartada sai da troca.
 - O rascunho vale 24 h (`PUBLICACAO_RASCUNHO_HORAS`) sem publicar; a tela mostra até quando. Vencido ou descartado, mostra **Começar de novo**.
 
 ## Como uma automação entra no Portal
 
 Toda automação tem um manifesto (`automation.yaml`; contrato 1.2, que aceita os 1.0 e 1.1, em `contracts/manifests/automation-manifest.schema.json`, guia em `contracts/manifests/README.md`). Todo manifesto que entra (ZIP, GitHub, pasta da máquina, nova versão) é conferido com o contrato: fora dele, a prévia mostra o campo e o motivo e a versão não entra. A mesma conferência roda antes, na máquina de quem escreve, com `portal-automacoes validar`. O `automation.id` do manifesto é a chave da automação no Portal: importar de novo um manifesto com a mesma chave acrescenta uma versão à automação que já existe. Na automação instalada numa máquina, o Portal monta o manifesto sozinho.
 
-O caminho recomendado para automação que o Agent roda é **Publicar do GitHub ou de uma pasta** (Nova automação, a primeira opção, ou Técnico › Publicar nova versão): ver "Publicar automação". Na janela Nova automação, o ZIP e o GitHub de antes ficam embaixo, em "Importação antiga (pacote para o Agent)".
+O caminho recomendado para automação que o Agent roda é **Publicar automação**: na janela Nova automação, **Do GitHub** (a primeira opção, marcada **Recomendado**) ou **De uma pasta deste PC**, ou Técnico › Publicar nova versão. Ver "Publicar automação". O GitHub tem um caminho só (o "Importar do GitHub" de antes saiu). Quem já tem um pacote ZIP pronto usa o link "Enviar pacote ZIP", no pé da janela.
 
 0. **Instalada numa máquina** (Nova automação > Instalada numa máquina; o caminho de quem já tem a automação pronta numa máquina, como a Integração Contábil):
    - informa-se nome, categoria, o que ela faz (opcional), como executa (usa a tela, usa o navegador ou segundo plano), a máquina (dá para cadastrar outra ali) e o tempo máximo (1 a 72 h, padrão 12);
    - **Criar e gerar o código**: o Portal cria a automação (chave tirada do nome, sem acento; nome repetido ganha `-2`), publica a versão 1.0.0 com o manifesto mínimo (`entrypoint.type: "externa"`) e gera o código de inscrição já com a máquina;
    - a tela mostra o passo a passo na máquina, cada passo com o comando inteiro e o botão **Copiar comando** (funciona também com o Portal aberto por `http://` e IP; se o navegador recusar, o comando fica selecionado para o Ctrl+C): 1. instalar ou atualizar o SDK (`pip install --upgrade --no-cache-dir`, no Python da automação: sem cache porque a URL é sempre a mesma; sem `--force-reinstall`, que subiria todas as dependências e quebraria as da automação), 2. inscrever (`portal-automacoes inscrever ...` com o código, na pasta da automação; marca "Feito" quando a máquina se inscreve; com o comando de início no `automation.yaml`, o SDK 0.9.1 segue direto para o `trabalhar` na mesma janela, com o teste de conexão, e `--nao-trabalhar` só inscreve; o `--portal` é o endereço que a outra máquina alcança: com o Portal aberto por `localhost`, o Portal manda junto com o código o IP desta máquina na rede, com a mesma porta, e sem rede a tela avisa para trocar o localhost), 3. deixar trabalhando (`portal-automacoes trabalhar ...`: quando a inscrição foi rodada na pasta com o `automation.yaml`, o SDK 0.8.0 manda como a automação inicia, tirado do `entrypoint` ou de `direto.comando`, e o comando já vem completo, com a origem escrita embaixo; sem o arquivo, é completado pelo campo "Como a automação é iniciada"; na mesma inscrição, já aprovada, o SDK manda também as entradas (`parametros`) e o item (`itens`) do arquivo, e o `trabalhar` manda de novo sempre que começa: os campos do Executar aparecem sem cadastro manual). Os passos ficam à vista até a máquina conectar; o botão **Ir para a automação** fica preso ao rodapé da janela. Embaixo, a lista do que falta, conferida sozinha a cada poucos segundos: **Máquina inscrita** (entra aprovada, pelo código), **Conectada** (último sinal e a versão do SDK), **Entradas e cadastros** (o que ela pede e quantos itens há no cadastro; as entradas vêm do `automation.yaml` e o cadastro do comando em `direto.cadastro`, que o SDK roda na máquina e cuja lista, com o Portal ainda sem itens, entra direto no cadastro; sem `direto.cadastro`, a tela sugere importar na aba Itens) e **Teste de conexão** (o `trabalhar`, ao ligar, confere que o Portal responde, que o programa da automação existe na máquina, que o Python dela acha o módulo do `python -m`, e o que deu a leitura do `automation.yaml` e do cadastro; com problema, o passo fica vermelho com o que falhou e o que fazer). Máquina com SDK anterior ao 0.9.0 (que não manda as entradas nem faz o teste): o passo mostra o aviso e o comando para atualizar. Com tudo certo, a lista diz "Pronta para executar", com o link da página da automação e a última execução, se houver;
    - o que ela pede para executar, o que é um item e a tabela de itens ela manda ao se conectar. Com o Portal ainda sem nenhum item, essa primeira tabela entra direto no cadastro (sem erro de validação); depois, diferença vira prévia na aba Itens.
-1. **Enviar pacote ZIP** (Nova automação > Importação antiga > Enviar pacote ZIP): o ZIP deve ter o `automation.yaml` na raiz ou dentro de uma única pasta. O Portal valida o manifesto e empacota; mostra nome, chave, versão, runtime, tamanho, SHA-256, erros e se a versão já foi importada (nesse caso o pacote não é guardado de novo: o da versão que já existe não muda). Se válido, preenche-se o mesmo formulário do Editar e clica-se **Criar automação**. **Cancelar** descarta o envio. A prévia expira em 30 minutos.
-2. **Importar do GitHub** (Nova automação > Importação antiga > Importar do GitHub): conectar a conta (GitHub App), escolher o repositório, o branch e **Carregar projetos**. O Portal lê o `automation-workspace.yaml` da raiz e lista os `automation.yaml` encontrados, marcando inválidos, já importados e chaves repetidas. Escolhe-se um, **Configurar automação** e **Criar automação**. Depois, pushes no repositório marcam "há versão nova" na origem (webhook do GitHub), e **Verificar atualização** confere na hora.
+1. **Enviar pacote ZIP** (Nova automação › o link "Enviar pacote ZIP", no pé da janela): o ZIP deve ter o `automation.yaml` na raiz ou dentro de uma única pasta. O Portal valida o manifesto e empacota; mostra nome, chave, versão, runtime, tamanho, SHA-256, erros e se a versão já foi importada (nesse caso o pacote não é guardado de novo: o da versão que já existe não muda). Se válido, preenche-se o mesmo formulário do Editar e clica-se **Criar automação**. **Cancelar** descarta o envio. A prévia expira em 30 minutos.
+2. **Do GitHub** (Nova automação › Do GitHub): é o assistente de "Publicar automação" (conexão, repositório, ramo, as automações do commit, o relatório de cada uma e publicar). Depois, pushes no repositório marcam "há versão nova" na origem (webhook do GitHub), e **Verificar atualização** confere na hora.
 3. **Nova versão na aba Técnico**: manifesto colado e pacote enviado à parte, depois Validar e Publicar.
 4. **Automação externa (modo direto) com manifesto próprio**: manifesto com `entrypoint.type: "externa"`. Publica sem pacote nem runtime do Portal; a automação já está instalada na máquina e fala com o Portal pelo SDK Python (`sdk/python/`, pacote `portal_automacoes`). A máquina se inscreve com um código de uso único gerado em Máquinas; com a máquina escolhida no código, entra aprovada, senão é aprovada lá. Ao conectar, ela manda os campos e a tabela de itens, que aparecem nas abas Entradas e Itens. O caminho 0 faz o mesmo sem escrever o manifesto.
 
-Na criação pelo ZIP ou GitHub, a categoria é obrigatória. A primeira versão já entra publicada se a versão de runtime pedida estiver publicada; senão (e nas versões seguintes), fica para publicar na aba Técnico.
+Na criação pelo ZIP ou por Publicar automação, a categoria é obrigatória. Pelo ZIP, a primeira versão já entra publicada se a versão de runtime pedida estiver publicada; senão (e nas versões seguintes), fica para publicar na aba Técnico.
 
 ## Quem pode
 
 - **Ver** (`automacoes.ver`, que dá `automation.read`): abre a lista e as páginas. A lista e a página mostram só automações das categorias em que a pessoa pode ver (pelos times dela ou permissões próprias).
-- **Gerenciar** (`automacoes.gerenciar`, que dá `automation.create`, `automation.update`, `automation.publish` e `automation.block`): mostra Nova automação, Editar, Arquivar e Restaurar na lista; libera importar (ZIP e GitHub) e as Exceções de acesso.
+- **Gerenciar** (`automacoes.gerenciar`, que dá `automation.create`, `automation.update`, `automation.publish` e `automation.block`): mostra Nova automação, Editar, Arquivar, Restaurar e Apagar na lista; libera publicar (GitHub ou pasta), enviar o ZIP e as Exceções de acesso.
 - Publicar automação: `automacoes.gerenciar` (a tela, o botão Publicar nova versão do Técnico e todas as rotas de `/publicacao/rascunhos`; sem ela, a tela diz "Só quem gerencia automações publica"). As conexões do GitHub pedem a mesma permissão.
 - Instalada numa máquina: criar pede "criar" na categoria escolhida; gerar o código e a lista de ligação pedem `maquinas.gerenciar` (sem ela, a automação é criada e a tela avisa que o código não saiu).
 - Conferências do backend por automação:
-  - editar, arquivar e restaurar: "editar" na categoria (`automation.update`);
+  - editar, arquivar, restaurar e apagar: "editar" na categoria (`automation.update`);
   - executar (botão Executar e itens): ação **Executar** na automação; o botão do cartão depende também do Painel (`painel.ver`);
   - ver itens e entradas: **Executar** ou **Editar itens**; os atributos dos itens, editar, importar e aprovar o cadastro da automação: **Editar itens**;
   - Arquivos: **Ver telas e logs**;
   - Acesso da automação: `automacoes.gerenciar`;
-  - "Onde roda": `maquinas.gerenciar`; Segredos que usa: `segredos.ver` / `segredos.gerenciar`.
+  - "Onde roda" (ver e decidir as instâncias diretas): `maquinas.gerenciar`; Segredos que usa: `segredos.ver` / `segredos.gerenciar`.
 - Na aba Técnico, as ações de versão (Nova versão, Pacote, Validar, Publicar, Depreciar, Bloquear) aparecem para quem abre a aba e, no backend, só exigem login.
+- **Configuração**: vê quem vê a automação; edita quem distribui (`maquinas.gerenciar` **e** publicar versões da automação), conferido também no backend.
 - **Distribuir** e a **Distribuição**: quem gerencia máquinas (`maquinas.gerenciar`) **e** publica versões da automação (ação "aprovar" na categoria; `pode_publicar` em `GET /publicacao/automacoes/{id}`). O botão Distribuir do Técnico só aparece com as duas; sem `maquinas.gerenciar`, as telas dizem quem pode. O backend confere as duas em cada rota.
 - **Assinar e publicar**: quem publica versões da automação (ação "aprovar" na categoria, `automation.publish`, que vem com `automacoes.gerenciar`). Com o Key Vault, também a conta Microsoft de publicação (`PUBLICACAO_OID_DO_PUBLICADOR`), no locatário do Portal; a permissão é conferida de novo na volta da Microsoft. Neste PC, também quem tem a chave de conteúdo e a senha dela (fora do Portal). O selo da assinatura aparece para quem vê a automação.
 - O botão Restaurar da página e o Executar do cabeçalho aparecem para todos; o backend confere ao clicar.
@@ -271,24 +324,27 @@ Na criação pelo ZIP ou GitHub, a categoria é obrigatória. A primeira versão
 ## Por dentro
 
 - Tela:
-  - Lista: `frontend/src/app/(dashboard)/automations/page.tsx`, `frontend/src/components/automations/automations-manager.tsx`, `automation-card.tsx`, `automation-form.tsx`, `new-automation-dialog.tsx`, `nova-instalada.tsx`, `zip-import-flow.tsx`, `github-import-flow.tsx`, `frontend/src/lib/automation-config.ts`
+  - Lista: `frontend/src/app/(dashboard)/automations/page.tsx`, `frontend/src/components/automations/automations-manager.tsx`, `automation-card.tsx`, `automation-form.tsx`, `new-automation-dialog.tsx`, `nova-instalada.tsx`, `zip-import-flow.tsx`, `frontend/src/lib/automation-config.ts`
   - Página: `frontend/src/app/(dashboard)/automations/[id]/page.tsx`, `frontend/src/components/automacao/automacao-view.tsx`, `executar-automacao.tsx`, `arquivos-da-automacao.tsx`, `tecnico-da-automacao.tsx`, `ligacao-da-automacao.tsx`, `frontend/src/components/automations/automation-versions-panel.tsx`, `assinar-versao.tsx`, `frontend/src/lib/publicacao.ts`
   - Itens: `frontend/src/app/(dashboard)/automations/[id]/itens/page.tsx`, `frontend/src/components/itens/itens-da-automacao.tsx`, `proposta-da-automacao.tsx`
   - Entradas: `frontend/src/components/campos/editor-de-campos.tsx`, `campo-de-entrada.tsx`, `frontend/src/lib/campos.ts`
+  - Configuração: `frontend/src/components/configuracao/configuracao-da-automacao.tsx`, `campo-da-configuracao.tsx`, `frontend/src/lib/configuracao.ts`
   - Acesso: `frontend/src/app/(dashboard)/automations/[id]/acessos/page.tsx`, `frontend/src/components/acessos/acessos-da-automacao.tsx`
-  - Distribuir e Distribuição: `frontend/src/app/(dashboard)/automations/[id]/versoes/[versaoId]/distribuir/page.tsx`, `frontend/src/app/(dashboard)/automations/[id]/distribuicoes/[distribuicaoId]/page.tsx`, `frontend/src/components/distribuicao/distribuir-versao.tsx` (prévia, filtros, escolha e resumo), `acompanhar-distribuicao.tsx` (andamento, tentar de novo, cancelar a fila), `distribuicoes-da-versao.tsx`, `motivos.tsx`, `frontend/src/lib/distribuicao.ts` (tipos, chamadas, filtros, resumo da escolha, ordem e "por quê"), classes e estados em `frontend/src/lib/status.ts`
-  - Publicar: `frontend/src/app/(dashboard)/automations/publicar/page.tsx`, `frontend/src/components/publicar/publicar-automacao.tsx`, `origem-github.tsx`, `origem-pasta.tsx`, `relatorio-do-rascunho.tsx`, `envio-do-pacote.tsx`, `acao-do-rascunho.tsx`, `frontend/src/lib/publicar.ts` (lista da pasta, partes do envio), `frontend/src/lib/zip-sem-compressao.ts` (ZIP sem compressão, CRC-32, SHA-256), situações em `frontend/src/lib/status.ts`
+  - Distribuir e Distribuição: `frontend/src/app/(dashboard)/automations/[id]/versoes/[versaoId]/distribuir/page.tsx`, `frontend/src/app/(dashboard)/automations/[id]/distribuicoes/[distribuicaoId]/page.tsx`, `frontend/src/components/distribuicao/distribuir-versao.tsx` (prévia, filtros, escolha e resumo), `acompanhar-distribuicao.tsx` (andamento, tentar de novo, cancelar a fila), `implantacao-da-maquina.tsx` (as dez etapas e os testes; `frontend/src/lib/implantacao.ts`), `distribuicoes-da-versao.tsx`, `motivos.tsx`, `frontend/src/lib/distribuicao.ts` (tipos, chamadas, filtros, resumo da escolha, ordem e "por quê"), classes e estados em `frontend/src/lib/status.ts`
+  - Publicar: `frontend/src/app/(dashboard)/automations/publicar/page.tsx`, `frontend/src/components/publicar/publicar-automacao.tsx` (várias automações, endereço, Preparar de novo), `passos.tsx`, `origem-github.tsx` (o assistente), `origem-pasta.tsx`, `relatorio-do-rascunho.tsx`, `envio-do-pacote.tsx`, `acao-do-rascunho.tsx`, `texto-para-a-ia.tsx`, `publicado.tsx` (assinar e enviar para as máquinas), `frontend/src/lib/publicar.ts` (lista da pasta, partes do envio, chamadas do GitHub), `frontend/src/lib/prompt-de-correcao.ts` (o texto para a IA), `frontend/src/lib/zip-sem-compressao.ts` (ZIP sem compressão, CRC-32, SHA-256), situações em `frontend/src/lib/status.ts`
 - API (principais):
   - `GET /automations`, `GET /automations/{id}` — lista e uma automação.
   - `PUT /automations/{id}` — editar; `DELETE /automations/{id}` — arquivar; `POST /automations/{id}/restaurar`.
+  - `POST /automations/{id}/apagar` — apagar de vez: `200` `{id, nome, canceladas_na_fila, agendamentos_arquivados, webhooks_desligados, instancias_revogadas}`; `409` com execução rodando; `404` inexistente ou já apagada. A linha fica (`automations.apagada_em`), com a chave e o slug terminando em `~apagada-<id>`; `automation.deleted` na auditoria, com a chave de antes. Apagada não aparece em `GET /automations` e dá `404` em `GET /automations/{id}`, Editar, Arquivar e Restaurar.
   - `POST /automations/instalada` — Nova automação > Instalada numa máquina (`{nome, categoria_id, descricao?, modo, tempo_maximo_horas?}`; 422 com a mensagem); depois `POST /maquinas` (máquina nova), `POST /automations/{id}/instancias-diretas/codigos` com `{maquina_id}`.
   - `GET /automations/{id}/instancias-diretas` (com `declarada_em`, `declaracao {parametros, item, cadastro, tabela}`, `verificada_em` e `verificacao {ok, itens [{nome, ok, detalhe}], versao_sdk}`), `GET /automations/{id}/formulario`, `GET /automations/{id}/itens?limite=1`, `GET .../itens/proposta`, `GET /historico?automacao=&limite=1` — a lista de ligação.
   - `PUT /automations/{id}/worker-preferences`; `POST /schedules`, `PUT /schedules/{id}`, `DELETE /schedules/{id}` — o gatilho do Editar.
   - `GET /painel`, `GET /painel/recentes`, `GET /painel/executaveis`, `GET /fila`, `GET /historico?automacao=` — rodando, fila, última execução, quem executa e histórico.
-  - `POST /automations/import/upload`, `POST /automations/import/{staging_id}/confirm`, `DELETE /automations/import/{staging_id}` — importação por ZIP (e confirmação da do GitHub).
-  - `GET /integrations/github`, `POST /integrations/github/connect`, `GET /integrations/github/{id}/repositories`, `.../branches`, `POST .../discover`, `POST /integrations/github/{id}/import` — importação do GitHub.
+  - `POST /automations/import/upload`, `POST /automations/import/{staging_id}/confirm`, `DELETE /automations/import/{staging_id}` — importação por ZIP.
+  - `GET /integrations/github` — as conexões do GitHub (o primeiro passo do assistente de Publicar automação).
   - Publicar automação:
-    - `POST /publicacao/rascunhos/github` `{conexao_id, dono, repositorio, referencia, tipo: ramo|tag|commit}` — `201` com o rascunho e o relatório (o Portal baixa o commit exato); `GET /integrations/github/{id}/repositories`, `.../{dono}/{repositorio}/branches` e `.../tags` (`[{nome, commit}]`) — as escolhas da origem.
+    - `POST /publicacao/rascunhos/github/automacoes` `{conexao_id, dono, repositorio, referencia, tipo}` — `200` `{commit, truncado, automacoes: [{caminho, chave, nome, versao, erro, automacao_existente: {id, nome, arquivada} | null}]}`: cada `automation.yaml` do commit (até 50; a raiz é `caminho: ""`; fora os de `.venv`, `node_modules`, caches e pastas com `pyvenv.cfg`), lido só como texto, sem baixar o repositório nem gravar nada; `truncado`: a lista pode estar incompleta. Erros como os do rascunho do GitHub.
+    - `POST /publicacao/rascunhos/github` `{conexao_id, dono, repositorio, referencia, tipo: ramo|tag|commit, caminho?, commit?}` — `201` com o rascunho (`caminho`: a pasta da automação, `""` = a raiz; `null` no rascunho da pasta local) e o relatório (o Portal baixa o commit exato, extrai só a pasta `caminho`, que vira a raiz do pacote, e, em automação Python, busca as wheels do `requirements.txt`; `relatorio.dependencias`: `[{nome, versao, arquivo, sha256, tamanho, fonte: indice|sdk|repositorio, pedida}]`). `commit` (o da lista de automações) é usado no lugar de resolver a referência, para as escolhidas saírem do mesmo commit. Pasta inválida: `422` "Pasta da automação inválida.". `relatorio.automacao_existente`: `{id, nome, arquivada}`; apagada traz o aviso `AUTOMACAO_APAGADA`, e publicar traz a automação de volta (auditoria `automation.restored`). `GET /integrations/github/{id}/repositories`, `.../{dono}/{repositorio}/branches` e `.../tags` (`[{nome, commit}]`) — as escolhas da origem.
     - `POST /publicacao/rascunhos/pasta` `{pasta, arquivos: [{caminho, tamanho, quantos?}], textos: {caminho: texto}}` — `201` com o relatório pela lista; `relatorio.incluidos.lista` é o que o navegador põe no ZIP.
     - `GET /publicacao/rascunhos/{id}/arquivos` — a lista inteira do que entra (o relatório mostra no máximo 2.000); a tela busca quando a do relatório vem cortada.
     - `POST /publicacao/rascunhos/{id}/envio` `{tamanho, sha256}` — começa ou retoma; `envio.recebido` diz de onde continuar.
@@ -297,11 +353,16 @@ Na criação pelo ZIP ou GitHub, a categoria é obrigatória. A primeira versão
     - `POST /publicacao/rascunhos/{id}/publicar` `{category_id?}` — `{automation_version_id, automation_id, ja_existia}`; sem a categoria da automação nova: `422`; não pronto ou pacote mudado: `409`.
     - `GET /publicacao/rascunhos/{id}` (abrir de novo pelo endereço) e `DELETE /publicacao/rascunhos/{id}` (descartar, `204`).
     - `GET /automations/{id}` e `GET /automations/{id}/sources` (vindo do Técnico), `GET /categories` (categoria da automação nova).
+    - `GET /publicacao/automacoes/{id}` — depois de publicar, o estado da assinatura da versão e `pode_publicar`; relido a cada 5 s enquanto `aguardando`.
   - `GET /automations/{id}/formulario`, `PUT /automations/{id}/formulario` — entradas.
+  - Configuração:
+    - `GET /automations/{id}/configuracao` (ver a automação) — `{versao {id, versao} | null, campos [{chave, rotulo, tipo, obrigatorio, padrao, opcoes, ajuda}], geral {valores, atualizado_em, atualizado_por}, maquinas [{maquina_id, nome, valores, atualizado_em, atualizado_por}]}`.
+    - `PUT /automations/{id}/configuracao` `{valores}`, `PUT /automations/{id}/configuracao/maquinas/{maquina_id}` `{valores}`, `DELETE /automations/{id}/configuracao/maquinas/{maquina_id}` (quem distribui) — o mesmo corpo do GET; `null` ou vazio = sem valor. `422` "Confira os campos da configuração." com `details.campos {chave: mensagem}` (campo não declarado, tipo errado, fora das opções, texto acima de 4000). Mudou: revisão nova do estado desejado das máquinas afetadas e `automacao.configuracao.alterada` na auditoria (só as chaves, nunca os valores).
   - `GET|POST /automations/{id}/itens`, `PUT /automations/{id}/itens/{chave}`, `POST .../itens/importar/previa`, `POST .../itens/importar`, `GET|DELETE .../itens/proposta`, `POST .../itens/proposta/aprovar`, `POST .../itens/pedir-execucao` — itens e Executar.
   - `GET /automations/{id}/arquivos`, `GET /automations/{id}/arquivos/{arquivo}/baixar` — arquivos.
   - `GET /automations/{id}/sources`, `POST /automations/{id}:sync`, `GET|POST /automations/{id}/versions`, `POST /automation-versions/{id}/validate|publish|deprecate|block`, `POST /automation-versions/{id}/package-uploads`, `PUT /package-uploads/{id}/bytes`, `POST /package-uploads/{id}/complete|abort` — versões e pacote.
   - `GET /webhooks?automacao=`, `GET /schedules`, `GET /instancias-diretas`, `GET /segredos/da-automacao/{id}`, `POST|DELETE /segredos/da-automacao/{id}/{segredo}` — blocos do Técnico.
+  - `POST /instancias-diretas/{id}/{aprovar|quarentena|revogar}` (aprovar com `{maquina_id}`) e `GET /maquinas` (as máquinas para aprovar) — as decisões em "Onde roda".
   - Publicação assinada:
     - `GET /publicacao/automacoes/{id}` (ver a automação) — `{configurada, assinar_no_pc, raiz_criada, declaracao_valida, declaracao_codigo, pode_publicar, versoes: {<id>: {estado, pode_assinar, assinada_em, key_id, hash_do_manifesto}}}`; `estado`: `aguardando`, `assinada`, `sem_assinatura` ou `nao_se_aplica`; `assinar_no_pc`: raiz criada e declaração válida com chave de conteúdo (não depende do Key Vault).
     - `POST /publicacao/versoes/{id}/pedido` — monta o manifesto do pacote guardado (com a `entrada`, de `entrypoint` e `execution.mode` do `automation.yaml`) e grava o pedido (hash fixo, 10 min, uso único): `201` com o que vai ser assinado (`pedido`, `tipo`, `chave`, `versao`, `versao_minima`, `commit`, `pacote {sha256, tamanho}`, `arquivos`, `entrada`, `hash_do_manifesto`, `chave_do_cofre`, `chaves_declaradas`, `declaracao`, `expira_em`, `manifesto`). Recusas `{erro, codigo?}`: `409` já assinada, raiz não criada (`RAIZ_INVALIDA`), declaração que não vale (ou sem chave de conteúdo) ou arquivo do pacote diferente do registrado; `422` sem pacote (modo direto), bloqueada/depreciada, não publicável ou entrada que o Agent não roda (`browser-playwright`, `automation.yaml` sem `entrypoint.path`/`module`); `403` sem permissão.
@@ -316,7 +377,8 @@ Na criação pelo ZIP ou GitHub, a categoria é obrigatória. A primeira versão
     - `GET /distribuicoes/previa?versao_id=` — `{versao {id, automation_id, automacao, chave, versao, assinada, modo, python}, limite_simultaneas, maquinas [{id, nome, grupo, ambiente, tipo, online, classe, motivos [{requisito, situacao, detalhe}], inventario_em, versao_instalada, pronta_nesta_versao, automacoes_instaladas, componentes_achados, em_distribuicao}], resumo {total, por_classe}}`; versão sem assinatura: `409` com a mensagem.
     - `POST /distribuicoes` `{versao_id, maquinas: [id...], confirmado: true}` — `201` com a distribuição; a tela vai para ela. Sem `confirmado`: `422`.
     - `GET /distribuicoes?versao_id=&automation_id=` — as recentes (`{id, versao, criada_por, criada_em, situacao, contagem}`); a tela Distribuir relê a cada 15 s.
-    - `GET /distribuicoes/{id}` — `{..., situacao, contagem, limite_simultaneas, maquinas [{maquina_id, nome, online, classe_na_previa, estado, progresso, motivos, erro_codigo, erro, historico [{estado, em, detalhe}], atualizado_em, iniciado_em, terminado_em}]}`; relida a cada 5 s em andamento.
+    - `GET /distribuicoes/{id}` — `{..., situacao, contagem, limite_simultaneas, maquinas [{maquina_id, nome, online, classe_na_previa, estado, etapa, progresso, motivos, erro_codigo, erro, historico [{estado, em, detalhe}], atualizado_em, iniciado_em, terminado_em}]}`; relida a cada 5 s em andamento.
+    - `GET /distribuicoes/{id}/maquinas/{maquina_id}/implantacao` — o último relatório da máquina para a versão: `{situacao, revisao, iniciada_em, atualizada_em, recebido_em, etapas, testes, configuracao_faltando}` (formato de `contracts/desired-state/v1/implantacao-relatorio.schema.json`); `404` "A máquina ainda não mandou o relatório da implantação.". Com alguma máquina aguardando configuração, a tela lê também `GET /automations/{id}/configuracao` para mostrar o nome dos campos.
     - `POST /distribuicoes/{id}/maquinas/{maquina_id}/tentar-de-novo` — sem corpo; só em `falhou`, `nao_atende` e `bloqueada` (bloqueada ainda incompatível: `409` com o motivo).
     - `POST /distribuicoes/{id}/cancelar` — as `na_fila` viram `cancelada`; as já enviadas seguem. Volta a distribuição e o `relatorio` (`canceladas`, `seguem`, `mensagem`).
     - `GET /publicacao/automacoes/{id}` (`pode_publicar` e o estado da assinatura) — o botão Distribuir do Técnico.
@@ -335,9 +397,12 @@ Na criação pelo ZIP ou GitHub, a categoria é obrigatória. A primeira versão
   - `backend/modules/catalog/domain/manifest.py` (manifesto)
   - `backend/modules/catalog/api/itens.py`, `domain/itens.py` (itens e o pedido de execução)
   - `backend/modules/catalog/api/formulario.py`, `domain/formulario.py` (entradas; listas de registros com `estrutura`)
+  - `backend/modules/catalog/api/configuracao.py`, `application/configuracao.py`, `domain/configuracao.py`, `infrastructure/configuracoes.py` (configuração geral e por máquina, conferida pelos campos da versão)
+  - `backend/modules/fleet/domain/implantacao.py`, `application/implantacoes.py`, `infrastructure/implantacoes.py`, `api/implantacoes.py` (o relatório da implantação que o Agent manda, `agent.implantacao.relatorio`)
   - `backend/modules/catalog/application/listas.py` (acrescentar à lista de um item, usado pelas ações das Pendências)
   - `backend/modules/storage/api/arquivos_da_automacao.py` (arquivos)
   - `backend/modules/access/api/concessoes.py`, `application/concessoes.py`, `domain/concessao.py` (acesso por automação)
   - `backend/modules/fleet/api/instancias_diretas.py` (máquinas do modo direto)
   - `backend/modules/orchestration/triggers/api/webhooks.py` (`/webhooks/github`, aviso de versão nova)
+- Testes de tela de Nova automação e Publicar automação: `frontend/e2e/nova-automacao.spec.ts` (os caminhos da janela), `frontend/e2e/publicar-automacao.spec.ts` (o assistente com uma, várias e nenhuma automação; o endereço do lote; o texto para a IA; Preparar de novo; a espera da assinatura) e `frontend/e2e/prompt-de-correcao.spec.ts` (o texto para a IA, palavra por palavra).
 - Testes de tela da distribuição: `frontend/e2e/distribuicao.spec.ts` (prévia com as seis classes, filtros, marcar todas, resumo e `POST`; `409` sem assinatura; releitura a cada 5 s; tentar de novo e cancelar a fila).

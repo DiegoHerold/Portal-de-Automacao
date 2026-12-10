@@ -298,6 +298,14 @@ def _handle_desired_state_status(db: Session, envelope: dict[str, Any]) -> dict[
     return {"revision_applied": payload.get("revision_applied"), "pausou_versao": resultado.get("pausou", False)}
 
 
+def _handle_implantacao_relatorio(db: Session, envelope: dict[str, Any]) -> dict[str, Any]:
+    """Relatório da implantação de uma versão (Fase 4): guarda o último por máquina, chave e versão."""
+    from modules.fleet.infrastructure.implantacoes import montar_implantacoes
+
+    agent_id, _, payload = _agent(envelope)
+    return montar_implantacoes(db).receber(agent_id, payload)
+
+
 def _handle_sync_state(db: Session, envelope: dict[str, Any]) -> Any:
     agent_id, instance_id, payload = _agent(envelope)
     d = build_dispatch_adapters(db)
@@ -581,6 +589,7 @@ _HANDLERS: dict[str, Handler] = {
     "agent.update.progress": _handle_update_progress,
     "agent.sync_state": _handle_sync_state,
     "agent.desired_state.status": _handle_desired_state_status,
+    "agent.implantacao.relatorio": _handle_implantacao_relatorio,
     "agent.command.ack": _handle_command_ack,
     "execution.accepted": _handle_execution_accepted,
     "execution.rejected": _handle_execution_rejected,

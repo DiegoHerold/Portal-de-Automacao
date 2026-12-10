@@ -10,6 +10,8 @@
   - ProgramData\Portal Biason\{automacoes,runtimes,ambientes}\  pacotes, Python e venvs (Fase 5): o serviço altera, os usuários
                                                 leem e executam; {execucoes,cifrados}\ só o serviço (a pasta de cada
                                                 execução ganha a permissão da conta que executa)
+  - ProgramData\Portal Biason\configuracoes\     a configuração de cada automação nesta máquina (Fase 4 da implantação,
+                                                fora da pasta da versão): o serviço altera, os usuários leem
   - HKLM\SOFTWARE\Portal Biason\ContaQueExecuta: quem instalou (ou CONTA_QUE_EXECUTA); as automações rodam na conta
                                                 dessa pessoa (ADR-037). O host de sessão sobe no logon de quem entra no
                                                 Windows, e o núcleo só aceita o dessa conta
@@ -120,6 +122,7 @@
         <Directory Id="DadosAutomacoes" Name="automacoes" />
         <Directory Id="DadosRuntimes" Name="runtimes" />
         <Directory Id="DadosAmbientes" Name="ambientes" />
+        <Directory Id="DadosConfiguracoes" Name="configuracoes" />
         <Directory Id="DadosExecucoes" Name="execucoes" />
         <Directory Id="DadosCifrados" Name="cifrados" />
       </Directory>
@@ -310,6 +313,15 @@
       </Component>
       <!-- Os venvs de cada versão Python (caminho curto: o Playwright tem caminhos longos). Mesma permissão. -->
       <Component Id="PastaAmbientes" Directory="DadosAmbientes" Guid="D41C7A92-5E3B-4F06-8B19-2A6F0E8C3D57">
+        <CreateFolder>
+          <PermissionEx Sddl="O:SYG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;$(SidDoServico))(A;OICI;0x1200a9;;;BU)" />
+        </CreateFolder>
+      </Component>
+      <!--
+        Implantação (Fase 4): configuracoes\<chave>\configuracao.json, preservado quando a versão muda. Mesma permissão
+        de automacoes\: a conta que executa lê (os testes de prontidão e as execuções), só o serviço altera.
+      -->
+      <Component Id="PastaConfiguracoes" Directory="DadosConfiguracoes" Guid="42F46A29-5628-4E06-9348-120B220A8C09">
         <CreateFolder>
           <PermissionEx Sddl="O:SYG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;$(SidDoServico))(A;OICI;0x1200a9;;;BU)" />
         </CreateFolder>

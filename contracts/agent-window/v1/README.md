@@ -18,7 +18,9 @@ O pedido contém `tipo`, `acao` e `id` de correlação com 32 caracteres. A resp
 `expirado` ou `indisponivel`. O limite do pipe é 64 KiB por linha.
 
 A listagem traz nome, identificador, situação observada, etapa, item, progresso, início,
-fim, indicador de sincronização pendente e permissão de log. Cada linha de log contém
+fim, indicador de sincronização pendente e permissão de log. Encerrada com erro, `etapa` é a
+primeira que terminou com erro e `erro` traz a mensagem de falha enviada ao Portal (até 500
+caracteres, já mascarada). Cada linha de log contém
 `em`, `nivel` e `texto` (até 500 caracteres). As páginas têm até dez registros e um
 cursor `antes` nulo quando não houver próxima página.
 

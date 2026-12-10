@@ -20,6 +20,7 @@ const FORMULARIO = {
 
 async function preparar(page: Page, eu: Record<string, unknown> = { role: "admin", rbac_permissions: [] }) {
   const erros: string[] = [];
+  const pedidos: string[] = [];
   page.on("console", (m) => m.type() === "error" && erros.push(m.text()));
   page.on("pageerror", (e) => erros.push(String(e)));
   await page.addInitScript(() => {
@@ -33,6 +34,11 @@ async function preparar(page: Page, eu: Record<string, unknown> = { role: "admin
     const url = new URL(route.request().url());
     const caminho = url.pathname.replace("/api/v1", "");
     const json = (b: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(b) });
+    if (route.request().method() === "POST") pedidos.push(`POST ${caminho}`);
+    if (caminho === "/automations/9/apagar") return json({ id: 9, nome: "Conferência de guias", canceladas_na_fila: 0,
+      agendamentos_arquivados: 0, webhooks_desligados: 0, instancias_revogadas: 0 });
+    if (caminho === "/automations/11/apagar") return route.fulfill({ status: 409, contentType: "application/json",
+      body: JSON.stringify({ detail: "1 execução(ões) desta automação rodando agora: espere terminar ou pare antes de apagar." }) });
     if (caminho === "/auth/me") return json({ id: 1, email: "ti@teste.invalid", name: "TI Biason", permissions: [], ...eu });
     if (caminho.endsWith("/avisos")) return route.fulfill({ status: 200, contentType: "text/event-stream", body: "event: pronto\ndata: {}\n\n" });
     const base = { slug: "x", executor_type: "python_script", default_priority: "normal", timeout_seconds: 3600, max_retries: 1, is_active: true,
@@ -67,7 +73,7 @@ async function preparar(page: Page, eu: Record<string, unknown> = { role: "admin
     if (caminho === "/notificacoes") return json({ avisos: [], nao_lidas: 0 });
     return json([]);
   });
-  return { erros };
+  return { erros, pedidos };
 }
 
 async function abrir(page: Page, rota: string) {
@@ -104,12 +110,34 @@ test("catálogo: quem não gerencia automações não vê criar, editar nem arqu
   await expect(page.getByRole("button", { name: /Nova automação/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Editar / })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Arquivar / })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Apagar / })).toHaveCount(0);
   expect(erros).toEqual([]);
+});
+
+test("catálogo: apagar de vez pede confirmação, chama o Portal e mostra a recusa", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { erros, pedidos } = await preparar(page);
+  await abrir(page, "/automations");
+  await page.getByRole("button", { name: "Apagar Conferência de guias" }).click();
+  const janela = page.getByTestId("apagar-automacao");
+  await expect(page.getByRole("dialog")).toContainText("Definitivo");
+  await expect(janela).toContainText("O histórico das execuções e a auditoria continuam guardados.");
+  await page.screenshot({ path: `${TELAS}/apagar-1440.png`, animations: "disabled" });
+  expect(pedidos).toEqual([]);  // nada sai antes de confirmar
+  await page.getByRole("button", { name: "Apagar de vez" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(pedidos).toEqual(["POST /automations/9/apagar"]);
+
+  // Com execução rodando, o Portal recusa: a janela fica aberta com o motivo.
+  await page.getByRole("button", { name: "Apagar Relatório de férias" }).click();
+  await page.getByRole("button", { name: "Apagar de vez" }).click();
+  await expect(page.getByTestId("apagar-automacao").getByRole("alert")).toContainText("rodando agora");
+  expect(erros.filter((e) => !e.includes("409"))).toEqual([]);
 });
 
 test("automação: um Executar só, e a aba Técnico em blocos", async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
-  const { erros } = await preparar(page);
+  const { erros, pedidos } = await preparar(page);
   await abrir(page, "/automations/7");
   await expect(page.getByText("Nada rodando desta automação agora.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Executar" })).toHaveCount(1);  // só o do cabeçalho
@@ -119,6 +147,10 @@ test("automação: um Executar só, e a aba Técnico em blocos", async ({ page }
   await expect(tecnico.getByTestId("tecnico-versoes")).toContainText("GitHub biason/integracao @ main");
   await expect(tecnico.getByTestId("tecnico-como-roda")).toContainText("MAQ10");
   await expect(tecnico.getByTestId("tecnico-como-roda")).toContainText("Aprovada");
+  // As decisões da instância direta ficam aqui (saíram da tela Máquinas em 10/12/2026).
+  await tecnico.getByTestId("tecnico-como-roda").getByRole("button", { name: "Quarentena" }).click();
+  await expect.poll(() => pedidos).toContain("POST /instancias-diretas/dri_1/quarentena");
+  await expect(tecnico.getByTestId("tecnico-como-roda").getByRole("button", { name: "Revogar" })).toBeVisible();
   await expect(tecnico.getByTestId("tecnico-disparos")).toContainText("Ligado");
   await expect(tecnico.getByTestId("tecnico-acessos").getByRole("link", { name: /Exceções de acesso/ })).toHaveAttribute("href", "/automations/7/acessos");
   await expect(tecnico).not.toContainText(/worker/i);  // saiu o que não se usa mais

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, RotateCw, Send, Trash2 } from "lucide-react";
+import { AlertTriangle, ArchiveRestore, RotateCw, Send, Sparkles, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Field, Label, Select } from "@/components/ui/input";
@@ -15,13 +15,15 @@ import type { Rascunho, ResultadoDaPublicacao } from "@/lib/publicar";
 import type { Category } from "@/types/category";
 
 /** O cartão ao lado do relatório quando o pacote está pronto (Publicar) ou com pendências (Preparar de novo). */
-export function PublicarRascunho({ rascunho, alvo, onPublicado, onPrepararDeNovo, preparandoDeNovo }: {
+export function PublicarRascunho({ rascunho, alvo, onPublicado, onPrepararDeNovo, preparandoDeNovo, comTextoParaIa = false }: {
   rascunho: Rascunho;
   /** A automação de onde a pessoa veio (aba Técnico › Publicar nova versão), se veio de uma. */
   alvo: { id: number; name: string } | null;
   onPublicado: (resultado: ResultadoDaPublicacao) => void;
   onPrepararDeNovo: () => void;
   preparandoDeNovo: boolean;
+  /** O relatório termina com o texto para a IA: o cartão leva até ele. */
+  comTextoParaIa?: boolean;
 }) {
   const { token } = useAuth();
   const r = rascunho.relatorio;
@@ -63,6 +65,12 @@ export function PublicarRascunho({ rascunho, alvo, onPublicado, onPrepararDeNovo
         <Button onClick={onPrepararDeNovo} disabled={preparandoDeNovo} data-testid="preparar-de-novo">
           {preparandoDeNovo ? <Spinner className="h-4 w-4" /> : <RotateCw className="h-4 w-4" />} Preparar de novo
         </Button>
+        {comTextoParaIa && (
+          <a href="#texto-para-a-ia" className="flex items-center gap-1.5 text-sm font-medium text-primary underline-offset-4 hover:underline"
+            data-testid="ir-para-texto-da-ia">
+            <Sparkles className="h-4 w-4" /> Copiar o texto para corrigir com a IA
+          </a>
+        )}
       </div>
     );
   }
@@ -79,6 +87,12 @@ export function PublicarRascunho({ rascunho, alvo, onPublicado, onPrepararDeNovo
           <p className="text-sm text-muted-foreground">Automação nova no catálogo: escolha a categoria (ela define quem vê e executa).</p>
         )}
       </div>
+      {existente?.arquivada && (
+        <p className="flex gap-2 rounded-lg border border-warning/40 bg-warning/5 p-3 text-sm" data-testid="volta-ao-catalogo">
+          <ArchiveRestore className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+          {existente.nome} foi apagada do catálogo. Publicar traz a automação de volta ao catálogo, com o histórico e os itens dela.
+        </p>
+      )}
       {alvo && outraAutomacao && (
         <p className="flex gap-2 rounded-lg border border-warning/40 bg-warning/5 p-3 text-sm" data-testid="outra-automacao">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />

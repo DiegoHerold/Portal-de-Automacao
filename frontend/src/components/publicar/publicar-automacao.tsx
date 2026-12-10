@@ -1,43 +1,71 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Check, CheckCircle2, Lock } from "lucide-react";
+import { AlertTriangle, Lock, RotateCw } from "lucide-react";
 
 import { DescartarRascunho, PublicarRascunho } from "@/components/publicar/acao-do-rascunho";
 import { EnvioDoPacote } from "@/components/publicar/envio-do-pacote";
-import { OrigemGithub, prepararDoGithub, type InicialDoGithub } from "@/components/publicar/origem-github";
+import { OrigemGithub, type InicialDoGithub } from "@/components/publicar/origem-github";
 import { OrigemPasta } from "@/components/publicar/origem-pasta";
+import { PASSOS_DA_PASTA, PASSOS_DO_GITHUB, Passos, passoDoRascunho } from "@/components/publicar/passos";
+import { Publicado } from "@/components/publicar/publicado";
 import { RelatorioDoRascunho } from "@/components/publicar/relatorio-do-rascunho";
+import { TextoParaAIa } from "@/components/publicar/texto-para-a-ia";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
 import { LoadingState } from "@/components/shared/loading-state";
 import { PageTitle } from "@/components/shared/page-title";
 import { SectionCard } from "@/components/shared/section-card";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { Tabs } from "@/components/ui/tabs";
 import { useApi } from "@/hooks/use-api";
 import { useAuth } from "@/hooks/use-auth";
 import { apiRequest } from "@/lib/api";
 import { podeGerenciar } from "@/lib/permissions";
-import { ESPERANDO_ENVIO, type Rascunho, type ResultadoDaPublicacao } from "@/lib/publicar";
+import { promptDeCorrecao } from "@/lib/prompt-de-correcao";
+import {
+  ESPERANDO_ENVIO,
+  nomeDoRascunho,
+  prepararDoGithub,
+  type PedidoDoGithub,
+  type Rascunho,
+  type ResultadoDaPublicacao,
+} from "@/lib/publicar";
+import { rascunhoDePublicacaoMeta } from "@/lib/status";
 import { cn, formatDateTime } from "@/lib/utils";
 import type { Automation } from "@/types/automation";
 import type { AutomationSource } from "@/types/automation-import";
 
 /*
- * Publicar automação (Fase 2, 09/12/2026): 1. Origem (GitHub ou pasta local) → 2. Relatório → 3. Envio (só pasta)
- * → 4. Publicar. O rascunho fica no endereço (``?rascunho=``): recarregou, a tela abre o mesmo rascunho e, na pasta,
- * pede a mesma pasta para continuar o envio. Vindo da aba Técnico (``?automacao=``), já sugere o repositório dela.
+ * Publicar automação. GitHub (10/12/2026): um assistente — Conexão → Repositório → Ramo → Automações → Conferência →
+ * Publicar. Um repositório pode ter várias automações (cada pasta com um automation.yaml): as escolhidas viram um
+ * lote de rascunhos do mesmo commit, com uma troca no alto e o relatório de cada uma embaixo. Pasta local (Fase 2,
+ * 09/12/2026): Origem → Relatório → Envio → Publicar. Os rascunhos ficam no endereço (``?rascunho=<atual>&lote=<ids>``):
+ * recarregou, a tela abre os mesmos. Vindo da aba Técnico (``?automacao=``), já sugere a origem dela; ``?origem=pasta``
+ * abre na Pasta.
  */
 
 type Aba = "github" | "pasta";
 const ABAS = [
   { value: "github", label: "GitHub" },
-  { value: "pasta", label: "Pasta local" },
+  { value: "pasta", label: "Pasta deste PC" },
 ];
 const ABERTOS = new Set(["aguardando_envio", "enviando", "pronto", "com_pendencias"]);
+
+/** Os ids do lote no endereço, com o atual dentro e sem repetir. */
+function idsDoLote(atual: string, lote: string | null): string[] {
+  const ids = (lote ?? "").split(",").map((id) => id.trim()).filter(Boolean);
+  if (!ids.includes(atual)) ids.unshift(atual);
+  return [...new Set(ids)];
+}
+
+/** O que identifica o endereço: o rascunho atual e o lote (``doEndereco`` guarda o último que a própria tela pôs). */
+function chaveDoEndereco(atual: string, lote: string | null): string {
+  return `${atual}|${lote ?? ""}`;
+}
 
 export function PublicarAutomacao() {
   const { token, user } = useAuth();
@@ -45,39 +73,59 @@ export function PublicarAutomacao() {
   const pathname = usePathname() ?? "/automations/publicar";
   const params = useSearchParams();
   const idNoEndereco = params.get("rascunho");
+  const loteNoEndereco = params.get("lote");
   const automacaoId = params.get("automacao");
   const alvoApi = useApi<Automation>(automacaoId ? `/automations/${automacaoId}` : null);
   const origens = useApi<AutomationSource[]>(automacaoId ? `/automations/${automacaoId}/sources` : null);
-  const [aba, setAba] = useState<Aba>("github");
-  const [rascunho, setRascunho] = useState<Rascunho | null>(null);
+  const [aba, setAba] = useState<Aba>(params.get("origem") === "pasta" ? "pasta" : "github");
+  const [passoDoAssistente, setPassoDoAssistente] = useState(0);
+  const [lote, setLote] = useState<Rascunho[]>([]);
+  const [atualId, setAtualId] = useState<string | null>(null);
+  const [publicados, setPublicados] = useState<Record<string, ResultadoDaPublicacao>>({});
+  const [falhas, setFalhas] = useState<string[]>([]);
   const [abrindo, setAbrindo] = useState(false);
   const [erroAoAbrir, setErroAoAbrir] = useState<string | null>(null);
   const [locais, setLocais] = useState<Map<string, File> | null>(null);
-  const [publicado, setPublicado] = useState<{ resultado: ResultadoDaPublicacao; rascunho: Rascunho } | null>(null);
   const [preparandoDeNovo, setPreparandoDeNovo] = useState(false);
   const [erroDePreparar, setErroDePreparar] = useState<string | null>(null);
+  const rascunho = lote.find((r) => r.id === atualId) ?? null;
 
-  function endereco(rascunhoId: string | null): string {
-    const busca = new URLSearchParams();
-    if (automacaoId) busca.set("automacao", automacaoId);
-    if (rascunhoId) busca.set("rascunho", rascunhoId);
-    const texto = busca.toString();
-    return texto ? `${pathname}?${texto}` : pathname;
+  function endereco(atual: string | null, ids: string[]): string {
+    const partes: string[] = [];
+    if (automacaoId) partes.push(`automacao=${encodeURIComponent(automacaoId)}`);
+    if (atual) partes.push(`rascunho=${encodeURIComponent(atual)}`);
+    if (atual && ids.length > 1) partes.push(`lote=${ids.map(encodeURIComponent).join(",")}`);
+    return partes.length ? `${pathname}?${partes.join("&")}` : pathname;
   }
 
-  // O rascunho do endereço (a página recarregou ou o link foi aberto de novo). ``doEndereco`` guarda o id que a própria
-  // tela pôs no endereço: o ``router.replace`` chega depois do estado novo, e sem ele a tela reabriria o rascunho antigo.
+  // Os rascunhos do endereço (a página recarregou ou o link foi aberto de novo). ``doEndereco`` guarda o endereço que a
+  // própria tela pôs: o ``router.replace`` chega depois do estado novo, e sem ele a tela reabriria os rascunhos antigos.
   const doEndereco = useRef<string | null>(null);
   useEffect(() => {
-    if (!token || !idNoEndereco || idNoEndereco === doEndereco.current) return;
-    doEndereco.current = idNoEndereco;
+    if (!token || !idNoEndereco) return;
+    const chave = chaveDoEndereco(idNoEndereco, loteNoEndereco);
+    if (chave === doEndereco.current) return;
+    doEndereco.current = chave;
+    const ids = idsDoLote(idNoEndereco, loteNoEndereco);
     let vivo = true;
     let terminou = false;
     setAbrindo(true);
     setErroAoAbrir(null);
-    apiRequest<Rascunho>(`/publicacao/rascunhos/${encodeURIComponent(idNoEndereco)}`, { token })
-      .then((r) => vivo && setRascunho(r))
-      .catch((err) => vivo && setErroAoAbrir(err instanceof Error ? err.message : "Não deu para abrir o rascunho."))
+    Promise.allSettled(ids.map((id) => apiRequest<Rascunho>(`/publicacao/rascunhos/${encodeURIComponent(id)}`, { token })))
+      .then((lidos) => {
+        if (!vivo) return;
+        const doAtual = lidos[ids.indexOf(idNoEndereco)];
+        if (doAtual.status === "rejected") {
+          setErroAoAbrir(doAtual.reason instanceof Error ? doAtual.reason.message : "Não deu para abrir o rascunho.");
+          return;
+        }
+        // Um rascunho do lote que não abre mais (vencido, apagado) sai da troca; os outros continuam.
+        setLote(lidos.flatMap((l) => (l.status === "fulfilled" ? [l.value] : [])));
+        setAtualId(idNoEndereco);
+        setPublicados({});
+        setFalhas([]);
+        setLocais(null);
+      })
       .finally(() => {
         terminou = true;
         if (vivo) setAbrindo(false);
@@ -86,56 +134,96 @@ export function PublicarAutomacao() {
       vivo = false;
       if (terminou) return;
       // Interrompido antes de abrir (token renovado, efeito repetido em desenvolvimento): a próxima vez abre de novo.
-      if (doEndereco.current === idNoEndereco) doEndereco.current = null;
+      if (doEndereco.current === chave) doEndereco.current = null;
       setAbrindo(false);
     };
-  }, [token, idNoEndereco]);
+  }, [token, idNoEndereco, loteNoEndereco]);
 
   // A automação de onde a pessoa veio publica do GitHub: começa por lá; senão, pela pasta.
   useEffect(() => {
     if (origens.data) setAba(origens.data.some((o) => o.type === "github") ? "github" : origens.data.length ? "pasta" : "github");
   }, [origens.data]);
 
-  function abrir(r: Rascunho, arquivos?: Map<string, File>) {
-    setRascunho(r);
+  /** Põe no endereço o rascunho atual e o lote, avisando o efeito de cima que foi a própria tela. */
+  function irPara(atual: string | null, ids: string[]) {
+    doEndereco.current = atual ? chaveDoEndereco(atual, ids.length > 1 ? ids.join(",") : null) : null;
+    router.replace(endereco(atual, ids), { scroll: false });
+  }
+
+  function abrirLote(rascunhos: Rascunho[], falhasDoLote: string[] = [], arquivos?: Map<string, File>) {
+    if (rascunhos.length === 0) return;
+    setLote(rascunhos);
+    setAtualId(rascunhos[0].id);
+    setPublicados({});
+    setFalhas(falhasDoLote);
     setLocais(arquivos ?? null);
-    setPublicado(null);
     setErroDePreparar(null);
     setErroAoAbrir(null);
-    doEndereco.current = r.id;
-    router.replace(endereco(r.id), { scroll: false });
+    irPara(rascunhos[0].id, rascunhos.map((r) => r.id));
+  }
+
+  function trocarPara(id: string) {
+    setAtualId(id);
+    setErroDePreparar(null);
+    irPara(id, lote.map((r) => r.id));
+  }
+
+  /** O rascunho mudou no Portal (o envio terminou): a mesma posição do lote. */
+  function atualizar(r: Rascunho) {
+    setLote((atuais) => atuais.map((x) => (x.id === r.id ? r : x)));
   }
 
   function voltarAOrigem(nova?: Aba) {
-    setRascunho(null);
+    setLote([]);
+    setAtualId(null);
+    setPublicados({});
+    setFalhas([]);
     setLocais(null);
     setErroAoAbrir(null);
     setErroDePreparar(null);
     if (nova) setAba(nova);
-    doEndereco.current = null;
-    router.replace(endereco(null), { scroll: false });
+    irPara(null, []);
+  }
+
+  /** Um rascunho saiu (descartado): o lote continua com os outros; sem nenhum, volta à origem. */
+  function semEste(r: Rascunho) {
+    const resto = lote.filter((x) => x.id !== r.id);
+    if (resto.length === 0) {
+      voltarAOrigem(r.origem === "pasta" ? "pasta" : "github");
+      return;
+    }
+    setLote(resto);
+    setAtualId(resto[0].id);
+    setErroDePreparar(null);
+    irPara(resto[0].id, resto.map((x) => x.id));
   }
 
   function descartarSemPerguntar(r: Rascunho) {
     if (token) void apiRequest(`/publicacao/rascunhos/${r.id}`, { method: "DELETE", token }).catch(() => undefined);
   }
 
+  /** De novo, com a mesma referência e a mesma pasta, sem fixar o commit: o Portal lê o commit mais novo (o do push). */
   async function prepararDeNovo() {
     if (!rascunho || !token) return;
     const antigo = rascunho;
     if (antigo.origem === "pasta" || !antigo.conexao || !antigo.repositorio) {
       descartarSemPerguntar(antigo);
-      voltarAOrigem(antigo.origem === "pasta" ? "pasta" : "github");
+      semEste(antigo);
       return;
     }
     const [dono, repositorio] = antigo.repositorio.split("/");
+    const pedido: PedidoDoGithub = { conexao_id: antigo.conexao.id, dono, repositorio, referencia: antigo.referencia ?? "",
+      tipo: antigo.tipo_de_referencia ?? "ramo" };
+    if (antigo.caminho != null) pedido.caminho = antigo.caminho;
     setPreparandoDeNovo(true);
     setErroDePreparar(null);
     try {
-      const novo = await prepararDoGithub({ conexao_id: antigo.conexao.id, dono, repositorio, referencia: antigo.referencia ?? "",
-        tipo: antigo.tipo_de_referencia ?? "ramo" }, token);
+      const novo = await prepararDoGithub(pedido, token);
       descartarSemPerguntar(antigo);
-      abrir(novo);
+      const ids = lote.map((x) => (x.id === antigo.id ? novo.id : x.id));
+      setLote((atuais) => atuais.map((x) => (x.id === antigo.id ? novo : x)));
+      setAtualId(novo.id);
+      irPara(novo.id, ids);
     } catch (err) {
       setErroDePreparar(err instanceof Error ? err.message : "Não deu para preparar de novo.");
     } finally {
@@ -145,25 +233,23 @@ export function PublicarAutomacao() {
 
   function publicou(resultado: ResultadoDaPublicacao) {
     if (!rascunho) return;
-    setPublicado({ resultado, rascunho });
-    setRascunho(null);
+    setPublicados((atuais) => ({ ...atuais, [rascunho.id]: resultado }));
+    atualizar({ ...rascunho, situacao: "publicado", automation_version_id: resultado.automation_version_id });
     setLocais(null);
-    doEndereco.current = null;
-    router.replace(endereco(null), { scroll: false });
+    // Sozinho, o rascunho sai do endereço (publicado, não abre de novo); no lote, os outros continuam lá.
+    if (lote.length <= 1) irPara(null, []);
   }
 
   const alvo = alvoApi.data ? { id: alvoApi.data.id, name: alvoApi.data.name } : null;
   const github = (origens.data ?? []).find((o) => o.type === "github");
   const inicial: InicialDoGithub | undefined = github
-    ? { conexao: github.integration_id ?? null,
+    ? { conexao: github.integration_id ?? null, automacaoId: automacaoId ? Number(automacaoId) : null,
         repositorio: github.owner && github.repository ? `${github.owner}/${github.repository}` : null, referencia: github.branch ?? null }
-    : undefined;
+    : automacaoId ? { automacaoId: Number(automacaoId) } : undefined;
 
   let conteudo: React.ReactNode;
   if (!podeGerenciar(user, "automacoes")) {
     conteudo = <EmptyState icon={Lock} title="Só quem gerencia automações publica" description="Peça acesso a quem administra o Portal, em Papéis." />;
-  } else if (publicado) {
-    conteudo = <Publicado {...publicado} onOutra={() => setPublicado(null)} />;
   } else if (abrindo || (automacaoId && origens.loading)) {
     conteudo = <LoadingState label="Abrindo…" />;
   } else if (erroAoAbrir) {
@@ -176,46 +262,83 @@ export function PublicarAutomacao() {
   } else if (!rascunho) {
     conteudo = (
       <>
-        <Passos pasta={aba === "pasta"} atual={0} />
-        <SectionCard title="De onde vem a automação" description="O automation.yaml fica na raiz do repositório ou da pasta."
+        <Passos nomes={aba === "pasta" ? PASSOS_DA_PASTA : PASSOS_DO_GITHUB} atual={aba === "pasta" ? 0 : passoDoAssistente} />
+        <SectionCard title="De onde vem a automação"
+          description={aba === "pasta" ? "A pasta da automação, com o automation.yaml na raiz." : "Escolha a conexão, o repositório e o ramo: o Portal acha cada automation.yaml."}
           actions={<Tabs items={ABAS} value={aba} onValueChange={(v) => setAba(v as Aba)} />} data-testid="origem">
-          {aba === "github" ? <OrigemGithub inicial={inicial} onPreparado={(r) => abrir(r)} /> : <OrigemPasta onPreparado={abrir} />}
+          {aba === "github"
+            ? <OrigemGithub inicial={inicial} onPasso={setPassoDoAssistente} onPreparados={(rascunhos, f) => abrirLote(rascunhos, f)} />
+            : <OrigemPasta onPreparado={(r, arquivos) => abrirLote([r], [], arquivos)} />}
         </SectionCard>
       </>
     );
   } else {
+    const resultado = publicados[rascunho.id];
+    const nomes = rascunho.origem === "pasta" ? PASSOS_DA_PASTA : PASSOS_DO_GITHUB;
+    const aberto = ABERTOS.has(rascunho.situacao);
+    const prompt = aberto ? promptDeCorrecao(rascunho) : null;
     conteudo = (
       <>
-        <Passos pasta={rascunho.origem === "pasta"} atual={passoAtual(rascunho)} />
-        <div className="grid gap-6 xl:grid-cols-[minmax(0,1.7fr)_minmax(20rem,1fr)]">
-          <RelatorioDoRascunho rascunho={rascunho} />
-          <aside className="space-y-3 xl:sticky xl:top-20 xl:self-start">
-            <section className="space-y-4 rounded-xl border border-border bg-card p-5 shadow-sm" data-testid="acao-do-rascunho">
-              {rascunho.origem === "pasta" && ESPERANDO_ENVIO.has(rascunho.situacao) ? (
-                <EnvioDoPacote rascunho={rascunho} locais={locais} onLocais={setLocais} onConcluido={(r) => setRascunho(r)} />
-              ) : rascunho.situacao === "pronto" || rascunho.situacao === "com_pendencias" ? (
-                <PublicarRascunho rascunho={rascunho} alvo={alvo} onPublicado={publicou} onPrepararDeNovo={() => void prepararDeNovo()}
-                  preparandoDeNovo={preparandoDeNovo} />
-              ) : (
-                <div className="space-y-3">
-                  <p className="text-base">
-                    {rascunho.situacao === "publicado" ? "Este rascunho já foi publicado." : "Este rascunho foi descartado ou venceu (24 h sem publicar)."}
-                  </p>
-                  <Button variant="outline" onClick={() => voltarAOrigem()}>Começar de novo</Button>
-                </div>
+        <Passos nomes={nomes} atual={resultado ? nomes.length : passoDoRascunho(rascunho)} />
+        {falhas.length > 0 && (
+          <div role="alert" className="flex gap-2 rounded-lg border border-warning/40 bg-warning/5 p-3 text-sm" data-testid="falhas-do-lote">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+            <div>
+              <p className="font-medium">Não deu para conferir {falhas.length === 1 ? "uma automação" : `${falhas.length} automações`}:</p>
+              <ul className="mt-1 space-y-0.5">{falhas.map((f) => <li key={f}>{f}</li>)}</ul>
+            </div>
+          </div>
+        )}
+        {lote.length > 1 && <TrocaDeRascunho lote={lote} atual={rascunho.id} onTrocar={trocarPara} />}
+        {resultado ? (
+          <Publicado key={rascunho.id} resultado={resultado} rascunho={rascunho} onOutra={() => voltarAOrigem()} />
+        ) : (
+          <div className="grid gap-6 xl:grid-cols-[minmax(0,1.7fr)_minmax(20rem,1fr)]">
+            <div className="min-w-0 space-y-6">
+              <RelatorioDoRascunho rascunho={rascunho} />
+              {prompt && (
+                <TextoParaAIa titulo="Texto para corrigir com a IA" texto={prompt}
+                  descricao="Copie e cole na IA que edita o código: o texto já leva o contexto e cada pendência, os erros primeiro."
+                  rodape={(
+                    <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
+                      <p className="text-sm">
+                        {rascunho.origem === "github" ? "Depois do push, clique em Preparar de novo." : "Depois de corrigir, clique em Preparar de novo e escolha a pasta outra vez."}
+                      </p>
+                      <Button variant="outline" size="sm" onClick={() => void prepararDeNovo()} disabled={preparandoDeNovo} data-testid="preparar-de-novo-da-ia">
+                        {preparandoDeNovo ? <Spinner className="h-4 w-4" /> : <RotateCw className="h-4 w-4" />} Preparar de novo
+                      </Button>
+                    </div>
+                  )} />
               )}
-              {erroDePreparar && <p role="alert" className="text-sm text-destructive">{erroDePreparar}</p>}
-              {ABERTOS.has(rascunho.situacao) && (
-                <div className="border-t border-border pt-3">
-                  <DescartarRascunho rascunho={rascunho} onDescartado={() => voltarAOrigem()} />
-                </div>
+            </div>
+            <aside className="space-y-3 xl:sticky xl:top-20 xl:self-start">
+              <section className="space-y-4 rounded-xl border border-border bg-card p-5 shadow-sm" data-testid="acao-do-rascunho">
+                {rascunho.origem === "pasta" && ESPERANDO_ENVIO.has(rascunho.situacao) ? (
+                  <EnvioDoPacote rascunho={rascunho} locais={locais} onLocais={setLocais} onConcluido={atualizar} />
+                ) : rascunho.situacao === "pronto" || rascunho.situacao === "com_pendencias" ? (
+                  <PublicarRascunho rascunho={rascunho} alvo={alvo} onPublicado={publicou} onPrepararDeNovo={() => void prepararDeNovo()}
+                    preparandoDeNovo={preparandoDeNovo} comTextoParaIa={Boolean(prompt)} />
+                ) : (
+                  <div className="space-y-3">
+                    <p className="text-base">
+                      {rascunho.situacao === "publicado" ? "Este rascunho já foi publicado." : "Este rascunho foi descartado ou venceu (24 h sem publicar)."}
+                    </p>
+                    <Button variant="outline" onClick={() => voltarAOrigem()}>Começar de novo</Button>
+                  </div>
+                )}
+                {erroDePreparar && <p role="alert" className="text-sm text-destructive">{erroDePreparar}</p>}
+                {aberto && (
+                  <div className="border-t border-border pt-3">
+                    <DescartarRascunho rascunho={rascunho} onDescartado={() => semEste(rascunho)} />
+                  </div>
+                )}
+              </section>
+              {aberto && (
+                <p className="px-1 text-sm text-muted-foreground">O rascunho vale até <span className="tabular">{formatDateTime(rascunho.expira_em)}</span>.</p>
               )}
-            </section>
-            {ABERTOS.has(rascunho.situacao) && (
-              <p className="px-1 text-sm text-muted-foreground">O rascunho vale até <span className="tabular">{formatDateTime(rascunho.expira_em)}</span>.</p>
-            )}
-          </aside>
-        </div>
+            </aside>
+          </div>
+        )}
       </>
     );
   }
@@ -227,69 +350,29 @@ export function PublicarAutomacao() {
         title="Publicar automação"
         description={alvo
           ? `Nova versão de ${alvo.name}. Antes de publicar, o Portal mostra o que entra no pacote, o que fica fora e as pendências.`
-          : "Do GitHub ou de uma pasta local. Antes de publicar, o Portal mostra o que entra no pacote, o que fica fora e as pendências."}
+          : "Do GitHub ou de uma pasta deste PC. Antes de publicar, o Portal mostra o que entra no pacote, o que fica fora e as pendências."}
       />
       {conteudo}
     </div>
   );
 }
 
-function passoAtual(r: Rascunho): number {
-  const pasta = r.origem === "pasta";
-  if (r.situacao === "com_pendencias") return 1;
-  if (ESPERANDO_ENVIO.has(r.situacao)) return pasta ? 2 : 1;
-  if (r.situacao === "pronto") return pasta ? 3 : 2;
-  return pasta ? 4 : 3;
-}
-
-function Passos({ pasta, atual }: { pasta: boolean; atual: number }) {
-  const nomes = pasta ? ["Origem", "Relatório", "Envio", "Publicar"] : ["Origem", "Relatório", "Publicar"];
+/** A troca entre os rascunhos do lote (várias automações do mesmo repositório), com a situação de cada um. */
+function TrocaDeRascunho({ lote, atual, onTrocar }: { lote: Rascunho[]; atual: string; onTrocar: (id: string) => void }) {
   return (
-    <ol className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm" data-testid="passos" aria-label="Passos da publicação">
-      {nomes.map((nome, i) => (
-        <li key={nome} className="flex items-center gap-2" aria-current={i === atual ? "step" : undefined}>
-          <span className={cn("tabular flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold",
-            i < atual ? "bg-success/15 text-success" : i === atual ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground")}>
-            {i < atual ? <Check className="h-3.5 w-3.5" /> : i + 1}
-          </span>
-          <span className={i === atual ? "font-medium text-foreground" : "text-muted-foreground"}>{nome}</span>
-          {i < nomes.length - 1 && <span className="h-px w-6 bg-border" aria-hidden />}
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-function Publicado({ resultado, rascunho, onOutra }: { resultado: ResultadoDaPublicacao; rascunho: Rascunho; onOutra: () => void }) {
-  const versao = rascunho.relatorio?.automacao.version || rascunho.versao || "";
-  const automacaoId = resultado.automation_id ?? rascunho.relatorio?.automacao_existente?.id ?? null;
-  return (
-    <section className="rounded-xl border border-success/30 bg-card p-6 shadow-sm" data-testid="publicado">
-      <div className="flex gap-4">
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-success/12 text-success">
-          <CheckCircle2 className="h-6 w-6" />
-        </span>
-        <div className="space-y-3">
-          <p className="titulo-condensado text-2xl">
-            {resultado.ja_existia ? `A versão ${versao} já estava no catálogo.` : `Versão ${versao} publicada no catálogo.`}
-          </p>
-          {resultado.ja_existia && (
-            <p className="text-sm text-muted-foreground">O conteúdo é o mesmo: o rascunho só apontou para a versão que já existia.</p>
-          )}
-          <p className="text-base">
-            {resultado.ja_existia ? "Se ela ainda não foi assinada: " : "Falta assinar: "}
-            abra o Portal Biason neste PC › <b>Assinar versões</b>. Só a versão assinada vai para as máquinas.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {automacaoId != null && (
-              <Button asChild>
-                <Link href={`/automations/${automacaoId}#tecnico`} data-testid="abrir-automacao">Abrir a automação</Link>
-              </Button>
-            )}
-            <Button variant="ghost" onClick={onOutra}>Publicar outra</Button>
-          </div>
-        </div>
-      </div>
-    </section>
+    <nav aria-label="Automações conferidas" className="flex flex-wrap items-center gap-2" data-testid="lote">
+      {lote.map((r) => {
+        const meta = rascunhoDePublicacaoMeta(r.situacao);
+        const ativo = r.id === atual;
+        return (
+          <button key={r.id} type="button" onClick={() => onTrocar(r.id)} aria-current={ativo ? "true" : undefined} data-testid="lote-item"
+            className={cn("flex max-w-full items-center gap-2 rounded-full border px-4 py-2 text-sm transition-colors",
+              ativo ? "border-primary bg-primary/5 font-medium text-foreground" : "border-border text-muted-foreground hover:border-primary/50 hover:text-foreground")}>
+            <span className="max-w-[18rem] truncate">{nomeDoRascunho(r)}</span>
+            <Badge tone={meta.tone}>{meta.label}</Badge>
+          </button>
+        );
+      })}
+    </nav>
   );
 }

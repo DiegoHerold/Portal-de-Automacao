@@ -1,8 +1,19 @@
 from celery import Celery
+from celery.signals import after_setup_logger
 
 from infrastructure.config import get_settings
+from infrastructure.logging import sem_enderecos_no_log
 
 settings = get_settings()
+
+# Worker e beat: o endereço dos pedidos do httpx (que pode levar token) nunca vai para o log.
+sem_enderecos_no_log()
+
+
+@after_setup_logger.connect
+def _sem_enderecos_no_log(**_: object) -> None:
+    sem_enderecos_no_log()
+
 
 celery_app = Celery(
     "portal_automacoes",

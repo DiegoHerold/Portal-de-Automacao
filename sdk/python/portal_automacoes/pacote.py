@@ -440,9 +440,11 @@ def _lista(valor: Any) -> list[str]:
 
 
 def decidir(arquivos: Iterable[Arquivo], textos: dict[str, str] | None = None, *,
-            limite_do_pacote: int = LIMITE_DO_PACOTE) -> Plano:
+            limite_do_pacote: int = LIMITE_DO_PACOTE, dependencias_pelo_portal: bool = False) -> Plano:
     """Decide arquivo por arquivo o que entra. ``textos`` traz o conteúdo dos arquivos de regra (``.gitignore``,
-    ``.deployignore`` em qualquer pasta e o ``automation.yaml`` da raiz), indexado pelo caminho relativo."""
+    ``.deployignore`` em qualquer pasta e o ``automation.yaml`` da raiz), indexado pelo caminho relativo.
+    ``dependencias_pelo_portal``: o Portal busca as wheels e o hash de cada dependência ao publicar
+    (``portal_automacoes.dependencias``); basta a versão exata no ``requirements.txt``."""
     textos = dict(textos or {})
     lista = sorted(arquivos, key=lambda a: a.caminho)
     plano = Plano()
@@ -497,7 +499,7 @@ def decidir(arquivos: Iterable[Arquivo], textos: dict[str, str] | None = None, *
         plano.incluidos.append(arquivo)
     plano.excluidos.extend(agrupadas.values())
     plano.excluidos.sort(key=lambda e: e.caminho)
-    _conferir(plano, textos, manifesto, limite_do_pacote, bool(textos.get(MANIFESTO)))
+    _conferir(plano, textos, manifesto, limite_do_pacote, bool(textos.get(MANIFESTO)), dependencias_pelo_portal)
     return plano
 
 
@@ -553,7 +555,8 @@ def _modulo_em_arquivos(modulo: str) -> list[str]:
             for fim in (".py", "/__init__.py")]
 
 
-def _conferir(plano: Plano, textos: dict[str, str], manifesto: dict[str, Any], limite: int, tem_manifesto: bool) -> None:
+def _conferir(plano: Plano, textos: dict[str, str], manifesto: dict[str, Any], limite: int, tem_manifesto: bool,
+              pelo_portal: bool = False) -> None:
     incluidos = {a.caminho for a in plano.incluidos}
     excluidos_por_caminho: dict[str, Exclusao] = {}
     for e in plano.excluidos:
@@ -609,7 +612,7 @@ def _conferir(plano: Plano, textos: dict[str, str], manifesto: dict[str, Any], l
                                            f"pacote ({motivo})", MANIFESTO, sugestao="acrescente o arquivo em "
                                            "publicacao.incluir ou mude a regra que o tira"))
     if entrada.get("type") in TIPOS_INSTALADOS_EM_PYTHON:
-        _conferir_python(plano, textos, incluidos)
+        _conferir_python(plano, textos, incluidos, pelo_portal)
     for nome in ("pyproject.toml", "requirements.txt", ".python-version"):
         e = excluidos_por_caminho.get(nome)
         if nome in textos or e is not None:
@@ -658,9 +661,10 @@ def _normalizar(nome: str) -> str:
     return re.sub(r"[-_.]+", "_", nome).lower()
 
 
-def _conferir_python(plano: Plano, textos: dict[str, str], incluidos: set[str]) -> None:
+def _conferir_python(plano: Plano, textos: dict[str, str], incluidos: set[str], pelo_portal: bool = False) -> None:
     """O que a assinatura e o Agent exigem de uma automação Python instalada: a versão exata do Python e, se houver
-    dependências, cada uma travada com hash e a wheel dela no pacote (a máquina instala sem internet)."""
+    dependências, cada uma travada com hash e a wheel dela no pacote (a máquina instala sem internet). Quando o Portal
+    busca as wheels (``pelo_portal``), basta a versão exata de cada uma: o hash e a wheel ele acrescenta."""
     versao = (textos.get(".python-version") or "").strip().splitlines()[:1]
     versao_lida = versao[0].strip() if versao else ""
     if ".python-version" not in incluidos or not _VERSAO_EXATA.match(versao_lida):
@@ -671,12 +675,21 @@ def _conferir_python(plano: Plano, textos: dict[str, str], incluidos: set[str]) 
     texto = textos.get("requirements.txt")
     if texto is None or "requirements.txt" not in incluidos:
         return
+    if pelo_portal:
+        from .dependencias import ler
+
+        for numero, linha in ler(texto)[1][:5]:
+            plano.pendencias.append(Achado("DEPENDENCIA_SEM_VERSAO_EXATA", ERRO, f"a linha {linha[:80]!r} não fixa uma "
+                                           "versão exata (nome==versão)", "requirements.txt", numero,
+                                           sugestao="escreva só nome==versão (ex.: pyyaml==6.0.3); o Portal busca a "
+                                           "wheel e o hash ao publicar"))
+        return
     boas, ruins = dependencias_fixadas(texto)
     for numero, linha in ruins[:5]:
         plano.pendencias.append(Achado("DEPENDENCIA_SEM_HASH", ERRO, f"a linha {linha[:80]!r} não tem versão exata (==) "
                                        "e hash: a máquina instala só o que está travado", "requirements.txt", numero,
                                        sugestao="gere com pip-compile --generate-hashes (ou uv pip compile "
-                                       "--generate-hashes)"))
+                                       "--generate-hashes); publicando pelo Portal basta nome==versão"))
     if not boas:
         return
     wheels = {PurePosixPath(c).name for c in incluidos if c.startswith(PASTA_DAS_WHEELS + "/") and c.endswith(".whl")}
@@ -686,9 +699,9 @@ def _conferir_python(plano: Plano, textos: dict[str, str], incluidos: set[str]) 
         mais = f" e mais {len(faltam) - 3}" if len(faltam) > 3 else ""
         plano.pendencias.append(Achado("DEPENDENCIAS_SEM_WHEELS", ERRO, f"falta a wheel de {', '.join(faltam[:3])}{mais} "
                                        f"em {PASTA_DAS_WHEELS}/: a máquina instala sem internet, só do pacote",
-                                       "requirements.txt", sugestao="rode pip download -r requirements.txt "
-                                       "--only-binary=:all: --platform win_amd64 -d wheels (o SDK: pip wheel do SDK "
-                                       "-w wheels) e inclua a pasta wheels/ no pacote"))
+                                       "requirements.txt", sugestao="publique pelo Portal (GitHub ou pasta), que "
+                                       "busca as wheels; ou rode pip download -r requirements.txt --only-binary=:all: "
+                                       "--platform win_amd64 -d wheels e inclua a pasta wheels/ no pacote"))
 
 
 def conferir_wheels(arquivos: Iterable[dict[str, Any]], requirements: str | None) -> list[Achado]:
@@ -802,10 +815,12 @@ def _somar(pasta: Path) -> tuple[int, int]:
     return quantos, tamanho
 
 
-def planejar(pasta: Path | str, *, limite_do_pacote: int = LIMITE_DO_PACOTE) -> Plano:
+def planejar(pasta: Path | str, *, limite_do_pacote: int = LIMITE_DO_PACOTE,
+             dependencias_pelo_portal: bool = False) -> Plano:
     """Lista a pasta e decide o que entra (o relatório antes de publicar)."""
     arquivos, textos, avisos = listar(pasta)
-    plano = decidir(arquivos, textos, limite_do_pacote=limite_do_pacote)
+    plano = decidir(arquivos, textos, limite_do_pacote=limite_do_pacote,
+                    dependencias_pelo_portal=dependencias_pelo_portal)
     plano.pendencias[:0] = avisos
     return plano
 
@@ -836,6 +851,54 @@ class Pacote:
                                       for g in plano.motivos()]},
             "gerado_por": f"portal-automacoes-sdk {VERSAO}",
         }
+
+
+# Gerado pelo Portal ao publicar (Fase 4, 10/12/2026): o ``automation.yaml`` já interpretado, em JSON. O Agent da
+# máquina não lê YAML; lê daqui ``configuracao``, ``schema_version`` e ``testes``. Entra no pacote como qualquer
+# arquivo (com hash no manifesto assinado); o que o projeto trouxer com este nome é trocado pelo gerado.
+DESCRICAO_DA_AUTOMACAO = ".portal/automacao.json"
+
+
+def _valor_json(valor: Any) -> str:
+    """Data do YAML (``2026-01-31`` sem aspas) vira o texto ISO; o resto que o JSON não tem é recusado."""
+    from datetime import date
+
+    if isinstance(valor, date):
+        return valor.isoformat()
+    raise TypeError(f"valor sem forma em JSON no automation.yaml: {type(valor).__name__}")
+
+
+def descricao_da_automacao(manifesto: dict[str, Any]) -> bytes:
+    """O manifesto interpretado em JSON UTF-8 determinístico: o mesmo ``automation.yaml`` dá os mesmos bytes."""
+    return json.dumps(manifesto, sort_keys=True, ensure_ascii=False, separators=(",", ":"),
+                      default=_valor_json).encode("utf-8")
+
+
+def com_descricao(plano: Plano, ler: Callable[[str], Any] | Path | str,
+                  manifesto: dict[str, Any]) -> tuple[Callable[[str], Any], list[Achado]]:
+    """Põe no plano o ``.portal/automacao.json`` gerado do ``manifesto`` e devolve como abrir cada arquivo para o
+    ``montar`` (o gerado vem da memória, o resto de ``ler``) e o aviso, se o projeto trazia um próprio."""
+    import io
+
+    conteudo = descricao_da_automacao(manifesto)
+    alvo = DESCRICAO_DA_AUTOMACAO.lower()
+    trazidos = [a for a in plano.incluidos if a.caminho.lower() == alvo]
+    plano.incluidos = [a for a in plano.incluidos if a.caminho.lower() != alvo]
+    plano.incluidos.append(Arquivo(DESCRICAO_DA_AUTOMACAO, len(conteudo)))
+    if isinstance(ler, (str, Path)):
+        raiz = Path(ler)
+        resto: Callable[[str], Any] = lambda c: open(raiz / c, "rb")  # noqa: E731
+    else:
+        resto = ler
+
+    def abrir(caminho: str) -> Any:
+        return io.BytesIO(conteudo) if caminho == DESCRICAO_DA_AUTOMACAO else resto(caminho)
+
+    avisos = [Achado("DESCRICAO_SUBSTITUIDA", AVISO, f"o {trazidos[0].caminho} do projeto foi trocado pelo que o "
+                     "Portal gera do automation.yaml", trazidos[0].caminho,
+                     sugestao="tire o arquivo do projeto: o Portal gera a descrição da automação ao publicar")
+              ] if trazidos else []
+    return abrir, avisos
 
 
 def conteudo_sha256(arquivos: Iterable[dict[str, Any]]) -> str:

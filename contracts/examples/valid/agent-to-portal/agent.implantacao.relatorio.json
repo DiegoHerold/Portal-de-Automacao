@@ -1,0 +1,122 @@
+{
+  "descricao": "Implantação reprovada nos testes de prontidão: a versão não fica disponível.",
+  "mensagem": {
+    "protocol_version": "1.0",
+    "message_id": "msg_a_implant_0001",
+    "message_type": "agent.implantacao.relatorio",
+    "sent_at": "2026-11-27T13:00:00Z",
+    "agent_id": "agt_9f2Kq7LmP3xV8nR4tY6wZ1cB",
+    "agent_instance_id": "agi_4hT8mQ2vX7pL9kR3sW6yN1dF",
+    "payload": {
+      "key": "relatorio-folha",
+      "version": "1.0.0",
+      "revision": 42,
+      "situacao": "reprovada",
+      "iniciada_em": "2026-11-27T12:50:00Z",
+      "atualizada_em": "2026-11-27T13:00:00Z",
+      "etapas": [
+        {
+          "etapa": "diagnostico",
+          "situacao": "concluida",
+          "inicio": "2026-11-27T12:50:00Z",
+          "fim": "2026-11-27T12:50:02Z",
+          "duracao_ms": 2100
+        },
+        {
+          "etapa": "download",
+          "situacao": "concluida",
+          "inicio": "2026-11-27T12:50:02Z",
+          "fim": "2026-11-27T12:51:10Z",
+          "duracao_ms": 68000,
+          "progresso": 100,
+          "bytes": 18874368,
+          "total_bytes": 18874368,
+          "bytes_por_segundo": 277564,
+          "tentativas": 2
+        },
+        {
+          "etapa": "integridade",
+          "situacao": "concluida",
+          "duracao_ms": 900
+        },
+        {
+          "etapa": "ambiente",
+          "situacao": "concluida",
+          "duracao_ms": 1200
+        },
+        {
+          "etapa": "pre_instalacao",
+          "situacao": "reaproveitada",
+          "detalhe": "Python 3.12.10 já estava preparado."
+        },
+        {
+          "etapa": "dependencias",
+          "situacao": "concluida",
+          "duracao_ms": 41000
+        },
+        {
+          "etapa": "configuracao",
+          "situacao": "concluida",
+          "duracao_ms": 30
+        },
+        {
+          "etapa": "testes",
+          "situacao": "falhou",
+          "inicio": "2026-11-27T12:59:00Z",
+          "fim": "2026-11-27T13:00:00Z",
+          "duracao_ms": 60000,
+          "error_code": "READINESS_FAILED",
+          "detalhe": "1 obrigatório reprovado de 7."
+        },
+        {
+          "etapa": "registro",
+          "situacao": "pendente"
+        },
+        {
+          "etapa": "disponivel",
+          "situacao": "pendente"
+        }
+      ],
+      "testes": {
+        "aplicavel": true,
+        "pronto": false,
+        "resumo": "6 aprovados, 1 reprovado (obrigatório): app.excel_abre.",
+        "duracao_ms": 60000,
+        "sdk": "0.11.0",
+        "python": "3.12.10",
+        "itens": [
+          {
+            "chave": "padrao.python",
+            "nome": "Python da versão",
+            "origem": "padrao",
+            "obrigatorio": true,
+            "situacao": "aprovado",
+            "duracao_ms": 120,
+            "esperado": "3.12.10",
+            "obtido": "3.12.10"
+          },
+          {
+            "chave": "app.excel_abre",
+            "nome": "Excel abre a planilha modelo",
+            "origem": "automacao",
+            "obrigatorio": true,
+            "situacao": "reprovado",
+            "duracao_ms": 30000,
+            "esperado": "planilha aberta",
+            "obtido": "tempo esgotado",
+            "erro": "O Excel não respondeu em 30 s.",
+            "mensagens": [
+              "abrindo modelo.xlsx"
+            ],
+            "evidencias": [
+              {
+                "rotulo": "tela do Excel",
+                "arquivo": "excel.png"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

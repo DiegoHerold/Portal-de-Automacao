@@ -44,7 +44,14 @@
           "key": "integracao-contabil",
           "version": "2.3.0",
           "kind": "B",
-          "direct_mode_active": true
+          "direct_mode_active": true,
+          "configuracao": {
+            "valores": {
+              "pasta_dominio": "C:\\Contabil",
+              "empresas_por_lote": 20,
+              "enviar_email": false
+            }
+          }
         },
         {
           "key": "conferencia-fiscal",
@@ -59,7 +66,12 @@
                 "nome": "Microsoft Excel",
                 "versao": ">=16",
                 "obrigatorio": true,
-                "regras": [{ "tipo": "executavel", "padrao": "excel.exe" }]
+                "regras": [
+                  {
+                    "tipo": "executavel",
+                    "padrao": "excel.exe"
+                  }
+                ]
               },
               {
                 "chave": "dominio",
@@ -67,12 +79,19 @@
                 "regras": []
               }
             ],
-            "acessos": ["https://cav.receita.fazenda.gov.br", "sqlserver.biason.local:1433"]
+            "acessos": [
+              "https://cav.receita.fazenda.gov.br",
+              "sqlserver.biason.local:1433"
+            ]
           }
         }
       ],
       "person_hours": null,
-      "background_concurrency": 2
+      "background_concurrency": 2,
+      "recursos": [
+        "inventario",
+        "implantacao"
+      ]
     }
   }
 }

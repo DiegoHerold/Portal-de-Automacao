@@ -54,6 +54,15 @@ public sealed class GerenteDeExecucoes
     }
 
     /// <summary>
+    /// Fase 4: a versão da oferta está disponível nesta máquina? <c>null</c>: sim (ou não se sabe: como antes); senão, o
+    /// código e o motivo da recusa (<c>IMPLANTACAO_PENDENTE</c>). Pasta local não passa por aqui.
+    /// </summary>
+    public Func<JsonObject, (string Codigo, string Motivo)?>? ConferirVersao { get; set; }
+
+    /// <summary>Fase 4: os testes de prontidão de uma versão estão rodando (ocupam a máquina como uma execução).</summary>
+    public Func<bool> Testando { get; set; } = () => false;
+
+    /// <summary>
     /// Pastas de trabalho e prints cifrados de um núcleo anterior: nenhuma tentativa sobrevive a ele (o host de sessão
     /// derruba tudo quando o núcleo cai), e os prints sem a chave, que só existia na memória, são ilegíveis.
     /// </summary>
@@ -230,6 +239,11 @@ public sealed class GerenteDeExecucoes
         }
 
         bool local = EhLocal(oferta);
+        if (!local && ConferirVersao?.Invoke(oferta) is { } pendente)
+        {
+            return pendente;
+        }
+
         ContaDeExecucao? conta = local ? _janela?.Conta : _lancador.Conta;
         if (conta is null)
         {
@@ -253,6 +267,11 @@ public sealed class GerenteDeExecucoes
         if (modo == ModoDaVaga.Tela && !conta.Interativa)
         {
             return ("INTERACTIVE_SESSION_UNAVAILABLE", "a sessão que executa nesta máquina não tem tela");
+        }
+
+        if (Testando())
+        {
+            return ("AGENT_OVERLOADED", "a máquina está rodando os testes de prontidão de uma versão");
         }
 
         bool telaOcupada = _vagas.Values.Any(v => v.Modo == ModoDaVaga.Tela);

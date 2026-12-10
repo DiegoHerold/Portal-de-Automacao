@@ -416,6 +416,8 @@ def test_criar_bloqueia_enfileira_e_admite_no_limite(cliente, sessao) -> None:
     outra = cliente.post(f"{API}/distribuicoes", json={"versao_id": versao.version_id, "maquinas": [c.machine_id],
                                                       "confirmado": True})
     assert outra.status_code == 409 and outra.json()["error"]["code"] == "MAQUINA_EM_DISTRIBUICAO"
+    # A recusa diz qual distribuição já tem a máquina: a tela leva para acompanhar.
+    assert outra.json()["error"]["details"]["distribuicoes"] == {c.machine_id: detalhe["id"]}
     previa = cliente.get(f"{API}/distribuicoes/previa", params={"versao_id": versao.version_id}).json()
     assert {m["id"]: m["em_distribuicao"] for m in previa["maquinas"]}[c.machine_id] == {
         "distribuicao_id": detalhe["id"], "estado": "na_fila"}

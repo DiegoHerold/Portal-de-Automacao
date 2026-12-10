@@ -144,3 +144,45 @@ def test_agent_sem_pedidos_imagem_vira_arquivo_e_segredo_avisa(tmp_path) -> None
     assert (tmp_path / "passos" / "img_2.jpg").read_bytes() == b"\xff\xd8 jpeg"
     with pytest.raises(FalhaDeTransporte, match="ainda não atende pedidos"):
         transporte.segredos(["dominio"])
+
+
+def test_segredo_logo_no_comeco_em_segundo_plano_abre_a_conexao(tmp_path) -> None:
+    """0.11.2: em segundo plano quem conecta é a thread de envio; o pedido de segredo logo no começo chegava antes dela e
+    falhava com "sem conexão com o Agent local" (a Integração Contábil caía no .env e o Portal nem via o pedido)."""
+    from portal_automacoes import Automacao
+    from portal_automacoes.fila import FilaLocal
+
+    segredos = {"segredos": {"dominio": {"campos": {"usuario": "robo", "senha": "s3nh4-forte"}, "ocultos": ["senha"]}},
+                "negados": {}}
+    host = HostQueAtende({"segredos": (200, segredos)})
+    a = Automacao(TransporteAgente(host.nome, "t", tmp_path / "passos"), FilaLocal(tmp_path / "fila.db"),
+                  segundo_plano=True)
+    try:
+        assert a.segredo("dominio", "usuario") == "robo"  # antes da thread de envio acordar
+    finally:
+        a.fechar(tempo_limite_s=2)
+    tipos = [m["tipo"] for m in host.recebidos]
+    assert tipos.index("ola") < tipos.index("pedido")
+
+
+def test_nome_do_arquivo_fica_no_formato_do_contrato(tmp_path) -> None:
+    import re
+
+    padrao = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*$")  # artifact-created
+    casos = {
+        "lote 20261210-163031 resultado.csv": "lote_20261210-163031_resultado.csv",
+        "Conferência março (2).xlsx": "Conferencia_marco_2.xlsx",
+        ".oculto": "oculto",
+        "???": "arquivo",
+    }
+    for nome, esperado in casos.items():
+        assert transporte_agente.nome_de_artefato(nome) == esperado
+        assert padrao.fullmatch(esperado)
+
+    transporte = TransporteAgente("sem-host", "t", tmp_path / "artefatos" / "passos")
+    origem = tmp_path / "resultado.csv"
+    origem.write_text("a;b\n", encoding="utf-8")
+    transporte.enviar_arquivo(origem, "lote 1 resultado.csv", None, "text/csv")
+    transporte.enviar_arquivo(origem, "lote 1 resultado.csv", None, "text/csv")
+    nomes = sorted(p.name for p in (tmp_path / "artefatos").iterdir() if p.is_file())
+    assert nomes == ["lote_1_resultado-2.csv", "lote_1_resultado.csv"]

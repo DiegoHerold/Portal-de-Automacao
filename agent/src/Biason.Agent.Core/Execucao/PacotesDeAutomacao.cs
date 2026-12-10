@@ -29,6 +29,28 @@ public enum PassoDoPreparo
 /// <summary>Avisa cada passo do preparo; <paramref name="progresso"/> só em <see cref="PassoDoPreparo.Baixando"/>.</summary>
 public delegate void AndamentoDoPreparo(PassoDoPreparo passo, int? progresso);
 
+/// <summary>Fase 4: cada passo do preparo de um pacote, para as etapas do relatório da implantação.</summary>
+public enum PassoDoPacote
+{
+    /// <summary>A pasta da versão já existe: conferindo cada arquivo com o manifesto.</summary>
+    ConferindoAPasta,
+
+    /// <summary>O pacote inteiro já estava em <c>recebidos\</c> (de uma volta anterior): nada a baixar.</summary>
+    JaRecebido,
+
+    /// <summary>Baixando: os bytes no disco (com o que já tinha chegado antes) e o total.</summary>
+    Baixando,
+
+    /// <summary>O pacote chegou inteiro: conferindo o tamanho e o SHA-256 com o manifesto assinado.</summary>
+    ConferindoOPacote,
+
+    /// <summary>Extraindo numa pasta temporária, conferindo cada arquivo e movendo para a pasta da versão.</summary>
+    Extraindo,
+}
+
+/// <summary>Avisa cada <see cref="PassoDoPacote"/>; <paramref name="bytes"/> e <paramref name="total"/> são os do download.</summary>
+public delegate void PassosDoPacote(PassoDoPacote passo, long bytes, long total);
+
 /// <summary>
 /// Os pacotes das automações (plano, seções 5 e 9.1), em <c>automacoes\&lt;chave&gt;\&lt;versão&gt;\pacote\</c>, e os runtimes
 /// (o Python, Fase 5), em <c>runtimes\&lt;chave&gt;\&lt;versão&gt;\</c>. Antes de qualquer coisa rodar: baixa o envelope
@@ -63,6 +85,9 @@ public sealed class PacotesDeAutomacao
         _registro = registro;
     }
 
+    /// <summary>A pasta de dados do Agent (<c>ProgramData\Portal Biason</c>, ou a dos testes).</summary>
+    public string PastaDeDados => _dados;
+
     public string PastaDasAutomacoes => Path.Combine(_dados, "automacoes");
 
     public string PastaDosRuntimes => Path.Combine(_dados, "runtimes");
@@ -83,7 +108,7 @@ public sealed class PacotesDeAutomacao
         CancellationToken cancelamento)
     {
         string rota = $"{PortalHttps.Base}/attempts/{Uri.EscapeDataString(tentativa)}/package";
-        return PrepararAutomacaoAsync(portal, sessao, chave, versao, $"{rota}/manifesto", rota, sha256DaOferta, null, cancelamento);
+        return PrepararAutomacaoAsync(portal, sessao, chave, versao, $"{rota}/manifesto", rota, sha256DaOferta, null, null, cancelamento);
     }
 
     public Task<PacoteInstalado> PrepararAntecipadoAsync(PortalHttps portal, string sessao, string chave, string versao,
@@ -92,14 +117,20 @@ public sealed class PacotesDeAutomacao
 
     /// <param name="andamento">Cada passo (baixando com o progresso, verificando), para o andamento do estado desejado.</param>
     public Task<PacoteInstalado> PrepararAntecipadoAsync(PortalHttps portal, string sessao, string chave, string versao,
-                                                       AndamentoDoPreparo? andamento, CancellationToken cancelamento)
+                                                       AndamentoDoPreparo? andamento, CancellationToken cancelamento) =>
+        PrepararAntecipadoAsync(portal, sessao, chave, versao, andamento, null, cancelamento);
+
+    /// <param name="passos">Fase 4: cada passo com os bytes de verdade (as etapas download, integridade e ambiente).</param>
+    public Task<PacoteInstalado> PrepararAntecipadoAsync(PortalHttps portal, string sessao, string chave, string versao,
+                                                       AndamentoDoPreparo? andamento, PassosDoPacote? passos, CancellationToken cancelamento)
     {
         string rota = $"{PortalHttps.Base}/preparos/{Uri.EscapeDataString(chave)}/{Uri.EscapeDataString(versao)}";
-        return PrepararAutomacaoAsync(portal, sessao, chave, versao, $"{rota}/manifesto", $"{rota}/pacote", null, andamento, cancelamento);
+        return PrepararAutomacaoAsync(portal, sessao, chave, versao, $"{rota}/manifesto", $"{rota}/pacote", null, andamento, passos, cancelamento);
     }
 
     private Task<PacoteInstalado> PrepararAutomacaoAsync(PortalHttps portal, string sessao, string chave, string versao,
-        string rotaManifesto, string rotaPacote, string? sha256Esperado, AndamentoDoPreparo? andamento, CancellationToken cancelamento)
+        string rotaManifesto, string rotaPacote, string? sha256Esperado, AndamentoDoPreparo? andamento, PassosDoPacote? passos,
+        CancellationToken cancelamento)
     {
         if (!VersoesNoDisco.NomeValido(versao) || !NomeValido(chave))
         {
@@ -108,7 +139,7 @@ public sealed class PacotesDeAutomacao
 
         return PrepararAsync(
             new Pedido(portal, sessao, rotaManifesto, rotaPacote, TipoDePublicacao.Automacao, chave, versao, sha256Esperado,
-                Path.Combine(PastaDasAutomacoes, chave, versao), PastaDoPacote, "PACKAGE_PREPARATION_FAILED", "PACKAGE_UNAVAILABLE", andamento),
+                Path.Combine(PastaDasAutomacoes, chave, versao), PastaDoPacote, "PACKAGE_PREPARATION_FAILED", "PACKAGE_UNAVAILABLE", andamento, passos),
             cancelamento);
     }
 
@@ -120,7 +151,12 @@ public sealed class PacotesDeAutomacao
         PrepararRuntimeAsync(portal, sessao, chave, versao, null, cancelamento);
 
     public Task<PacoteInstalado> PrepararRuntimeAsync(PortalHttps portal, string sessao, string chave, string versao, AndamentoDoPreparo? andamento,
-                                                      CancellationToken cancelamento)
+                                                      CancellationToken cancelamento) =>
+        PrepararRuntimeAsync(portal, sessao, chave, versao, andamento, null, cancelamento);
+
+    /// <param name="passos">Fase 4: se o runtime foi baixado ou já estava pronto (a etapa pre_instalacao).</param>
+    public Task<PacoteInstalado> PrepararRuntimeAsync(PortalHttps portal, string sessao, string chave, string versao, AndamentoDoPreparo? andamento,
+                                                      PassosDoPacote? passos, CancellationToken cancelamento)
     {
         if (!VersoesNoDisco.NomeValido(versao) || !NomeValido(chave))
         {
@@ -130,7 +166,7 @@ public sealed class PacotesDeAutomacao
         string rota = $"{PortalHttps.Base}/runtimes/{Uri.EscapeDataString(chave)}/{Uri.EscapeDataString(versao)}";
         return PrepararAsync(
             new Pedido(portal, sessao, $"{rota}/manifesto", $"{rota}/pacote", TipoDePublicacao.Runtime, chave, versao, null,
-                Path.Combine(PastaDosRuntimes, chave, versao), "", "RUNTIME_PREPARATION_FAILED", "RUNTIME_UNAVAILABLE", andamento),
+                Path.Combine(PastaDosRuntimes, chave, versao), "", "RUNTIME_PREPARATION_FAILED", "RUNTIME_UNAVAILABLE", andamento, passos),
             cancelamento);
     }
 
@@ -243,6 +279,7 @@ public sealed class PacotesDeAutomacao
             if (Directory.Exists(arquivos))
             {
                 pedido.Andamento?.Invoke(PassoDoPreparo.Verificando, null);
+                pedido.Passos?.Invoke(PassoDoPacote.ConferindoAPasta, 0, 0);
             }
 
             if (!Conferida(pedido.Destino, arquivos, manifesto))
@@ -300,7 +337,9 @@ public sealed class PacotesDeAutomacao
             await using (var arquivo = new FileStream(recebido, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
             {
                 int contado = Percentual(Math.Min(arquivo.Length, tamanho), tamanho);
+                bool jaRecebido = tamanho > 0 && arquivo.Length == tamanho;
                 pedido.Andamento?.Invoke(PassoDoPreparo.Baixando, contado);
+                pedido.Passos?.Invoke(jaRecebido ? PassoDoPacote.JaRecebido : PassoDoPacote.Baixando, Math.Min(arquivo.Length, tamanho), tamanho);
                 bool entregue = await pedido.Portal.BaixarRetomandoAsync(pedido.RotaDoPacote, pedido.Sessao, arquivo, tamanho, bytes =>
                 {
                     int progresso = Percentual(bytes, tamanho);
@@ -308,6 +347,11 @@ public sealed class PacotesDeAutomacao
                     {
                         contado = progresso;
                         pedido.Andamento?.Invoke(PassoDoPreparo.Baixando, progresso);
+                    }
+
+                    if (!jaRecebido)
+                    {
+                        pedido.Passos?.Invoke(PassoDoPacote.Baixando, bytes, tamanho);
                     }
                 }, cancelamento);
                 if (!entregue)
@@ -317,6 +361,7 @@ public sealed class PacotesDeAutomacao
             }
 
             pedido.Andamento?.Invoke(PassoDoPreparo.Verificando, null);
+            pedido.Passos?.Invoke(PassoDoPacote.ConferindoOPacote, tamanho, tamanho);
             try
             {
                 VerificadorDePublicacao.VerificarPacote(manifesto, recebido);
@@ -327,6 +372,7 @@ public sealed class PacotesDeAutomacao
                 throw new FalhaDoPacote(pedido.CodigoDeFalha, $"o pacote não confere com o manifesto: {ex.Message}");
             }
 
+            pedido.Passos?.Invoke(PassoDoPacote.Extraindo, tamanho, tamanho);
             Directory.CreateDirectory(Path.GetDirectoryName(pedido.Destino)!);
             string parcial = Path.Combine(Path.GetDirectoryName(pedido.Destino)!, $".{Path.GetFileName(pedido.Destino)}.parcial");
             ApagarPasta(parcial);
@@ -484,7 +530,8 @@ public sealed class PacotesDeAutomacao
         string Subpasta,
         string CodigoDeFalha,
         string CodigoIndisponivel,
-        AndamentoDoPreparo? Andamento = null);
+        AndamentoDoPreparo? Andamento = null,
+        PassosDoPacote? Passos = null);
 
     private sealed record EstadoDoConteudo(long SequenciaVista, IReadOnlyDictionary<string, string> Pisos)
     {

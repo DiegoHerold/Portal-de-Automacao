@@ -1,4 +1,6 @@
 from modules.catalog.application.use_cases.automations import (
+    ApagarAutomacao,
+    AutomacaoRodando,
     ArchiveAutomation,
     RestoreAutomation,
     CreateAutomation,
@@ -44,6 +46,8 @@ from modules.catalog.application.use_cases.versions import (
 
 __all__ = [
     "AbortPackageUpload",
+    "ApagarAutomacao",
+    "AutomacaoRodando",
     "ArchiveAutomation",
     "RestoreAutomation",
     "ArchiveCategory",

@@ -42,6 +42,7 @@ A versão do produto e as regras de compilação (nullable, avisos como erro) fi
 | `C:\ProgramData\Portal Biason\status\status.json` | Situação, código de conferência, `agent_id`, máquina, instância, último sinal. Qualquer usuário lê. |
 | `C:\ProgramData\Portal Biason\logs\` | `nucleo-AAAAMMDD.jsonl` e `vigia-AAAAMMDD.jsonl` (até 10 MB por arquivo, 100 MB e 14 dias no total) |
 | `C:\ProgramData\Portal Biason\{automacoes,runtimes}\` | Pacotes, venvs e o Python (Fase 5). O serviço altera; os usuários leem e executam. |
+| `C:\ProgramData\Portal Biason\configuracoes\<chave>\configuracao.json` | A configuração da automação nesta máquina (Fase 4), preservada entre versões. O serviço altera; os usuários leem. Na máquina que chegou à 0.4.0 só pela atualização automática (sem o instalador criar a pasta), fica em `automacoes\.configuracoes\<chave>\`, com a mesma permissão. |
 | `C:\ProgramData\Portal Biason\{execucoes,cifrados}\` | A pasta de cada execução (só o serviço e a conta que executa) e os prints cifrados até o envio (só o serviço). |
 | `HKLM\SOFTWARE\Portal Biason` | `PortalUrl`, `ContaQueExecuta` e, se instalado assim, `Identidade=software` |
 | `HKLM\...\CurrentVersion\Run` | "Portal Biason": o ícone; "Portal Biason Sessao": o host de sessão (`sessao\PortalBiason.Sessao.exe`). Sobem para quem entrar no Windows |
@@ -92,7 +93,7 @@ usuário atual.
 
 ## Inventário e conferência antes de preparar
 
-Fase 3 (ADR-058). O núcleo manda o perfil da máquina (`agent.profile.updated`, até 256 KB) ao conectar, a cada 6 h,
+Fase 3 (ADR-058). Só quando o estado desejado traz o recurso `inventario` (Portal da Fase 4 em diante), o núcleo manda o perfil da máquina (`agent.profile.updated`, até 256 KB) ao conectar, a cada 6 h,
 quando chega uma revisão nova do estado desejado, quando uma versão termina de ser preparada e quando o Portal pede as
 capacidades (`agent.capabilities.request`); pedidos seguidos viram um envio só (15 s). O Portal cruza o perfil com os
 requisitos das automações antes de distribuir (`Core\Inventario\`, `Core\Requisitos\`).
@@ -120,6 +121,40 @@ requisitos das automações antes de distribuir (`Core\Inventario\`, `Core\Requi
   próxima volta pede `Range: bytes=N-` (206 acrescenta; 200 recomeça do zero). Tamanho, SHA-256 e a cadeia são
   conferidos do mesmo jeito; o parcial sai depois de preparado ou se não conferir (e o parado há mais de 7 dias, no
   próximo download).
+
+## Implantação em dez etapas
+
+Fase 4 (ADR-060, `contracts/desired-state/v1/README.md`, "Implantação (Fase 4)"). Cada versão de automação do estado
+desejado passa por `diagnostico`, `download`, `integridade`, `ambiente`, `pre_instalacao`, `dependencias`,
+`configuracao`, `testes`, `registro` e `disponivel` (`Core\Versoes\PreparoAntecipado.cs`, `Core\Implantacao\`).
+O que é contado depende de `recursos` no estado desejado (guardado em `estado\recursos.json`): com `implantacao`, o
+andamento leva `etapa`, os estados `testando` e `aguardando_configuracao`, e sai o `agent.implantacao.relatorio` (no
+máximo um a cada 2 s; o progresso do download, a cada 10 s); sem ele (Portal antigo), o andamento é o do contrato
+básico. O que a máquina faz é o mesmo nos dois casos.
+
+- **Reaproveita** o que ainda vale: pacote já extraído (os arquivos são conferidos de novo), venv marcado como pronto,
+  testes aprovados com a mesma configuração.
+- **Configuração:** os `valores` do estado desejado vão para `configuracoes\<chave>\configuracao.json`; os campos
+  vêm de `.portal/automacao.json` do pacote assinado (o `automation.yaml` lido pelo Portal). Obrigatório sem valor nem
+  padrão: `aguardando_configuracao` com `configuracao:<chave>` nos motivos. A marca da configuração é o SHA-256 do
+  JSON com as chaves em ordem; mudou, refaz configuração, testes e registro. As execuções recebem o caminho em
+  `PORTAL_CONFIGURACAO_ARQUIVO`.
+- **Testes de prontidão:** só na versão Python com o SDK (`schema_version` 1.2 ou `testes.prontidao`); sem eles,
+  `testes.aplicavel: false` com o motivo e a versão fica disponível. Rodam pelo host de sessão, na conta que executa,
+  sem janela: `python -I -B -X utf8 -c <partida> <resultado.json> prontidao <pasta> --json --configuracao <arquivo>
+  --evidencias <pasta>` no venv da versão (a partida é o `-m portal_automacoes` com a saída num arquivo), em
+  `execucoes\prontidao-<hash>\`, com 2 GB e 64 processos. Tempo: o dos testes mais 2 min, entre 5 min e 1 h.
+  Aprovada só com código 0, `pronto: true` e todo obrigatório `aprovado`; o resto é `reprovada` com `READINESS_FAILED`
+  e a versão não fica disponível (de novo só depois de 30 min, ou se a configuração mudar). Sem host de sessão, com
+  execução na máquina ou na troca de versão do Agent, a etapa fica `aguardando`; enquanto os testes rodam, ofertas novas
+  são recusadas com `AGENT_OVERLOADED`.
+- **Registro:** `estado\implantacoes.json` (só o serviço) guarda cada versão (`disponivel`, `reprovada`, `nao_testada`
+  ou `aguardando_configuracao`), a marca da configuração testada e o resultado dos testes. Oferta de versão que não está
+  disponível, ou com a configuração diferente da testada, é recusada com `IMPLANTACAO_PENDENTE` (sem o recurso,
+  `PACKAGE_PREPARATION_FAILED`).
+- **Log:** `implantacao.configuracao`, `implantacao.configuracoes_reserva`, `implantacao.testes`,
+  `implantacao.testes_nao_rodaram`, `implantacao.reprovada`, `implantacao.aguardando_configuracao` e
+  `implantacao.registro_ilegivel`; só as chaves da configuração, nunca os valores.
 
 ## Janela e pastas locais
 

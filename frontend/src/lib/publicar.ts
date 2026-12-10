@@ -34,6 +34,17 @@ export type Pendencia = {
   corrigivel: boolean;
 };
 
+/** Uma dependência Python que o Portal pôs no pacote (wheel para a máquina Windows). */
+export type Dependencia = {
+  nome: string;
+  versao: string;
+  arquivo: string;
+  sha256: string;
+  tamanho: number;
+  fonte: "indice" | "sdk" | "repositorio";
+  pedida: boolean;
+};
+
 export type Relatorio = {
   automacao: { id?: string; name?: string; version?: string };
   ok: boolean;
@@ -47,7 +58,9 @@ export type Relatorio = {
   pendencias: Pendencia[];
   pacote: { sha256: string; tamanho: number; arquivos: number; conteudo_sha256: string } | null;
   versao_existente: { id: number; mesmo_conteudo: boolean } | null;
-  automacao_existente: { id: number; nome: string } | null;
+  automacao_existente: AutomacaoExistente | null;
+  /** Só em automação Python com requirements.txt, depois que o Portal buscou as wheels. */
+  dependencias?: Dependencia[] | null;
 };
 
 export type Rascunho = {
@@ -57,8 +70,10 @@ export type Rascunho = {
   conexao: { id: number; nome: string } | null;
   repositorio: string | null;
   referencia: string | null;
-  tipo_de_referencia: "ramo" | "tag" | "commit" | null;
+  tipo_de_referencia: TipoDeReferencia | null;
   commit: string | null;
+  /** GitHub: a pasta da automação no repositório ("" = raiz; ``null`` nos rascunhos de antes). */
+  caminho?: string | null;
   pasta: string | null;
   chave: string | null;
   versao: string | null;
@@ -73,6 +88,57 @@ export type Rascunho = {
 export type ResultadoDaPublicacao = { automation_version_id: number; automation_id?: number; ja_existia: boolean };
 
 export const ESPERANDO_ENVIO: ReadonlySet<SituacaoDoRascunho> = new Set(["aguardando_envio", "enviando"]);
+
+// -- GitHub: as automações de um repositório e o rascunho de cada uma --------------------------------------------------
+
+export type TipoDeReferencia = "ramo" | "tag" | "commit";
+
+/** A automação do catálogo com a mesma chave. ``arquivada``: apagada do catálogo (publicar traz de volta). */
+export type AutomacaoExistente = { id: number; nome: string; arquivada?: boolean };
+
+/** Um ``automation.yaml`` achado no commit. ``caminho``: a pasta dele ("" = raiz); ``erro``: não dá para conferir. */
+export type AutomacaoNoRepositorio = {
+  caminho: string;
+  chave: string | null;
+  nome: string | null;
+  versao: string | null;
+  erro: string | null;
+  automacao_existente: AutomacaoExistente | null;
+};
+
+/** ``POST /publicacao/rascunhos/github/automacoes``: a raiz primeiro, depois pelo caminho. */
+export type AutomacoesDoRepositorio = { commit: string; truncado: boolean; automacoes: AutomacaoNoRepositorio[] };
+
+export type ReferenciaDoGithub = { conexao_id: number; dono: string; repositorio: string; referencia: string; tipo: TipoDeReferencia };
+
+/**
+ * O pedido de um rascunho do GitHub. ``caminho``: a pasta da automação ("" = raiz); ``commit`` (40 caracteres) fixa o
+ * commit lido ao procurar as automações, para os rascunhos do mesmo lote saírem do mesmo commit. Sem ``commit``, o
+ * Portal lê o commit mais novo da referência (é o que o "Preparar de novo" quer).
+ */
+export type PedidoDoGithub = ReferenciaDoGithub & { caminho?: string; commit?: string };
+
+/** Lista as automações (cada ``automation.yaml``) de um commit do repositório. */
+export function procurarAutomacoes(referencia: ReferenciaDoGithub, token: string): Promise<AutomacoesDoRepositorio> {
+  return apiRequest<AutomacoesDoRepositorio>("/publicacao/rascunhos/github/automacoes", {
+    method: "POST", token, body: JSON.stringify(referencia),
+  });
+}
+
+/** Pede o rascunho ao Portal: ele baixa o commit exato e monta o relatório (pode levar alguns segundos). */
+export function prepararDoGithub(pedido: PedidoDoGithub, token: string): Promise<Rascunho> {
+  return apiRequest<Rascunho>("/publicacao/rascunhos/github", { method: "POST", token, body: JSON.stringify(pedido) });
+}
+
+/** "raiz do repositório" ou a pasta. */
+export function nomeDaPasta(caminho: string | null | undefined): string {
+  return caminho ? caminho : "raiz do repositório";
+}
+
+/** O nome que a tela mostra para um rascunho: o do automation.yaml, a chave ou a pasta. */
+export function nomeDoRascunho(r: Rascunho): string {
+  return r.relatorio?.automacao.name || r.chave || (r.caminho ? r.caminho : r.repositorio) || r.pasta || "Automação";
+}
 
 /** De onde veio o "fica fora" (``origem`` de cada exclusão), em palavras. */
 export const ORIGEM_DO_MOTIVO: Record<string, string> = {

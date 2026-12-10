@@ -82,19 +82,3 @@ export type GithubRepository = {
   default_branch: string;
   private: boolean;
 };
-
-export type GithubDiscoveryItem = {
-  key: string | null;
-  name: string | null;
-  version: string | null;
-  description?: string | null;
-  category?: string | null;
-  runtime_id?: string | null;
-  entrypoint_type?: string | null;
-  path: string;
-  manifest_path: string;
-  commit_sha: string;
-  already_imported: boolean;
-  validation_status: "valid" | "invalid";
-  errors: string[];
-};

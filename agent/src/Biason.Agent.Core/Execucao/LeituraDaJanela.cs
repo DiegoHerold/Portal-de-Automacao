@@ -56,6 +56,9 @@ internal sealed class LeituraDaJanela(
                     }
                     tentativa.Fim = relogio.GetUtcNow();
                     tentativa.PedidoDeParada = P.Texto(dados["parada_local"], "id");
+                    // O motivo que foi ao Portal (já mascarado): a janela mostra o que deu errado sem abrir o Portal.
+                    tentativa.Erro = P.Texto(dados["error"], "message") is { } erro && erro.Length > 0
+                        ? (erro.Length > 500 ? erro[..500] : erro) : null;
                     tentativa.Estado = tipo switch
                     {
                         "execution.completed" => "concluida",
@@ -219,8 +222,10 @@ internal sealed class LeituraDaJanela(
         ["id"] = t.Id,
         ["nome"] = acesso.Tentativas[t.Id].Nome,
         ["estado"] = t.Estado,
-        ["etapa"] = t.Etapa,
+        // Encerrada com erro: a etapa onde parou (a primeira que terminou com erro), não "nenhuma".
+        ["etapa"] = t.Etapa ?? (t.Fim is not null ? t.EtapaComErro : null),
         ["item"] = t.Item,
+        ["erro"] = t.Erro,
         ["progresso"] = t.Progresso,
         ["inicio"] = Tempo.Formatar(t.Inicio),
         ["fim"] = t.Fim is { } fim ? Tempo.Formatar(fim) : null,
@@ -306,7 +311,9 @@ internal sealed class LeituraDaJanela(
         public string Estado { get; set; } = "rodando";
         public string? PedidoDeParada { get; set; }
         public string? EstadoOficial { get; set; }
+        public string? Erro { get; set; }
         public string? Etapa { get; private set; }
+        public string? EtapaComErro { get; private set; }
         public string? Item { get; private set; }
         public int? Progresso { get; private set; }
 
@@ -331,6 +338,10 @@ internal sealed class LeituraDaJanela(
                     Etapa = P.Texto(dados, "etapa");
                     break;
                 case "etapa.concluida" when Etapa == P.Texto(dados, "etapa"):
+                    if (P.Texto(dados, "situacao") is "erro" or "interrompida")
+                    {
+                        EtapaComErro ??= Etapa;
+                    }
                     Etapa = null;
                     break;
                 case "progresso" when dados["atual"] is JsonValue a && a.TryGetValue(out int atual)

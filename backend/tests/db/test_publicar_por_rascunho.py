@@ -6,8 +6,11 @@ O GitHub é simulado por ``httpx.MockTransport``: nenhum teste fala com o GitHub
 
 from __future__ import annotations
 
+import base64
+import contextlib
 import hashlib
 import io
+import json
 import tarfile
 import zipfile
 from datetime import UTC, datetime, timedelta
@@ -58,6 +61,10 @@ def _tarball(raiz: Path) -> bytes:
 class GithubSimulado:
     def __init__(self) -> None:
         self.tarball = b""
+        self.outros_tarballs: dict[str, bytes] = {}  # commit -> tar.gz, além do COMMIT
+        self.arvore: dict[str, bytes] = {}  # a árvore do COMMIT: caminho -> conteúdo
+        self.truncada = False
+        self.falha_na_arvore: int | None = None
         self.chamadas: list[str] = []
         self.conta = "biason-ti"
 
@@ -78,6 +85,23 @@ class GithubSimulado:
             return httpx.Response(200, json={"sha": COMMIT})
         if pedido.url.path == f"/repos/biason/robo/tarball/{COMMIT}":
             return httpx.Response(200, content=self.tarball)
+        if pedido.url.path.startswith("/repos/biason/robo/tarball/"):
+            outro = self.outros_tarballs.get(pedido.url.path.rsplit("/", 1)[1])
+            if outro is not None:
+                return httpx.Response(200, content=outro)
+        if pedido.url.path == f"/repos/biason/robo/git/trees/{COMMIT}" and pedido.url.params.get("recursive") == "1":
+            if self.falha_na_arvore:
+                return httpx.Response(self.falha_na_arvore, json={"message": "Server Error"})
+            pastas = {"/".join(c.split("/")[:fim]) for c in self.arvore for fim in range(1, c.count("/") + 1)}
+            itens = [{"path": p, "type": "tree", "sha": "c" * 40, "mode": "040000"} for p in sorted(pastas)]
+            itens += [{"path": c, "type": "blob", "sha": hashlib.sha1(b).hexdigest(), "size": len(b), "mode": "100644"}
+                      for c, b in sorted(self.arvore.items())]
+            return httpx.Response(200, json={"sha": COMMIT, "tree": itens, "truncated": self.truncada})
+        if pedido.url.path.startswith("/repos/biason/robo/contents/") and pedido.url.params.get("ref") == COMMIT:
+            conteudo = self.arvore.get(pedido.url.path.removeprefix("/repos/biason/robo/contents/"))
+            if conteudo is not None:
+                return httpx.Response(200, json={"type": "file", "encoding": "base64",
+                                                 "content": base64.b64encode(conteudo).decode()})
         return httpx.Response(404, json={"message": "Not Found"})
 
 
@@ -158,6 +182,7 @@ def test_publica_do_github_o_commit_exato_e_nao_duplica(cliente, github, sessao,
     relatorio = rascunho["relatorio"]
     assert rascunho["situacao"] == "pronto", relatorio["pendencias"]
     assert rascunho["commit"] == COMMIT and rascunho["chave"] == chave and rascunho["versao"] == "1.0.0"
+    assert rascunho["caminho"] == ""  # a raiz do repositório
     incluidos = [a["caminho"] for a in relatorio["incluidos"]["lista"]]
     assert "automation.yaml" in incluidos and ".python-version" in incluidos
     assert not any(c.startswith(("tests/", ".env")) for c in incluidos)
@@ -178,6 +203,7 @@ def test_publica_do_github_o_commit_exato_e_nao_duplica(cliente, github, sessao,
     assert linha.object_key == f"conteudo/{linha.sha256[:2]}/{linha.sha256}.zip"
     assert linha.conteudo_sha256 == relatorio["pacote"]["conteudo_sha256"]
     assert linha.manifesto_de_publicacao["origem"]["commit"] == COMMIT
+    assert linha.manifesto_de_publicacao["origem"]["caminho"] == ""
     assert {a["caminho"] for a in linha.manifesto_de_publicacao["arquivos"]} == set(incluidos)
     from infrastructure.storage import get_package_storage
 
@@ -201,6 +227,148 @@ def test_publica_do_github_o_commit_exato_e_nao_duplica(cliente, github, sessao,
     assert cliente.post(f"{RASCUNHOS}/{mudou.json()['id']}/publicar", json={}).status_code == 409
     assert sessao.execute(text("SELECT count(*) FROM automation_versions v JOIN automations a ON a.id = v.automation_id"
                                " WHERE a.key = :k"), {"k": chave}).scalar_one() == 1
+
+
+class _IndiceSimulado:
+    """O PyPI (API simples em JSON) em memória: nenhum teste busca wheel de verdade."""
+
+    def __init__(self) -> None:
+        self.projetos: dict[str, list[dict]] = {}
+        self.arquivos: dict[str, bytes] = {}
+
+    def wheel(self, nome: str, versao: str, tag: str = "py3-none-any") -> str:
+        memoria = io.BytesIO()
+        with zipfile.ZipFile(memoria, "w") as zf:
+            zf.writestr(f"{nome}-{versao}.dist-info/METADATA", f"Metadata-Version: 2.1\nName: {nome}\nVersion: {versao}\n")
+        arquivo = f"{nome}-{versao}-{tag}.whl"
+        url = f"https://arquivos.invalid/{arquivo}"
+        self.arquivos[url] = memoria.getvalue()
+        sha = hashlib.sha256(memoria.getvalue()).hexdigest()
+        self.projetos.setdefault(nome, []).append({"filename": arquivo, "url": url, "hashes": {"sha256": sha}})
+        return sha
+
+    def __call__(self, pedido, timeout: float = 0):  # noqa: ARG002 - o urlopen
+        url = pedido.full_url
+        if url.startswith(get_settings().python_indice_url):
+            projeto = url.rstrip("/").rsplit("/", 1)[1]
+            corpo = json.dumps({"name": projeto, "files": self.projetos.get(projeto, [])}).encode()
+        else:
+            corpo = self.arquivos[url]
+        return contextlib.closing(io.BytesIO(corpo))
+
+
+def test_publica_do_github_com_as_wheels_que_o_portal_busca(cliente, github, sessao, administrador, tmp_path,
+                                                             monkeypatch) -> None:
+    from modules.catalog.infrastructure import rascunhos
+
+    indice = _IndiceSimulado()
+    sha_yaml = indice.wheel("pyyaml", "6.0.3", "cp312-cp312-win_amd64")
+    indice.wheel("pyyaml", "6.0.3", "cp312-cp312-manylinux_2_17_x86_64")
+    indice.wheel("jsonschema", "4.26.0")
+    monkeypatch.setattr(rascunhos, "ABRIR_INDICE", indice)
+    categoria = _categoria(sessao)
+    chave = f"robo.dependencias.{categoria}"
+    raiz = _projeto(tmp_path / "robo", chave)
+    versao_do_sdk = sdk.dependencias().versao_do_sdk_em(sdk.PASTA_DO_SDK)
+    (raiz / "requirements.txt").write_text(f"pyyaml==6.0.3\nportal-automacoes-sdk=={versao_do_sdk}\n", encoding="utf-8")
+    github.tarball = _tarball(raiz)
+    conexao = _conectar(cliente)
+
+    r = cliente.post(f"{RASCUNHOS}/github", json={"conexao_id": conexao["id"], "dono": "biason", "repositorio": "robo",
+                                                   "referencia": "main", "tipo": "ramo"})
+    assert r.status_code == 201, r.text
+    relatorio = r.json()["relatorio"]
+    assert r.json()["situacao"] == "pronto", relatorio["pendencias"]
+    assert {d["nome"]: (d["versao"], d["fonte"], d["pedida"]) for d in relatorio["dependencias"]} == {
+        "pyyaml": ("6.0.3", "indice", True), "portal-automacoes-sdk": (versao_do_sdk, "sdk", True),
+        "jsonschema": ("4.26.0", "indice", False)}
+    assert [p["codigo"] for p in relatorio["pendencias"] if p["codigo"].startswith("DEPENDENCIA")] == [
+        "DEPENDENCIA_ACRESCENTADA"]
+    incluidos = {a["caminho"] for a in relatorio["incluidos"]["lista"]}
+    assert "wheels/pyyaml-6.0.3-cp312-cp312-win_amd64.whl" in incluidos and "requirements.txt" in incluidos
+
+    publicada = cliente.post(f"{RASCUNHOS}/{r.json()['id']}/publicar", json={"category_id": categoria})
+    assert publicada.status_code == 200, publicada.text
+    sessao.expire_all()
+    object_key = sessao.execute(text(
+        "SELECT o.object_key FROM automation_versions v JOIN automation_packages p ON p.id = v.package_id"
+        " JOIN stored_objects o ON o.id = p.stored_object_id WHERE v.id = :v"),
+        {"v": publicada.json()["automation_version_id"]}).scalar_one()
+    from infrastructure.storage import get_package_storage
+
+    caminho = get_package_storage().open_local_path(get_settings().packages_bucket_name, object_key)
+    with zipfile.ZipFile(caminho) as zf:
+        requisitos = zf.read("requirements.txt").decode()
+        wheels = sorted(n for n in zf.namelist() if n.startswith("wheels/"))
+        assert wheels == ["wheels/jsonschema-4.26.0-py3-none-any.whl",
+                          f"wheels/portal_automacoes_sdk-{versao_do_sdk}-py3-none-any.whl",
+                          "wheels/pyyaml-6.0.3-cp312-cp312-win_amd64.whl"]
+        assert hashlib.sha256(zf.read(wheels[2])).hexdigest() == sha_yaml
+    boas, ruins = sdk.pacote().dependencias_fixadas(requisitos)  # o formato que o Agent instala
+    assert not ruins and {(nome, versao) for nome, versao, _ in boas} == {
+        ("pyyaml", "6.0.3"), ("jsonschema", "4.26.0"), ("portal_automacoes_sdk", versao_do_sdk)}
+    assert f"--hash=sha256:{sha_yaml}" in requisitos
+
+
+def test_dependencia_com_faixa_ou_sem_wheel_impede_publicar(cliente, github, sessao, administrador, tmp_path,
+                                                             monkeypatch) -> None:
+    from modules.catalog.infrastructure import rascunhos
+
+    indice = _IndiceSimulado()
+    indice.wheel("so-linux", "1.0", "cp312-cp312-manylinux_2_17_x86_64")
+    monkeypatch.setattr(rascunhos, "ABRIR_INDICE", indice)
+    raiz = _projeto(tmp_path / "robo", f"robo.sem_wheel.{_categoria(sessao)}")
+    conexao = _conectar(cliente)
+    corpo = {"conexao_id": conexao["id"], "dono": "biason", "repositorio": "robo", "referencia": "main", "tipo": "ramo"}
+    for requisitos, codigo in (("pyyaml>=6\n", "DEPENDENCIA_SEM_VERSAO_EXATA"), ("so-linux==1.0\n", "DEPENDENCIA_SEM_WHEEL")):
+        (raiz / "requirements.txt").write_text(requisitos, encoding="utf-8")
+        github.tarball = _tarball(raiz)
+        r = cliente.post(f"{RASCUNHOS}/github", json=corpo)
+        assert r.status_code == 201 and r.json()["situacao"] == "com_pendencias", r.text
+        assert codigo in [p["codigo"] for p in r.json()["relatorio"]["pendencias"]]
+        assert r.json()["relatorio"]["pacote"] is None
+
+
+def test_pacote_leva_a_descricao_da_automacao_em_json(cliente, github, sessao, administrador, tmp_path) -> None:
+    """Fase 4: o automation.yaml interpretado vai no pacote em .portal/automacao.json (o Agent não lê YAML), com hash
+    no manifesto de publicação como qualquer arquivo; o que o projeto trouxe com esse nome é trocado, com aviso."""
+    import yaml
+
+    categoria = _categoria(sessao)
+    chave = f"robo.descricao.{categoria}"
+    raiz = _projeto(tmp_path / "robo", chave)
+    (raiz / ".portal").mkdir()
+    (raiz / ".portal" / "automacao.json").write_text('{"configuracao": []}', encoding="utf-8")
+    github.tarball = _tarball(raiz)
+    conexao = _conectar(cliente)
+
+    r = cliente.post(f"{RASCUNHOS}/github", json={"conexao_id": conexao["id"], "dono": "biason", "repositorio": "robo",
+                                                   "referencia": "main", "tipo": "ramo"})
+    assert r.status_code == 201, r.text
+    assert r.json()["situacao"] == "pronto", r.json()["relatorio"]["pendencias"]
+    avisos = [p for p in r.json()["relatorio"]["pendencias"] if p["codigo"] == "DESCRICAO_SUBSTITUIDA"]
+    assert [(p["gravidade"], p["arquivo"]) for p in avisos] == [("aviso", ".portal/automacao.json")]
+    assert ".portal/automacao.json" in {a["caminho"] for a in r.json()["relatorio"]["incluidos"]["lista"]}
+
+    publicada = cliente.post(f"{RASCUNHOS}/{r.json()['id']}/publicar", json={"category_id": categoria})
+    assert publicada.status_code == 200, publicada.text
+    sessao.expire_all()
+    linha = sessao.execute(text(
+        "SELECT v.manifest, p.manifesto_de_publicacao, o.object_key FROM automation_versions v"
+        " JOIN automation_packages p ON p.id = v.package_id JOIN stored_objects o ON o.id = p.stored_object_id"
+        " WHERE v.id = :v"), {"v": publicada.json()["automation_version_id"]}).one()
+    from infrastructure.storage import get_package_storage
+
+    caminho = get_package_storage().open_local_path(get_settings().packages_bucket_name, linha.object_key)
+    with zipfile.ZipFile(caminho) as zf:
+        gerado = zf.read(".portal/automacao.json")
+        lido_do_pacote = yaml.safe_load(zf.read("automation.yaml").decode("utf-8"))
+    assert gerado == json.dumps(lido_do_pacote, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+    descricao = json.loads(gerado)
+    assert descricao == linha.manifest  # o mesmo que o Portal guardou da versão
+    assert descricao["configuracao"][0]["chave"] == "pasta_de_trabalho" and "schema_version" in descricao
+    registro = next(a for a in linha.manifesto_de_publicacao["arquivos"] if a["caminho"] == ".portal/automacao.json")
+    assert registro["sha256"] == hashlib.sha256(gerado).hexdigest() and registro["tamanho"] == len(gerado)
 
 
 def test_github_recusa_referencia_estranha_e_conexao_desativada(cliente, github) -> None:
@@ -233,6 +401,238 @@ def test_github_recusa_repositorio_que_aberto_passa_do_limite(cliente, github, m
     assert r.status_code == 413, r.text
     assert "1 MB depois de aberto" in r.json()["error"]["message"]
     assert (set(pasta.iterdir()) if pasta.exists() else set()) == antes  # nada fica no disco
+
+
+# -- as automações de um commit (10/12/2026) ------------------------------------------------------------------------------
+AUTOMACOES = f"{RASCUNHOS}/github/automacoes"
+
+
+def _manifesto(chave: str, nome: str = "Robô", versao: str = "1.0.0") -> bytes:
+    return f"schema_version: '1.2'\nid: {chave}\nname: {nome}\nversion: {versao}\n".encode()
+
+
+def _origem(conexao: dict, repositorio: str = "robo") -> dict:
+    return {"conexao_id": conexao["id"], "dono": "biason", "repositorio": repositorio, "referencia": "main",
+            "tipo": "ramo"}
+
+
+def _rascunhos_no_banco(sessao) -> int:
+    sessao.expire_all()
+    return sessao.execute(text("SELECT count(*) FROM catalogo_rascunhos_de_publicacao")).scalar_one()
+
+
+def test_automacoes_do_commit_com_o_automation_yaml_na_raiz(cliente, github, sessao) -> None:
+    conexao = _conectar(cliente)
+    github.arvore = {"automation.yaml": _manifesto("robo.so_raiz", "Robô da raiz", "0.3.0"), "README.md": b"# robo\n",
+                     "robo/main.py": b"print(1)\n"}
+    antes = _rascunhos_no_banco(sessao)
+    github.chamadas.clear()
+
+    r = cliente.post(AUTOMACOES, json=_origem(conexao))
+    assert r.status_code == 200, r.text
+    assert r.json() == {"commit": COMMIT, "truncado": False, "automacoes": [
+        {"caminho": "", "chave": "robo.so_raiz", "nome": "Robô da raiz", "versao": "0.3.0", "erro": None,
+         "automacao_existente": None}]}
+    assert TOKEN not in r.text
+    # Só a árvore do commit e o automation.yaml saem do GitHub; nada é baixado nem gravado.
+    assert not any("/tarball/" in c for c in github.chamadas)
+    assert [c for c in github.chamadas if "/contents/" in c] == ["GET /repos/biason/robo/contents/automation.yaml"]
+    assert _rascunhos_no_banco(sessao) == antes
+
+
+def test_automacoes_do_commit_varias_sem_os_ambientes_com_erro_e_apagada(cliente, github, sessao) -> None:
+    automation_id, _ = automacao(sessao)
+    chave_apagada = f"robo.apagado.descoberta.{automation_id}"
+    sessao.execute(text("UPDATE automations SET key = :k, status = 'archived', is_active = false WHERE id = :a"),
+                   {"k": chave_apagada, "a": automation_id})
+    sessao.commit()
+    nome = sessao.execute(text("SELECT name FROM automations WHERE id = :a"), {"a": automation_id}).scalar_one()
+    conexao = _conectar(cliente)
+    github.arvore = {
+        "automation.yaml": _manifesto(chave_apagada, "Folha"),
+        "robos/nfe/automation.yaml": b"automation:\n  id: robo.nfe\n  name: NF-e\n  version: 2.1.0\n",
+        "robos/nfe/main.py": b"print(1)\n",
+        "robos/com-erro/automation.yaml": b"id: robo.erro\nname: [sem fechar\n",
+        "robos/sem-id/automation.yaml": b"name: Sem id\nversion: 1.0.0\n",
+        # Pastas que nunca entram num pacote: o automation.yaml de dentro não é uma automação do repositório.
+        ".venv/Lib/site-packages/pacote/automation.yaml": _manifesto("nao.aparece.venv"),
+        "ambiente/pyvenv.cfg": b"home = C:\\Python312\n",
+        "ambiente/Lib/site-packages/x/automation.yaml": _manifesto("nao.aparece.ambiente"),
+        "node_modules/x/automation.yaml": _manifesto("nao.aparece.node"),
+        "robos/nfe/__pycache__/automation.yaml": _manifesto("nao.aparece.cache"),
+    }
+
+    r = cliente.post(AUTOMACOES, json=_origem(conexao))
+    assert r.status_code == 200, r.text
+    automacoes = r.json()["automacoes"]
+    assert [a["caminho"] for a in automacoes] == ["", "robos/com-erro", "robos/nfe", "robos/sem-id"]
+    assert "nao.aparece" not in r.text
+    raiz, com_erro, nfe, sem_id = automacoes
+    assert (raiz["chave"], raiz["erro"]) == (chave_apagada, None)
+    assert raiz["automacao_existente"] == {"id": automation_id, "nome": nome, "arquivada": True}
+    assert (com_erro["chave"], com_erro["nome"], com_erro["versao"], com_erro["automacao_existente"]) == (
+        None, None, None, None)
+    assert com_erro["erro"].startswith("o automation.yaml não é um YAML válido")
+    assert nfe == {"caminho": "robos/nfe", "chave": "robo.nfe", "nome": "NF-e", "versao": "2.1.0", "erro": None,
+                   "automacao_existente": None}
+    assert (sem_id["chave"], sem_id["nome"]) == (None, "Sem id") and "id" in sem_id["erro"]
+    assert r.json()["truncado"] is False
+
+
+def test_automacoes_do_commit_recusas_e_arvore_cortada(cliente, github) -> None:
+    conexao = _conectar(cliente)
+    r = cliente.post(AUTOMACOES, json=_origem(conexao, "outro"))  # o GitHub responde 404
+    assert r.status_code == 422
+    assert r.json()["error"]["message"].startswith("O token não vê este repositório ou esta referência")
+    assert cliente.post(AUTOMACOES, json={**_origem(conexao), "referencia": "../main"}).status_code == 422
+    github.falha_na_arvore = 503
+    assert cliente.post(AUTOMACOES, json=_origem(conexao)).status_code == 502
+    github.falha_na_arvore = None
+    github.truncada = True
+    github.arvore = {"automation.yaml": _manifesto("robo.cortado")}
+    r = cliente.post(AUTOMACOES, json=_origem(conexao))
+    assert r.status_code == 200 and r.json()["truncado"] is True
+    assert [a["chave"] for a in r.json()["automacoes"]] == ["robo.cortado"]
+
+
+def test_rascunho_de_uma_pasta_leva_so_ela_e_guarda_o_caminho(cliente, github, sessao, administrador, tmp_path,
+                                                               monkeypatch) -> None:
+    categoria = _categoria(sessao)
+    chave_a, chave_b = f"robo.pasta_a.{categoria}", f"robo.pasta_b.{categoria}"
+    mono = tmp_path / "mono"
+    _projeto(mono / "robo-a", chave_a)
+    _projeto(mono / "robo-b", chave_b)
+    (mono / "robo-b" / "zeros.bin").write_bytes(bytes(2 * 1024 * 1024))
+    (mono / "docs").mkdir()
+    (mono / "docs" / "leia.md").write_text("# docs\n", encoding="utf-8")
+    github.tarball = _tarball(mono)
+    conexao = _conectar(cliente)
+    corpo = _origem(conexao)
+
+    # O limite vale para a pasta escolhida: os 2 MB da outra automação nem saem do tar.
+    monkeypatch.setenv("GITHUB_EXTRAIDO_MAX_MB", "1")
+    get_settings.cache_clear()
+    try:
+        r = cliente.post(f"{RASCUNHOS}/github", json={**corpo, "caminho": "robo-a"})
+        grande = cliente.post(f"{RASCUNHOS}/github", json={**corpo, "caminho": "robo-b"})
+    finally:
+        monkeypatch.delenv("GITHUB_EXTRAIDO_MAX_MB")
+        get_settings.cache_clear()
+    assert grande.status_code == 413 and "A pasta robo-b passa de 1 MB" in grande.json()["error"]["message"]
+    assert r.status_code == 201, r.text
+    rascunho = r.json()
+    assert rascunho["situacao"] == "pronto", rascunho["relatorio"]["pendencias"]
+    assert (rascunho["caminho"], rascunho["chave"], rascunho["commit"]) == ("robo-a", chave_a, COMMIT)
+    incluidos = {a["caminho"] for a in rascunho["relatorio"]["incluidos"]["lista"]}
+    assert "automation.yaml" in incluidos  # a pasta virou a raiz do pacote
+    assert not any(c.startswith(("robo-a/", "robo-b/")) or c in ("zeros.bin", "docs/leia.md") for c in incluidos)
+    assert all((mono / "robo-a" / c).is_file() for c in incluidos - {".portal/automacao.json"})
+    assert cliente.get(f"{RASCUNHOS}/{rascunho['id']}").json()["caminho"] == "robo-a"
+
+    publicada = cliente.post(f"{RASCUNHOS}/{rascunho['id']}/publicar", json={"category_id": categoria})
+    assert publicada.status_code == 200, publicada.text
+    sessao.expire_all()
+    linha = sessao.execute(text(
+        "SELECT s.automation_path, s.manifest_path, s.workspace_path, v.source_path, p.manifesto_de_publicacao"
+        " FROM automation_versions v JOIN automation_sources s ON s.id = v.source_id"
+        " JOIN automation_packages p ON p.id = v.package_id WHERE v.id = :v"),
+        {"v": publicada.json()["automation_version_id"]}).one()
+    assert (linha.automation_path, linha.manifest_path, linha.workspace_path, linha.source_path) == (
+        "robo-a", "robo-a/automation.yaml", None, "robo-a")
+    assert linha.manifesto_de_publicacao["origem"]["caminho"] == "robo-a"
+    assert {a["caminho"] for a in linha.manifesto_de_publicacao["arquivos"]} == incluidos
+
+    # Pasta sem automation.yaml, ou que não existe no commit: o mesmo relatório que a raiz daria.
+    sem_manifesto = cliente.post(f"{RASCUNHOS}/github", json={**corpo, "caminho": "docs"}).json()
+    assert sem_manifesto["situacao"] == "com_pendencias"
+    assert "PACOTE_SEM_MANIFESTO" in [p["codigo"] for p in sem_manifesto["relatorio"]["pendencias"]]
+    vazia = cliente.post(f"{RASCUNHOS}/github", json={**corpo, "caminho": "nao-existe"}).json()
+    assert vazia["situacao"] == "com_pendencias"
+    assert [p["codigo"] for p in vazia["relatorio"]["pendencias"] if p["gravidade"] == "erro"] == ["PACOTE_VAZIO"]
+
+
+def test_rascunho_recusa_pasta_invalida_e_usa_o_commit_fixado(cliente, github, sessao, administrador,
+                                                              tmp_path) -> None:
+    conexao = _conectar(cliente)
+    corpo = _origem(conexao)
+    antes = _rascunhos_no_banco(sessao)
+    for caminho in ("../robo", "/robo", "\\robo", "robo/", "robo//a", "robo/../a", "a\\b", "a:b", "con", "x" * 301, 7):
+        r = cliente.post(f"{RASCUNHOS}/github", json={**corpo, "caminho": caminho})
+        assert r.status_code == 422, (caminho, r.text)
+        assert r.json()["error"]["message"] == "Pasta da automação inválida.", caminho
+    assert _rascunhos_no_banco(sessao) == antes
+
+    # O commit da lista de automações: usado no lugar de resolver o ramo (as escolhidas saem do mesmo commit).
+    outro = "b" * 40
+    chave = f"robo.fixado.{_categoria(sessao)}"
+    github.outros_tarballs[outro] = _tarball(_projeto(tmp_path / "robo", chave))
+    github.chamadas.clear()
+    r = cliente.post(f"{RASCUNHOS}/github", json={**corpo, "caminho": "", "commit": outro.upper()})
+    assert r.status_code == 201, r.text
+    assert (r.json()["commit"], r.json()["referencia"], r.json()["tipo_de_referencia"], r.json()["chave"],
+            r.json()["caminho"]) == (outro, "main", "ramo", chave, "")
+    assert "GET /repos/biason/robo/commits/main" not in github.chamadas
+    assert f"GET /repos/biason/robo/tarball/{outro}" in github.chamadas
+    invalido = cliente.post(f"{RASCUNHOS}/github", json={**corpo, "commit": "abc"})
+    assert invalido.status_code == 422 and "Commit inválido" in invalido.json()["error"]["message"]
+
+
+def test_publicar_de_novo_traz_de_volta_a_automacao_apagada(cliente, github, sessao, administrador, tmp_path) -> None:
+    from modules.catalog.application.use_cases import PublishAutomationVersion
+    from modules.catalog.domain.errors import CatalogValidationError
+    from modules.catalog.infrastructure.adapters import build_catalog_adapters
+
+    _runtime_python(sessao)
+    categoria = _categoria(sessao)
+    chave = f"robo.apagado.{categoria}"
+    raiz = _projeto(tmp_path / "robo", chave)
+    github.tarball = _tarball(raiz)
+    conexao = _conectar(cliente)
+    corpo = _origem(conexao)
+    primeira = cliente.post(f"{RASCUNHOS}/github", json=corpo).json()
+    publicada = cliente.post(f"{RASCUNHOS}/{primeira['id']}/publicar", json={"category_id": categoria}).json()
+    automation_id, versao = publicada["automation_id"], publicada["automation_version_id"]
+    assert cliente.delete(f"/api/v1/automations/{automation_id}").status_code == 204
+
+    def conferir(versao_id: int) -> None:
+        sessao.expire_all()
+        partes = build_catalog_adapters(sessao)
+        PublishAutomationVersion(partes.catalog, partes.audit, partes.outbox, partes.transaction).conferir(
+            automation_id, versao_id)
+
+    with pytest.raises(CatalogValidationError, match="Archived"):  # pelos outros caminhos, apagada não publica
+        conferir(versao)
+    github.arvore = {"automation.yaml": (raiz / "automation.yaml").read_bytes()}
+    achada = cliente.post(AUTOMACOES, json=corpo).json()["automacoes"][0]
+    assert achada["automacao_existente"] == {"id": automation_id, "nome": "Robô de teste", "arquivada": True}
+
+    # O mesmo commit: a versão já existe com o mesmo conteúdo; publicar só aponta para ela e traz a automação de volta.
+    de_novo = cliente.post(f"{RASCUNHOS}/github", json=corpo).json()
+    relatorio = de_novo["relatorio"]
+    assert de_novo["situacao"] == "pronto", relatorio["pendencias"]
+    assert relatorio["automacao_existente"] == {"id": automation_id, "nome": "Robô de teste", "arquivada": True}
+    apagada = next(p for p in relatorio["pendencias"] if p["codigo"] == "AUTOMACAO_APAGADA")
+    assert apagada["gravidade"] == "aviso" and apagada["mensagem"] == "a automação «Robô de teste» foi apagada do catálogo"
+    assert apagada["impacto"] == "publicar traz a automação de volta com esta versão (o histórico continua)"
+    assert cliente.post(f"{RASCUNHOS}/{de_novo['id']}/publicar", json={}).json() == {
+        "automation_version_id": versao, "ja_existia": True}
+    conferir(versao)  # a versão que já existia pode ser assinada de novo
+
+    # Apagada outra vez e uma versão nova: entra e a automação volta, na mesma transação.
+    assert cliente.delete(f"/api/v1/automations/{automation_id}").status_code == 204
+    github.tarball = _tarball(_projeto(tmp_path / "robo2", chave, versao="1.0.1"))
+    nova = cliente.post(f"{RASCUNHOS}/github", json=corpo).json()
+    assert nova["situacao"] == "pronto", nova["relatorio"]["pendencias"]
+    assert "AUTOMACAO_APAGADA" in [p["codigo"] for p in nova["relatorio"]["pendencias"]]
+    publicada = cliente.post(f"{RASCUNHOS}/{nova['id']}/publicar", json={})
+    assert publicada.status_code == 200, publicada.text
+    assert publicada.json()["automation_id"] == automation_id
+    conferir(publicada.json()["automation_version_id"])
+    estado = sessao.execute(text("SELECT status, is_active FROM automations WHERE id = :a"), {"a": automation_id}).one()
+    assert tuple(estado) == ("active", True)
+    voltas = sessao.execute(text("SELECT actor_id, before, after FROM audit_events WHERE action = 'automation.restored'"
+                                 " AND resource_id = :a ORDER BY occurred_at"), {"a": str(automation_id)}).all()
+    assert [(v.actor_id, v.before, v.after) for v in voltas] == [("1", {"status": "archived"}, {"status": "active"})] * 2
 
 
 # -- pasta local --------------------------------------------------------------------------------------------------------
@@ -271,6 +671,7 @@ def test_publica_a_pasta_local_enviada_em_partes_e_retoma(cliente, sessao, admin
     assert r.status_code == 201, r.text
     rascunho = r.json()
     assert rascunho["situacao"] == "aguardando_envio", rascunho["relatorio"]["pendencias"]
+    assert rascunho["caminho"] is None  # só o GitHub tem a pasta no repositório
     relatorio = rascunho["relatorio"]
     venv = next(e for e in relatorio["excluidos"]["lista"] if e["caminho"] == ".venv/")
     assert venv["arquivos"] == 2 and venv["origem"] == "sempre_fora"
@@ -303,6 +704,8 @@ def test_publica_a_pasta_local_enviada_em_partes_e_retoma(cliente, sessao, admin
     assert pronto.status_code == 200, pronto.text
     assert pronto.json()["situacao"] == "pronto", pronto.json()["relatorio"]["pendencias"]
     assert any(e["caminho"] == ".venv/" for e in pronto.json()["relatorio"]["excluidos"]["lista"])
+    # Fase 4: a descrição em JSON é gerada pelo Portal depois do envio (o navegador não a manda).
+    assert ".portal/automacao.json" in {a["caminho"] for a in pronto.json()["relatorio"]["incluidos"]["lista"]}
 
     sem_categoria = cliente.post(f"{RASCUNHOS}/{rascunho['id']}/publicar", json={})
     assert sem_categoria.status_code == 422 and "categoria" in sem_categoria.json()["error"]["message"]

@@ -8,6 +8,7 @@
       "agent.heartbeat": 24576,
       "agent.sync_state": 262144,
       "agent.profile.updated": 262144,
+      "agent.implantacao.relatorio": 262144,
       "agent.capabilities.updated": 65536,
       "execution.event.batch": 1000000
     },

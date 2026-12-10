@@ -29,6 +29,9 @@ class RejectionCode(StrEnum):
     PACKAGE_PREPARATION_FAILED = "PACKAGE_PREPARATION_FAILED"
     PROTOCOL_INCOMPATIBLE = "PROTOCOL_INCOMPATIBLE"
     LOCAL_NOT_CONFIRMED = "LOCAL_NOT_CONFIRMED"
+    # Fase 4: a versão ainda não está disponível na máquina (implantação em andamento, reprovada ou configuração a
+    # testar de novo). Como as outras: a oferta é recusada e o job volta para a fila; não é falha da automação.
+    IMPLANTACAO_PENDENTE = "IMPLANTACAO_PENDENTE"
 
 
 @dataclass(frozen=True)

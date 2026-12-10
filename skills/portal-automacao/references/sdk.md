@@ -99,13 +99,15 @@ Nenhum item deu certo: `ErroDoLote` e a execução termina com erro.
 
 ## 6. Arquivos, configuração, segredos e e-mail
 
-- `a.arquivo(caminho, nome=None)`: arquivo entregue (planilha, TXT): aparece no Portal, ligado ao item atual.
+- `a.arquivo(caminho, nome=None)`: arquivo entregue (planilha, TXT): aparece no Portal, ligado ao item atual. No modo
+  agente o nome vai sem espaço nem acento (`lote 12 resultado.csv` chega como `lote_12_resultado.csv`, 0.11.2).
 - `a.config("pasta_dominio")`: o que muda de uma máquina para outra, declarado em `configuracao:` do yaml. O valor
   vem do Portal para a máquina, senão de `PORTAL_CONFIG_<CHAVE>`, senão do `padrao`. Obrigatório sem valor levanta
   `ConfiguracaoAusente`; chave fora de `configuracao:` levanta `KeyError` (o validador acusa antes).
 - `a.segredo("dominio")` devolve os campos do segredo ligado à automação no Portal; `a.segredo("dominio", "senha")`,
   um campo. Os valores nunca vão para log nem evento (viram `***`). Senha nunca no código nem em variável de
-  ambiente da máquina.
+  ambiente da máquina. Segredo que não vier (não ligado, desativado, Portal fora do ar) levanta `SegredoIndisponivel`
+  e já fica como aviso no log da execução, com a chave e o motivo (0.11.2): não precisa repetir com `print`.
 - `a.email(para, assunto, html=..., texto=..., anexos=...)`: o Portal manda o e-mail.
 
 ## 7. Laço próprio (sem o lote padrão)

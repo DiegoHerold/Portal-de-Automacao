@@ -197,6 +197,27 @@ class DecidirInstancia:
         return {"id": instancia_id, "status": novo, "maquina_id": instancia.machine_id}
 
 
+def revogar_instancias_da_automacao(store: Any, audit: Any, *, automation_id: int, por: str | None,
+                                    agora: datetime) -> int:
+    """A automação foi apagada: revoga as instâncias diretas dela (sessões cortadas na hora) e os
+    códigos ainda não usados deixam de valer. Não faz commit: quem apaga a automação fecha a
+    transação. Devolve quantas instâncias foram revogadas."""
+    revogadas = 0
+    for instancia in store.instancias_da_automacao(automation_id):
+        if instancia.status == REVOGADA:
+            continue
+        antes = {"status": instancia.status, "machine_id": instancia.machine_id}
+        instancia.status = transicao(instancia.status, "revogar")
+        instancia.revoked_at = agora
+        store.revogar_sessoes(instancia.id, agora)
+        _auditar(audit, ator_tipo="user", ator=por, acao="direto.instancia.revogar", recurso=instancia.id, agora=agora,
+                 metadados={"motivo": "automacao_apagada", "automation_id": automation_id},
+                 antes=antes, depois={"status": instancia.status, "machine_id": instancia.machine_id})
+        revogadas += 1
+    store.vencer_codigos_da_automacao(automation_id, agora)
+    return revogadas
+
+
 class PedirDesafio:
     def __init__(self, store: Any, transaction: Any) -> None:
         self.store, self.transaction = store, transaction

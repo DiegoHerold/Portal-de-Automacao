@@ -6,6 +6,9 @@ using Biason.Agent.Core.Portal;
 
 namespace Biason.Agent.Core.Execucao;
 
+/// <summary>Roda um passo do preparo do Python (criar o venv, o pip, o teste de import). Nos testes, um falso: nunca o Python de verdade.</summary>
+public delegate Task RodarPassoDoPython(string executavel, IReadOnlyList<string> argumentos, string passo, CancellationToken cancelamento);
+
 /// <summary>
 /// O Python de cada versão de automação (plano, seções 7.4 e 9.1; ADR-035). Tudo vem do pacote assinado da automação:
 /// <list type="bullet">
@@ -34,12 +37,15 @@ public sealed class AmbientesPython
 
     private readonly PacotesDeAutomacao _pacotes;
     private readonly Registro _registro;
+    private readonly RodarPassoDoPython _rodar;
     private readonly SemaphoreSlim _umPorVez = new(1, 1);
 
-    public AmbientesPython(PacotesDeAutomacao pacotes, Registro registro)
+    /// <param name="rodar">Só nos testes: quem roda cada passo (o padrão abre o processo do Python).</param>
+    public AmbientesPython(PacotesDeAutomacao pacotes, Registro registro, RodarPassoDoPython? rodar = null)
     {
         _pacotes = pacotes;
         _registro = registro;
+        _rodar = rodar ?? RodarAsync;
     }
 
     /// <summary>O <c>python.exe</c> do venv da versão, pronto (monta na primeira vez).</summary>
@@ -50,7 +56,39 @@ public sealed class AmbientesPython
     public async Task<string> PrepararAsync(PortalHttps portal, string sessao, PacoteInstalado pacote, string modulo,
                                             AndamentoDoPreparo? andamentoDoRuntime, CancellationToken cancelamento)
     {
+        PacoteInstalado runtime = await RuntimeAsync(portal, sessao, pacote, andamentoDoRuntime, null, cancelamento);
+        return (await AmbienteAsync(pacote, runtime, modulo, cancelamento)).Python;
+    }
+
+    /// <summary>
+    /// Fase 4, etapa <c>pre_instalacao</c>: o runtime Python assinado que o pacote pede (<c>.python-version</c>), baixado do
+    /// Portal e conferido como qualquer pacote (ou só conferido, se já estava no disco).
+    /// </summary>
+    public Task<PacoteInstalado> RuntimeAsync(PortalHttps portal, string sessao, PacoteInstalado pacote, AndamentoDoPreparo? andamento,
+                                              PassosDoPacote? passos, CancellationToken cancelamento)
+    {
         ArgumentNullException.ThrowIfNull(pacote);
+        return _pacotes.PrepararRuntimeAsync(portal, sessao, ChaveDoRuntime, VersaoPedida(pacote.Pasta), andamento, passos, cancelamento);
+    }
+
+    /// <summary>O venv da versão já está montado e marcado como pronto (a etapa <c>dependencias</c> é reaproveitada).</summary>
+    public bool Pronto(PacoteInstalado pacote)
+    {
+        ArgumentNullException.ThrowIfNull(pacote);
+        string venv = PastaDoAmbiente(pacote);
+        return File.Exists(Path.Combine(venv, "Scripts", "python.exe")) && File.Exists(venv + ".pronto")
+            && File.ReadAllText(venv + ".pronto") == $"python {VersaoPedida(pacote.Pasta)}";
+    }
+
+    /// <summary>
+    /// Fase 4, etapa <c>dependencias</c>: o venv da versão com as wheels do pacote (sem internet, conferidas por hash) e o
+    /// teste de import do módulo da entrada. <c>JaEstava</c>: já estava montado e marcado como pronto.
+    /// </summary>
+    public async Task<(string Python, bool JaEstava)> AmbienteAsync(PacoteInstalado pacote, PacoteInstalado runtime, string modulo,
+                                                                    CancellationToken cancelamento)
+    {
+        ArgumentNullException.ThrowIfNull(pacote);
+        ArgumentNullException.ThrowIfNull(runtime);
         string versao = VersaoPedida(pacote.Pasta);
         string venv = PastaDoAmbiente(pacote);
         string pronto = venv + ".pronto";
@@ -60,10 +98,9 @@ public sealed class AmbientesPython
         await _umPorVez.WaitAsync(cancelamento);
         try
         {
-            PacoteInstalado runtime = await _pacotes.PrepararRuntimeAsync(portal, sessao, ChaveDoRuntime, versao, andamentoDoRuntime, cancelamento);
             if (File.Exists(python) && File.Exists(pronto) && File.ReadAllText(pronto) == marca)
             {
-                return python;
+                return (python, true);
             }
 
             Directory.CreateDirectory(_pacotes.PastaDosAmbientes); // o instalador cria; sem ele (testes, console), aqui
@@ -76,7 +113,7 @@ public sealed class AmbientesPython
             }
 
             var cronometro = Stopwatch.StartNew();
-            await RodarAsync(pythonDoRuntime, ["-B", "-s", "-m", "venv", venv], "criar o venv", cancelamento);
+            await _rodar(pythonDoRuntime, ["-B", "-s", "-m", "venv", venv], "criar o venv", cancelamento);
             string dependencias = Path.Combine(pacote.Pasta, ArquivoDasDependencias);
             if (File.Exists(dependencias))
             {
@@ -87,7 +124,7 @@ public sealed class AmbientesPython
                 }
 
                 ConferirDependencias(dependencias);
-                await RodarAsync(
+                await _rodar(
                     python,
                     ["-B", "-s", "-m", "pip", "install", "--isolated", "--no-index", "--find-links", wheels, "--require-hashes", "--only-binary", ":all:",
                      "--no-deps", "--no-cache-dir", "--disable-pip-version-check", "--no-input", "--no-warn-script-location", "-r", dependencias],
@@ -100,7 +137,7 @@ public sealed class AmbientesPython
             string application = Path.Combine(raiz, "application");
             File.WriteAllLines(Path.Combine(sitePackages, "biason-pacote.pth"), [raiz, application], new UTF8Encoding(false));
             string principal = modulo.Split('.')[0];
-            await RodarAsync(
+            await _rodar(
                 python,
                 ["-B", "-I", "-S", "-c",
                  "import sys; from importlib.machinery import PathFinder; sys.exit(0 if PathFinder.find_spec(sys.argv[1], sys.argv[2:]) else 3)",
@@ -116,7 +153,7 @@ public sealed class AmbientesPython
                 com_dependencias = File.Exists(dependencias),
                 segundos = Math.Round(cronometro.Elapsed.TotalSeconds, 1),
             });
-            return python;
+            return (python, false);
         }
         finally
         {

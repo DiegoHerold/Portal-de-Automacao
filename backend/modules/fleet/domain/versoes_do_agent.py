@@ -134,6 +134,10 @@ def horario_no_contrato(horario: Mapping[str, Any] | None) -> dict[str, Any] | N
     return {"days": list(horario["dias"]), "start": horario["inicio"], "end": horario["fim"]}
 
 
+# Fase 4: o que este Portal entende além do contrato básico (o Agent só usa o que é novo quando o recurso vem).
+RECURSOS = ("inventario", "implantacao")
+
+
 def documento_do_estado_desejado(*, machine_id: str, tipo: str, anel: str, versao: str, minimo: str,
                                  horario: Mapping[str, Any] | None, simultaneas: int,
                                  automacoes: list[dict[str, Any]] | None = None,
@@ -149,6 +153,7 @@ def documento_do_estado_desejado(*, machine_id: str, tipo: str, anel: str, versa
         "automations": automacoes or [],
         "person_hours": horario_no_contrato(horario) if tipo == "pc_funcionario" else None,
         "background_concurrency": simultaneas,
+        "recursos": list(RECURSOS),
     }
 
 

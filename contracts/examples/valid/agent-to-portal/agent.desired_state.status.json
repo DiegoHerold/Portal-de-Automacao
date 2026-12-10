@@ -33,8 +33,14 @@
           "state": "nao_atende",
           "since": "2026-11-27T12:58:00Z",
           "motivos": [
-            { "requisito": "excel >=16", "detalhe": "Achado excel.exe 15.0.5023.1000: a versão não cabe em >=16." },
-            { "requisito": "sqlserver.biason.local:1433", "detalhe": "Sem conexão em 5 s." }
+            {
+              "requisito": "excel >=16",
+              "detalhe": "Achado excel.exe 15.0.5023.1000: a versão não cabe em >=16."
+            },
+            {
+              "requisito": "sqlserver.biason.local:1433",
+              "detalhe": "Sem conexão em 5 s."
+            }
           ]
         },
         {
@@ -52,6 +58,28 @@
           "state": "falhou",
           "since": "2026-11-27T12:55:00Z",
           "error_code": "SIGNATURE_INVALID"
+        },
+        {
+          "kind": "automation",
+          "key": "relatorio-folha",
+          "version": "1.0.0",
+          "state": "testando",
+          "etapa": "testes",
+          "since": "2026-11-27T12:59:00Z"
+        },
+        {
+          "kind": "automation",
+          "key": "baixa-guias",
+          "version": "2.0.0",
+          "state": "aguardando_configuracao",
+          "etapa": "configuracao",
+          "since": "2026-11-27T12:59:30Z",
+          "motivos": [
+            {
+              "requisito": "configuracao:pasta_dominio",
+              "detalhe": "Campo obrigatório sem valor: Pasta da Domínio."
+            }
+          ]
         }
       ]
     }

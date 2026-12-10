@@ -341,3 +341,45 @@ def test_hash_da_wheel_confere_com_o_travado() -> None:
     arquivos[0]["sha256"] = SHA_A
     assert pacote.conferir_wheels(arquivos, requisitos) == []
 
+
+
+def test_descricao_da_automacao_entra_no_pacote_com_hash_e_troca_a_do_projeto(tmp_path: Path) -> None:
+    """Fase 4: o Portal põe no pacote o automation.yaml interpretado em JSON (o Agent não lê YAML)."""
+    import yaml
+
+    raiz = _projeto(tmp_path / "exemplo")
+    texto = (raiz / "automation.yaml").read_text(encoding="utf-8")
+    texto = texto.replace("rotulo: Pasta de trabalho", "rotulo: Pasta de trabalho da máquina")
+    texto += "validade: 2026-12-31\n"  # data sem aspas no YAML: vira texto ISO
+    (raiz / "automation.yaml").write_text(texto, encoding="utf-8")
+    manifesto = yaml.safe_load(texto)
+
+    plano = planejar(raiz)
+    abrir, avisos = pacote.com_descricao(plano, raiz, manifesto)
+    assert avisos == [] and plano.caminhos().count(pacote.DESCRICAO_DA_AUTOMACAO) == 1
+    um = montar(plano, abrir, tmp_path / "um.zip")
+    gerado = pacote.descricao_da_automacao(manifesto)
+    assert gerado == json.dumps(json.loads(gerado), sort_keys=True, ensure_ascii=False,
+                                separators=(",", ":")).encode("utf-8")
+    lido = json.loads(gerado)
+    assert lido["configuracao"][0]["chave"] == "pasta_de_trabalho" and lido["schema_version"] == "1.2"
+    assert lido["validade"] == "2026-12-31" and "máquina".encode() in gerado  # UTF-8, sem \u
+    with zipfile.ZipFile(um.caminho) as zf:
+        assert zf.read(pacote.DESCRICAO_DA_AUTOMACAO) == gerado
+    registro = next(a for a in um.arquivos if a["caminho"] == pacote.DESCRICAO_DA_AUTOMACAO)
+    assert registro == {"caminho": pacote.DESCRICAO_DA_AUTOMACAO, "tamanho": len(gerado),
+                        "sha256": hashlib.sha256(gerado).hexdigest()}
+
+    # O projeto trouxe um próprio: sai o dele, entra o gerado (com aviso); o mesmo yaml dá o mesmo pacote.
+    (raiz / ".portal").mkdir()
+    (raiz / ".portal" / "automacao.json").write_text('{"configuracao": []}', encoding="utf-8")
+    plano = planejar(raiz)
+    assert pacote.DESCRICAO_DA_AUTOMACAO in plano.caminhos()
+    abrir, avisos = pacote.com_descricao(plano, raiz, manifesto)
+    assert [(a.codigo, a.gravidade, a.arquivo) for a in avisos] == [
+        ("DESCRICAO_SUBSTITUIDA", "aviso", pacote.DESCRICAO_DA_AUTOMACAO)]
+    assert plano.caminhos().count(pacote.DESCRICAO_DA_AUTOMACAO) == 1
+    dois = montar(plano, abrir, tmp_path / "dois.zip")
+    assert dois.sha256 == um.sha256
+    with zipfile.ZipFile(dois.caminho) as zf:
+        assert zf.read(pacote.DESCRICAO_DA_AUTOMACAO) == gerado

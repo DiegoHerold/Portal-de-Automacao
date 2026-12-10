@@ -73,4 +73,42 @@ public sealed class LeituraDaJanelaTests
         Assert.Equal("expirado", (await Ler("parar", tentativa: "permitida"))["estado"]!.GetValue<string>());
         Assert.Equal(("permitida", "S-1-5-21-1", "42"), Assert.Single(pedidos));
     }
+
+    [Fact]
+    public async Task EncerradaComErroMostraAEtapaOndeParouEOMotivo()
+    {
+        using var pasta = new PastaTemporaria();
+        using var fila = new FilaLocal(pasta.Caminho, TimeProvider.System);
+        var leitura = new LeituraDaJanela(fila, (_, _, _, _) => Task.FromResult(new RespostaDoPortal(HttpStatusCode.OK,
+            JsonNode.Parse("""{"att_1":{"nome":"Integração","logs":true,"controlar":false}}""")!.AsObject())),
+            TimeProvider.System, () => "agt_teste");
+        leitura.Observar("execution.started", new JsonObject { ["execution_attempt_id"] = "att_1" });
+        // Como na Integração Contábil: o login falha em "iniciar" e o aviso por e-mail, no fim, também termina com erro.
+        leitura.Observar("execution.event.batch", JsonNode.Parse("""
+            {"execution_attempt_id":"att_1","events":[
+              {"payload":{"type":"etapa.iniciada","payload":{"etapa":"iniciar"}}},
+              {"payload":{"type":"etapa.concluida","payload":{"etapa":"iniciar","situacao":"erro"}}},
+              {"payload":{"type":"etapa.iniciada","payload":{"etapa":"aviso"}}},
+              {"payload":{"type":"etapa.concluida","payload":{"etapa":"aviso","situacao":"erro"}}}]}
+            """)!.AsObject());
+        leitura.Observar("execution.failed", new JsonObject
+        {
+            ["execution_attempt_id"] = "att_1",
+            ["error"] = new JsonObject { ["code"] = "AUTOMATION_ERROR", ["message"] = "ErroDominio: sem usuário e senha" },
+        });
+        JsonObject Pedido(string acao) => new() { ["acao"] = acao, ["token"] = "sessao" };
+        Assert.Equal("ok", (await leitura.ConsultarAsync("S-1-5-21-1", Pedido("autorizar"), CancellationToken.None))["estado"]!.GetValue<string>());
+
+        JsonNode? linha = Assert.Single((await leitura.ConsultarAsync("S-1-5-21-1", Pedido("listar"), CancellationToken.None))["historico"]!.AsArray());
+        Assert.Equal("falha", (string?)linha!["estado"]);
+        Assert.Equal("iniciar", (string?)linha["etapa"]);
+        Assert.Equal("ErroDominio: sem usuário e senha", (string?)linha["erro"]);
+    }
+
+    [Theory]
+    [InlineData("ErroDominio: sem usuário e senha", 1, ": linha 1 | linha 2", "ErroDominio: sem usuário e senha")]
+    [InlineData(null, 1, ": Traceback | ValueError: x", "a automação declarou erro: Traceback | ValueError: x")]
+    [InlineData(null, 0, "", "a automação declarou erro")]
+    public void ErroDeclaradoPeloSdkFicaSoComOResumo(string? resumo, int codigo, string finalDaSaida, string esperado) =>
+        Assert.Equal(esperado, Tentativa.ErroDeclarado(resumo, codigo, finalDaSaida));
 }

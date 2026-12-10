@@ -207,15 +207,18 @@ test("sem permissão de telas o monitor mostra só o andamento", async ({ page }
   expect(erros).toEqual([]);
 });
 
-test("máquinas: linha do tempo e automações diretas", async ({ page }) => {
+test("máquinas: linha do tempo, sem as automações diretas", async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   const { erros } = await preparar(page);
   await abrir(page, "/maquinas");
   await expect(page.getByTestId("linha-do-tempo")).toBeVisible();
-  await expect(page.getByText("Aguardando aprovação")).toBeVisible();
+  // Saíram da tela em 10/12/2026 (a pedido do usuário): ficam na aba Técnico de cada automação.
+  await expect(page.getByRole("heading", { name: "Automações diretas" })).toHaveCount(0);
+  await expect(page.getByText("Aguardando aprovação")).toHaveCount(0);
   await page.screenshot({ path: `${TELAS}/maquinas-1920.png`, fullPage: true, animations: "disabled" });
   await page.getByRole("button", { name: "Gerenciar" }).click();
-  await expect(page.getByText("Conectar uma automação direta")).toBeVisible();
+  await expect(page.getByTestId("maquinas-cadastradas")).toBeVisible();
+  await expect(page.getByText("Conectar uma automação direta")).toHaveCount(0);
 
   // 24 h: rola na horizontal em vez de espremer, sem horários encavalados, com o "agora" à vista
   await page.getByRole("button", { name: "Gerenciar" }).click();

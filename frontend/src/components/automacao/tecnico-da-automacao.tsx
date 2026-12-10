@@ -19,6 +19,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { apiRequest } from "@/lib/api";
 import { describeRecurrence } from "@/lib/cron";
 import { relativo } from "@/lib/fila";
+import { CAMINHO_DAS_MAQUINAS, type ListaDeMaquinas } from "@/lib/maquinas-api";
 import { podeGerenciar, podeVer } from "@/lib/permissions";
 import { executorLabel } from "@/lib/status";
 import { formatDuration } from "@/lib/utils";
@@ -30,7 +31,8 @@ import type { Schedule } from "@/types/schedule";
  * Aba Técnico da automação (12/11/2026): só o que faz sentido hoje, em blocos.
  * 1. Versões e publicação (com a origem do pacote).
  * 2. Ligação na máquina (18/11/2026, automação direta e quem gerencia máquinas): código e o que falta.
- *    Como roda e onde (as instâncias diretas nas máquinas).
+ *    Como roda e onde (as instâncias diretas nas máquinas). Desde 10/12/2026 é aqui que quem gerencia máquinas
+ *    aprova (escolhendo a máquina), põe em quarentena ou revoga cada instância: a seção saiu da tela Máquinas.
  * 3. Disparos automáticos (agendamentos e webhooks; 13/11/2026: os webhooks novos, sem gatilho em cadeia).
  * 4. Segredos que usa (13/11/2026): senhas que a automação pede com a.segredo("chave").
  * 5. Acessos: o normal é pelo time; aqui ficam as exceções.
@@ -45,6 +47,65 @@ const SITUACAO_DA_INSTANCIA: Record<string, { texto: string; tom: "success" | "w
   aprovada: { texto: "Aprovada", tom: "success" }, pendente: { texto: "Esperando aprovação", tom: "warning" },
   quarentena: { texto: "Em quarentena", tom: "warning" }, revogada: { texto: "Revogada", tom: "neutral" },
 };
+
+type DecisaoNaInstancia = "aprovar" | "quarentena" | "revogar";
+
+/** Uma instância direta em "Onde roda": a máquina, a versão, o sinal e, para quem gerencia máquinas, as decisões. */
+function InstanciaNaMaquina({ instancia, gestor, mudou }: { instancia: Instancia; gestor: boolean; mudou: () => void }) {
+  const { token } = useAuth();
+  const { toast } = useToast();
+  const [maquina, setMaquina] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const precisaDeMaquina = instancia.status === "pendente" || instancia.status === "quarentena";
+  const maquinas = useApi<ListaDeMaquinas>(gestor && precisaDeMaquina ? CAMINHO_DAS_MAQUINAS : null);
+  const s = SITUACAO_DA_INSTANCIA[instancia.status] ?? { texto: instancia.status, tom: "neutral" as const };
+  const nome = instancia.maquina_nome ?? instancia.nome_informado ?? instancia.id;
+
+  async function decidir(acao: DecisaoNaInstancia) {
+    setEnviando(true);
+    try {
+      await apiRequest(`/instancias-diretas/${instancia.id}/${acao}`, { method: "POST", token,
+        body: JSON.stringify(acao === "aprovar" ? { maquina_id: maquina } : {}) });
+      toast({ title: acao === "aprovar" ? "Instância aprovada" : acao === "quarentena" ? "Em quarentena" : "Instância revogada", kind: "success" });
+      mudou();
+    } catch (err) {
+      toast({ title: "Não foi possível", description: err instanceof Error ? err.message : undefined, kind: "error" });
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  return (
+    <li className="space-y-2 px-3 py-2 text-sm" data-instancia={instancia.id}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-medium">{nome}</span>
+        <span className="text-muted-foreground">{instancia.versao ? `versão ${instancia.versao}` : ""}{instancia.ultimo_sinal ? ` · sinal ${relativo(instancia.ultimo_sinal)}` : ""}</span>
+        <Badge tone={s.tom}>{s.texto}</Badge>
+      </div>
+      {gestor && instancia.status !== "revogada" && (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {precisaDeMaquina && (
+            <>
+              <Select value={maquina} onChange={(e) => setMaquina(e.target.value)} className="h-9 w-auto min-w-[12rem]"
+                aria-label={`Máquina da instância ${nome}`}>
+                <option value="">Em qual máquina?</option>
+                {(maquinas.data?.maquinas ?? []).filter((m) => m.status === "ativa").map((m) => (
+                  <option key={m.id} value={m.id}>{m.nome}</option>
+                ))}
+              </Select>
+              <Button size="sm" onClick={() => void decidir("aprovar")} disabled={!maquina || enviando}>Aprovar</Button>
+            </>
+          )}
+          {instancia.status === "aprovada" && (
+            <Button size="sm" variant="outline" onClick={() => void decidir("quarentena")} disabled={enviando}>Quarentena</Button>
+          )}
+          <Button size="sm" variant="ghost" className="text-destructive" onClick={() => void decidir("revogar")} disabled={enviando}
+            title="Definitivo: para voltar, a automação precisa se inscrever de novo">Revogar</Button>
+        </div>
+      )}
+    </li>
+  );
+}
 
 function Bloco({ titulo, icone, acao, children, testid }: { titulo: string; icone: ReactNode; acao?: ReactNode; children: ReactNode; testid?: string }) {
   return (
@@ -142,16 +203,10 @@ export function TecnicoDaAutomacao({ id }: { id: string }) {
               <p className="text-sm text-muted-foreground">Nenhuma máquina inscrita para esta automação.</p>
             ) : (
               <ul className="divide-y divide-border rounded-lg border border-border">
-                {minhasInstancias.map((i) => {
-                  const s = SITUACAO_DA_INSTANCIA[i.status] ?? { texto: i.status, tom: "neutral" as const };
-                  return (
-                    <li key={i.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
-                      <span className="font-medium">{i.maquina_nome ?? i.nome_informado ?? i.id}</span>
-                      <span className="text-muted-foreground">{i.versao ? `versão ${i.versao}` : ""}{i.ultimo_sinal ? ` · sinal ${relativo(i.ultimo_sinal)}` : ""}</span>
-                      <Badge tone={s.tom}>{s.texto}</Badge>
-                    </li>
-                  );
-                })}
+                {minhasInstancias.map((i) => (
+                  <InstanciaNaMaquina key={i.id} instancia={i} gestor={podeGerenciar(user, "maquinas")}
+                    mudou={() => void instancias.refetch()} />
+                ))}
               </ul>
             )}
           </div>

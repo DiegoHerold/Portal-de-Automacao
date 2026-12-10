@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ChevronDown, History, RotateCcw, ShieldCheck, XCircle } from "lucide-react";
+import { AlertTriangle, ChevronDown, History, ListChecks, RotateCcw, ShieldCheck, XCircle } from "lucide-react";
 
+import { ImplantacaoDaMaquina } from "@/components/distribuicao/implantacao-da-maquina";
 import { MotivosDaMaquina } from "@/components/distribuicao/motivos";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
@@ -17,10 +18,12 @@ import { useAuth } from "@/hooks/use-auth";
 import {
   andamentoDa,
   caminhoDaDistribuicao,
+  camposQueFaltam,
   cancelarAFila,
   contarEstados,
   ESTADOS_ANDANDO,
   ESTADOS_PARA_TENTAR_DE_NOVO,
+  GRUPOS_DO_ANDAMENTO,
   ordenarParaAcompanhar,
   porQue,
   telaDeDistribuir,
@@ -28,15 +31,20 @@ import {
   type Distribuicao,
   type MaquinaNaDistribuicao,
 } from "@/lib/distribuicao";
+import { caminhoDaConfiguracao, type ConfiguracaoDaAutomacao } from "@/lib/configuracao";
 import { horario } from "@/lib/fila";
+import { nomeDaEtapa, telaDaConfiguracao } from "@/lib/implantacao";
 import { podeGerenciar } from "@/lib/permissions";
-import { corDoTom, ESTADO_NA_DISTRIBUICAO, estadoNaDistribuicaoMeta, situacaoDaDistribuicaoMeta } from "@/lib/status";
+import { corDoTom, estadoNaDistribuicaoMeta, situacaoDaDistribuicaoMeta } from "@/lib/status";
 import { haQuanto } from "@/lib/tempo";
 import { cn } from "@/lib/utils";
 
 /*
  * Acompanhar uma distribuição (Fase 3, 09/12/2026): uma linha por máquina, com o estado, a barra de progresso enquanto
  * baixa, por que está esperando, o erro ou o que falta, e o histórico. Relê a cada 5 s enquanto está em andamento.
+ * Fase 4 (10/12/2026): a visão consolidada no topo (concluídas, em andamento, aguardando intervenção, falharam, na fila,
+ * só com a contagem do Portal), a etapa de cada máquina, "Testando" e "Aguardando configuração" (com o link para a aba
+ * Configuração) e, ao abrir a máquina, a linha do tempo da implantação com os testes de prontidão.
  */
 
 const RELER_MS = 5000;
@@ -81,6 +89,11 @@ function VistaDaDistribuicao({ d, automationId, emAndamento, trocar }: {
   const idDaAutomacao = d.versao?.automation_id ?? automationId;
   const maquinas = ordenarParaAcompanhar(d.maquinas ?? []);
   const enviadas = a.andando;
+  // Os nomes dos campos que faltam (a máquina manda só a chave): lidos uma vez, só quando alguma espera configuração.
+  const esperaConfiguracao = maquinas.some((m) => m.estado === "aguardando_configuracao");
+  const config = useApi<ConfiguracaoDaAutomacao>(esperaConfiguracao ? caminhoDaConfiguracao(idDaAutomacao) : null);
+  const campos = config.data?.campos ?? [];
+  const rotuloDoCampo = (chave: string) => campos.find((c) => c.chave === chave)?.rotulo ?? chave;
 
   return (
     <div className="space-y-8" data-testid="distribuicao" data-situacao={d.situacao}>
@@ -103,7 +116,7 @@ function VistaDaDistribuicao({ d, automationId, emAndamento, trocar }: {
         </div>
       </div>
 
-      <Andamento d={d} contagem={contagem} emAndamento={emAndamento} />
+      <Andamento d={d} contagem={contagem} emAndamento={emAndamento} maquinas={maquinas} />
 
       <section className="space-y-3">
         <h2 className="titulo-condensado text-2xl">Máquinas</h2>
@@ -112,7 +125,8 @@ function VistaDaDistribuicao({ d, automationId, emAndamento, trocar }: {
         ) : (
           <ul className="divide-y divide-border rounded-xl border border-border bg-card shadow-sm" data-testid="maquinas-da-distribuicao">
             {maquinas.map((m) => (
-              <LinhaDaMaquina key={String(m.id)} m={m} distribuicaoId={d.id} limite={d.limite_simultaneas} trocar={trocar} />
+              <LinhaDaMaquina key={String(m.id)} m={m} distribuicaoId={d.id} limite={d.limite_simultaneas} trocar={trocar}
+                automationId={idDaAutomacao} emAndamento={emAndamento} rotuloDoCampo={rotuloDoCampo} />
             ))}
           </ul>
         )}
@@ -126,43 +140,60 @@ function VistaDaDistribuicao({ d, automationId, emAndamento, trocar }: {
   );
 }
 
-/** O número grande (prontas de quantas), a barra por grupo de estado e a contagem de cada estado. */
-function Andamento({ d, contagem, emAndamento }: { d: Distribuicao; contagem: Record<string, number>; emAndamento: boolean }) {
+/**
+ * O número grande (prontas de quantas), a barra por grupo e a visão consolidada: concluídas, em andamento, aguardando
+ * intervenção, falharam e na fila, com os estados de cada grupo embaixo. Tudo da contagem do Portal.
+ */
+function Andamento({ d, contagem, emAndamento, maquinas }: {
+  d: Distribuicao; contagem: Record<string, number>; emAndamento: boolean; maquinas: MaquinaNaDistribuicao[];
+}) {
   const a = andamentoDa(contagem);
   const pct = (n: number) => (a.total ? (n / a.total) * 100 : 0);
   const partes = [
-    { n: a.prontas, cor: "bg-success", rotulo: "Prontas" },
-    { n: a.andando, cor: "bg-info", rotulo: "Andando" },
-    { n: a.problemas, cor: "bg-destructive", rotulo: "Com problema" },
-    { n: a.naFila, cor: "bg-muted-foreground/40", rotulo: "Na fila" },
+    ...GRUPOS_DO_ANDAMENTO.map((g) => ({ n: a[g.chave], cor: g.cor, rotulo: g.rotulo })),
     { n: a.canceladas, cor: "bg-muted-foreground/20", rotulo: "Canceladas" },
   ];
+  // Offline: só as que ainda têm o que fazer (a pronta e a cancelada não esperam nada da máquina).
+  const offline = maquinas.filter((m) => !m.online && m.estado !== "pronta" && m.estado !== "cancelada").length;
   return (
-    <section className="space-y-4 rounded-xl border border-border bg-card p-5 shadow-sm" data-testid="andamento">
+    <section className="space-y-5 rounded-xl border border-border bg-card p-5 shadow-sm" data-testid="andamento">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <p className="titulo-condensado text-4xl text-titulo" data-testid="prontas-de">
           <span className="tabular-nums">{a.prontas}</span> de <span className="tabular-nums">{a.total}</span>
           <span className="ml-2 font-sans text-base font-normal text-muted-foreground">{a.total === 1 ? "máquina pronta" : "máquinas prontas"}</span>
         </p>
-        <p className="text-sm text-muted-foreground" data-testid="relendo">
-          {emAndamento ? "Relendo a cada 5 s" : `Terminou${a.problemas ? ` com ${a.problemas} problema(s)` : ""}`}
+        <p className="text-sm text-muted-foreground">
+          {offline > 0 && <><span data-testid="offline">{offline === 1 ? "1 máquina offline" : `${offline} máquinas offline`}</span> · </>}
+          <span data-testid="relendo">{emAndamento ? "Relendo a cada 5 s" : `Terminou${a.problemas ? ` com ${a.problemas} problema(s)` : ""}`}</span>
         </p>
       </div>
       <div className="flex h-3 w-full overflow-hidden rounded-full bg-muted" role="img"
-        aria-label={`${a.prontas} prontas, ${a.andando} andando, ${a.problemas} com problema, ${a.naFila} na fila`} data-testid="barra-geral">
+        aria-label={`${a.prontas} concluídas, ${a.andando} em andamento, ${a.intervencao} aguardando intervenção, ${a.falhas} falharam, ${a.naFila} na fila`}
+        data-testid="barra-geral">
         {partes.filter((p) => p.n > 0).map((p) => <span key={p.rotulo} className={cn("h-full", p.cor)} style={{ width: `${pct(p.n)}%` }} />)}
       </div>
-      <ul className="flex flex-wrap gap-x-5 gap-y-2 text-sm" data-testid="contagem">
-        {Object.keys(ESTADO_NA_DISTRIBUICAO).filter((e) => (contagem[e] ?? 0) > 0).map((e) => {
-          const meta = estadoNaDistribuicaoMeta(e);
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3 lg:grid-cols-5" data-testid="consolidado">
+        {GRUPOS_DO_ANDAMENTO.map((g) => {
+          const n = a[g.chave];
+          const detalhe = g.estados.length > 1 && n > 0
+            ? g.estados.filter((e) => (contagem[e] ?? 0) > 0).map((e) => `${contagem[e]} ${estadoNaDistribuicaoMeta(e).label.toLowerCase()}`)
+            : [];
           return (
-            <li key={e} className="flex items-center gap-1.5" data-estado={e}>
-              <span className={cn("h-2.5 w-2.5 rounded-full", meta.dot)} aria-hidden />
-              <span className="font-semibold tabular-nums text-titulo">{contagem[e]}</span> {meta.label.toLowerCase()}
-            </li>
+            <div key={g.chave} className="min-w-0" data-grupo={g.chave}>
+              <dt className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                <span className={cn("h-2.5 w-2.5 shrink-0 rounded-full", g.cor)} aria-hidden /> {g.rotulo}
+              </dt>
+              <dd className={cn("titulo-condensado text-3xl tabular-nums", n > 0 ? "text-titulo" : "text-muted-foreground")} data-testid="numero">{n}</dd>
+              {detalhe.length > 0 && <dd className="text-sm text-muted-foreground" data-testid="detalhe-do-grupo">{detalhe.join(" · ")}</dd>}
+            </div>
           );
         })}
-      </ul>
+      </dl>
+      {a.canceladas > 0 && (
+        <p className="text-sm text-muted-foreground" data-testid="canceladas">
+          {a.canceladas === 1 ? "1 máquina saiu da fila (cancelada)." : `${a.canceladas} máquinas saíram da fila (canceladas).`}
+        </p>
+      )}
       {emAndamento && a.naFila > 0 && (
         <p className="text-sm text-muted-foreground" data-testid="limite">
           Até <b className="tabular-nums text-foreground">{d.limite_simultaneas}</b> máquinas baixam ou preparam ao mesmo tempo, no Portal todo.
@@ -173,17 +204,28 @@ function Andamento({ d, contagem, emAndamento }: { d: Distribuicao; contagem: Re
   );
 }
 
-function LinhaDaMaquina({ m, distribuicaoId, limite, trocar }: {
+/** A etapa da implantação na linha: onde está andando, ou onde parou. Pronta e cancelada não mostram. */
+function etapaNaLinha(m: MaquinaNaDistribuicao): string | null {
+  if (!m.etapa || m.estado === "pronta" || m.estado === "cancelada" || m.estado === "na_fila") return null;
+  const parou = m.estado === "falhou" || m.estado === "nao_atende" || m.estado === "bloqueada" || m.estado === "aguardando_configuracao";
+  return `${parou ? "Parou em" : "Etapa"}: ${nomeDaEtapa(m.etapa)}`;
+}
+
+function LinhaDaMaquina({ m, distribuicaoId, limite, trocar, automationId, emAndamento, rotuloDoCampo }: {
   m: MaquinaNaDistribuicao; distribuicaoId: string | number; limite: number; trocar: (d: Distribuicao) => void;
+  automationId: string | number; emAndamento: boolean; rotuloDoCampo: (chave: string) => string;
 }) {
   const { token } = useAuth();
   const { toast } = useToast();
   const [historico, setHistorico] = useState(false);
+  const [implantacao, setImplantacao] = useState(false);
   const [tentando, setTentando] = useState(false);
   const meta = estadoNaDistribuicaoMeta(m.estado);
   const andando = ESTADOS_ANDANDO.has(m.estado) && m.estado !== "enviada";
   const motivo = porQue(m, limite);
   const progresso = m.estado === "baixando" && m.progresso != null ? Math.max(0, Math.min(100, m.progresso)) : null;
+  const etapa = etapaNaLinha(m);
+  const faltando = m.estado === "aguardando_configuracao" ? camposQueFaltam(m.motivos) : [];
 
   async function tentar() {
     setTentando(true);
@@ -206,6 +248,7 @@ function LinhaDaMaquina({ m, distribuicaoId, limite, trocar }: {
           {!m.online && <span className="text-sm text-muted-foreground">offline</span>}
         </p>
         <MetaBadge meta={meta} girando={andando && m.estado !== "baixando"} data-testid="estado" />
+        {etapa && <span className="text-sm text-muted-foreground" data-testid="etapa">{etapa}</span>}
         {progresso != null && (
           <div className="flex min-w-[12rem] flex-1 items-center gap-3" data-testid="progresso">
             <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={100}
@@ -227,29 +270,45 @@ function LinhaDaMaquina({ m, distribuicaoId, limite, trocar }: {
       {(m.estado === "nao_atende" || m.estado === "bloqueada") && (
         <MotivosDaMaquina motivos={m.motivos ?? []} tom={m.estado === "bloqueada" ? "destructive" : "warning"} />
       )}
-      {(m.historico ?? []).length > 0 && (
-        <div>
+      {faltando.length > 0 && (
+        <p className="flex flex-wrap items-start gap-x-2 gap-y-1 text-sm" data-testid="configuracao-faltando">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
+          <span><span className="font-medium text-foreground">Falta configurar:</span> {faltando.map(rotuloDoCampo).join(", ")}.</span>
+          <Link href={telaDaConfiguracao(automationId)} className="font-medium text-primary hover:underline">Abrir a configuração</Link>
+        </p>
+      )}
+      <div className="flex flex-wrap gap-x-5 gap-y-1">
+        <button type="button" onClick={() => setImplantacao((v) => !v)} aria-expanded={implantacao} aria-label={`Implantação em ${m.nome}`}
+          className="flex items-center gap-1 text-sm font-medium text-primary hover:underline">
+          <ListChecks className="h-4 w-4" aria-hidden /> Implantação
+          <ChevronDown className={cn("h-4 w-4 transition-transform", implantacao && "rotate-180")} aria-hidden />
+        </button>
+        {(m.historico ?? []).length > 0 && (
           <button type="button" onClick={() => setHistorico((v) => !v)} aria-expanded={historico}
             className="flex items-center gap-1 text-sm font-medium text-primary hover:underline">
             <History className="h-4 w-4" aria-hidden /> Histórico ({m.historico.length})
             <ChevronDown className={cn("h-4 w-4 transition-transform", historico && "rotate-180")} aria-hidden />
           </button>
-          {historico && (
-            <ol className="mt-2 space-y-1.5 border-l-2 border-border pl-4" data-testid="historico">
-              {m.historico.map((h, i) => {
-                const hm = estadoNaDistribuicaoMeta(h.estado);
-                return (
-                  <li key={`${h.em}-${i}`} className="relative text-sm">
-                    <span className={cn("absolute -left-[1.4rem] top-1.5 h-2.5 w-2.5 rounded-full", hm.dot)} aria-hidden />
-                    <span className="tabular text-muted-foreground">{horario(h.em)}</span>
-                    <span className={cn("ml-2 font-medium", corDoTom(hm.tone))}>{hm.label}</span>
-                    {h.detalhe && <span className="text-muted-foreground"> · {h.detalhe}</span>}
-                  </li>
-                );
-              })}
-            </ol>
-          )}
-        </div>
+        )}
+      </div>
+      {implantacao && (
+        <ImplantacaoDaMaquina distribuicaoId={distribuicaoId} maquina={m} automationId={automationId}
+          relerMs={emAndamento ? RELER_MS : undefined} rotuloDoCampo={rotuloDoCampo} />
+      )}
+      {historico && (
+        <ol className="mt-2 space-y-1.5 border-l-2 border-border pl-4" data-testid="historico">
+          {m.historico.map((h, i) => {
+            const hm = estadoNaDistribuicaoMeta(h.estado);
+            return (
+              <li key={`${h.em}-${i}`} className="relative text-sm">
+                <span className={cn("absolute -left-[1.4rem] top-1.5 h-2.5 w-2.5 rounded-full", hm.dot)} aria-hidden />
+                <span className="tabular text-muted-foreground">{horario(h.em)}</span>
+                <span className={cn("ml-2 font-medium", corDoTom(hm.tone))}>{hm.label}</span>
+                {h.detalhe && <span className="text-muted-foreground"> · {h.detalhe}</span>}
+              </li>
+            );
+          })}
+        </ol>
       )}
     </li>
   );

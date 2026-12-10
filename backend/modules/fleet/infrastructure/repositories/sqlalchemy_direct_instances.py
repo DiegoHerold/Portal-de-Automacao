@@ -49,6 +49,19 @@ class SqlAlchemyDirectInstanceStore:
         self.db.execute(update(DirectEnrollmentCodeRecord).where(DirectEnrollmentCodeRecord.id == codigo_id)
                         .values(used_at=agora, direct_instance_id=instancia_id))
 
+    def vencer_codigos_da_automacao(self, automation_id: int, agora: datetime) -> int:
+        """Os códigos ainda não usados da automação deixam de valer (a automação foi apagada)."""
+        resultado: Any = self.db.execute(
+            update(DirectEnrollmentCodeRecord)
+            .where(DirectEnrollmentCodeRecord.automation_id == automation_id, DirectEnrollmentCodeRecord.used_at.is_(None),
+                   DirectEnrollmentCodeRecord.expires_at > agora)
+            .values(expires_at=agora))
+        return int(resultado.rowcount or 0)
+
+    def instancias_da_automacao(self, automation_id: int) -> list[DirectInstanceRecord]:
+        return list(self.db.scalars(select(DirectInstanceRecord).where(DirectInstanceRecord.automation_id == automation_id)
+                                    .order_by(DirectInstanceRecord.id)).all())
+
     # -- instâncias ------------------------------------------------------------------------
     def adicionar_instancia(self, **campos: Any) -> None:
         self.db.add(DirectInstanceRecord(**campos))

@@ -10,6 +10,8 @@ type Tentativa = {
   estado: "rodando" | "parando" | "concluida" | "falha" | "cancelada" | "tempo_esgotado" | "perdida";
   etapa: string | null;
   item: string | null;
+  /** Encerrada com erro: a mensagem que foi ao Portal (já mascarada). */
+  erro?: string | null;
   progresso: number | null;
   inicio: string;
   fim: string | null;
@@ -117,7 +119,7 @@ function useConsulta(consultar: Consultar, acao: Pedido["acao"], tentativa?: str
   return resposta;
 }
 
-function Logs({ id, consultar, compactos }: { id: string; consultar: Consultar; compactos?: boolean }) {
+function Logs({ id, consultar, compactos, encerrada }: { id: string; consultar: Consultar; compactos?: boolean; encerrada?: boolean }) {
   const [cursor, setCursor] = useState<number>();
   const resposta = useConsulta(consultar, "logs", id, cursor);
   if (!resposta) return <p className="text-sm text-muted-foreground">Consultando logs…</p>;
@@ -140,7 +142,9 @@ function Logs({ id, consultar, compactos }: { id: string; consultar: Consultar; 
             </li>
           ))}
         </ul>
-      ) : <p className="text-sm text-muted-foreground">Nenhuma linha de log pendente de envio nesta máquina.</p>}
+      ) : <p className="text-sm text-muted-foreground">{encerrada
+        ? "O log desta execução já foi para o Portal: abra a execução lá para ver todas as linhas."
+        : "Nenhuma linha de log pendente de envio nesta máquina."}</p>}
       {!compactos && antes != null && linhas.length > 0 && (
         <Button variant="outline" size="sm" onClick={() => setCursor(antes)}>Carregar logs anteriores</Button>
       )}
@@ -213,10 +217,16 @@ function Cartao({ tentativa, consultar, compactos }: { tentativa: Tentativa; con
           </div>
           <progress aria-label="Progresso da execução" value={progresso} max={100} className="block h-2.5 w-full overflow-hidden rounded-full bg-muted [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-primary" />
         </div>}
+        {tentativa.fim && tentativa.erro && tentativa.estado !== "concluida" && (
+          <div role="alert" data-testid="erro-da-execucao" className="space-y-1 rounded-xl border border-destructive/25 bg-destructive/5 px-3 py-2">
+            <p className="text-xs font-bold text-destructive">O que deu errado</p>
+            <p className="break-words text-sm text-titulo">{tentativa.erro}</p>
+          </div>
+        )}
         <dl className="grid gap-2 text-sm sm:grid-cols-3">
           <div className="min-w-0 rounded-xl border bg-background/50 px-3 py-2">
-            <dt className="text-xs text-muted-foreground">Etapa</dt>
-            <dd className="break-words font-bold text-titulo">{tentativa.etapa ?? "Ainda não informada"}</dd>
+            <dt className="text-xs text-muted-foreground">{tentativa.fim && tentativa.estado !== "concluida" ? "Etapa onde parou" : "Etapa"}</dt>
+            <dd className="break-words font-bold text-titulo">{tentativa.etapa ?? (tentativa.fim ? "Não informada" : "Ainda não informada")}</dd>
           </div>
           <div className="min-w-0 rounded-xl border bg-background/50 px-3 py-2">
             <dt className="text-xs text-muted-foreground">Item</dt>
@@ -227,7 +237,7 @@ function Cartao({ tentativa, consultar, compactos }: { tentativa: Tentativa; con
             <dd className="font-bold tabular-nums text-titulo">{formatDuration(decorrido)}</dd>
           </div>
         </dl>
-        {tentativa.podeVerLogs ? <Logs key={tentativa.id} id={tentativa.id} consultar={consultar} compactos={compactos} />
+        {tentativa.podeVerLogs ? <Logs key={tentativa.id} id={tentativa.id} consultar={consultar} compactos={compactos} encerrada={!!tentativa.fim} />
           : <p className="text-sm text-muted-foreground">Sua conta não tem acesso aos logs desta execução.</p>}
       </CardContent>
     </Card>

@@ -19,6 +19,7 @@ import { MetaBadge } from "@/components/ui/status-badge";
 import { useToast } from "@/components/ui/toast";
 import { useApi } from "@/hooks/use-api";
 import { useAuth } from "@/hooks/use-auth";
+import { ErroDaApi } from "@/lib/api";
 import {
   caminhoDaPrevia,
   caminhoDasDistribuicoes,
@@ -335,6 +336,7 @@ function ConfirmarDistribuicao({ previa, escolhidas, fechar }: { previa: PreviaD
   const router = useRouter();
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const [aberta, setAberta] = useState<string | null>(null);
   const r = resumirEscolha(previa, escolhidas);
   const v = previa.versao;
   const nomes = previa.maquinas.filter((m) => escolhidas.has(m.id)).map((m) => m.nome);
@@ -342,6 +344,7 @@ function ConfirmarDistribuicao({ previa, escolhidas, fechar }: { previa: PreviaD
   async function confirmar() {
     setEnviando(true);
     setErro(null);
+    setAberta(null);
     try {
       const ids = previa.maquinas.filter((m) => escolhidas.has(m.id) && podeEscolher(m)).map((m) => m.id);
       const d = await criarDistribuicao(token, v.id, ids);
@@ -349,6 +352,7 @@ function ConfirmarDistribuicao({ previa, escolhidas, fechar }: { previa: PreviaD
       router.push(telaDaDistribuicao(d.versao?.automation_id ?? v.automation_id, d.id));
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível criar a distribuição.");
+      setAberta(distribuicaoAberta(e));
       setEnviando(false);
     }
   }
@@ -434,7 +438,18 @@ function ConfirmarDistribuicao({ previa, escolhidas, fechar }: { previa: PreviaD
           </ul>
         </Bloco>
 
-        {erro && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{erro}</p>}
+        {erro && (
+          <div role="alert" className="space-y-2 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+            <p>{erro}</p>
+            {aberta && (
+              <Button asChild size="sm" variant="outline">
+                <Link href={telaDaDistribuicao(v.automation_id, aberta)} data-testid="acompanhar-distribuicao-aberta">
+                  Acompanhar a distribuição aberta
+                </Link>
+              </Button>
+            )}
+          </div>
+        )}
       </div>
     </Modal>
   );
@@ -458,4 +473,13 @@ function ListaDoResumo({ itens }: { itens: Array<{ texto: string; maquinas: stri
       ))}
     </ul>
   );
+}
+
+/** A distribuição que já tem a máquina (recusa ``MAQUINA_EM_DISTRIBUICAO``): a primeira, para acompanhar. */
+function distribuicaoAberta(e: unknown): string | null {
+  if (!(e instanceof ErroDaApi) || !e.dados) return null;
+  const erro = (e.dados.detail as { error?: { code?: string; details?: { distribuicoes?: Record<string, string> } } } | undefined)?.error
+    ?? (e.dados.error as { code?: string; details?: { distribuicoes?: Record<string, string> } } | undefined);
+  if (erro?.code !== "MAQUINA_EM_DISTRIBUICAO") return null;
+  return Object.values(erro.details?.distribuicoes ?? {})[0] ?? null;
 }

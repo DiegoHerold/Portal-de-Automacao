@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { AlertTriangle, ChevronDown, PackageSearch, Search } from "lucide-react";
 
+import { ImplantacoesDaMaquina } from "@/components/maquinas/implantacoes-da-maquina";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
 import { Badge } from "@/components/ui/badge";
@@ -59,13 +60,16 @@ export function gb(mb: number | null | undefined): string {
   return `${(mb / 1024).toLocaleString("pt-BR", { maximumFractionDigits: mb >= 102400 ? 0 : 1 })} GB`;
 }
 
-/** O detalhe de uma máquina num painel ao lado: onde ela fica e o inventário. */
+/** O detalhe de uma máquina num painel ao lado: onde ela fica, as implantações (Fase 4) e o inventário. */
 export function DetalheDaMaquina({ maquina, fechar }: {
   maquina: { id: string; nome: string; grupo?: string | null; ambiente?: string | null }; fechar: () => void;
 }) {
   return (
     <Sheet open onClose={fechar} title={maquina.nome} description={grupoEAmbiente(maquina)} widthClassName="w-full sm:max-w-3xl">
-      <InventarioDaMaquina maquinaId={maquina.id} />
+      <div className="space-y-8">
+        <ImplantacoesDaMaquina maquinaId={maquina.id} />
+        <InventarioDaMaquina maquinaId={maquina.id} />
+      </div>
     </Sheet>
   );
 }

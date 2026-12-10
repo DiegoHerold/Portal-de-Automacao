@@ -19,6 +19,7 @@ RAIZ_REPO = Path(__file__).resolve().parents[3]
 SKILL = RAIZ_REPO / "skills" / "portal-automacao"
 REGRAS = RAIZ_REPO / "sdk" / "python" / "portal_automacoes" / "conformidade" / "regras.py"
 EMPACOTADOR = RAIZ_REPO / "sdk" / "python" / "portal_automacoes" / "pacote.py"
+DEPENDENCIAS = RAIZ_REPO / "sdk" / "python" / "portal_automacoes" / "dependencias.py"
 CONTRATO = RAIZ_REPO / "contracts" / "manifests" / "automation-manifest.schema.json"
 
 
@@ -60,8 +61,8 @@ def test_todo_comando_citado_existe() -> None:
 
 
 def test_codigos_do_validador_e_da_skill_sao_os_mesmos() -> None:
-    do_validador = {codigo for fonte in (REGRAS, EMPACOTADOR)
-                    for codigo in re.findall(r'Achado\("([A-Z_]+)"', fonte.read_text(encoding="utf-8"))}
+    do_validador = {codigo for fonte in (REGRAS, EMPACOTADOR, DEPENDENCIAS)
+                    for codigo in re.findall(r'Achado\(\s*"([A-Z_]+)"', fonte.read_text(encoding="utf-8"))}
     documentados = set(re.findall(r"^\| `([A-Z_]+)` \|", (SKILL / "references" / "codigos.md").read_text(encoding="utf-8"),
                                   re.MULTILINE))
     assert do_validador == documentados, {"sem documentação": do_validador - documentados,

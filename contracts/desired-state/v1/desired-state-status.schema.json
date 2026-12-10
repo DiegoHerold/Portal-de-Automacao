@@ -2,9 +2,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://portal-automacoes.local/contracts/desired-state/v1/desired-state-status.schema.json",
   "title": "Andamento do estado desejado",
-  "description": "O que a máquina já aplicou e o estado de cada item (plano, seção 9). error_code é obrigatório em falhou; motivos, em nao_atende (Fase 3: a máquina conferiu os requisitos e falta algo obrigatório).",
+  "description": "O que a máquina já aplicou e o estado de cada item (plano, seção 9). error_code é obrigatório em falhou; motivos, em nao_atende (Fase 3: a máquina conferiu os requisitos e falta algo obrigatório). Fase 4: testando (rodando os testes de prontidão) e aguardando_configuracao (falta valor obrigatório da configuração; motivos dizem quais), e etapa; só para o Portal que manda o recurso implantacao.",
   "type": "object",
-  "required": ["revision_applied", "revision_target", "observed_at", "items"],
+  "required": [
+    "revision_applied",
+    "revision_target",
+    "observed_at",
+    "items"
+  ],
   "additionalProperties": false,
   "properties": {
     "revision_applied": {
@@ -17,18 +22,38 @@
       "type": "integer",
       "minimum": 0
     },
-    "observed_at": { "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time" },
+    "observed_at": {
+      "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time"
+    },
     "items": {
       "type": "array",
       "maxItems": 250,
       "items": {
         "type": "object",
-        "required": ["kind", "key", "version", "state", "since"],
+        "required": [
+          "kind",
+          "key",
+          "version",
+          "state",
+          "since"
+        ],
         "additionalProperties": false,
         "properties": {
-          "kind": { "enum": ["agent", "runtime", "browser", "automation"] },
-          "key": { "type": "string", "pattern": "^[a-z][a-z0-9._-]{0,99}$" },
-          "version": { "$ref": "../../protocol/v1/common.schema.json#/$defs/version" },
+          "kind": {
+            "enum": [
+              "agent",
+              "runtime",
+              "browser",
+              "automation"
+            ]
+          },
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9._-]{0,99}$"
+          },
+          "version": {
+            "$ref": "../../protocol/v1/common.schema.json#/$defs/version"
+          },
           "state": {
             "enum": [
               "ok",
@@ -40,7 +65,9 @@
               "em_observacao",
               "voltou_para_anterior",
               "falhou",
-              "nao_atende"
+              "nao_atende",
+              "testando",
+              "aguardando_configuracao"
             ]
           },
           "progresso": {
@@ -50,17 +77,26 @@
             "maximum": 100
           },
           "motivos": {
-            "description": "Em nao_atende: o que faltou, um por requisito.",
+            "description": "Em nao_atende: o que faltou, um por requisito. Em aguardando_configuracao: um por campo obrigatório sem valor (requisito = 'configuracao:<chave>').",
             "type": "array",
             "minItems": 1,
             "maxItems": 20,
             "items": {
               "type": "object",
-              "required": ["requisito", "detalhe"],
+              "required": [
+                "requisito",
+                "detalhe"
+              ],
               "additionalProperties": false,
               "properties": {
-                "requisito": { "type": "string", "maxLength": 120 },
-                "detalhe": { "type": "string", "maxLength": 300 }
+                "requisito": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "detalhe": {
+                  "type": "string",
+                  "maxLength": 300
+                }
               }
             }
           },
@@ -68,16 +104,76 @@
             "description": "Desde quando está neste estado.",
             "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time"
           },
-          "error_code": { "$ref": "../../protocol/v1/common.schema.json#/$defs/error_code" }
+          "error_code": {
+            "$ref": "../../protocol/v1/common.schema.json#/$defs/error_code"
+          },
+          "etapa": {
+            "description": "Fase 4 (só com o recurso implantacao): a etapa da implantação em que a versão está.",
+            "enum": [
+              "diagnostico",
+              "download",
+              "integridade",
+              "ambiente",
+              "pre_instalacao",
+              "dependencias",
+              "configuracao",
+              "testes",
+              "registro",
+              "disponivel"
+            ]
+          }
         },
         "allOf": [
           {
-            "if": { "required": ["state"], "properties": { "state": { "const": "falhou" } } },
-            "then": { "required": ["error_code"] }
+            "if": {
+              "required": [
+                "state"
+              ],
+              "properties": {
+                "state": {
+                  "const": "falhou"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "error_code"
+              ]
+            }
           },
           {
-            "if": { "required": ["state"], "properties": { "state": { "const": "nao_atende" } } },
-            "then": { "required": ["motivos"] }
+            "if": {
+              "required": [
+                "state"
+              ],
+              "properties": {
+                "state": {
+                  "const": "nao_atende"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "motivos"
+              ]
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "state"
+              ],
+              "properties": {
+                "state": {
+                  "const": "aguardando_configuracao"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "motivos"
+              ]
+            }
           }
         ]
       }

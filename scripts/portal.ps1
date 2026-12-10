@@ -146,8 +146,36 @@ function Test-PostgresPronto {
     return $LASTEXITCODE -eq 0
 }
 
+# O banco do Portal esta rodando? (pg_ctl status: 0 rodando, 3 parado; confere o postmaster.pid e o processo.)
+function Test-ManagedPostgresRodando {
+    # Com ErrorActionPreference Stop, o PowerShell 5.1 transforma a saida de erro do pg_ctl em excecao.
+    $anterior = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { & (Join-Path (Get-PgBin) 'pg_ctl.exe') status -D $pgData *> $null } catch { } finally { $ErrorActionPreference = $anterior }
+    return $LASTEXITCODE -eq 0
+}
+
+# O processo principal do banco morreu (PC desligado sem parar o Portal, terminal que abriu o Portal fechado) e um
+# filho dele ficou vivo segurando a porta: sem isto o stop falha ("No such process") e o start acha a porta ocupada.
+# So encerra filhos do postgres.exe cujo pai e o PID do postmaster.pid deste banco e que ja nao existe.
+function Stop-PostgresOrfaos {
+    $pidFile = Join-Path $pgData 'postmaster.pid'
+    if (-not (Test-Path $pidFile)) { return }
+    $linha = Get-Content $pidFile -TotalCount 1
+    if ($linha -notmatch '^\d+$') { return }
+    $principal = [int]$linha
+    if (Get-Process -Id $principal -ErrorAction SilentlyContinue) { return }
+    $orfaos = @(Get-CimInstance Win32_Process -Filter "Name='postgres.exe' AND ParentProcessId=$principal" |
+        Where-Object { $_.CommandLine -like '*--forkchild*' })
+    if ($orfaos.Count -eq 0) { return }
+    Write-Step "Encerrando $($orfaos.Count) processo(s) do PostgreSQL que ficaram sem o principal (PID $principal)"
+    foreach ($orfao in $orfaos) { Stop-Process -Id $orfao.ProcessId -Force -ErrorAction SilentlyContinue }
+    Wait-Until { -not (Test-TcpPort (Get-ManagedPgPort)) } 'a porta do PostgreSQL liberar' 15
+}
+
 function Start-ManagedPostgres {
     if (-not (Test-ManagedPostgres)) { return }
+    if (-not (Test-ManagedPostgresRodando)) { Stop-PostgresOrfaos }
     $port = Get-ManagedPgPort
     if (Test-TcpPort $port) {
         # Porta aberta sem o banco do Portal rodando: e outro programa (ex.: outro PostgreSQL).
@@ -168,6 +196,11 @@ function Start-ManagedPostgres {
 
 function Stop-ManagedPostgres {
     if (-not (Test-ManagedPostgres)) { return }
+    if (-not (Test-ManagedPostgresRodando)) {
+        # Ja parado (ou o principal morreu): nada para o pg_ctl parar; so sobram os filhos orfaos, se houver.
+        Stop-PostgresOrfaos
+        return
+    }
     if (-not (Test-TcpPort (Get-ManagedPgPort))) { return }
     Write-Step 'Parando PostgreSQL dedicado'
     Invoke-Native (Join-Path (Get-PgBin) 'pg_ctl.exe') @('stop', '-D', $pgData, '-m', 'fast', '-w')

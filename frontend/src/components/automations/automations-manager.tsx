@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Plus, Search, Workflow } from "lucide-react";
+import { AlertTriangle, Plus, Search, Workflow } from "lucide-react";
 
 import { AutomationCard, type UltimaExecucao } from "@/components/automations/automation-card";
 import { useDisparo } from "@/components/painel/disparo-rapido";
@@ -93,6 +93,7 @@ export function AutomationsManager() {
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [editing, setEditing] = useState<Automation | null>(null);
+  const [apagando, setApagando] = useState<Automation | null>(null);
 
   const editingPreferences = useApi<WorkerPreference[]>(
     editing ? `/automations/${editing.id}/worker-preferences` : null,
@@ -275,12 +276,18 @@ export function AutomationsManager() {
               onEdit={a.status === "archived" || !gerencia ? undefined : openEdit}
               onDelete={a.status === "archived" || !gerencia ? undefined : deleteAutomation}
               onRestore={a.status === "archived" && gerencia ? restaurar : undefined}
+              onApagar={gerencia ? setApagando : undefined}
             />
           ))}
         </div>
       )}
 
       {janela}
+
+      {apagando && (
+        <ApagarAutomacao automacao={apagando} fechar={() => setApagando(null)}
+          apagada={() => { setApagando(null); void automations.refetch(); }} />
+      )}
 
       <NewAutomationDialog
         open={newDialogOpen}
@@ -322,5 +329,55 @@ export function AutomationsManager() {
         )}
       </Modal>
     </div>
+  );
+}
+
+/** Apagar de vez (10/12/2026): diz o que acontece antes; com execução rodando, o Portal recusa e a janela mostra o motivo. */
+function ApagarAutomacao({ automacao, fechar, apagada }: { automacao: Automation; fechar: () => void; apagada: () => void }) {
+  const { token } = useAuth();
+  const { toast } = useToast();
+  const [apagando, setApagando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+
+  async function apagar() {
+    setApagando(true);
+    setErro(null);
+    try {
+      await apiRequest(`/automations/${automacao.id}/apagar`, { method: "POST", token });
+      toast({ title: `${automacao.name} apagada`, kind: "success" });
+      apagada();
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : "Não foi possível apagar.");
+    } finally {
+      setApagando(false);
+    }
+  }
+
+  return (
+    <Modal open onClose={fechar} title={`Apagar ${automacao.name}`} className="max-w-xl"
+      description="Definitivo: ela sai do Catálogo e das Arquivadas, e não dá para restaurar."
+      footer={<>
+        <Button variant="ghost" onClick={fechar}>Cancelar</Button>
+        <Button variant="destructive" onClick={() => void apagar()} disabled={apagando}>
+          {apagando ? "Apagando…" : "Apagar de vez"}
+        </Button>
+      </>}>
+      <div className="space-y-3 text-sm" data-testid="apagar-automacao">
+        <ul className="list-disc space-y-1 pl-5">
+          <li>O que espera na fila é cancelado. Com execução rodando, não apaga: espere terminar ou pare antes.</li>
+          <li>Agendamentos e webhooks dela são desligados, e as máquinas deixam de receber esta automação.</li>
+          <li>O histórico das execuções e a auditoria continuam guardados.</li>
+          <li>Publicar a mesma automação de novo cria uma automação nova, sem o histórico desta.</li>
+        </ul>
+        {automacao.status !== "archived" && (
+          <p className="text-muted-foreground">Quer só tirar do Catálogo, com volta? Use Arquivar.</p>
+        )}
+        {erro && (
+          <p role="alert" className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-3">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" /> <span>{erro}</span>
+          </p>
+        )}
+      </div>
+    </Modal>
   );
 }

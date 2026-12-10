@@ -1,0 +1,262 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/desired-state/v1/implantacao-relatorio.schema.json",
+  "title": "Relatório da implantação de uma versão numa máquina",
+  "description": "Fase 4: as dez etapas da implantação (diagnóstico a disponível) e o resultado de cada teste de prontidão. O Agent manda a cada mudança de etapa e no fim; o último vale. Só para o Portal que manda o recurso implantacao no estado desejado.",
+  "type": "object",
+  "required": [
+    "key",
+    "version",
+    "revision",
+    "situacao",
+    "iniciada_em",
+    "atualizada_em",
+    "etapas"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "key": {
+      "$ref": "../../protocol/v1/common.schema.json#/$defs/automation_key"
+    },
+    "version": {
+      "$ref": "../../protocol/v1/common.schema.json#/$defs/semver"
+    },
+    "revision": {
+      "description": "A revisão do estado desejado que levou a versão.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "situacao": {
+      "description": "em_andamento; disponivel (todos os obrigatórios aprovados e registrada); reprovada (algum teste obrigatório não aprovou); aguardando_configuracao; nao_atende; falhou (com error_code na etapa).",
+      "enum": [
+        "em_andamento",
+        "disponivel",
+        "reprovada",
+        "aguardando_configuracao",
+        "nao_atende",
+        "falhou"
+      ]
+    },
+    "iniciada_em": {
+      "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time"
+    },
+    "atualizada_em": {
+      "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time"
+    },
+    "etapas": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "required": [
+          "etapa",
+          "situacao"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "etapa": {
+            "enum": [
+              "diagnostico",
+              "download",
+              "integridade",
+              "ambiente",
+              "pre_instalacao",
+              "dependencias",
+              "configuracao",
+              "testes",
+              "registro",
+              "disponivel"
+            ]
+          },
+          "situacao": {
+            "description": "reaproveitada: concluída antes e ainda válida (retomada não refaz).",
+            "enum": [
+              "pendente",
+              "em_andamento",
+              "concluida",
+              "reaproveitada",
+              "falhou",
+              "aguardando",
+              "pulada"
+            ]
+          },
+          "inicio": {
+            "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time"
+          },
+          "fim": {
+            "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time"
+          },
+          "duracao_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "progresso": {
+            "description": "Só com medição real (download).",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "bytes_por_segundo": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "tentativas": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "detalhe": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "error_code": {
+            "$ref": "../../protocol/v1/common.schema.json#/$defs/error_code"
+          }
+        }
+      }
+    },
+    "configuracao_faltando": {
+      "type": "array",
+      "maxItems": 60,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,59}$"
+      }
+    },
+    "testes": {
+      "type": "object",
+      "required": [
+        "aplicavel"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "aplicavel": {
+          "description": "false: a versão não tem testes de prontidão (contrato anterior a 1.2 sem testes.prontidao, ou não é Python); motivo diz por quê. Nunca conta como aprovado.",
+          "type": "boolean"
+        },
+        "motivo": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "pronto": {
+          "type": "boolean"
+        },
+        "resumo": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "duracao_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sdk": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "python": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "itens": {
+          "type": "array",
+          "maxItems": 60,
+          "items": {
+            "type": "object",
+            "required": [
+              "chave",
+              "nome",
+              "origem",
+              "obrigatorio",
+              "situacao"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "chave": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "nome": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "origem": {
+                "enum": [
+                  "padrao",
+                  "automacao"
+                ]
+              },
+              "obrigatorio": {
+                "type": "boolean"
+              },
+              "situacao": {
+                "enum": [
+                  "aprovado",
+                  "reprovado",
+                  "nao_verificavel"
+                ]
+              },
+              "duracao_ms": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "descricao": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "esperado": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "obtido": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "erro": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "mensagens": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "string",
+                  "maxLength": 500
+                }
+              },
+              "evidencias": {
+                "description": "Só o rótulo e o nome do arquivo (o envio das imagens é da Fase 5).",
+                "type": "array",
+                "maxItems": 10,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "rotulo"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "rotulo": {
+                      "type": "string",
+                      "maxLength": 120
+                    },
+                    "arquivo": {
+                      "type": "string",
+                      "maxLength": 200
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

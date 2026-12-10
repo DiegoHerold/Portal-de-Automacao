@@ -16,9 +16,11 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import shutil
 import threading
 import time
+import unicodedata
 import uuid
 from pathlib import Path
 from typing import Any, BinaryIO
@@ -33,8 +35,19 @@ LIMITE_LINHA = 64 * 1024 + 1024
 RECUSAS = {400, 401, 403, 404, 409, 413, 415, 422}
 
 
+def nome_de_artefato(nome: str) -> str:
+    """O nome que o Portal aceita para o arquivo (contracts/messages/agent-to-portal/artifact-created: letras sem
+    acento, números, ponto, hífen e sublinhado). Fora disso o Portal recusava o arquivo e ele não chegava:
+    "lote 20261210-163031 resultado.csv" vira "lote_20261210-163031_resultado.csv"."""
+    sem_acento = unicodedata.normalize("NFKD", Path(nome).name).encode("ascii", "ignore").decode("ascii")
+    limpo = re.sub(r"[^A-Za-z0-9_.-]+", "_", sem_acento)
+    limpo = re.sub(r"_+(?=\.)", "", limpo).lstrip("._").rstrip("_") or "arquivo"
+    return limpo[:200]
+
+
 class TransporteAgente:
     nome = "agente"
+    pedidos_pela_conexao = True  # segredos, e-mail e imagem vão pelo pipe dos eventos: ele precisa estar aberto
 
     def __init__(self, pipe: str, token: str, pasta_imagens: Path) -> None:
         if not pipe or not token:
@@ -154,13 +167,14 @@ class TransporteAgente:
 
     def enviar_arquivo(self, caminho: Path, nome: str, item: str | None, tipo: str) -> None:
         """Copia para a pasta de artefatos da tentativa; o Agent recolhe e envia ao Portal.
-        Nome repetido ganha um número, para um arquivo não apagar o outro."""
+        O nome fica no formato do contrato (sem espaço nem acento; ver ``nome_de_artefato``). Nome repetido ganha um
+        número, para um arquivo não apagar o outro."""
         pasta = self._pasta_imagens.parent
         pasta.mkdir(parents=True, exist_ok=True)
-        destino = pasta / nome
+        destino = pasta / nome_de_artefato(nome)
         base, extensao, n = destino.stem, destino.suffix, 2
         while destino.exists():
-            destino = pasta / f"{base} ({n}){extensao}"
+            destino = pasta / f"{base}-{n}{extensao}"
             n += 1
         temporario = destino.with_name(destino.name + ".tmp")
         shutil.copyfile(caminho, temporario)

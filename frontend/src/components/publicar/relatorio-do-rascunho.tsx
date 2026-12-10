@@ -1,11 +1,11 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { CheckCircle2, FileStack, Info, ShieldAlert } from "lucide-react";
+import { CheckCircle2, FileStack, Info, Package, ShieldAlert } from "lucide-react";
 
 import { SectionCard } from "@/components/shared/section-card";
 import { Badge } from "@/components/ui/badge";
-import { ORIGEM_DO_MOTIVO, onde, tamanho, type Pendencia, type Rascunho, type Relatorio } from "@/lib/publicar";
+import { ORIGEM_DO_MOTIVO, onde, tamanho, type Dependencia, type Pendencia, type Rascunho, type Relatorio } from "@/lib/publicar";
 import { rascunhoDePublicacaoMeta } from "@/lib/status";
 
 /*
@@ -29,7 +29,8 @@ export function origemDoRascunho(r: Rascunho): string {
   const ref = r.referencia ? ` @ ${r.referencia}` : "";
   const tipo = r.tipo_de_referencia && r.tipo_de_referencia !== "commit" ? ` (${TIPO_DE_REFERENCIA[r.tipo_de_referencia]})` : "";
   const commit = r.commit && r.tipo_de_referencia !== "commit" ? ` · commit ${r.commit.slice(0, 7)}` : "";
-  return `GitHub · ${r.repositorio ?? ""}${ref}${tipo}${commit}`;
+  const pasta = r.caminho ? ` · pasta ${r.caminho}` : "";
+  return `GitHub · ${r.repositorio ?? ""}${ref}${tipo}${commit}${pasta}`;
 }
 
 function Numero({ rotulo, valor, apoio, testid }: { rotulo: string; valor: ReactNode; apoio?: ReactNode; testid: string }) {
@@ -60,6 +61,7 @@ export function RelatorioDoRascunho({ rascunho }: { rascunho: Rascunho }) {
         <>
           <Pendencias lista={r.pendencias} />
           {r.sensiveis.length > 0 && <Sensiveis relatorio={r} />}
+          {r.dependencias && r.dependencias.length > 0 && <Dependencias lista={r.dependencias} />}
           <FicamFora relatorio={r} />
           <Entram relatorio={r} />
         </>
@@ -138,6 +140,33 @@ function Sensiveis({ relatorio: r }: { relatorio: Relatorio }) {
         ))}
       </ul>
     </section>
+  );
+}
+
+const FONTE_DA_DEPENDENCIA: Record<Dependencia["fonte"], string> = {
+  indice: "PyPI",
+  sdk: "SDK do Portal",
+  repositorio: "Do repositório",
+};
+
+function Dependencias({ lista }: { lista: Dependencia[] }) {
+  const acrescentadas = lista.filter((d) => !d.pedida).length;
+  const total = lista.reduce((soma, d) => soma + d.tamanho, 0);
+  return (
+    <SectionCard title="Dependências" data-testid="dependencias"
+      description={`${lista.length} ${lista.length === 1 ? "biblioteca" : "bibliotecas"} · ${tamanho(total)}. O Portal buscou a versão para Windows de cada uma, conferiu o SHA-256 e pôs no pacote: a máquina instala sem internet.${acrescentadas ? ` ${acrescentadas} ${acrescentadas === 1 ? "entrou por ser pedida" : "entraram por serem pedidas"} por outra.` : ""}`}>
+      <ul className="divide-y divide-border rounded-lg border border-border">
+        {lista.map((d) => (
+          <li key={d.nome} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-4 py-2 text-sm" data-testid="dependencia">
+            <span className="font-medium text-foreground">{d.nome}</span>
+            <span className="tabular text-muted-foreground">{d.versao}</span>
+            <Badge tone={d.fonte === "sdk" ? "info" : "outline"}><Package className="h-3 w-3" /> {FONTE_DA_DEPENDENCIA[d.fonte]}</Badge>
+            {!d.pedida && <Badge tone="warning">Acrescentada</Badge>}
+            <span className="tabular ml-auto text-xs text-muted-foreground" title={d.sha256}>{tamanho(d.tamanho)} · {d.sha256.slice(0, 12)}…</span>
+          </li>
+        ))}
+      </ul>
+    </SectionCard>
   );
 }
 

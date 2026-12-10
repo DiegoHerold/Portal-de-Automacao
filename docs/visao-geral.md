@@ -99,6 +99,9 @@ O Portal roda nativo, sem containers, no Windows (`scripts/portal.ps1`) ou no Li
 - Dados (banco, pacotes, logs, PIDs) ficam em `%LOCALAPPDATA%\PortalAutomacoes` (ou `PORTAL_DATA_DIR`). Inclua essa
   pasta nos backups.
 - Use `127.0.0.1` (não `localhost`) em `POSTGRES_SERVER` e `REDIS_URL`: no Windows `localhost` tenta IPv6 antes.
+- Se o banco cair sem parar direito (PC desligado, processo encerrado) e um filho dele ficar segurando a porta, o
+  `stop` e o `start` encerram esse filho órfão sozinhos (só os filhos do PID do `postmaster.pid` deste banco, quando
+  esse PID já não existe).
 
 ### Linux (systemd)
 
@@ -171,7 +174,8 @@ acessa. Aberto sem porta, o frontend chama a API no mesmo endereço; aberto por 
 
 - **Backend**: `backend\.venv\Scripts\python -m pytest -q` em `backend/`. Os testes de banco criam um PostgreSQL
   descartável (`portal_testes_automaticos`), aplicam todas as migrations e apagam no fim; nunca usam o banco do
-  Portal nem a pasta real de arquivos.
+  Portal nem a pasta real de arquivos. O `backend/pytest.ini` não deixa o pytest entrar em `data/`, onde os rascunhos
+  de publicação guardam os repositórios (com os testes deles). Nenhum teste busca wheel no PyPI: o índice é simulado.
 - **Agent de ponta a ponta**: o simulador de Agent fica em `backend/tools/agent_simulado/` (HTTPS e `wss` com a CA
   fixada, contrato conferido nos dois sentidos). O teste de aceite da Fase 1 (`tests/db/test_agent_ponta_a_ponta.py`)
   e o de robustez do gateway (`tests/db/test_agent_gateway_robustez.py`) sobem o Portal de verdade num subprocesso

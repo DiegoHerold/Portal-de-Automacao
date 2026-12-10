@@ -1,7 +1,17 @@
 """Publicar automação (09/12/2026): o rascunho que vai do GitHub ou da pasta local até a versão.
 
-- ``POST /publicacao/rascunhos/github`` ``{conexao_id, dono, repositorio, referencia, tipo: ramo|tag|commit}`` → 201:
-  baixa o commit exato, monta o relatório e, sem erro, o pacote.
+Do GitHub (10/12/2026): conexão, repositório, ramo (ou tag, ou commit), as automações daquele commit e um rascunho
+para cada uma escolhida. Quase sempre o repositório é uma automação só, na raiz; pode ter várias, cada uma na pasta do
+seu ``automation.yaml``.
+
+- ``POST /publicacao/rascunhos/github/automacoes`` ``{conexao_id, dono, repositorio, referencia, tipo}`` → 200
+  ``{commit, truncado, automacoes: [{caminho, chave, nome, versao, erro, automacao_existente: {id, nome, arquivada}}]}``:
+  cada ``automation.yaml`` do commit (até 50; a raiz é ``caminho: ""``), sem baixar o repositório e sem gravar nada.
+  ``truncado``: a lista pode estar incompleta (o GitHub cortou a árvore ou passou de 50).
+- ``POST /publicacao/rascunhos/github`` ``{conexao_id, dono, repositorio, referencia, tipo: ramo|tag|commit, caminho?,
+  commit?}`` → 201: baixa o commit exato (``commit``, quando vem, é usado no lugar de resolver a referência, para
+  várias automações saírem do mesmo commit), extrai só a pasta ``caminho`` (``""`` = a raiz), monta o relatório e,
+  sem erro, o pacote. Pasta inválida: 422.
 - ``POST /publicacao/rascunhos/pasta`` ``{pasta, arquivos: [{caminho, tamanho, quantos?}], textos: {caminho: texto}}``
   → 201: o relatório pela lista; ``relatorio.incluidos.lista`` é o que o navegador compacta e envia.
 - ``POST /publicacao/rascunhos/{id}/envio`` ``{tamanho, sha256}``: começa (ou retoma) o envio; ``envio.recebido`` diz
@@ -10,6 +20,8 @@
   ``{detail, recebido}``.
 - ``POST /publicacao/rascunhos/{id}/envio/concluir``: confere e monta o relatório final.
 - ``POST /publicacao/rascunhos/{id}/publicar`` ``{category_id?}`` → ``{automation_version_id, automation_id, ja_existia}``.
+  Chave de uma automação apagada (``relatorio.automacao_existente.arquivada``, aviso ``AUTOMACAO_APAGADA``): publicar
+  traz a automação de volta junto com a versão.
 - ``GET /publicacao/rascunhos/{id}/arquivos`` → ``{arquivos: [{caminho, tamanho}]}``: a lista inteira do que entra
   (o relatório mostra no máximo 2.000); da pasta, é o que o navegador compacta.
 - ``GET`` e ``DELETE /publicacao/rascunhos/{id}``.
@@ -43,14 +55,19 @@ router = APIRouter(prefix="/publicacao/rascunhos", tags=["publicacao"])
 def do_github(corpo: dict[str, Any] = Body(...), db: Session = Depends(get_db),
               user: Any = Depends(get_current_user)) -> dict[str, Any]:
     _permitir(db, user)
-    try:
-        conexao = int(corpo.get("conexao_id"))
-    except (TypeError, ValueError) as exc:
-        raise HTTPException(status_code=422, detail="Escolha a conexão do GitHub.") from exc
-    registro = _executar(db, lambda r: r.do_github(int(user.id), conexao, str(corpo.get("dono") or ""),
-                                                    str(corpo.get("repositorio") or ""), str(corpo.get("referencia") or ""),
-                                                    str(corpo.get("tipo") or "")))
+    conexao, dono, repositorio, referencia, tipo = _origem_no_github(corpo)
+    registro = _executar(db, lambda r: r.do_github(int(user.id), conexao, dono, repositorio, referencia, tipo,
+                                                    caminho=corpo.get("caminho"), commit=corpo.get("commit")))
     return _resposta(db, registro)
+
+
+@router.post("/github/automacoes")
+def automacoes_do_github(corpo: dict[str, Any] = Body(...), db: Session = Depends(get_db),
+                         user: Any = Depends(get_current_user)) -> dict[str, Any]:
+    """As automações do commit (cada ``automation.yaml``): nada é baixado além da árvore e desses arquivos."""
+    _permitir(db, user)
+    conexao, dono, repositorio, referencia, tipo = _origem_no_github(corpo)
+    return _executar(db, lambda r: r.automacoes_do_github(conexao, dono, repositorio, referencia, tipo), gravar=False)
 
 
 @router.post("/pasta", status_code=201)
@@ -160,6 +177,15 @@ def _executar(db: Session, acao: Any, gravar: bool = True) -> Any:
     if gravar:
         db.commit()
     return resultado
+
+
+def _origem_no_github(corpo: dict[str, Any]) -> tuple[int, str, str, str, str]:
+    try:
+        conexao = int(corpo.get("conexao_id"))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail="Escolha a conexão do GitHub.") from exc
+    return (conexao, str(corpo.get("dono") or ""), str(corpo.get("repositorio") or ""),
+            str(corpo.get("referencia") or ""), str(corpo.get("tipo") or ""))
 
 
 def _resposta(db: Session, registro: Any) -> dict[str, Any]:

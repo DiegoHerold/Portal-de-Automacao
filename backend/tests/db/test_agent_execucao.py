@@ -474,6 +474,28 @@ def test_recusa_devolve_o_job_a_fila_com_espera_e_sem_excluir_o_agent(cliente, s
           " nova oferta ao mesmo Agent")
 
 
+def test_recusa_implantacao_pendente_nao_e_falha_e_o_job_volta(cliente, sessao) -> None:
+    """Fase 4: a versão ainda não está disponível na máquina (implantação em andamento, reprovada ou configuração a
+    testar de novo). Como as outras recusas: a oferta fica recusada e o job volta para a fila, sem falha nem trava."""
+    _, version_id, *_ = _automacao_com_pacote(sessao)
+    ag, _ = _agent_com_sessao(cliente, sessao)
+    job_id = _pedir(cliente, version_id, [_item("7251", "7251")])["jobs"][0]["job_id"]
+    oferta = _oferecer(sessao, job_id)
+    _rotear(sessao, ag, "execution.rejected", {"execution_offer_id": oferta["execution_offer_id"],
+                                               "execution_attempt_id": oferta["execution_attempt_id"],
+                                               "rejection_code": "IMPLANTACAO_PENDENTE", "rejected_at": _agora_texto()})
+    status, disponivel, falha = _linha(sessao, "SELECT status, available_at, last_scheduling_failure FROM task_executions"
+                                               " WHERE id = :t", t=job_id)
+    assert status == "queued" and disponivel > datetime.now(UTC)
+    assert falha["rejection_code"] == "IMPLANTACAO_PENDENTE"
+    assert _linha(sessao, "SELECT status, rejection_code FROM execution_offers WHERE id = :o",
+                  o=oferta["execution_offer_id"]) == ("rejected", "IMPLANTACAO_PENDENTE")
+    assert _linha(sessao, "SELECT status FROM execution_attempts WHERE id = :a",
+                  a=oferta["execution_attempt_id"])[0] == "rejected"
+    assert _linha(sessao, "SELECT count(*) FROM resource_locks WHERE execution_attempt_id = :a AND status = 'active'",
+                  a=oferta["execution_attempt_id"])[0] == 0
+
+
 def test_oferta_vencida_tambem_volta_com_espera(cliente, sessao) -> None:
     from modules.dispatch.application.use_cases import ExpireExecutionOffer
     from modules.dispatch.infrastructure.adapters import build_dispatch_adapters

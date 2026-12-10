@@ -52,3 +52,34 @@ que não couberem; sem `requisitos`, o Agent prepara sem conferir.
 
 `https://host[:porta][/caminho]` ou `host:porta`. O Agent abre uma conexão TCP com até 5 s de espera (`https` sem porta
 usa 443, `http` usa 80) e não manda nada por ela. O Portal não confere acessos: só a máquina sabe se alcança.
+
+## Implantação (Fase 4)
+
+O Portal que entende a Fase 4 manda `recursos: ["inventario", "implantacao"]` no estado desejado. Sem o recurso
+(Portal antigo), o Agent conta só o que o contrato básico aceita: não manda `inventario`, `etapa`, os estados
+`testando` e `aguardando_configuracao`, o `agent.implantacao.relatorio` nem a recusa `IMPLANTACAO_PENDENTE` (usa
+`falhou` com o código e `PACKAGE_PREPARATION_FAILED`). As regras de segurança valem nos dois casos.
+
+As dez etapas, nesta ordem (`etapa` no andamento, `etapas` no relatório):
+
+| Etapa | O que o Agent faz |
+|---|---|
+| `diagnostico` | confere os `requisitos` (Fase 3); faltando algo obrigatório, para antes de baixar (`nao_atende`) |
+| `download` | baixa do Portal, retomando de onde parou; progresso, bytes, velocidade e tentativas reais |
+| `integridade` | assinatura, hash do pacote e de cada arquivo, chave e versão iguais às do estado desejado |
+| `ambiente` | extrai numa pasta temporária e só então move para `automacoes\<chave>\<versão>`; configuração e dados ficam fora da pasta da versão |
+| `pre_instalacao` | o Python assinado pelo Portal (runtime) |
+| `dependencias` | venv da versão com as wheels do pacote, sem internet, conferidas por hash |
+| `configuracao` | grava `configuracoes\<chave>\configuracao.json` com os `valores`; campo obrigatório do `automation.yaml` sem valor (nem padrão): `aguardando_configuracao` |
+| `testes` | `python -m portal_automacoes prontidao <pasta> --json --configuracao <arquivo>` no venv da versão |
+| `registro` | confere a entrada e grava a versão como disponível no registro local, com a marca da configuração testada |
+| `disponivel` | `ok`: a versão pode ser executada |
+
+Testes: só valem para a versão que tem o SDK (contrato 1.2 ou `testes.prontidao`). Sem testes, o relatório diz
+`testes.aplicavel: false` e o motivo; a versão fica disponível como antes (nunca conta como aprovada). Teste
+obrigatório reprovado ou não verificável: situação `reprovada`, o andamento conta `falhou` com `READINESS_FAILED`, e a
+versão não fica disponível.
+
+Retomada: cada etapa concluída e ainda válida é `reaproveitada` (download no disco, venv marcado como pronto, testes
+aprovados com a mesma configuração). Mudou a configuração: refaz `configuracao`, `testes` e `registro`. A execução de uma
+versão que não está disponível é recusada com `IMPLANTACAO_PENDENTE`.

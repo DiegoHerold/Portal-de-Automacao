@@ -150,6 +150,36 @@ class EnfileirarExecucao:
         }
 
 
+class CancelarEsperandoDaAutomacao:
+    """A automação foi apagada: cada job dela que ainda não começou, ou perdido esperando uma
+    decisão (que nunca mais viria), é cancelado, e a execução fecha quando era o último. As travas
+    do job perdido são soltas. Não faz commit: quem apaga a automação fecha a transação."""
+
+    ESPERANDO = ("pending", "ready", "queued", "lost")
+
+    def __init__(self, executions: Any, tasks: Any, store: QueueStore, locks: Any) -> None:
+        self.executions = executions
+        self.tasks = tasks
+        self.store = store
+        self.locks = locks
+
+    def execute(self, *, job_ids: list[str], now: datetime) -> int:
+        cancelados = 0
+        for job_id in job_ids:
+            tarefa = self.tasks.get(job_id)
+            if tarefa is None or tarefa.status not in self.ESPERANDO:
+                continue
+            if tarefa.status == "lost":
+                ultima = self.store.last_attempt(job_id)
+                if ultima is not None:
+                    self.locks.release_for_attempt(ultima.id, now, "automacao_apagada")
+            self.tasks.save(replace(tarefa, status="cancelled", completed_at=now,
+                                    failure_summary="Cancelado: a automação foi apagada."))
+            fechar_execucao(self.executions, self.tasks, tarefa.execution_id, now)
+            cancelados += 1
+        return cancelados
+
+
 class DecidirJobPerdido:
     """Uma pessoa decide o job perdido: continuar de onde parou ou recomeçar do zero."""
 

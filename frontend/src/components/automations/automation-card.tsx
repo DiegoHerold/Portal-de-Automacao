@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Archive, Pencil, Play } from "lucide-react";
+import { Archive, Pencil, Play, Trash2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -25,6 +25,7 @@ export function AutomationCard({
   onEdit,
   onDelete,
   onRestore,
+  onApagar,
 }: {
   automation: Automation;
   categoryName?: string;
@@ -36,8 +37,11 @@ export function AutomationCard({
   /** Só aparece para quem pode executar. */
   onExecutar?: (automation: Automation) => void;
   onEdit?: (automation: Automation) => void;
+  /** Arquivar (volta pelas Arquivadas). */
   onDelete?: (automation: Automation) => void;
   onRestore?: (automation: Automation) => void;
+  /** Apagar de vez (10/12/2026): some também das Arquivadas; quem chama pede a confirmação. */
+  onApagar?: (automation: Automation) => void;
 }) {
   const arquivada = automation.status === "archived";
   const situacao = ultima ? SITUACOES[ultima.status] ?? { texto: ultima.status, tom: "neutral" as const } : null;
@@ -53,7 +57,7 @@ export function AutomationCard({
             {categoryName && <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">{categoryName}</p>}
             <h3 className="mt-0.5 line-clamp-2 text-lg font-semibold leading-snug text-titulo group-hover:underline">{automation.name}</h3>
           </div>
-          {(onEdit || onDelete) && (
+          {(onEdit || onDelete || onApagar) && (
             <div className="pointer-events-auto relative z-10 flex shrink-0 opacity-60 transition-opacity group-hover:opacity-100">
               {onEdit && (
                 <button className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={`Editar ${automation.name}`}
@@ -65,6 +69,12 @@ export function AutomationCard({
                 <button className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-destructive" aria-label={`Arquivar ${automation.name}`}
                   title="Arquivar" onClick={(e) => { parar(e); onDelete(automation); }}>
                   <Archive className="h-4 w-4" />
+                </button>
+              )}
+              {onApagar && (
+                <button className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-destructive" aria-label={`Apagar ${automation.name}`}
+                  title="Apagar de vez" onClick={(e) => { parar(e); onApagar(automation); }}>
+                  <Trash2 className="h-4 w-4" />
                 </button>
               )}
             </div>

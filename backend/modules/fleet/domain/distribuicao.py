@@ -3,12 +3,18 @@
 Cada máquina tem a sua implantação, independente das outras:
 
 ``na_fila`` (esperando vaga ou a máquina voltar) → ``enviada`` (está no estado desejado; esperando o Agent) →
-``baixando`` (com progresso) → ``verificando`` → ``preparando`` → ``pronta`` | ``falhou`` | ``nao_atende``.
-Mais: ``bloqueada`` (incompatível ao criar; nunca enviada) e ``cancelada`` (saiu da fila por cancelamento).
+``baixando`` (com progresso) → ``verificando`` → ``preparando`` → ``testando`` → ``pronta`` | ``falhou`` |
+``nao_atende``. Mais: ``bloqueada`` (incompatível ao criar; nunca enviada) e ``cancelada`` (saiu da fila por
+cancelamento).
 
-Ocupam vaga no limite ``distribuicao.simultaneas`` (do Portal todo): enviada, baixando, verificando e preparando, só
-de máquina com o Agent conectado. A linha preparando cuja versão saiu do estado desejado da máquina termina como
-``falhou`` (``RETIRADA_DOS_DESTINOS`` ou ``VERSAO_INDISPONIVEL``).
+Fase 4 (10/12/2026): ``testando`` (a máquina roda os testes de prontidão) e ``aguardando_configuracao`` (falta valor
+obrigatório da configuração; aberta, "aguardando intervenção", sem ocupar vaga: corrigida a configuração, o Portal
+manda uma revisão nova e a máquina segue). Cada linha guarda a ``etapa`` do último andamento (diagnostico ...
+disponivel).
+
+Ocupam vaga no limite ``distribuicao.simultaneas`` (do Portal todo): enviada, baixando, verificando, preparando e
+testando, só de máquina com o Agent conectado. A linha já na máquina cuja versão saiu do estado desejado dela termina
+como ``falhou`` (``RETIRADA_DOS_DESTINOS`` ou ``VERSAO_INDISPONIVEL``).
 """
 
 from __future__ import annotations
@@ -22,15 +28,20 @@ ENVIADA = "enviada"
 BAIXANDO = "baixando"
 VERIFICANDO = "verificando"
 PREPARANDO = "preparando"
+TESTANDO = "testando"
+AGUARDANDO_CONFIGURACAO = "aguardando_configuracao"
 PRONTA = "pronta"
 FALHOU = "falhou"
 NAO_ATENDE = "nao_atende"
 BLOQUEADA = "bloqueada"
 CANCELADA = "cancelada"
-ESTADOS = (NA_FILA, ENVIADA, BAIXANDO, VERIFICANDO, PREPARANDO, PRONTA, FALHOU, NAO_ATENDE, BLOQUEADA, CANCELADA)
+ESTADOS = (NA_FILA, ENVIADA, BAIXANDO, VERIFICANDO, PREPARANDO, TESTANDO, AGUARDANDO_CONFIGURACAO, PRONTA, FALHOU,
+           NAO_ATENDE, BLOQUEADA, CANCELADA)
 
-OCUPAM_VAGA = (ENVIADA, BAIXANDO, VERIFICANDO, PREPARANDO)
-ABERTOS = (NA_FILA,) + OCUPAM_VAGA
+OCUPAM_VAGA = (ENVIADA, BAIXANDO, VERIFICANDO, PREPARANDO, TESTANDO)
+# Já na máquina (a versão está no estado desejado dela) e ainda sem fim.
+NA_MAQUINA = OCUPAM_VAGA + (AGUARDANDO_CONFIGURACAO,)
+ABERTOS = (NA_FILA,) + NA_MAQUINA
 TERMINAIS = (PRONTA, FALHOU, NAO_ATENDE, BLOQUEADA, CANCELADA)
 PODEM_TENTAR_DE_NOVO = (FALHOU, NAO_ATENDE, BLOQUEADA)
 
@@ -43,9 +54,16 @@ MAXIMO_DE_MAQUINAS = 200
 MAXIMO_NO_HISTORICO = 50
 
 # O estado que a máquina conta (``agent.desired_state.status``) → o estado na distribuição. Os outros estados do
-# contrato (aguardando_maquina_livre, aplicando...) não mudam a linha.
-PELO_ANDAMENTO = {"baixando": BAIXANDO, "verificando": VERIFICANDO, "preparando": PREPARANDO, "ok": PRONTA,
-                  "falhou": FALHOU, "nao_atende": NAO_ATENDE}
+# contrato (aguardando_maquina_livre, aplicando...) não mudam a linha (só a etapa).
+PELO_ANDAMENTO = {"baixando": BAIXANDO, "verificando": VERIFICANDO, "preparando": PREPARANDO, "testando": TESTANDO,
+                  "aguardando_configuracao": AGUARDANDO_CONFIGURACAO, "ok": PRONTA, "falhou": FALHOU,
+                  "nao_atende": NAO_ATENDE}
+# Com motivos (um por requisito ou por campo da configuração: ``configuracao:<chave>``).
+COM_MOTIVOS = (NAO_ATENDE, AGUARDANDO_CONFIGURACAO)
+ETAPAS = ("diagnostico", "download", "integridade", "ambiente", "pre_instalacao", "dependencias", "configuracao",
+          "testes", "registro", "disponivel")
+# Mensagem da falha por código (o resto: "A máquina não conseguiu preparar a versão (<código>).").
+ERROS_CONHECIDOS = {"READINESS_FAILED": "A versão foi reprovada nos testes de prontidão da máquina (READINESS_FAILED)."}
 
 
 class DistribuicaoInvalida(ValueError):
@@ -57,8 +75,9 @@ def iso(momento: datetime) -> str:
 
 
 def situacao(estados: Iterable[str], *, cancelada: bool) -> str:
-    """``cancelada`` (alguém cancelou), ``em_andamento`` (alguma máquina ainda na fila ou preparando), ``concluida``
-    (todas prontas) ou ``com_problemas`` (acabou e alguma falhou, não atende ou foi bloqueada)."""
+    """``cancelada`` (alguém cancelou), ``em_andamento`` (alguma máquina ainda na fila, preparando, testando ou
+    aguardando a configuração), ``concluida`` (todas prontas) ou ``com_problemas`` (acabou e alguma falhou, não atende
+    ou foi bloqueada)."""
     lista = list(estados)
     if cancelada:
         return SITUACAO_CANCELADA
@@ -93,6 +112,12 @@ def conferir_maquinas(maquinas: Any) -> list[str]:
     return list(maquinas)
 
 
+def etapa_do_andamento(item: Mapping[str, Any]) -> str | None:
+    """A etapa da implantação que o item conta (Fase 4, só com o recurso implantacao)."""
+    etapa = item.get("etapa")
+    return etapa if etapa in ETAPAS else None
+
+
 def mudanca_pelo_andamento(item: Mapping[str, Any]) -> dict[str, Any] | None:
     """O que um item ``kind: automation`` do andamento muda numa linha aberta: ``{estado, progresso, motivos,
     erro_codigo, erro}``, ou ``None`` se o estado não muda a distribuição."""
@@ -101,13 +126,16 @@ def mudanca_pelo_andamento(item: Mapping[str, Any]) -> dict[str, Any] | None:
         return None
     progresso = item.get("progresso") if estado == BAIXANDO else None
     motivos = []
-    if estado == NAO_ATENDE:
+    if estado in COM_MOTIVOS:
         for motivo in item.get("motivos") or []:
             if isinstance(motivo, Mapping):
                 motivos.append({"requisito": str(motivo.get("requisito") or "")[:120],
                                 "detalhe": str(motivo.get("detalhe") or "")[:300]})
     codigo = item.get("error_code") if estado == FALHOU else None
+    codigo = codigo if isinstance(codigo, str) else None
+    erro = None
+    if estado == FALHOU:
+        erro = ERROS_CONHECIDOS.get(codigo or "", f"A máquina não conseguiu preparar a versão ({codigo}).")
     return {"estado": estado,
             "progresso": progresso if isinstance(progresso, int) and not isinstance(progresso, bool) else None,
-            "motivos": motivos, "erro_codigo": codigo if isinstance(codigo, str) else None,
-            "erro": f"A máquina não conseguiu preparar a versão ({codigo})." if estado == FALHOU else None}
+            "motivos": motivos, "erro_codigo": codigo, "erro": erro}

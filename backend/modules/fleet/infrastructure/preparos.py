@@ -71,28 +71,42 @@ def _prontas_no_andamento(db: Session, machine_id: str) -> set[tuple[str, str]]:
 
 
 def itens_desejados(db: Session, machine_id: str) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+    from modules.catalog.infrastructure.configuracoes import configuracao_para_o_estado_desejado
     from modules.fleet.domain.requisitos import requisitos_para_o_agent
     from modules.shared.infrastructure.contracts import catalog
 
-    consulta = (_versoes_ativas().add_columns(CatalogAutomationVersionRecord.manifest)
+    consulta = (_versoes_ativas().add_columns(CatalogAutomationVersionRecord.manifest,
+                                              CatalogAutomationVersionRecord.automation_id)
                 .where(PreparoDeAutomacaoRecord.machine_id == machine_id))
     linhas = db.execute(consulta.order_by(PublicacaoRecord.chave, PublicacaoRecord.versao)).all()
     automacoes = [{"key": linha.chave, "version": linha.versao, "kind": "A", "direct_mode_active": False}
                   for linha in linhas]
     # Cada pacote fixa o próprio Python. O documento resume até 20 versões, limite do contrato.
     runtimes = [{"key": "python", "version": python} for python in sorted({l.python for l in linhas if l.python})[:20]]
-    # Requisitos (Fase 3): só das versões que declaram algo; a ordem dos itens não muda (o documento só muda quando
-    # o conteúdo muda), só quem ganha os requisitos quando não cabem todos.
-    declaram = [(i, linha.manifest) for i, linha in enumerate(linhas)
+    orcamento = (catalog().message_byte_limit("agent.desired_state") - FOLGA_DO_ESTADO_DESEJADO
+                 - _tamanho(automacoes) - _tamanho(runtimes))
+    # A ordem dos itens não muda (o documento só muda quando o conteúdo muda); quando não cabe tudo, quem ainda não
+    # está pronto na máquina ganha primeiro. Configuração (Fase 4) antes dos requisitos (Fase 3): sem ela, a versão
+    # que declara campo obrigatório fica aguardando a configuração.
+    prontas = _prontas_no_andamento(db, machine_id) if linhas else set()
+
+    def por_prontidao(indices: list[int]) -> list[int]:
+        return sorted(indices, key=lambda i: ((automacoes[i]["key"], automacoes[i]["version"]) in prontas, i))
+
+    configuracoes = configuracao_para_o_estado_desejado(db, machine_id,
+                                                        [(linha.automation_id, linha.manifest) for linha in linhas])
+    for indice in por_prontidao([i for i, configuracao in enumerate(configuracoes) if configuracao is not None]):
+        custo = _tamanho({"configuracao": configuracoes[indice]})
+        if custo <= orcamento:
+            automacoes[indice]["configuracao"] = configuracoes[indice]
+            orcamento -= custo
+    # Requisitos (Fase 3): só das versões que declaram algo.
+    declaram = [i for i, linha in enumerate(linhas)
                 if isinstance(linha.manifest, dict) and isinstance(linha.manifest.get("requisitos"), dict)]
     if declaram:
         componentes = componentes_conhecidos(db)
-        prontas = _prontas_no_andamento(db, machine_id)
-        declaram.sort(key=lambda par: ((automacoes[par[0]]["key"], automacoes[par[0]]["version"]) in prontas, par[0]))
-        orcamento = (catalog().message_byte_limit("agent.desired_state") - FOLGA_DO_ESTADO_DESEJADO
-                     - _tamanho(automacoes) - _tamanho(runtimes))
-        for indice, manifesto in declaram:
-            requisitos = requisitos_para_o_agent(manifesto, componentes)
+        for indice in por_prontidao(declaram):
+            requisitos = requisitos_para_o_agent(linhas[indice].manifest, componentes)
             if requisitos is None:
                 continue
             custo = _tamanho({"requisitos": requisitos})
@@ -100,6 +114,25 @@ def itens_desejados(db: Session, machine_id: str) -> tuple[list[dict[str, Any]],
                 automacoes[indice]["requisitos"] = requisitos
                 orcamento -= custo
     return automacoes, runtimes
+
+
+def maquinas_da_automacao(db: Session, automation_id: int) -> dict[str, str]:
+    """As máquinas com alguma versão da automação vinculada, isto é, no estado desejado delas (Fase 4): ``{id: nome}``."""
+    consulta = (select(MachineRecord.id, MachineRecord.name)
+                .join(PreparoDeAutomacaoRecord, PreparoDeAutomacaoRecord.machine_id == MachineRecord.id)
+                .join(CatalogAutomationVersionRecord,
+                      CatalogAutomationVersionRecord.id == PreparoDeAutomacaoRecord.automation_version_id)
+                .where(CatalogAutomationVersionRecord.automation_id == automation_id).distinct())
+    return {machine_id: nome for machine_id, nome in db.execute(consulta)}
+
+
+def nomes_das_maquinas(db: Session, ids: Any) -> dict[str, str]:
+    """``{id: nome}`` das máquinas que existem entre ``ids``."""
+    ids = sorted({str(i) for i in ids})
+    if not ids:
+        return {}
+    return {machine_id: nome for machine_id, nome in
+            db.execute(select(MachineRecord.id, MachineRecord.name).where(MachineRecord.id.in_(ids)))}
 
 
 def pacote_atribuido(db: Session, machine_id: str, agent_id: str, chave: str, versao: str) -> str | None:

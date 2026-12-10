@@ -116,7 +116,7 @@ O Portal só oferece execuções a Agents com identidade **Aprovada**, **Habilit
 
 O registro antigo saiu: tokens de registro (`reg_`), credencial permanente (`acp_`), `POST /agents/register`, as rotas HTTP de compatibilidade (`/agents:register`, heartbeat e `events:batch` por HTTP, WebSocket `/agents/ws`), a aba Credenciais e a criação de Agent por `POST/PUT /workers`. Os Agents antigos ficaram como histórico, revogados.
 
-**Modo agente x modo direto**: no modo agente, a automação fala só com o Agent local (por um named pipe aberto pelo Agent para aquela tentativa) e o Agent leva tudo ao Portal. No modo direto, não há Agent: a própria automação se inscreve no Portal com um código de uso único, fica pendente até alguém aprovar e escolher a máquina (na tela Máquinas) e busca seus jobs em `/api/v1/direto/...`. Nos dois modos só a máquina abre conexão, nunca recebe; e os eventos da automação seguem o mesmo contrato. Automações diretas não aparecem nesta tela.
+**Modo agente x modo direto**: no modo agente, a automação fala só com o Agent local (por um named pipe aberto pelo Agent para aquela tentativa) e o Agent leva tudo ao Portal. No modo direto, não há Agent: a própria automação se inscreve no Portal com um código de uso único, fica pendente até alguém aprovar e escolher a máquina (na aba Técnico da automação, em "Onde roda") e busca seus jobs em `/api/v1/direto/...`. Nos dois modos só a máquina abre conexão, nunca recebe; e os eventos da automação seguem o mesmo contrato. Automações diretas não aparecem nesta tela.
 
 ## Quem pode
 

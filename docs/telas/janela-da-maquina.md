@@ -24,6 +24,8 @@ Portal, conta e identidade, cada uma em ordem ou com atenção).
 execuções do histórico do Portal nos últimos 30 dias.
 O console sinaliza eventos pendentes de sincronização. Os logs locais já passam pelo mascaramento do núcleo e são
 exibidos enquanto aguardam confirmação do Portal. O histórico online oferece o alcance do Portal.
+Tentativa encerrada com erro mostra **O que deu errado** (a mensagem que foi ao Portal) e a **Etapa onde parou** (a
+primeira que terminou com erro); sem linhas pendentes, o log indica que já está no Portal.
 
 **Automações** mostra os pacotes preparados no Agent e as pastas vinculadas à conta Windows. Com sessão ativa
 no Portal, também reúne as automações disponíveis para a máquina, com busca por nome e os detalhes de cada formulário.

@@ -50,3 +50,35 @@ def test_configuration_separates_admin_policy_from_observed_capacity() -> None:
 
     assert configuration.administrator_pool_limits["background"] == 1
     assert configuration.heartbeat_interval_seconds == 30
+
+
+# --------------------------------------------------------------------------- Fase 4: implantação
+
+
+def test_etapa_atual_da_implantacao() -> None:
+    from modules.fleet.domain.implantacao import etapa_atual
+
+    def etapas(**situacoes: str) -> list[dict[str, str]]:
+        return [{"etapa": e, "situacao": s} for e, s in situacoes.items()]
+
+    assert etapa_atual(etapas(diagnostico="concluida", download="em_andamento", integridade="pendente")) == "download"
+    assert etapa_atual(etapas(diagnostico="concluida", testes="falhou", registro="pendente")) == "testes"
+    assert etapa_atual(etapas(configuracao="aguardando", diagnostico="concluida")) == "configuracao"
+    assert etapa_atual(etapas(diagnostico="concluida", download="reaproveitada", disponivel="concluida")) == "disponivel"
+    assert etapa_atual(etapas(diagnostico="pendente")) is None
+    assert etapa_atual([]) is None
+
+
+def test_andamento_da_fase_4_na_distribuicao() -> None:
+    from modules.fleet.domain import distribuicao as d
+
+    assert d.TESTANDO in d.OCUPAM_VAGA and d.AGUARDANDO_CONFIGURACAO not in d.OCUPAM_VAGA
+    assert d.AGUARDANDO_CONFIGURACAO in d.ABERTOS and d.AGUARDANDO_CONFIGURACAO in d.NA_MAQUINA
+    assert d.situacao([d.PRONTA, d.AGUARDANDO_CONFIGURACAO], cancelada=False) == d.EM_ANDAMENTO
+    motivos = [{"requisito": "configuracao:pasta", "detalhe": "Sem valor."}]
+    assert d.mudanca_pelo_andamento({"state": "aguardando_configuracao", "motivos": motivos})["motivos"] == motivos
+    assert d.mudanca_pelo_andamento({"state": "testando", "etapa": "testes"})["estado"] == d.TESTANDO
+    falhou = d.mudanca_pelo_andamento({"state": "falhou", "error_code": "READINESS_FAILED"})
+    assert falhou["erro"] == "A versão foi reprovada nos testes de prontidão da máquina (READINESS_FAILED)."
+    assert d.mudanca_pelo_andamento({"state": "aplicando"}) is None
+    assert d.etapa_do_andamento({"etapa": "testes"}) == "testes" and d.etapa_do_andamento({"etapa": "x"}) is None

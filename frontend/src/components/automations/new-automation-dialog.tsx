@@ -1,18 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { ArrowLeft, FileArchive, Github, MonitorCog, PackageCheck } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { ArrowLeft, FolderOpen, Github, MonitorCog } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Modal } from "@/components/ui/modal";
 import { NovaInstalada } from "@/components/automations/nova-instalada";
 import { ZipImportFlow } from "@/components/automations/zip-import-flow";
-import { GithubImportFlow } from "@/components/automations/github-import-flow";
+import { cn } from "@/lib/utils";
 import type { Category } from "@/types/category";
 import type { Worker } from "@/types/worker";
 
-type Mode = "choose" | "instalada" | "zip" | "github";
+/*
+ * Nova automação (10/12/2026): um caminho só para o GitHub (o assistente de Publicar automação), a pasta deste PC e a
+ * automação instalada numa máquina. O ZIP pronto fica num link discreto no pé.
+ */
+
+type Mode = "choose" | "instalada" | "zip";
 
 export function NewAutomationDialog({
   open,
@@ -37,14 +42,13 @@ export function NewAutomationDialog({
   const titles: Record<Mode, { title: string; description: string }> = {
     choose: {
       title: "Nova automação",
-      description: "Publique o pacote que o Agent roda, ou ligue uma automação já instalada numa máquina.",
+      description: "De onde vem a automação?",
     },
     instalada: {
       title: "Instalada numa máquina",
       description: "A automação já está na máquina e fala com o Portal pelo SDK.",
     },
     zip: { title: "Enviar pacote ZIP", description: "Envie um pacote com automation.yaml para validação e importação." },
-    github: { title: "Importar do GitHub", description: "Conecte um repositório e selecione as automações a importar." },
   };
 
   return (
@@ -52,62 +56,41 @@ export function NewAutomationDialog({
       {mode !== "choose" && (
         <button
           onClick={() => setMode("choose")}
-          className="mb-4 flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+          className="mb-4 flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
         >
-          <ArrowLeft className="h-3.5 w-3.5" /> Escolher outro método
+          <ArrowLeft className="h-4 w-4" /> Escolher outro caminho
         </button>
       )}
 
       {mode === "choose" && (
         <div className="space-y-3">
-          <Link
-            href="/automations/publicar"
-            data-testid="publicar-do-github-ou-pasta"
-            className="flex w-full items-start gap-4 rounded-lg border-2 border-primary/40 p-5 text-left transition-colors hover:border-primary hover:bg-primary/5"
-          >
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
-              <PackageCheck className="h-6 w-6" />
-            </span>
-            <span className="space-y-1">
-              <span className="flex flex-wrap items-center gap-2 text-lg font-semibold text-titulo">
-                Publicar do GitHub ou de uma pasta <Badge tone="primary">Recomendado</Badge>
-              </span>
-              <span className="block text-sm text-muted-foreground">
-                O Portal mostra o que entra no pacote, o que fica fora e as pendências antes de publicar. Depois, a
-                versão é assinada no Portal Biason e vai para as máquinas pelo Agent.
-              </span>
-            </span>
+          <Link href="/automations/publicar" data-testid="nova-do-github" className={cn(CARTAO, "border-2 border-primary/40")}>
+            <Icone destaque><Github className="h-6 w-6" /></Icone>
+            <Texto titulo={<>Do GitHub <Badge tone="primary">Recomendado</Badge></>}>
+              Escolha a conexão, o repositório e o ramo. O Portal confere se a automação está no padrão, mostra o que corrigir
+              (com o texto pronto para a IA) e, depois de publicada e assinada, envia para as máquinas.
+            </Texto>
           </Link>
-          <button
-            onClick={() => setMode("instalada")}
-            className="flex w-full items-start gap-4 rounded-lg border border-border p-5 text-left transition-colors hover:border-primary hover:bg-primary/5"
-          >
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-muted text-foreground">
-              <MonitorCog className="h-6 w-6" />
-            </span>
-            <span className="space-y-1">
-              <span className="block text-lg font-semibold text-titulo">Instalada numa máquina</span>
-              <span className="block text-sm text-muted-foreground">
-                Como a Integração Contábil: a automação fica na máquina e fala com o Portal pelo SDK. Você informa o
-                nome e a máquina; o Portal gera o comando para ligar.
-              </span>
-            </span>
+          <Link href="/automations/publicar?origem=pasta" data-testid="nova-da-pasta" className={cn(CARTAO, "border border-border")}>
+            <Icone><FolderOpen className="h-6 w-6" /></Icone>
+            <Texto titulo="De uma pasta deste PC">
+              Para a automação que ainda não está no GitHub. O Portal confere a pasta e recebe só os arquivos que entram no pacote.
+            </Texto>
+          </Link>
+          <button type="button" onClick={() => setMode("instalada")} className={cn(CARTAO, "border border-border")}>
+            <Icone><MonitorCog className="h-6 w-6" /></Icone>
+            <Texto titulo="Instalada numa máquina">
+              Como a Integração Contábil: a automação fica na máquina e fala com o Portal pelo SDK. Você informa o nome e a
+              máquina; o Portal gera o comando para ligar.
+            </Texto>
           </button>
-          <p className="pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Importação antiga (pacote para o Agent)</p>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <ChoiceCard
-              icon={Github}
-              title="Importar do GitHub"
-              description="Descobre automation.yaml em um repositório conectado."
-              onClick={() => setMode("github")}
-            />
-            <ChoiceCard
-              icon={FileArchive}
-              title="Enviar pacote ZIP"
-              description="Envie manualmente um pacote com automation.yaml."
-              onClick={() => setMode("zip")}
-            />
-          </div>
+          <p className="pt-2 text-center text-sm text-muted-foreground">
+            Já tem um pacote ZIP pronto?{" "}
+            <button type="button" onClick={() => setMode("zip")} data-testid="enviar-zip"
+              className="font-medium text-primary underline-offset-4 hover:underline">
+              Enviar pacote ZIP
+            </button>
+          </p>
         </div>
       )}
 
@@ -123,41 +106,26 @@ export function NewAutomationDialog({
           }}
         />
       )}
-
-      {mode === "github" && (
-        <GithubImportFlow
-          categories={categories}
-          workers={workers}
-          onImported={() => {
-            onImported();
-          }}
-        />
-      )}
     </Modal>
   );
 }
 
-function ChoiceCard({
-  icon: Icon,
-  title,
-  description,
-  onClick,
-}: {
-  icon: React.ComponentType<{ className?: string }>;
-  title: string;
-  description: string;
-  onClick: () => void;
-}) {
+const CARTAO = "flex w-full items-start gap-4 rounded-lg p-5 text-left transition-colors hover:border-primary hover:bg-primary/5";
+
+function Icone({ destaque = false, children }: { destaque?: boolean; children: ReactNode }) {
   return (
-    <button
-      onClick={onClick}
-      className="flex flex-col items-start gap-2 rounded-lg border border-border p-4 text-left transition-colors hover:border-primary hover:bg-primary/5"
-    >
-      <span className="flex h-9 w-9 items-center justify-center rounded-md bg-muted text-foreground">
-        <Icon className="h-4.5 w-4.5" />
-      </span>
-      <span className="text-sm font-medium">{title}</span>
-      <span className="text-xs text-muted-foreground">{description}</span>
-    </button>
+    <span className={cn("flex h-11 w-11 shrink-0 items-center justify-center rounded-md",
+      destaque ? "bg-primary/10 text-primary" : "bg-muted text-foreground")}>
+      {children}
+    </span>
+  );
+}
+
+function Texto({ titulo, children }: { titulo: ReactNode; children: ReactNode }) {
+  return (
+    <span className="space-y-1">
+      <span className="flex flex-wrap items-center gap-2 text-lg font-semibold text-titulo">{titulo}</span>
+      <span className="block text-sm text-muted-foreground">{children}</span>
+    </span>
   );
 }

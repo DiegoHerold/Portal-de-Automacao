@@ -34,6 +34,7 @@ class Portal(TransporteDesligado):
     nome = "direto"
 
     def __init__(self, liberados: dict[str, Any]) -> None:
+        super().__init__()
         self.liberados = liberados
         self.pedidos: list[list[str]] = []
         self.fora_do_ar = False
@@ -100,7 +101,7 @@ def test_modo_desligado_le_do_ambiente(tmp_path: Path, monkeypatch: pytest.Monke
 def test_modo_agente_sem_o_agent_avisa(tmp_path: Path) -> None:
     """0.7.0: o modo agente pede pelo pipe (tests/test_transporte_agente.py); sem o Agent, avisa e não trava."""
     a = _automacao(tmp_path, TransporteAgente("pipe-teste", "token", tmp_path))
-    with pytest.raises(SegredoIndisponivel, match="sem conexão com o Agent"):
+    with pytest.raises(SegredoIndisponivel, match="Agent local indisponível"):  # 0.11.2: tenta abrir o pipe antes
         a.segredo("dominio")
 
 
@@ -131,3 +132,23 @@ def test_modo_direto_pede_com_o_token_no_cabecalho(tmp_path: Path) -> None:
         servidor.shutdown()
     assert recebido["caminho"] == "/api/v1/direto/jobs/tex_1/segredos"
     assert recebido["autorizacao"] == "Bearer jbt_segredo" and recebido["corpo"] == {"chaves": ["dominio"]}
+
+
+def test_segredo_que_nao_veio_fica_no_log_da_execucao_com_o_motivo(tmp_path: Path) -> None:
+    """0.11.2: o motivo ia só para a exceção (e a automação costuma só imprimir): agora vai também como aviso no log
+    da execução, que o Portal e a janela da máquina mostram. Sem valor nenhum."""
+    portal = Portal({"dominio": DOMINIO})
+    enviados: list[dict[str, Any]] = []
+    portal.enviar = lambda eventos: (enviados.extend(eventos), max(e["sequence"] for e in eventos))[1]  # type: ignore[method-assign]
+    a = _automacao(tmp_path, portal)
+    with pytest.raises(SegredoIndisponivel):
+        a.segredos("dominio", "smtp")
+    portal.fora_do_ar = True
+    with pytest.raises(SegredoIndisponivel):
+        a.segredo("erp")
+    avisos = [e["payload"]["texto"] for e in enviados if e["type"] == "log" and e["payload"]["nivel"] == "aviso"]
+    assert len(avisos) == 2
+    assert avisos[0].startswith("Segredo 'smtp' não veio do Portal: não existe ou não está liberado para esta automação.")
+    assert "Técnico › Segredos que usa" in avisos[0]
+    assert avisos[1].startswith("Segredo 'erp' não veio do Portal: o Portal não respondeu ao pedido (fora do ar)")
+    assert not any(SENHA in t for t in avisos)

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
@@ -170,3 +172,64 @@ class ArchiveAutomation:
         )
         self.transaction.commit()
         return automation
+
+
+class AutomacaoRodando(RuntimeError):
+    """Há execução desta automação rodando (ou já entregue a uma máquina): não apaga no meio."""
+
+
+def _sem_efeito(*_args: Any) -> Any:
+    return 0
+
+
+@dataclass
+class ApagarAutomacao:
+    """Apagar de vez (10/12/2026, a pedido do usuário). A automação some de todas as telas, inclusive das
+    Arquivadas, e não volta: a linha fica, marcada como apagada, só para o histórico das execuções e a
+    auditoria. Com execução rodando, não apaga. Os jobs que esperavam na fila são cancelados, os agendamentos
+    arquivados, os webhooks desligados e as instâncias diretas revogadas (cada contexto faz a sua parte; aqui
+    só se fecha a transação). A chave fica livre: publicar a mesma chave cria uma automação nova."""
+
+    catalog: CatalogRepository
+    audit: AuditRecorder
+    outbox: OutboxPort
+    transaction: TransactionManager
+    rodando: Callable[[int], int] = _sem_efeito
+    cancelar_esperando: Callable[[int, datetime], int] = _sem_efeito
+    desligar_disparos: Callable[[int, datetime], dict[str, int]] = field(
+        default=lambda _automation_id, _agora: {"agendamentos": 0, "webhooks": 0})
+    revogar_instancias: Callable[[int, str | None, datetime], int] = _sem_efeito
+    agora: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
+
+    def execute(self, automation_id: int, actor: ActorDTO) -> dict[str, Any]:
+        before = self.catalog.get_automation(automation_id)
+        if before is None:
+            raise CatalogValidationError("Automation not found.")
+        rodando = int(self.rodando(automation_id) or 0)
+        if rodando:
+            raise AutomacaoRodando(
+                f"{rodando} execução(ões) desta automação rodando agora: espere terminar ou pare antes de apagar.")
+        agora = self.agora()
+        por = actor.actor_id or actor.actor_email
+        canceladas = int(self.cancelar_esperando(automation_id, agora) or 0)
+        disparos = self.desligar_disparos(automation_id, agora)
+        instancias = int(self.revogar_instancias(automation_id, por, agora) or 0)
+        self.catalog.apagar_automation(automation_id, agora)
+        resumo = {"canceladas_na_fila": canceladas, "agendamentos_arquivados": int(disparos.get("agendamentos", 0)),
+                  "webhooks_desligados": int(disparos.get("webhooks", 0)), "instancias_revogadas": instancias}
+        self.audit.append(
+            AuditEvent(
+                id=str(uuid4()),
+                actor_type=actor.actor_type,
+                actor_id=por,
+                action="automation.deleted",
+                resource_type="automation",
+                resource_id=str(before.id),
+                before={"key": before.key, "slug": before.slug, "name": before.name, "status": before.status},
+                after=resumo,
+                occurred_at=agora,
+            )
+        )
+        self.outbox.append_catalog_event(automation_event("automation.deleted", str(before.id), {"key": before.key}))
+        self.transaction.commit()
+        return {"id": before.id, "nome": before.name, **resumo}

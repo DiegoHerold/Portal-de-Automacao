@@ -48,15 +48,21 @@ cadastram, editam e apagam máquinas e onde se aprovam as automações em modo d
       botões Quarentena (ou Aprovar de novo) e Revogar. Sem a leitura das versões, aparece só "Agent x.y.z". O Agent
       revogado fica aqui até ser apagado em [Agents](agent.md); apagado, a máquina mostra "Sem Agent";
     - Editar e Apagar (ícones);
-  - **Cadastrar máquina**;
-  - **Conectar uma automação direta** (código de uso único).
-- **Automações diretas** (para quem gerencia): cada instância direta com automação, máquina (ou o
-  nome informado), situação (Aguardando aprovação, Aprovada, Em quarentena, Revogada) e o último
-  sinal. A seção some quando não há nenhuma.
+  - **Cadastrar máquina**.
+- As automações diretas **não aparecem nesta tela** (saíram em 10/12/2026, a pedido do usuário): o código de
+  conexão, a lista das máquinas de cada automação e as decisões (aprovar, quarentena, revogar) ficam na aba
+  **Técnico** da automação, em "Ligação na máquina" e "Onde roda" (ver [automacoes.md](automacoes.md)).
 
 A tela relê a linha do tempo, a lista de máquinas e as versões do Portal Biason a cada 60 s, a linha do tempo também quando
 chega aviso de mudança (com 1,5 s de espera para juntar avisos), e os pedidos de cadastro a cada
 15 s.
+
+## Implantações da máquina
+
+No mesmo painel do detalhe da máquina, acima do Inventário: cada versão de automação que o Portal Biason da máquina está
+implantando ou já implantou, com a situação (em andamento, disponível, reprovada nos testes, aguardando configuração, não
+atende ou falhou), a etapa em que está e quando mudou. Relê a cada 15 s enquanto alguma está em andamento. O detalhe de
+cada uma (as dez etapas e os testes) fica na Distribuição (ver [automacoes.md](automacoes.md)).
 
 ## Inventário da máquina
 
@@ -120,8 +126,8 @@ O inventário só se lê aqui; quem manda é a máquina.
     que ela sai; **Todas (estável)**, o padrão, recebe depois que ela passou pelo piloto. É salvo à parte, depois do
     resto e só quando muda; erro aparece no topo da janela, sem fechar. As versões e os anéis ficam em
     [Agents](agent.md) (botão **Versões**).
-  - Máquina sem Agent também entra aqui; depois se aprovam nela as automações diretas. Editar vale
-    para os próximos trabalhos; o que está rodando continua.
+  - Máquina sem Agent também entra aqui, para as automações diretas (aprovadas nela pela aba Técnico de
+    cada automação). Editar vale para os próximos trabalhos; o que está rodando continua.
 - **Quarentena** (Agent aprovado): a janela explica antes de chamar — a conexão cai na hora e o
   Agent para de receber trabalho; o que estiver rodando nele perde o contato e aparece como job
   perdido na Fila; volta com Aprovar de novo, na mesma máquina. Motivo opcional.
@@ -132,44 +138,34 @@ O inventário só se lê aqui; quem manda é a máquina.
   máquina usa **Pedir cadastro de novo** na janela do Portal Biason e alguém aprova aqui o código novo
   (a máquina já vem escolhida). Motivo opcional. Depois, o Agent revogado pode ser
   **apagado** em [Agents](agent.md) (some das telas; o histórico e a auditoria ficam).
-- **Gerar código** para conectar uma automação direta: escolhe a automação e o Portal mostra um
-  código de uso único, válido por 30 minutos. Ele aparece só uma vez (botão Copiar). É usado na
-  máquina, no comando de inscrição do SDK. Escolhendo também a máquina ("Já aprovar em…"), a
-  inscrição feita com esse código entra aprovada nela; com "Aprovar depois", fica esperando
-  aprovação na seção Automações diretas. O mesmo código com máquina sai da Nova automação >
-  Instalada numa máquina (ver [automacoes.md](automacoes.md)).
-- **Aprovar** uma instância direta pendente ou em quarentena: é preciso escolher em qual máquina ela
-  roda. **Quarentena** (instância aprovada): deixa de receber jobs até ser aprovada de novo.
-  **Revogar**: definitivo; para voltar, a automação precisa se inscrever de novo.
 - **Apagar máquina**: abre uma confirmação que mostra antes o que depende dela:
   - com execução rodando nela, não deixa apagar (espere terminar ou pare a execução);
   - com automações, Agents ou pedidos da fila ligados, pede "Apagar mesmo assim". As automações
-    ficam sem máquina e voltam a esperar aprovação; o **Agent é revogado** e a conexão dele cai na
+    diretas ficam sem máquina e voltam a esperar aprovação (na aba Técnico de cada uma); o **Agent é revogado** e a conexão dele cai na
     hora (não existe Agent aprovado sem máquina; para usar aquele PC de novo, aprove o cadastro novo
     que a máquina pedir); os pedidos da fila presos a ela passam a poder rodar em qualquer máquina
     que sirva;
   - a máquina sai das telas e do despacho; o histórico das execuções continua com o nome dela.
 
 Aprovar e recusar pedidos (e código errado na aprovação), quarentena, revogar, aprovar de novo,
-cadastrar, alterar e apagar máquinas, mudar o anel, gerar código e decidir instâncias ficam registrados
-na auditoria.
+cadastrar, alterar e apagar máquinas e mudar o anel ficam registrados na auditoria.
 
 ## Quem pode
 
 - `maquinas.ver` (ou `painel.ver`): vê a linha do tempo. Nome, itens e link de cada bloco só das
   automações em que a pessoa pode ver execuções. Com `maquinas.ver`, o nome da máquina abre o Inventário (o backend
   pede `maquinas.ver` em `GET /maquinas/{id}/inventario`; com só `painel.ver`, o nome não abre nada). Não vê pedidos de cadastro, nem o botão
-  Gerenciar, nem Automações diretas; a tela nem pede `/agents/cadastros` ou `/maquinas`.
+  Gerenciar; a tela nem pede `/agents/cadastros` ou `/maquinas`.
 - `maquinas.gerenciar`: Baixar o Portal Biason, pedidos de cadastro (aprovar, recusar), Gerenciar (cadastrar, editar e
   apagar máquinas; escolher o anel de atualização; ver a versão do Portal Biason de cada máquina; quarentena, aprovar
-  de novo e revogar Agents; gerar código) e Automações diretas (aprovar, quarentena, revogar).
+  de novo e revogar Agents).
 - Admin pode tudo.
 
 ## Por dentro
 
 - Tela: `frontend/src/app/(dashboard)/maquinas/page.tsx`,
   `frontend/src/components/maquinas/maquinas-view.tsx` (linha do tempo, Gerenciar, Agent da máquina,
-  quarentena/revogar, apagar, automações diretas),
+  quarentena/revogar, apagar),
   `frontend/src/components/maquinas/pedidos-de-cadastro.tsx` (pedidos e recusar),
   `frontend/src/components/agents/instalador-do-agent.tsx` (`BaixarPortalBiason`) e
   `frontend/src/lib/instalador-do-agent.ts` (baixar com a sessão),
@@ -177,6 +173,7 @@ na auditoria.
   `frontend/src/components/maquinas/campos-da-maquina.tsx` (tipo, horário da pessoa e segundo plano,
   usado em cadastrar, editar e aprovar; o anel só ao editar),
   `frontend/src/components/maquinas/inventario-da-maquina.tsx` (detalhe da máquina e Inventário),
+  `frontend/src/components/maquinas/implantacoes-da-maquina.tsx` (Implantações),
   `frontend/src/lib/maquinas-api.ts` (tipos, chamadas, código de conferência, grupo e ambiente), `frontend/src/lib/versoes-do-agent.ts` (anéis, versão e andamento por máquina, `PUT` do
   anel), `frontend/src/lib/status.ts` (`agentIdentidadeMeta`, `identidadeMeta`, `trocaDeVersaoMeta`).
 - API:
@@ -185,6 +182,8 @@ na auditoria.
   - `GET /agents/instalador` — o instalador que vem no projeto (`maquinas.gerenciar` ou `agent.read`).
   - `GET /agents/instalador/arquivo` — o `PortalBiasonSetup.exe` (mesmas permissões; confere o SHA-256; auditado
     como `agent.instalador.baixado`).
+  - `GET /maquinas/{id}/implantacoes` (`maquinas.ver`) — `[{chave, versao, situacao, etapa_atual, atualizada_em}]`, a
+    mais recente primeiro (o último `agent.implantacao.relatorio` de cada versão); `404` máquina não encontrada.
   - `GET /maquinas/{id}/inventario` (`maquinas.ver`) — `{maquina_id, observado_em, recebido_em, desatualizado,
     agent_versao, sistema {nome, versao, build, arquitetura, processador, nucleos_logicos, memoria_mb, discos,
     sessao_interativa}, inventario}` (o `inventario` vem como a máquina mandou: runtimes, navegadores, automações,
@@ -215,11 +214,8 @@ na auditoria.
   - `POST /agents/cadastros/{id}/recusar` — `{motivo?}`.
   - `POST /agents/{agent_id}/quarentena` e `/revogar` (`{motivo?}`), `POST /agents/{agent_id}/reaprovar`
     — 409 transição inválida (revogado não volta; aprovar de novo sem máquina).
-  - `GET /automations` — automações para o código de conexão.
-  - `POST /automations/{id}/instancias-diretas/codigos` — gera o código (corpo opcional
-    `{"maquina_id"}`: a inscrição entra aprovada nessa máquina; máquina inexistente ou inativa: 422). A resposta traz
-    `portal`: com o Portal aberto por `localhost`, o endereço desta máquina na rede para o comando (senão `null`).
-  - `GET /instancias-diretas`, `POST /instancias-diretas/{id}/{aprovar|quarentena|revogar}`.
+  - As rotas das instâncias diretas (`/instancias-diretas`, `/automations/{id}/instancias-diretas/codigos`) não são
+    usadas por esta tela: ver [automacoes.md](automacoes.md).
 - Regras no backend: `backend/modules/telemetry/api/painel.py` (linha do tempo),
   `backend/modules/dispatch/domain/linha_do_tempo.py`,
   `backend/modules/fleet/api/instancias_diretas.py` (máquinas e instâncias diretas),
@@ -234,6 +230,7 @@ na auditoria.
   `backend/modules/fleet/domain/instancia_direta.py`.
 - Testes de tela: `frontend/e2e/agents-cadastro.spec.ts` (pedidos, aprovar, recusar, quarentena,
   revogar, editar, papel que só vê), `frontend/e2e/times-e-maquinas.spec.ts` (apagar máquina),
+  `frontend/e2e/fase5.spec.ts` (linha do tempo, sem as automações diretas),
   `frontend/e2e/versoes-do-agent.spec.ts` (anel da máquina e versão do Portal Biason com o andamento) e
   `frontend/e2e/instalador-do-agent.spec.ts` e `frontend/e2e/agents-enxuto.spec.ts` (só o botão Baixar o Portal
   Biason, sem passo a passo) e `frontend/e2e/distribuicao.spec.ts` (Inventário e o `404`, grupo e ambiente na lista e

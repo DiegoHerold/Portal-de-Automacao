@@ -61,6 +61,8 @@ export type EstadoNaDistribuicao =
   | "baixando"
   | "verificando"
   | "preparando"
+  | "testando"
+  | "aguardando_configuracao"
   | "pronta"
   | "falhou"
   | "nao_atende"
@@ -76,7 +78,10 @@ export type MaquinaNaDistribuicao = {
   online: boolean;
   classe_na_previa: string | null;
   estado: EstadoNaDistribuicao | string;
+  /** Fase 4: a etapa da implantação do último andamento (``diagnostico`` … ``disponivel``); null em Agent antigo. */
+  etapa?: string | null;
   progresso: number | null;
+  /** Em ``aguardando_configuracao``: um por campo sem valor, com ``requisito = "configuracao:<chave>"``. */
   motivos: Array<{ requisito: string; detalhe: string }>;
   erro_codigo: string | null;
   erro: string | null;
@@ -260,19 +265,24 @@ export function rotuloDoModo(modo: string | null | undefined): string {
 
 // ---- Acompanhar a distribuição ----
 
-/** Estados em que a máquina ainda anda (e a tela relê a cada 5 s). */
-export const ESTADOS_ANDANDO = new Set(["enviada", "baixando", "verificando", "preparando"]);
+/** Estados em que a máquina ainda anda e ocupa vaga (Fase 4: ``testando`` também). */
+export const ESTADOS_ANDANDO = new Set(["enviada", "baixando", "verificando", "preparando", "testando"]);
+/** Estados que esperam alguém: a configuração que falta (Fase 4) ou o que a máquina não tem. */
+export const ESTADOS_AGUARDANDO_INTERVENCAO = new Set(["aguardando_configuracao", "nao_atende"]);
+/** Estados em que a implantação falhou: o erro da máquina ou a versão incompatível. */
+export const ESTADOS_COM_FALHA = new Set(["falhou", "bloqueada"]);
 export const ESTADOS_COM_PROBLEMA = new Set(["falhou", "nao_atende", "bloqueada"]);
 /** "Tentar de novo" só vale aqui (bloqueada: o Portal recalcula; ainda incompatível, 409 com o motivo). */
 export const ESTADOS_PARA_TENTAR_DE_NOVO = ESTADOS_COM_PROBLEMA;
 
 /** Ordem na lista: o que precisa de atenção primeiro, depois o que anda, a fila, as prontas e as canceladas. */
 const ORDEM_DE_ATENCAO: Record<string, number> = {
-  falhou: 0, nao_atende: 1, bloqueada: 2, baixando: 3, verificando: 4, preparando: 5, enviada: 6, na_fila: 7, pronta: 8, cancelada: 9,
+  falhou: 0, aguardando_configuracao: 1, nao_atende: 2, bloqueada: 3, baixando: 4, verificando: 5, preparando: 6, testando: 7,
+  enviada: 8, na_fila: 9, pronta: 10, cancelada: 11,
 };
 
 export function ordenarParaAcompanhar<T extends { estado: string; nome: string }>(maquinas: T[]): T[] {
-  return [...maquinas].sort((a, b) => (ORDEM_DE_ATENCAO[a.estado] ?? 5) - (ORDEM_DE_ATENCAO[b.estado] ?? 5)
+  return [...maquinas].sort((a, b) => (ORDEM_DE_ATENCAO[a.estado] ?? 6) - (ORDEM_DE_ATENCAO[b.estado] ?? 6)
     || a.nome.localeCompare(b.nome, "pt-BR"));
 }
 
@@ -284,14 +294,45 @@ export function contarEstados(d: Pick<Distribuicao, "contagem"> & { maquinas?: A
   return c;
 }
 
-export type Andamento = { total: number; prontas: number; andando: number; naFila: number; problemas: number; canceladas: number };
+export type Andamento = {
+  total: number;
+  prontas: number;
+  andando: number;
+  naFila: number;
+  /** Aguardando intervenção: ``aguardando_configuracao`` e ``nao_atende``. */
+  intervencao: number;
+  /** Falharam: ``falhou`` e ``bloqueada``. */
+  falhas: number;
+  /** Intervenção + falhas (o "Terminou com N problema(s)"). */
+  problemas: number;
+  canceladas: number;
+};
+
+const somar = (contagem: Record<string, number>, estados: Set<string>) => [...estados].reduce((s, k) => s + (contagem[k] ?? 0), 0);
 
 export function andamentoDa(contagem: Record<string, number>): Andamento {
   const n = (k: string) => contagem[k] ?? 0;
-  const andando = [...ESTADOS_ANDANDO].reduce((s, k) => s + n(k), 0);
-  const problemas = [...ESTADOS_COM_PROBLEMA].reduce((s, k) => s + n(k), 0);
+  const intervencao = somar(contagem, ESTADOS_AGUARDANDO_INTERVENCAO);
+  const falhas = somar(contagem, ESTADOS_COM_FALHA);
   const total = Object.values(contagem).reduce((s, v) => s + v, 0);
-  return { total, prontas: n("pronta"), andando, naFila: n("na_fila"), problemas, canceladas: n("cancelada") };
+  return {
+    total, prontas: n("pronta"), andando: somar(contagem, ESTADOS_ANDANDO), naFila: n("na_fila"), intervencao, falhas,
+    problemas: intervencao + falhas, canceladas: n("cancelada"),
+  };
+}
+
+/** Os grupos da visão consolidada, na ordem da tela, com os estados de cada um (para o detalhe "2 baixando · 1 testando"). */
+export const GRUPOS_DO_ANDAMENTO = [
+  { chave: "prontas", rotulo: "Concluídas", estados: ["pronta"], cor: "bg-success" },
+  { chave: "andando", rotulo: "Em andamento", estados: [...ESTADOS_ANDANDO], cor: "bg-info" },
+  { chave: "intervencao", rotulo: "Aguardando intervenção", estados: [...ESTADOS_AGUARDANDO_INTERVENCAO], cor: "bg-warning" },
+  { chave: "falhas", rotulo: "Falharam", estados: [...ESTADOS_COM_FALHA], cor: "bg-destructive" },
+  { chave: "naFila", rotulo: "Na fila", estados: ["na_fila"], cor: "bg-muted-foreground/40" },
+] as const;
+
+/** As chaves dos campos que faltam (``requisito = "configuracao:<chave>"``), na ordem em que vieram. */
+export function camposQueFaltam(motivos: Array<{ requisito: string }> | null | undefined): string[] {
+  return (motivos ?? []).map((m) => m.requisito).filter((r) => r.startsWith("configuracao:")).map((r) => r.slice("configuracao:".length));
 }
 
 /** A frase de "por que está assim" de cada máquina, para quem acompanha. */
@@ -307,6 +348,10 @@ export function porQue(m: MaquinaNaDistribuicao, limite: number): string | null 
       return "Conferindo a assinatura e o pacote.";
     case "preparando":
       return "Preparando o ambiente (Python e dependências).";
+    case "testando":
+      return "Rodando os testes de prontidão na máquina.";
+    case "aguardando_configuracao":
+      return camposQueFaltam(m.motivos).length ? null : "Falta um valor obrigatório na configuração da automação.";
     case "pronta":
       return null;
     case "falhou":

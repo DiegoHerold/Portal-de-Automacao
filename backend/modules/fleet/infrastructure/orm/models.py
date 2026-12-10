@@ -360,8 +360,10 @@ class DistribuicaoMaquinaRecord(Base):
     distribuicao_id: Mapped[str] = mapped_column(ForeignKey("distribuicoes.id", ondelete="CASCADE"), nullable=False)
     machine_id: Mapped[str] = mapped_column(ForeignKey("machines.id", ondelete="CASCADE"), nullable=False)
     classe_na_previa: Mapped[str | None] = mapped_column(String(30))
-    estado: Mapped[str] = mapped_column(String(20), nullable=False)
+    estado: Mapped[str] = mapped_column(String(30), nullable=False)
     progresso: Mapped[int | None] = mapped_column(Integer)
+    # Fase 4: a etapa da implantação no último andamento da máquina (diagnostico ... disponivel).
+    etapa: Mapped[str | None] = mapped_column(String(20))
     motivos: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     erro_codigo: Mapped[str | None] = mapped_column(String(80))
     erro: Mapped[str | None] = mapped_column(Text)
@@ -372,6 +374,24 @@ class DistribuicaoMaquinaRecord(Base):
     atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     iniciado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     terminado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ImplantacaoDeMaquinaRecord(Base):
+    """O último ``agent.implantacao.relatorio`` de cada máquina, chave e versão (Fase 4): as dez etapas e os testes de
+    prontidão, como vieram do Agent (conferidos pelo contrato)."""
+
+    __tablename__ = "implantacoes_de_maquina"
+
+    machine_id: Mapped[str] = mapped_column(ForeignKey("machines.id", ondelete="CASCADE"), primary_key=True)
+    chave: Mapped[str] = mapped_column(String(120), primary_key=True)
+    versao: Mapped[str] = mapped_column(String(64), primary_key=True)
+    agent_id: Mapped[str | None] = mapped_column(ForeignKey("agents.id", ondelete="SET NULL"))
+    revisao: Mapped[int] = mapped_column(Integer, nullable=False)
+    situacao: Mapped[str] = mapped_column(String(30), nullable=False)
+    relatorio: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    iniciada_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    atualizada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    recebido_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
 class AgentVersaoRecord(Base):

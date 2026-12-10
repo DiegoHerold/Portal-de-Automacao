@@ -40,6 +40,7 @@ falta ou acrescenta bloco que não existe no fim do `automation.yaml`). Fonte: `
 | `SDK_SEM_VERSAO` | aviso | o SDK está nas dependências sem versão (ou pelo GitHub) | use `portal-automacoes-sdk>=X.Y.Z` |
 | `SEM_DEPENDENCIAS` | erro | o código usa bibliotecas de fora e o projeto não declara nenhuma | `[project] dependencies` no `pyproject.toml` |
 | `DEPENDENCIA_NAO_DECLARADA` | aviso | uma biblioteca importada não está nas dependências | acrescente (o aviso diz o nome do pacote, ex.: `pywin32`) |
+| `DEPENDENCIA_FORA_DO_REQUIREMENTS` | erro | o `[project] dependencies` do `pyproject.toml` pede uma biblioteca que não está no `requirements.txt`: a máquina instala só o `requirements.txt` e o teste de prontidão "Bibliotecas instaladas" reprova (0.11.1) | acrescente `nome==versão` ao `requirements.txt`; se ela só serve no PC de desenvolvimento (gravar, depurar), mova para `[project.optional-dependencies]` |
 | `ARQUIVO_NAO_COMPILA` | erro | erro de sintaxe | corrija na linha indicada |
 
 ## Portal, etapas e itens
@@ -105,15 +106,38 @@ no Git) → entra. `portal-automacoes pacote` mostra o relatório e monta o ZIP;
 | `CODIGO_FORA_DO_PACOTE` | erro | o `entrypoint` ou um teste de prontidão está numa pasta que fica fora (ex.: `tests/`) | mova o código ou use `publicacao.incluir` |
 | `DEPENDENCIAS_FORA_DO_PACOTE` | erro | o `requirements.txt` ou o `pyproject.toml` ficou fora | `publicacao.incluir` |
 | `PYTHON_SEM_VERSAO_EXATA` | erro | modo agente: o `.python-version` não diz `3.N.M` (a máquina instala o Python exato) | ex.: `3.12.10`, de um Python publicado no Portal |
-| `DEPENDENCIA_SEM_HASH` | erro | modo agente: uma linha do `requirements.txt` sem `==` e `--hash` | `pip-compile --generate-hashes` (ou `uv pip compile --generate-hashes`) |
-| `DEPENDENCIAS_SEM_WHEELS` | erro | modo agente: falta a wheel de uma dependência em `wheels/` (a máquina instala sem internet) | `pip download -r requirements.txt --only-binary=:all: --platform win_amd64 -d wheels` |
-| `WHEEL_COM_HASH_DIFERENTE` | erro | a wheel não é a que o `requirements.txt` trava | gere o `requirements.txt` de novo a partir das wheels |
+| `DEPENDENCIA_SEM_HASH` | erro | modo agente, pacote montado no PC: uma linha do `requirements.txt` sem `==` e `--hash` | publique pelo Portal (basta `nome==versão`) ou `pip-compile --generate-hashes` |
+| `DEPENDENCIAS_SEM_WHEELS` | erro | modo agente, pacote montado no PC: falta a wheel de uma dependência em `wheels/` | publique pelo Portal (ele busca as wheels) ou `pip download -r requirements.txt --only-binary=:all: --platform win_amd64 -d wheels` |
+| `WHEEL_COM_HASH_DIFERENTE` | erro | a wheel não é a que o `requirements.txt` trava | tire o hash da linha (o Portal calcula) ou baixe a wheel de novo |
 | `LISTA_INVALIDA` | erro | o navegador mandou somada uma pasta que não é das que ficam sempre fora | escolha a pasta de novo |
+| `DESCRICAO_SUBSTITUIDA` | aviso | o projeto tem um `.portal/automacao.json`: o pacote leva o que o Portal gera do `automation.yaml` (o Agent lê dele na máquina) | tire o arquivo do projeto |
 | `ATALHO_IGNORADO` | aviso | atalho (link) não entra | copie o conteúdo para dentro do projeto, se precisar |
 | `PASTA_ILEGIVEL` | aviso | não deu para ler uma pasta | confira as permissões |
 | `ARQUIVO_ILEGIVEL` | aviso | não deu para ler um arquivo | confira as permissões |
 
+Publicando pelo Portal (GitHub ou pasta), basta `nome==versão` em cada linha do `requirements.txt`: o Portal busca a
+wheel de cada uma para Windows 64 bits no PyPI, confere o hash e o que cada uma pede, e põe as wheels e o
+`requirements.txt` com hash no pacote. O `portal-automacoes-sdk` vem do próprio Portal, na versão dele.
+
+| Código | Gravidade | O que é | Como resolver |
+|---|---|---|---|
+| `DEPENDENCIA_SEM_VERSAO_EXATA` | erro | uma linha do `requirements.txt` não é `nome==versão` (faixa, URL, opção do pip) | escreva a versão exata (ex.: `pyyaml==6.0.3`) |
+| `DEPENDENCIA_REPETIDA` | erro | a mesma dependência em duas versões | deixe uma linha só |
+| `DEPENDENCIA_SEM_WHEEL` | erro | a versão não existe no PyPI, foi retirada ou não tem wheel para Windows 64 bits com este Python | escolha uma versão com wheel `win_amd64` (ou pura, `py3-none-any`) |
+| `DEPENDENCIA_EM_CONFLITO` | erro | uma dependência pede outra numa versão que a lista não tem | ajuste a versão de uma das duas |
+| `DEPENDENCIA_PARA_OUTRO_PYTHON` | erro | a wheel pede outro Python (`Requires-Python`) | escolha uma versão que aceite o `.python-version` |
+| `DEPENDENCIA_ACRESCENTADA` | aviso | uma dependência pedida por outra não estava na lista e entrou na versão mais nova aceita | fixe a linha no `requirements.txt` para publicar sempre o mesmo |
+| `DEPENDENCIAS_DEMAIS` | erro | mais de 300 dependências | tire o que a automação não usa na máquina |
+| `WHEEL_INVALIDA` | erro | a wheel não tem um `METADATA` legível | escolha outra versão |
+| `WHEEL_PARA_OUTRA_MAQUINA` | erro | uma wheel do `wheels/` do repositório não instala em Windows 64 bits com este Python | tire do repositório: o Portal busca a certa |
+| `SDK_EM_OUTRA_VERSAO` | erro | o `requirements.txt` pede um SDK diferente do que o Portal tem | use a versão do SDK do Portal (`portal-automacoes-sdk==<versão>`) |
+| `SDK_INDISPONIVEL` | erro | o Portal não tem a pasta do SDK para montar a wheel | avise quem cuida do Portal |
+| `INDICE_INDISPONIVEL` | erro | o Portal não alcançou o PyPI, ou um arquivo chegou com hash diferente do publicado | prepare de novo; se repetir, confira a internet do servidor do Portal |
+
 O Portal acrescenta, ao preparar a publicação: `EXTENSAO_RECUSADA` (erro: `.exe`, `.bat`, `.ps1`, `.js` e outros
 que o tipo de entrada não usa), `VERSAO_JA_PUBLICADA` (erro: a mesma versão com outro conteúdo; mude
-`automation.version`), `RUNTIME_NAO_PUBLICADO` (aviso: publique o Python em Runtimes antes de assinar) e
-`PORTAL_<código>` (erro do validador de ZIP do Portal).
+`automation.version`), `RUNTIME_NAO_PUBLICADO` (aviso: publique o Python em Runtimes antes de assinar),
+`AUTOMACAO_APAGADA` (aviso: o `id` é de uma automação apagada do catálogo; publicar traz ela de volta com esta versão,
+e o histórico continua; se é outra automação, mude o `id`) e
+`PORTAL_<código>` (erro do validador de ZIP do Portal) e `INDICE_INVALIDO` (erro: o endereço do índice de
+pacotes configurado no Portal não é `https://`).

@@ -240,7 +240,7 @@ Reinicie fora de horário de execução: um job em andamento é interrompido e a
 
 ## Tirar uma automação da máquina
 
-1. No Portal: **Máquinas**, seção **Automações diretas**: **Revogar** a instância desta máquina.
+1. No Portal: na automação, aba **Técnico**, em **Onde roda**: **Revogar** a instância desta máquina.
 2. Na máquina:
 
 ```bash

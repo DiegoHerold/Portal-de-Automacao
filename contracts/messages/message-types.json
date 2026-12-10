@@ -8,6 +8,7 @@
   "agent.update.progress": { "direcao": "agent_to_portal", "classe": "evento", "schema": "messages/agent-to-portal/agent-update-progress.schema.json" },
   "agent.sync_state": { "direcao": "agent_to_portal", "classe": "evento", "schema": "messages/agent-to-portal/agent-sync-state.schema.json" },
   "agent.desired_state.status": { "direcao": "agent_to_portal", "classe": "evento", "schema": "messages/agent-to-portal/agent-desired-state-status.schema.json" },
+  "agent.implantacao.relatorio": { "direcao": "agent_to_portal", "classe": "evento", "schema": "messages/agent-to-portal/agent-implantacao-relatorio.schema.json" },
   "agent.command.ack": { "direcao": "agent_to_portal", "classe": "controle", "schema": "messages/agent-to-portal/agent-command-ack.schema.json" },
   "execution.accepted": { "direcao": "agent_to_portal", "classe": "evento", "schema": "messages/agent-to-portal/execution-accepted.schema.json" },
   "execution.rejected": { "direcao": "agent_to_portal", "classe": "evento", "schema": "messages/agent-to-portal/execution-rejected.schema.json" },

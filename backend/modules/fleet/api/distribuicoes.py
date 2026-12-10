@@ -8,6 +8,9 @@ Quem pode: aprovar a automação da versão (``can_approve``) e gerenciar máqui
 - ``GET /distribuicoes/{id}``: o detalhe, máquina a máquina.
 - ``POST /distribuicoes/{id}/maquinas/{maquina_id}/tentar-de-novo``: falhou, não atende ou bloqueada → na fila.
 - ``POST /distribuicoes/{id}/cancelar``: quem está na fila sai; quem já está preparando segue até o fim.
+- ``GET /distribuicoes/{id}/maquinas/{maquina_id}/implantacao`` (Fase 4): o último relatório da implantação da versão
+  da distribuição na máquina, ``{situacao, revisao, iniciada_em, atualizada_em, recebido_em, etapas, testes,
+  configuracao_faltando}``; 404 enquanto a máquina não mandou.
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ from modules.access.api.authorization import ensure_automation_action, ensure_pe
 from modules.access.api.dependencies import get_current_user
 from modules.fleet.application.distribuicoes import DistribuicaoRecusada
 from modules.fleet.infrastructure.distribuicoes import admitir_na_fila, montar_distribuicoes
+from modules.fleet.infrastructure.implantacoes import montar_implantacoes
 from modules.fleet.infrastructure.versoes_do_agent import avisar
 
 router = APIRouter(tags=["fleet"])
@@ -143,3 +147,17 @@ def cancelar(dist_id: str, db: Session = Depends(get_db), user: Any = Depends(ge
         db.rollback()
         raise
     return {**montar_distribuicoes(db).detalhe(dist_id), "relatorio": relatorio}
+
+
+@router.get("/distribuicoes/{dist_id}/maquinas/{machine_id}/implantacao")
+def implantacao(dist_id: str, machine_id: str, db: Session = Depends(get_db),
+                user: Any = Depends(get_current_user)) -> Any:
+    servico = _distribuicao_permitida(db, user, dist_id)
+    try:
+        chave, versao = servico.versao_na_maquina(dist_id, machine_id)
+    except DistribuicaoRecusada as exc:
+        raise _recusa(exc) from exc
+    relatorio = montar_implantacoes(db).relatorio(machine_id, chave, versao)
+    if relatorio is None:
+        raise http_error(status.HTTP_404_NOT_FOUND, "NOT_FOUND", "A máquina ainda não mandou o relatório da implantação.")
+    return relatorio

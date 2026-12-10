@@ -5,8 +5,10 @@ import { expect, test, type Page } from "@playwright/test";
 import { API_DE_TESTE } from "../playwright.config";
 
 /*
- * Nova automação instalada numa máquina (18/11/2026): nome, categoria, como executa e a máquina;
- * o Portal cria, gera o código já com a máquina e mostra o comando e o que falta, conferido sozinho.
+ * Nova automação (10/12/2026): um caminho só para o GitHub (o assistente de Publicar automação), a pasta deste PC, a
+ * instalada numa máquina e o ZIP num link no pé.
+ * Instalada numa máquina (18/11/2026): nome, categoria, como executa e a máquina; o Portal cria, gera o código já com
+ * a máquina e mostra o comando e o que falta, conferido sozinho.
  */
 
 const TELAS = "test-results/telas/nova-automacao";
@@ -59,7 +61,10 @@ async function preparar(page: Page, portal: string | null = null) {
       entrada: [{ chave: "competencia", rotulo: "Competência", tipo: "mes_ano", obrigatorio: true, padrao: null, opcoes: [], ajuda: null,
                   afeta_trabalho: false, origem: "automacao", fora_de_uso: false }] }
       : { origem: "manifesto", versao: 0, pode_editar: true, item: null, colunas: [], tipos: [], entrada: [] });
-    if (caminho === "/automations/31/itens") return json({ contagem: conectada && estado.declarada ? 2 : 0, itens: [], pode_editar: true, definicao: null, proximo: null });
+    if (caminho === "/automations/31/itens") {
+      const n = conectada && estado.declarada ? 2 : 0;
+      return json({ contagem: { ativos: n, total: n }, itens: [], pode_editar: true, definicao: null, proximo: null });
+    }
     if (caminho === "/automations/31/itens/proposta") return json(null);
     if (caminho === "/historico") return json({ cursor: null, execucoes: estado.agora === "testada" ? [
       { execucao_id: "exe_1", status: "succeeded", automation_id: 31, automacao: "Conferência fiscal", itens: ["10"], total_itens: 1,
@@ -74,6 +79,40 @@ async function preparar(page: Page, portal: string | null = null) {
   });
   return { erros, pedidos, estado };
 }
+
+test("nova automação: um caminho só para o GitHub, a pasta, a instalada e o ZIP num link no pé", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const { erros } = await preparar(page);
+  await page.goto("/automations");
+  await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
+  await page.getByRole("button", { name: /Nova automação/ }).first().click();
+
+  const janela = page.getByRole("dialog");
+  const github = janela.getByTestId("nova-do-github");
+  await expect(github).toHaveAttribute("href", "/automations/publicar");
+  await expect(github).toContainText("Do GitHub");
+  await expect(github).toContainText("Recomendado");
+  await expect(github).toContainText("texto pronto para a IA");
+  await expect(janela.getByTestId("nova-da-pasta")).toHaveAttribute("href", "/automations/publicar?origem=pasta");
+  await expect(janela.getByRole("button", { name: /Instalada numa máquina/ })).toBeVisible();
+  // O GitHub de antes e a "Importação antiga" saíram: um caminho só.
+  await expect(janela).not.toContainText("Importação antiga");
+  await expect(janela).not.toContainText("Importar do GitHub");
+  await page.screenshot({ path: `${TELAS}/escolha.png`, animations: "disabled" });
+
+  // O ZIP pronto: um link discreto no pé, que abre o envio de sempre.
+  await expect(janela.getByTestId("enviar-zip")).toHaveText("Enviar pacote ZIP");
+  await janela.getByTestId("enviar-zip").click();
+  await expect(janela.getByRole("heading", { name: "Enviar pacote ZIP" })).toBeVisible();
+  await janela.getByRole("button", { name: /Escolher outro caminho/ }).click();
+
+  // De uma pasta deste PC: Publicar automação já na pasta, com os passos dela.
+  await janela.getByTestId("nova-da-pasta").click();
+  await expect(page).toHaveURL(/\/automations\/publicar\?origem=pasta$/);
+  await expect(page.getByTestId("origem-pasta")).toBeVisible();
+  await expect(page.getByTestId("passos").locator("li")).toHaveText([/Origem/, /Relatório/, /Envio/, /Publicar/]);
+  expect(erros).toEqual([]);
+});
 
 test("nova automação instalada: cria sem manifesto, mostra o comando e acompanha a ligação", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });

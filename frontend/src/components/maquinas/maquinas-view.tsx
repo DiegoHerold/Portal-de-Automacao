@@ -2,13 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, Copy, Pencil, Plus, PlugZap, Settings2, Trash2 } from "lucide-react";
+import { AlertTriangle, Pencil, Plus, Settings2, Trash2 } from "lucide-react";
 
 import { useApi } from "@/hooks/use-api";
 import { useAuth } from "@/hooks/use-auth";
 import { useAvisos } from "@/hooks/use-avisos";
 import { apiRequest } from "@/lib/api";
-import { copiarTexto } from "@/lib/copiar";
 import { horario } from "@/lib/fila";
 import {
   alterarMaquina,
@@ -55,20 +54,6 @@ import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
-import type { Automation } from "@/types/automation";
-
-type Instancia = {
-  id: string;
-  status: "pendente" | "aprovada" | "quarentena" | "revogada";
-  automation_id: number;
-  automacao: string | null;
-  nome_informado: string | null;
-  versao: string | null;
-  maquina_id: string | null;
-  maquina_nome: string | null;
-  inscrita_em: string | null;
-  ultimo_sinal: string | null;
-};
 
 const JANELAS = [
   { rotulo: "3 h", antes: 2, depois: 1 },
@@ -143,8 +128,6 @@ export function MaquinasView() {
       ) : (
         <Gantt dados={linha.data} aoVivo={aoVivo} abrir={verDetalhe ? setDetalhe : undefined} />
       )}
-
-      {gestor && <Instancias maquinas={lista} />}
 
       {detalhe && (
         <DetalheDaMaquina maquina={lista.find((m) => m.id === detalhe.id) ?? detalhe} fechar={() => setDetalhe(null)} />
@@ -341,8 +324,6 @@ function Gerenciar({ maquinas, versoes, erro, mudou, abrir }: {
           </div>
         )}
       </div>
-
-      <ConectarAutomacaoDireta maquinas={maquinas} />
 
       {editando && (
         <EditarMaquina maquina={editando === "nova" ? null : editando} fechar={() => setEditando(null)}
@@ -542,7 +523,7 @@ function EditarMaquina({ maquina, anelAtual, fechar, salva }: {
 
   return (
     <Modal open onClose={fechar} className="max-w-2xl" title={maquina ? `Editar ${maquina.nome}` : "Cadastrar máquina"}
-      description={maquina ? "Vale para os próximos trabalhos; o que está rodando continua." : "Máquina sem Agent também entra aqui; depois você aprova nela as automações diretas."}
+      description={maquina ? "Vale para os próximos trabalhos; o que está rodando continua." : "Máquina sem Agent também entra aqui, para as automações diretas (aprovadas na aba Técnico de cada automação)."}
       footer={<>
         <Button variant="ghost" onClick={fechar}>Cancelar</Button>
         <Button onClick={() => void salvar()} disabled={enviando || nomeLimpo.length < 2 || nomeLimpo.length > 120 || !!problema}>
@@ -581,65 +562,6 @@ function EditarMaquina({ maquina, anelAtual, fechar, salva }: {
         {erro && <p role="alert" className="text-sm text-destructive">{erro}</p>}
       </div>
     </Modal>
-  );
-}
-
-/** Código de uso único para uma automação em modo direto se inscrever pela máquina. */
-function ConectarAutomacaoDireta({ maquinas }: { maquinas: Maquina[] }) {
-  const { token } = useAuth();
-  const { toast } = useToast();
-  const automacoes = useApi<Automation[]>("/automations");
-  const [automacao, setAutomacao] = useState("");
-  const [naMaquina, setNaMaquina] = useState("");
-  const [codigo, setCodigo] = useState<{ codigo: string; expira_em: string; maquina_id?: string | null } | null>(null);
-
-  async function gerarCodigo() {
-    try {
-      setCodigo(await apiRequest(`/automations/${automacao}/instancias-diretas/codigos`,
-        { method: "POST", token, body: JSON.stringify(naMaquina ? { maquina_id: naMaquina } : {}) }));
-    } catch (err) {
-      toast({ title: "Não foi possível gerar o código", description: err instanceof Error ? err.message : undefined, kind: "error" });
-    }
-  }
-
-  return (
-    <div className="space-y-3">
-      <p className="font-semibold text-titulo">Conectar uma automação direta</p>
-      <p className="text-sm text-muted-foreground">Gera um código de uso único, válido por 30 minutos, para a automação se
-        inscrever pela máquina. Escolhendo a máquina, a inscrição já entra aprovada nela.</p>
-      <div className="flex flex-wrap gap-2">
-        <select value={automacao} onChange={(e) => setAutomacao(e.target.value)}
-          className="h-11 min-w-[12rem] flex-1 rounded-md border border-input bg-background px-3" aria-label="Automação">
-          <option value="">Escolha a automação…</option>
-          {(automacoes.data ?? []).map((a) => (
-            <option key={a.id} value={a.id}>{a.name}</option>
-          ))}
-        </select>
-        <select value={naMaquina} onChange={(e) => setNaMaquina(e.target.value)}
-          className="h-11 min-w-[12rem] flex-1 rounded-md border border-input bg-background px-3" aria-label="Máquina do código">
-          <option value="">Aprovar depois</option>
-          {maquinas.filter((m) => m.status === "ativa").map((m) => (
-            <option key={m.id} value={m.id}>Já aprovar em {m.nome}</option>
-          ))}
-        </select>
-        <Button onClick={() => void gerarCodigo()} disabled={!automacao}>
-          <PlugZap className="h-4 w-4" /> Gerar código
-        </Button>
-      </div>
-      <Modal open={codigo !== null} onClose={() => setCodigo(null)} title="Código de inscrição"
-        description="Aparece só agora. Use na máquina, no comando de inscrição do SDK.">
-        {codigo && (
-          <div className="space-y-3 text-center">
-            <p className="titulo-condensado select-all text-4xl tracking-widest text-titulo">{codigo.codigo}</p>
-            <p className="text-sm text-muted-foreground">Vale até {horario(codigo.expira_em)} e só uma vez.
-              {codigo.maquina_id ? " A inscrição já entra aprovada na máquina escolhida." : " Depois aprove a inscrição aqui embaixo."}</p>
-            <Button variant="outline" onClick={() => void copiarTexto(codigo.codigo)}>
-              <Copy className="h-4 w-4" /> Copiar
-            </Button>
-          </div>
-        )}
-      </Modal>
-    </div>
   );
 }
 
@@ -687,7 +609,7 @@ function ApagarMaquina({ maquina, fechar, apagada }: { maquina: { id: string; no
             <p role="alert" className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
               <span>Isto depende desta máquina. Veja abaixo o que acontece com cada item ao apagar.
-                {v.automacoes.length > 0 && " As automações voltam a esperar aprovação em Automações diretas, onde você escolhe outra máquina."}</span>
+                {v.automacoes.length > 0 && " As automações diretas voltam a esperar aprovação: aprove de novo na aba Técnico de cada uma, escolhendo outra máquina."}</span>
             </p>
             {v.automacoes.length > 0 && (
               <div>
@@ -713,69 +635,5 @@ function ApagarMaquina({ maquina, fechar, apagada }: { maquina: { id: string; no
         )}
       </div>
     </Modal>
-  );
-}
-
-const SITUACAO: Record<Instancia["status"], { texto: string; cor: string }> = {
-  pendente: { texto: "Aguardando aprovação", cor: "text-warning" },
-  aprovada: { texto: "Aprovada", cor: "text-success" },
-  quarentena: { texto: "Em quarentena", cor: "text-warning" },
-  revogada: { texto: "Revogada", cor: "text-muted-foreground" },
-};
-
-function Instancias({ maquinas }: { maquinas: Maquina[] }) {
-  const { token } = useAuth();
-  const { toast } = useToast();
-  const lista = useApi<{ instancias: Instancia[] }>("/instancias-diretas");
-  const [escolhida, setEscolhida] = useState<Record<string, string>>({});
-  const instancias = lista.data?.instancias ?? [];
-  if (instancias.length === 0) return null;
-
-  async function decidir(i: Instancia, acao: "aprovar" | "quarentena" | "revogar") {
-    try {
-      await apiRequest(`/instancias-diretas/${i.id}/${acao}`, { method: "POST", token,
-        body: JSON.stringify(acao === "aprovar" ? { maquina_id: escolhida[i.id] } : {}) });
-      toast({ title: acao === "aprovar" ? "Instância aprovada" : acao === "quarentena" ? "Em quarentena" : "Instância revogada", kind: "success" });
-      await lista.refetch();
-    } catch (err) {
-      toast({ title: "Não foi possível", description: err instanceof Error ? err.message : undefined, kind: "error" });
-    }
-  }
-
-  return (
-    <section className="space-y-3">
-      <h2 className="titulo-condensado text-2xl">Automações diretas</h2>
-      <div className="divide-y divide-border rounded-xl border border-border bg-card shadow-sm">
-        {instancias.map((i) => (
-          <div key={i.id} className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
-            <div className="min-w-0">
-              <p className="font-semibold text-titulo">{i.automacao ?? "Automação"} <span className="font-normal text-muted-foreground">· {i.maquina_nome ?? i.nome_informado ?? "máquina não escolhida"}</span></p>
-              <p className={cn("text-sm", SITUACAO[i.status].cor)}>
-                {SITUACAO[i.status].texto}
-                {i.ultimo_sinal && <span className="text-muted-foreground"> · último sinal {horario(i.ultimo_sinal)}</span>}
-              </p>
-            </div>
-            {i.status !== "revogada" && (
-              <div className="flex flex-wrap items-center gap-2">
-                {(i.status === "pendente" || i.status === "quarentena") && (
-                  <>
-                    <select value={escolhida[i.id] ?? ""} onChange={(e) => setEscolhida((p) => ({ ...p, [i.id]: e.target.value }))}
-                      className="h-10 rounded-md border border-input bg-background px-3" aria-label="Máquina da instância">
-                      <option value="">Em qual máquina?</option>
-                      {maquinas.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
-                    </select>
-                    <Button size="sm" onClick={() => void decidir(i, "aprovar")} disabled={!escolhida[i.id]}>Aprovar</Button>
-                  </>
-                )}
-                {i.status === "aprovada" && (
-                  <Button size="sm" variant="outline" onClick={() => void decidir(i, "quarentena")}>Quarentena</Button>
-                )}
-                <Button size="sm" variant="ghost" className="text-destructive" onClick={() => void decidir(i, "revogar")}>Revogar</Button>
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
-    </section>
   );
 }

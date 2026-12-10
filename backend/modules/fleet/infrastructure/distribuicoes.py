@@ -85,6 +85,7 @@ class Linha:
     estado: str
     classe_na_previa: str | None = None
     progresso: int | None = None
+    etapa: str | None = None
     motivos: list[dict[str, Any]] = field(default_factory=list)
     erro_codigo: str | None = None
     erro: str | None = None
@@ -101,7 +102,7 @@ class Linha:
     python: str | None = None
 
 
-_CAMPOS_DA_LINHA = ("estado", "classe_na_previa", "progresso", "motivos", "erro_codigo", "erro", "historico",
+_CAMPOS_DA_LINHA = ("estado", "classe_na_previa", "progresso", "etapa", "motivos", "erro_codigo", "erro", "historico",
                     "revisao_enviada", "na_fila_desde", "atualizado_em", "iniciado_em", "terminado_em")
 
 
@@ -114,7 +115,7 @@ def _distribuicao(linha: DistribuicaoRecord) -> Distribuicao:
 def _linha(registro: DistribuicaoMaquinaRecord, dist: DistribuicaoRecord | None = None) -> Linha:
     linha = Linha(id=registro.id, distribuicao_id=registro.distribuicao_id, machine_id=registro.machine_id,
                   estado=registro.estado, classe_na_previa=registro.classe_na_previa, progresso=registro.progresso,
-                  motivos=list(registro.motivos or []), erro_codigo=registro.erro_codigo, erro=registro.erro,
+                  etapa=registro.etapa, motivos=list(registro.motivos or []), erro_codigo=registro.erro_codigo, erro=registro.erro,
                   historico=list(registro.historico or []), revisao_enviada=registro.revisao_enviada,
                   na_fila_desde=registro.na_fila_desde, atualizado_em=registro.atualizado_em,
                   iniciado_em=registro.iniciado_em, terminado_em=registro.terminado_em)
@@ -348,7 +349,8 @@ class SqlAlchemyDistribuicoes:
                                   .where(DistribuicaoMaquinaRecord.estado.in_(dominio.OCUPAM_VAGA), _online())) or 0)
 
     def preparando_parada(self) -> list[tuple[Linha, bool]]:
-        """Linhas preparando cuja versão saiu do estado desejado da máquina: alguém tirou a máquina nos destinos da
+        """Linhas já na máquina (preparando, testando ou aguardando a configuração) cuja versão saiu do estado desejado
+        dela: alguém tirou a máquina nos destinos da
         versão (``False``: sem vínculo) ou a versão saiu de uso (``True``: o vínculo ficou, mas a versão não vai mais).
         O Agent não vai contar mais nada delas. Linhas travadas por outra transação ficam para a próxima."""
         com_vinculo = exists().where(PreparoDeAutomacaoRecord.machine_id == DistribuicaoMaquinaRecord.machine_id,
@@ -357,7 +359,7 @@ class SqlAlchemyDistribuicoes:
         ativa = DistribuicaoRecord.automation_version_id.in_(_versao_ativa())
         consulta = (select(DistribuicaoMaquinaRecord, DistribuicaoRecord, com_vinculo.label("com_vinculo"))
                     .join(DistribuicaoRecord, DistribuicaoRecord.id == DistribuicaoMaquinaRecord.distribuicao_id)
-                    .where(DistribuicaoMaquinaRecord.estado.in_(dominio.OCUPAM_VAGA), ~com_vinculo | ~ativa)
+                    .where(DistribuicaoMaquinaRecord.estado.in_(dominio.NA_MAQUINA), ~com_vinculo | ~ativa)
                     .order_by(DistribuicaoMaquinaRecord.id)
                     .with_for_update(of=DistribuicaoMaquinaRecord, skip_locked=True))
         return [(_linha(registro, dist), bool(vinculo)) for registro, dist, vinculo in self.db.execute(consulta)]

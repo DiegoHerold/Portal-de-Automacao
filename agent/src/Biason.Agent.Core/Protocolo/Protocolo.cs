@@ -27,6 +27,7 @@ public static class Protocolo
         ["agent.sync_state"] = 262_144,
         ["agent.profile.updated"] = 262_144,
         ["agent.capabilities.updated"] = 65_536,
+        ["agent.implantacao.relatorio"] = 262_144,
         ["execution.event.batch"] = 1_000_000,
     };
 

@@ -1,6 +1,4 @@
-using System.Security.AccessControl;
 using System.Security.Cryptography;
-using System.Security.Principal;
 using System.Text.Json.Nodes;
 using Biason.Agent.Comum;
 using Biason.Agent.Confianca;
@@ -308,6 +306,12 @@ public sealed class Tentativa
             // A automação roda com -B; um Python filho dela (sem -I) também não grava __pycache__ nas pastas conferidas.
             ["PYTHONDONTWRITEBYTECODE"] = "1",
         };
+        // Fase 4: a configuração desta automação nesta máquina (o SDK lê com a.config); a mesma que os testes de prontidão usaram.
+        if (!Local && Implantacao.ConfiguracoesDasAutomacoes.ArquivoExistente(_config.PastaDeDados, P.Texto(_oferta["automation"], "key")) is { } configuracao)
+        {
+            ambiente[Implantacao.ConfiguracoesDasAutomacoes.VariavelDoArquivo] = configuracao;
+        }
+
         if (comoRodar.UsaOCanal)
         {
             lock (_trava)
@@ -613,10 +617,8 @@ public sealed class Tentativa
 
         if (tipo == "execution.failed" && erro is null)
         {
-            // A automação declarou "erro" pelo SDK: o contrato do execution.failed exige o erro (o resumo dela, e o fim
-            // da saída se caiu com código diferente de zero).
-            string detalhe = resumo ?? "a automação declarou erro";
-            erro = Erro("AUTOMATION_ERROR", termino.CodigoDeSaida is { } saida && saida != 0 ? $"{detalhe}{FinalDaSaida()}" : detalhe);
+            // A automação declarou "erro" pelo SDK: o contrato do execution.failed exige o erro.
+            erro = Erro("AUTOMATION_ERROR", ErroDeclarado(resumo, termino.CodigoDeSaida, FinalDaSaida()));
         }
 
         if (semCanal && termino.Motivo == MotivoDoTermino.Normal)
@@ -717,6 +719,14 @@ public sealed class Tentativa
             ["error"] = Erro(codigo.Length is > 1 and <= 64 ? codigo : "AGENT_ERROR", detalhe),
         });
     }
+
+    /// <summary>
+    /// O erro de quem declarou "erro" pelo SDK. Com resumo, só ele: o detalhe já está no log da execução, e o fim da
+    /// saída colado nele deixava a mensagem ilegível no Portal e na janela. Sem resumo, o fim da saída se caiu.
+    /// </summary>
+    internal static string ErroDeclarado(string? resumo, int? codigoDeSaida, string finalDaSaida) =>
+        resumo is { Length: > 0 } ? resumo
+            : codigoDeSaida is { } saida && saida != 0 ? $"a automação declarou erro{finalDaSaida}" : "a automação declarou erro";
 
     /// <summary>As últimas linhas da saída de uma automação com SDK que caiu (o traceback do Python), já mascaradas.</summary>
     private string FinalDaSaida()
@@ -918,24 +928,7 @@ public sealed class Tentativa
     private Pastas CriarPastas(string sidDaConta)
     {
         string raiz = PastaDaTentativa;
-        if (Directory.Exists(raiz))
-        {
-            Directory.Delete(raiz, recursive: true);
-        }
-
-        var seguranca = new DirectorySecurity();
-        seguranca.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-        using (WindowsIdentity eu = WindowsIdentity.GetCurrent())
-        {
-            // Pelo serviço, o SID dele (não LocalService, que outros serviços também são).
-            seguranca.AddAccessRule(new FileSystemAccessRule(LancadorPeloHost.DonoDosPipes() ?? eu.User!, FileSystemRights.FullControl,
-                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
-        }
-
-        seguranca.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(sidDaConta), FileSystemRights.Modify,
-            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
-        Directory.CreateDirectory(Path.GetDirectoryName(raiz)!);
-        new DirectoryInfo(raiz).Create(seguranca);
+        PastaDaConta.Criar(raiz, sidDaConta);
         var pastas = new Pastas(Path.Combine(raiz, "trabalho"), Path.Combine(raiz, "artefatos"), Path.Combine(raiz, "temp"));
         Directory.CreateDirectory(pastas.Trabalho);
         Directory.CreateDirectory(Path.Combine(pastas.Artefatos, "passos"));

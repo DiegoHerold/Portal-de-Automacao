@@ -9,6 +9,9 @@ import { API_DE_TESTE } from "../playwright.config";
  * escolher todas (a incompatível fica de fora), o resumo da confirmação e o POST /distribuicoes; a distribuição
  * relendo de "em andamento" até "concluída", tentar de novo e cancelar a fila; o inventário da máquina (e o 404); o
  * grupo e o ambiente da máquina; e Runtimes › Componentes (422 com a mensagem do Portal, POST, PUT, desativar e apagar).
+ * Fase 4 (10/12/2026): a visão consolidada, a etapa, Testando e Aguardando configuração, a linha do tempo da implantação
+ * (relatório, 404 "Aguardando agente", testes de prontidão), a aba Configuração (geral, por máquina, 422 por campo, quem
+ * só vê) e as Implantações no detalhe da máquina.
  */
 
 const TELAS = "test-results/telas/distribuicao";
@@ -304,6 +307,30 @@ test("Distribuir: versão sem assinatura mostra o motivo do Portal (409)", async
   expect(erros).toEqual([]);
 });
 
+test("Distribuir: máquina que entrou noutra distribuição desta versão leva à distribuição aberta (409)", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const { erros } = await preparar(page, (r, caminho) => {
+    const t = tecnico(caminho);
+    if (t) return t;
+    if (caminho === "/distribuicoes/previa") return resposta(PREVIA);
+    if (caminho === "/distribuicoes" && r.method() === "GET") return resposta([]);
+    if (caminho === "/distribuicoes" && r.method() === "POST") {
+      return { status: 409, corpo: { error: { code: "MAQUINA_EM_DISTRIBUICAO", message: "Já em distribuição desta versão: MAQ-01. "
+        + "Acompanhe a distribuição aberta ou tire a máquina da escolha.", details: { maquinas: ["mch_01"],
+        distribuicoes: { mch_01: "dst_aberta" } } } } };
+    }
+    return undefined;
+  });
+  await abrir(page, "/automations/7/versoes/11/distribuir");
+  await page.getByTestId("marcar-todas").check();
+  await page.getByTestId("distribuir").click();
+  await page.getByTestId("confirmar-distribuir").click();
+  const janela = page.getByTestId("confirmar-distribuicao");
+  await expect(janela.getByRole("alert")).toContainText("Já em distribuição desta versão: MAQ-01.");
+  await expect(janela.getByTestId("acompanhar-distribuicao-aberta")).toHaveAttribute("href", "/automations/7/distribuicoes/dst_aberta");
+  expect(erros).toEqual([]);
+});
+
 test("Distribuição: relê a cada 5 s de em andamento até concluída, com a barra de progresso", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   // Pelo tempo desde a primeira leitura (o modo de desenvolvimento do React lê duas vezes ao abrir): até 3 s baixando,
@@ -395,8 +422,16 @@ test("Distribuição: por que espera, erro, histórico, tentar de novo (e 409) e
   await expect.poll(() => page.locator("[data-maquina]").evaluateAll((els) => els.map((e) => e.getAttribute("data-maquina"))))
     .toEqual(["MAQ-08", "MAQ-03", "MAQ-04", "MAQ-01", "MAQ-02", "MAQ-05", "MAQ-06", "MAQ-07"]);
   await expect(page.getByTestId("prontas-de")).toContainText("1 de 8");
-  const contagem = page.getByTestId("contagem");
-  for (const texto of ["2 na fila", "1 baixando", "1 preparando", "1 pronta", "1 falhou", "1 não atende", "1 bloqueada"]) await expect(contagem).toContainText(texto);
+  const grupo = (g: string) => page.getByTestId("consolidado").locator(`[data-grupo='${g}']`);
+  await expect(grupo("prontas").getByTestId("numero")).toHaveText("1");
+  await expect(grupo("andando").getByTestId("numero")).toHaveText("2");
+  await expect(grupo("andando").getByTestId("detalhe-do-grupo")).toHaveText("1 baixando · 1 preparando");
+  await expect(grupo("intervencao").getByTestId("numero")).toHaveText("1");
+  await expect(grupo("intervencao").getByTestId("detalhe-do-grupo")).toHaveText("1 não atende");
+  await expect(grupo("falhas").getByTestId("numero")).toHaveText("2");
+  await expect(grupo("falhas").getByTestId("detalhe-do-grupo")).toHaveText("1 falhou · 1 bloqueada");
+  await expect(grupo("naFila").getByTestId("numero")).toHaveText("2");
+  await expect(page.getByTestId("offline")).toHaveText("1 máquina offline");
   await expect(page.getByTestId("limite")).toContainText("Até 10 máquinas baixam ou preparam ao mesmo tempo");
   await expect(linha("MAQ-05").getByTestId("por-que")).toHaveText("Esperando a máquina voltar: ela está offline.");
   await expect(linha("MAQ-06").getByTestId("por-que")).toHaveText("Esperando vaga: até 10 máquinas baixam ou preparam ao mesmo tempo.");
@@ -567,6 +602,330 @@ test("Máquinas: quem só vê abre o inventário pelo nome na linha do tempo", a
   await expect(page.getByTestId("inventario").getByTestId("sistema")).toContainText("Windows 11 Pro");
   await expect(page.getByTestId("inventario").getByTestId("desatualizado")).toHaveCount(0);
   expect(pedidos.some((p) => p.caminho === "/maquinas")).toBe(false);
+  expect(erros).toEqual([]);
+});
+
+// -- Fase 4: implantação, configuração e implantações da máquina ------------------------------------------------------
+
+const RELATORIO_REPROVADO = {
+  situacao: "reprovada", revisao: 42, iniciada_em: em(-600), atualizada_em: em(-30), recebido_em: em(-29), configuracao_faltando: [],
+  etapas: [
+    { etapa: "diagnostico", situacao: "concluida", inicio: em(-600), fim: em(-598), duracao_ms: 2100 },
+    { etapa: "download", situacao: "concluida", inicio: em(-598), fim: em(-530), duracao_ms: 68000, progresso: 100, bytes: 18874368,
+      total_bytes: 18874368, bytes_por_segundo: 277564, tentativas: 2 },
+    { etapa: "integridade", situacao: "concluida", duracao_ms: 900 },
+    { etapa: "ambiente", situacao: "concluida", duracao_ms: 1200 },
+    { etapa: "pre_instalacao", situacao: "reaproveitada", detalhe: "Python 3.12.10 já estava preparado." },
+    { etapa: "dependencias", situacao: "concluida", duracao_ms: 41000 },
+    { etapa: "configuracao", situacao: "concluida", duracao_ms: 30 },
+    { etapa: "testes", situacao: "falhou", inicio: em(-90), fim: em(-30), duracao_ms: 60000, error_code: "READINESS_FAILED",
+      detalhe: "1 obrigatório reprovado de 3." },
+    { etapa: "registro", situacao: "pendente" },
+    { etapa: "disponivel", situacao: "pendente" },
+  ],
+  testes: {
+    aplicavel: true, pronto: false, resumo: "1 aprovado, 1 reprovado (obrigatório): app.excel_abre.", duracao_ms: 60000, sdk: "0.11.0", python: "3.12.10",
+    itens: [
+      { chave: "padrao.python", nome: "Python da versão", origem: "padrao", obrigatorio: true, situacao: "aprovado", duracao_ms: 120,
+        esperado: "3.12.10", obtido: "3.12.10" },
+      { chave: "app.pasta", nome: "Pasta de saída gravável", origem: "automacao", obrigatorio: false, situacao: "nao_verificavel",
+        erro: "Sem permissão para conferir." },
+      { chave: "app.excel_abre", nome: "Excel abre a planilha modelo", origem: "automacao", obrigatorio: true, situacao: "reprovado",
+        duracao_ms: 30000, esperado: "planilha aberta", obtido: "tempo esgotado", erro: "O Excel não respondeu em 30 s.",
+        mensagens: ["abrindo modelo.xlsx"], evidencias: [{ rotulo: "tela do Excel", arquivo: "excel.png" }] },
+    ],
+  },
+};
+
+const RELATORIO_SEM_CONFIGURACAO = {
+  situacao: "aguardando_configuracao", revisao: 43, iniciada_em: em(-400), atualizada_em: em(-100), recebido_em: em(-99),
+  configuracao_faltando: ["pasta_saida"], testes: null,
+  etapas: [
+    ...["diagnostico", "download", "integridade", "ambiente", "pre_instalacao", "dependencias"].map((etapa) => ({ etapa, situacao: "concluida" })),
+    { etapa: "configuracao", situacao: "aguardando", detalhe: "Falta o valor de pasta_saida." },
+  ],
+};
+
+const CAMPO_PASTA = { chave: "pasta_saida", rotulo: "Pasta de saída", tipo: "pasta", obrigatorio: true, padrao: null, opcoes: null,
+  ajuda: "Onde a automação grava os arquivos." };
+
+test("Distribuição (Fase 4): visão consolidada, etapa, Testando, Aguardando configuração e a linha do tempo da implantação", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const leiturasDaImplantacao: number[] = [];
+  const { erros, pedidos } = await preparar(page, (_r, caminho) => {
+    if (caminho === "/distribuicoes/43") {
+      return resposta(distribuicao(43, "em_andamento", [
+        naDistribuicao(1, "MAQ-01", "falhou", { etapa: "testes", erro: "1 obrigatório reprovado de 3.", erro_codigo: "READINESS_FAILED", terminado_em: em(-30) }),
+        naDistribuicao(2, "MAQ-02", "testando", { etapa: "testes" }),
+        naDistribuicao(3, "MAQ-03", "aguardando_configuracao", { etapa: "configuracao",
+          motivos: [{ requisito: "configuracao:pasta_saida", detalhe: "obrigatório sem valor" }] }),
+        naDistribuicao(4, "MAQ-04", "baixando", { etapa: "download", progresso: 40 }),
+        naDistribuicao(5, "MAQ-05", "na_fila", { iniciado_em: null }),
+        naDistribuicao(6, "MAQ-06", "pronta", { etapa: "disponivel", terminado_em: em(-200) }),
+      ]));
+    }
+    if (caminho === "/distribuicoes/43/maquinas/mch_01/implantacao") {
+      leiturasDaImplantacao.push(Date.now());
+      return resposta(RELATORIO_REPROVADO);
+    }
+    if (caminho === "/distribuicoes/43/maquinas/mch_03/implantacao") return resposta(RELATORIO_SEM_CONFIGURACAO);
+    if (caminho === "/distribuicoes/43/maquinas/mch_05/implantacao") return recusa("A máquina ainda não mandou o relatório da implantação.", 404);
+    if (caminho === "/automations/7/configuracao") {
+      return resposta({ versao: { id: 11, versao: "2.0.0" }, campos: [CAMPO_PASTA], geral: { valores: {}, atualizado_em: null, atualizado_por: null },
+        maquinas: [] });
+    }
+    return undefined;
+  });
+  await abrir(page, "/automations/7/distribuicoes/43");
+  const linha = (nome: string) => page.locator(`[data-maquina='${nome}']`);
+  const grupo = (g: string) => page.getByTestId("consolidado").locator(`[data-grupo='${g}']`);
+
+  // Visão consolidada: só a contagem do Portal.
+  await expect(grupo("prontas").getByTestId("numero")).toHaveText("1");
+  await expect(grupo("andando").getByTestId("numero")).toHaveText("2");
+  await expect(grupo("andando").getByTestId("detalhe-do-grupo")).toHaveText("1 baixando · 1 testando");
+  await expect(grupo("intervencao").getByTestId("numero")).toHaveText("1");
+  await expect(grupo("intervencao").getByTestId("detalhe-do-grupo")).toHaveText("1 aguardando configuração");
+  await expect(grupo("falhas").getByTestId("numero")).toHaveText("1");
+  await expect(grupo("naFila").getByTestId("numero")).toHaveText("1");
+
+  // A etapa de cada máquina; testando sem barra (não há medição).
+  await expect(linha("MAQ-02").getByTestId("estado")).toHaveText("Testando");
+  await expect(linha("MAQ-02").getByTestId("etapa")).toHaveText("Etapa: Executando testes");
+  await expect(linha("MAQ-02").getByTestId("por-que")).toHaveText("Rodando os testes de prontidão na máquina.");
+  await expect(linha("MAQ-02").getByRole("progressbar")).toHaveCount(0);
+  await expect(linha("MAQ-04").getByTestId("etapa")).toHaveText("Etapa: Baixando pacote");
+  await expect(linha("MAQ-01").getByTestId("etapa")).toHaveText("Parou em: Executando testes");
+  await expect(linha("MAQ-06").getByTestId("etapa")).toHaveCount(0);
+
+  // Aguardando configuração: o campo pelo nome e o link para a aba Configuração; sem "Tentar de novo".
+  await expect(linha("MAQ-03").getByTestId("estado")).toHaveText("Aguardando configuração");
+  await expect(linha("MAQ-03").getByTestId("configuracao-faltando")).toContainText("Falta configurar: Pasta de saída.");
+  await expect(linha("MAQ-03").getByRole("link", { name: "Abrir a configuração" })).toHaveAttribute("href", "/automations/7#configuracao");
+  await expect(linha("MAQ-03").getByRole("button", { name: /Tentar de novo/ })).toHaveCount(0);
+
+  // A implantação reprovada: as etapas, o download medido, a reaproveitada, o erro e os testes.
+  await page.getByRole("button", { name: "Implantação em MAQ-01" }).click();
+  const implantacao = linha("MAQ-01").getByTestId("implantacao");
+  await expect(implantacao.getByTestId("situacao-da-implantacao")).toHaveText("Reprovada nos testes");
+  const etapa = (e: string) => implantacao.locator(`li[data-etapa='${e}']`);
+  await expect(implantacao.getByTestId("linha-do-tempo").locator("li[data-etapa]")).toHaveCount(11);
+  await expect(etapa("aguardando_agente")).toContainText("Aguardando agente");
+  await expect(etapa("download").getByTestId("medidas")).toHaveText("18 MB de 18 MB · 271 KB/s · 2 tentativas");
+  await expect(etapa("download").getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100");
+  await expect(etapa("download").getByTestId("tempos-da-etapa")).toContainText("1 min 08 s");
+  await expect(etapa("integridade").getByRole("progressbar")).toHaveCount(0);
+  await expect(etapa("pre_instalacao").getByTestId("situacao-da-etapa")).toHaveText("Reaproveitada");
+  await expect(etapa("pre_instalacao").getByTestId("detalhe")).toHaveText("Python 3.12.10 já estava preparado.");
+  await expect(etapa("testes").getByTestId("situacao-da-etapa")).toHaveText("Falhou");
+  await expect(etapa("testes").getByTestId("codigo-do-erro")).toHaveText("READINESS_FAILED");
+  await expect(etapa("registro").getByTestId("situacao-da-etapa")).toHaveCount(0);
+  const testes = implantacao.getByTestId("testes");
+  await expect(testes.getByTestId("pronto")).toHaveText("Não está pronta");
+  await expect(testes.getByTestId("resumo-dos-testes")).toHaveText("1 aprovado, 1 reprovado (obrigatório): app.excel_abre.");
+  // Os problemas primeiro (obrigatório reprovado, depois o não verificável); os aprovados um clique abaixo.
+  await expect(testes.getByTestId("testes-com-problema").locator("li[data-teste]")).toHaveCount(2);
+  const excel = testes.locator("li[data-teste='app.excel_abre']");
+  await expect(testes.getByTestId("testes-com-problema").locator("li[data-teste]").first()).toHaveAttribute("data-teste", "app.excel_abre");
+  await expect(excel.getByTestId("situacao-do-teste")).toHaveText("Reprovado");
+  await expect(excel.getByTestId("obrigatorio")).toHaveText("Obrigatório");
+  await expect(excel.getByTestId("esperado")).toHaveText("planilha aberta");
+  await expect(excel.getByTestId("obtido")).toHaveText("tempo esgotado");
+  await expect(excel.getByTestId("erro-do-teste")).toHaveText("O Excel não respondeu em 30 s.");
+  await expect(excel.getByTestId("mensagens")).toContainText("abrindo modelo.xlsx");
+  await expect(excel.getByTestId("evidencias")).toHaveText("Evidências: tela do Excel (excel.png)");
+  await expect(testes.locator("li[data-teste='app.pasta'] [data-testid='situacao-do-teste']")).toHaveText("Não verificável");
+  await expect(testes.getByTestId("testes-aprovados")).toHaveCount(0);
+  await testes.getByRole("button", { name: "1 aprovado" }).click();
+  await expect(testes.getByTestId("testes-aprovados").locator("li[data-teste='padrao.python']")).toContainText("Python da versão");
+  await page.screenshot({ path: `${TELAS}/implantacao-reprovada-1440.png`, fullPage: true, animations: "disabled" });
+  // Em andamento, relê o relatório aberto como a tela relê a distribuição.
+  await expect.poll(() => leiturasDaImplantacao.length, { timeout: 12_000 }).toBeGreaterThanOrEqual(2);
+
+  // Sem relatório (404): "Aguardando agente" é a etapa atual e as dez ficam apagadas.
+  await page.getByRole("button", { name: "Implantação em MAQ-05" }).click();
+  const semRelatorio = linha("MAQ-05").getByTestId("implantacao");
+  await expect(semRelatorio.getByTestId("sem-relatorio")).toHaveText("A máquina ainda não mandou o relatório da implantação.");
+  await expect(semRelatorio.locator("li[data-etapa='aguardando_agente'] [data-testid='situacao-da-etapa']")).toHaveText("Em andamento");
+  await expect(semRelatorio.locator("li[data-etapa]")).toHaveCount(11);
+
+  // Aguardando configuração no relatório: o aviso com o link.
+  await page.getByRole("button", { name: "Implantação em MAQ-03" }).click();
+  const aguardando = linha("MAQ-03").getByTestId("implantacao");
+  await expect(aguardando.getByTestId("situacao-da-implantacao")).toHaveText("Aguardando configuração");
+  await expect(aguardando.getByTestId("configuracao-faltando")).toContainText("Falta configurar: Pasta de saída.");
+  await expect(aguardando.locator("li[data-etapa='configuracao'] [data-testid='situacao-da-etapa']")).toHaveText("Aguardando");
+  await expect(aguardando.getByTestId("testes")).toHaveCount(0);
+  await page.screenshot({ path: `${TELAS}/implantacao-aguardando-1440.png`, fullPage: true, animations: "disabled" });
+
+  expect(pedidos.filter((p) => p.metodo !== "GET")).toEqual([]);
+  expect(erros).toEqual([]);
+});
+
+type ValoresDaConfiguracao = { valores: Record<string, unknown>; atualizado_em: string | null; atualizado_por: string | null };
+type Configuracao = {
+  versao: { id: number; versao: string } | null;
+  campos: Array<Record<string, unknown>>;
+  geral: ValoresDaConfiguracao;
+  maquinas: Array<ValoresDaConfiguracao & { maquina_id: string; nome: string }>;
+};
+
+const CONFIGURACAO: Configuracao = {
+  versao: { id: 11, versao: "2.0.0" },
+  campos: [
+    CAMPO_PASTA,
+    { chave: "modo", rotulo: "Modo", tipo: "lista", obrigatorio: false, padrao: "completo", opcoes: ["completo", "rubricas"], ajuda: null },
+    { chave: "limite", rotulo: "Limite de empresas", tipo: "inteiro", obrigatorio: false, padrao: 50, opcoes: null, ajuda: null },
+    { chave: "avisar", rotulo: "Avisar por e-mail", tipo: "sim_nao", obrigatorio: false, padrao: true, opcoes: null, ajuda: null },
+    { chave: "ajustes", rotulo: "Ajustes", tipo: "json", obrigatorio: false, padrao: null, opcoes: null, ajuda: null },
+  ],
+  geral: { valores: { modo: "rubricas" }, atualizado_em: em(-3600), atualizado_por: "Ana Lima" },
+  maquinas: [
+    { maquina_id: "mch_01", nome: "MAQ-01", valores: { pasta_saida: "D:\\saida" }, atualizado_em: em(-600), atualizado_por: "Ana Lima" },
+    { maquina_id: "mch_02", nome: "MAQ-02", valores: {}, atualizado_em: null, atualizado_por: null },
+  ],
+};
+
+const AUTOMACAO_7 = { id: 7, name: "Integração Contábil · Folha", slug: "integracao-contabil", status: "active", description: null };
+
+test("Configuração da automação: geral, 422 ao lado do campo, por máquina (salvar e usar o geral)", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  let atual: Configuracao = structuredClone(CONFIGURACAO);
+  let puts = 0;
+  const { erros, pedidos } = await preparar(page, (r, caminho, corpo) => {
+    if (caminho === "/automations/7") return resposta(AUTOMACAO_7);
+    if (caminho === "/historico") return resposta({ cursor: null, execucoes: [] });
+    if (caminho === "/publicacao/automacoes/7") return resposta({ configurada: false, raiz_criada: true, declaracao_valida: true,
+      declaracao_codigo: null, pode_publicar: true, versoes: {} });
+    if (caminho === "/automations/7/configuracao" && r.method() === "GET") return resposta(atual);
+    if (caminho === "/automations/7/configuracao" && r.method() === "PUT") {
+      puts += 1;
+      if (puts === 1) return { status: 422, corpo: { error: { code: "CONFIGURACAO_INVALIDA", message: "Configuração inválida.",
+        details: { campos: { limite: "número inteiro" } } } } };
+      atual = { ...atual, geral: { valores: (corpo as { valores: Record<string, unknown> }).valores, atualizado_em: em(0), atualizado_por: "TI Biason" } };
+      return resposta(atual);
+    }
+    if (caminho === "/automations/7/configuracao/maquinas/mch_02" && r.method() === "PUT") {
+      atual = { ...atual, maquinas: atual.maquinas.map((m) => (m.maquina_id === "mch_02"
+        ? { ...m, valores: (corpo as { valores: Record<string, unknown> }).valores, atualizado_em: em(0), atualizado_por: "TI Biason" } : m)) };
+      return resposta(atual);
+    }
+    if (caminho === "/automations/7/configuracao/maquinas/mch_01" && r.method() === "DELETE") {
+      atual = { ...atual, maquinas: atual.maquinas.map((m) => (m.maquina_id === "mch_01" ? { ...m, valores: {} } : m)) };
+      return resposta(atual);
+    }
+    return undefined;
+  });
+  await abrir(page, "/automations/7#configuracao");
+  const tela = page.getByTestId("configuracao");
+  await expect(tela).toHaveAttribute("data-pode-editar", "sim");
+  await expect(tela.getByTestId("versao-da-configuracao")).toContainText("v2.0.0");
+  const geral = tela.getByTestId("configuracao-geral");
+  await expect(geral.getByTestId("atualizado")).toContainText("Ana Lima mudou");
+  await expect(geral.getByTestId("faltando-no-geral")).toContainText("Falta preencher: Pasta de saída");
+  await expect(geral.getByLabel("Modo")).toHaveValue("rubricas");
+  await expect(geral.getByLabel("Limite de empresas")).toHaveAttribute("placeholder", "Padrão: 50");
+  await expect(geral.locator("[data-campo='avisar'] [data-testid='valor-sim-nao']")).toHaveText("Sem valor");
+  await expect(geral.getByTestId("salvar-geral")).toBeDisabled();
+
+  // 422: o motivo aparece ao lado do campo e nada muda.
+  await geral.getByLabel("Pasta de saída").fill("C:\\saida");
+  await geral.getByLabel("Limite de empresas").fill("abc");
+  await geral.getByTestId("salvar-geral").click();
+  await expect(geral.locator("[data-campo='limite'] [data-testid='erro-do-campo']")).toHaveText("número inteiro");
+  await expect(geral.getByTestId("erro-geral")).toHaveText("Confira os campos destacados.");
+  await page.screenshot({ path: `${TELAS}/configuracao-422-1440.png`, fullPage: true, animations: "disabled" });
+
+  // Corrige, liga o interruptor e volta o Modo ao padrão: o PUT leva cada campo no tipo dele (vazio = null).
+  await geral.getByLabel("Limite de empresas").fill("30");
+  await expect(geral.locator("[data-campo='limite'] [data-testid='erro-do-campo']")).toHaveCount(0);
+  await geral.getByRole("switch", { name: "Avisar por e-mail" }).click();
+  await expect(geral.locator("[data-campo='avisar'] [data-testid='valor-sim-nao']")).toHaveText("Sim");
+  await geral.getByLabel("Modo").selectOption("");
+  await geral.getByTestId("salvar-geral").click();
+  await expect(geral.getByTestId("faltando-no-geral")).toHaveCount(0);
+  await expect(geral.getByTestId("atualizado")).toContainText("TI Biason mudou");
+
+  // Por máquina: só o que ela muda; vazio = usa o geral.
+  const porMaquina = tela.getByTestId("configuracao-por-maquina");
+  await expect(porMaquina.locator("[data-maquina='MAQ-01'] [data-testid='o-que-muda']")).toContainText("Pasta de saída");
+  await expect(porMaquina.locator("[data-maquina='MAQ-02'] [data-testid='o-que-muda']")).toHaveText("Usa o geral em tudo");
+  await porMaquina.getByRole("button", { name: "Mudar a configuração em MAQ-02" }).click();
+  const daMaq02 = porMaquina.locator("[data-maquina='MAQ-02']").getByTestId("editar-da-maquina");
+  await expect(daMaq02.getByLabel("Pasta de saída")).toHaveAttribute("placeholder", "Geral: C:\\saida");
+  await daMaq02.getByLabel("Modo").selectOption("completo");
+  await page.screenshot({ path: `${TELAS}/configuracao-maquina-1440.png`, fullPage: true, animations: "disabled" });
+  await daMaq02.getByTestId("salvar-da-maquina").click();
+  await expect(porMaquina.locator("[data-maquina='MAQ-02'] [data-testid='o-que-muda']")).toContainText("Modo");
+
+  await porMaquina.getByRole("button", { name: "Mudar a configuração em MAQ-01" }).click();
+  await porMaquina.locator("[data-maquina='MAQ-01']").getByTestId("usar-o-geral").click();
+  await expect(porMaquina.locator("[data-maquina='MAQ-01'] [data-testid='o-que-muda']")).toHaveText("Usa o geral em tudo");
+
+  const escritas = pedidos.filter((p) => p.metodo !== "GET").map((p) => [p.metodo, p.caminho, p.corpo]);
+  expect(escritas).toEqual([
+    ["PUT", "/automations/7/configuracao", { valores: { pasta_saida: "C:\\saida", modo: "rubricas", limite: "abc", avisar: null, ajustes: null } }],
+    ["PUT", "/automations/7/configuracao", { valores: { pasta_saida: "C:\\saida", modo: null, limite: 30, avisar: true, ajustes: null } }],
+    ["PUT", "/automations/7/configuracao/maquinas/mch_02", { valores: { pasta_saida: null, modo: "completo", limite: null, avisar: null, ajustes: null } }],
+    ["DELETE", "/automations/7/configuracao/maquinas/mch_01", null],
+  ]);
+  expect(erros).toEqual([]);
+});
+
+test("Configuração da automação: quem não distribui só vê; sem versão publicada, a mensagem", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  let versao: { id: number; versao: string } | null = { id: 11, versao: "2.0.0" };
+  const { erros, pedidos } = await preparar(page, (_r, caminho) => {
+    if (caminho === "/automations/7") return resposta(AUTOMACAO_7);
+    if (caminho === "/historico") return resposta({ cursor: null, execucoes: [] });
+    if (caminho === "/automations/7/configuracao") return resposta(versao ? CONFIGURACAO : { ...CONFIGURACAO, versao: null, campos: [] });
+    return undefined;
+  }, { role: "viewer", rbac_permissions: ["automacoes.ver", "maquinas.ver"] });
+  await abrir(page, "/automations/7#configuracao");
+  const tela = page.getByTestId("configuracao");
+  await expect(tela).toHaveAttribute("data-pode-editar", "nao");
+  await expect(tela.getByTestId("so-ver")).toBeVisible();
+  const valores = tela.getByTestId("configuracao-geral").getByTestId("valores");
+  await expect(valores.locator("[data-campo='modo'] dd")).toHaveText("rubricas");
+  await expect(valores.locator("[data-campo='limite'] dd")).toHaveText("Usa o padrão: 50");
+  await expect(valores.locator("[data-campo='pasta_saida'] dd")).toHaveText("Sem valor");
+  await expect(tela.getByRole("button", { name: "Salvar" })).toHaveCount(0);
+  await expect(tela.getByRole("button", { name: /Mudar a configuração/ })).toHaveCount(0);
+  await tela.getByTestId("configuracao-por-maquina").getByRole("button", { name: /Ver os valores/ }).click();
+  await expect(tela.locator("[data-maquina='MAQ-01'] [data-campo='pasta_saida'] dd")).toHaveText("D:\\saida");
+  expect(pedidos.some((p) => p.caminho === "/publicacao/automacoes/7")).toBe(false);
+
+  versao = null;
+  await page.reload();
+  await expect(page.getByTestId("configuracao")).toContainText("Nenhuma versão publicada");
+  expect(pedidos.filter((p) => p.metodo !== "GET")).toEqual([]);
+  expect(erros).toEqual([]);
+});
+
+test("Máquinas: o detalhe mostra as implantações da máquina, com a situação e a etapa", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { erros } = await preparar(page, (_r, caminho) => {
+    if (caminho === "/painel/linha-do-tempo") return resposta({ inicio: em(-6 * 3600), fim: em(6 * 3600), agora: em(0), agora_posicao: 50,
+      marcas: [], maquinas: [{ maquina_id: "mch_01", nome: "MAQ-01", blocos: [] }] });
+    if (caminho === "/maquinas/mch_01/implantacoes") return resposta([
+      { chave: "fiscal.sped", versao: "3.0.0", situacao: "disponivel", etapa_atual: "disponivel", atualizada_em: em(-7200) },
+      { chave: "dominio.ic", versao: "2.0.0", situacao: "aguardando_configuracao", etapa_atual: "configuracao", atualizada_em: em(-60) },
+    ]);
+    if (caminho === "/maquinas/mch_01/inventario") return recusa("Esta máquina ainda não mandou o inventário.", 404);
+    return undefined;
+  }, { role: "viewer", rbac_permissions: ["maquinas.ver"] });
+  await abrir(page, "/maquinas");
+  await page.getByTestId("linha-do-tempo").getByRole("button", { name: "MAQ-01" }).click();
+  const lista = page.getByTestId("implantacoes");
+  await expect(lista.locator("li[data-implantacao]")).toHaveCount(2);
+  const ic = lista.locator("li[data-implantacao='dominio.ic']");
+  await expect(ic).toContainText("v2.0.0");
+  await expect(ic.getByTestId("situacao")).toHaveText("Aguardando configuração");
+  await expect(ic.getByTestId("etapa")).toHaveText("Parou em: Aplicando configurações");
+  const sped = lista.locator("li[data-implantacao='fiscal.sped']");
+  await expect(sped.getByTestId("situacao")).toHaveText("Disponível");
+  await expect(sped.getByTestId("etapa")).toHaveCount(0);
+  await page.screenshot({ path: `${TELAS}/implantacoes-da-maquina-1440.png`, animations: "disabled" });
   expect(erros).toEqual([]);
 });
 

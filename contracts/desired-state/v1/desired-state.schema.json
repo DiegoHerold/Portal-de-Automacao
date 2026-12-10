@@ -19,23 +19,41 @@
   ],
   "additionalProperties": false,
   "properties": {
-    "machine_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
-    "revision": { "type": "integer", "minimum": 1 },
-    "issued_at": { "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time" },
+    "machine_id": {
+      "$ref": "../../protocol/v1/common.schema.json#/$defs/id"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "issued_at": {
+      "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time"
+    },
     "machine_type": {
       "description": "dedicada: o robô entra sozinho. pc_funcionario: PC de uma pessoa (D8).",
-      "enum": ["dedicada", "pc_funcionario"]
+      "enum": [
+        "dedicada",
+        "pc_funcionario"
+      ]
     },
     "ring": {
       "description": "Anel de atualização (seção 9.3).",
-      "enum": ["piloto", "estavel"]
+      "enum": [
+        "piloto",
+        "estavel"
+      ]
     },
     "agent": {
       "type": "object",
-      "required": ["version", "minimum_version"],
+      "required": [
+        "version",
+        "minimum_version"
+      ],
       "additionalProperties": false,
       "properties": {
-        "version": { "$ref": "../../protocol/v1/common.schema.json#/$defs/semver" },
+        "version": {
+          "$ref": "../../protocol/v1/common.schema.json#/$defs/semver"
+        },
         "minimum_version": {
           "description": "Piso: abaixo disso a máquina não aceita versão nenhuma.",
           "$ref": "../../protocol/v1/common.schema.json#/$defs/semver"
@@ -45,42 +63,86 @@
     "runtimes": {
       "type": "array",
       "maxItems": 20,
-      "items": { "$ref": "#/$defs/component" }
+      "items": {
+        "$ref": "#/$defs/component"
+      }
     },
     "browsers": {
       "type": "array",
       "maxItems": 10,
-      "items": { "$ref": "#/$defs/component" }
+      "items": {
+        "$ref": "#/$defs/component"
+      }
     },
     "automations": {
       "type": "array",
       "maxItems": 200,
       "items": {
         "type": "object",
-        "required": ["key", "version", "kind", "direct_mode_active"],
+        "required": [
+          "key",
+          "version",
+          "kind",
+          "direct_mode_active"
+        ],
         "additionalProperties": false,
         "properties": {
-          "key": { "$ref": "../../protocol/v1/common.schema.json#/$defs/automation_key" },
-          "version": { "$ref": "../../protocol/v1/common.schema.json#/$defs/semver" },
+          "key": {
+            "$ref": "../../protocol/v1/common.schema.json#/$defs/automation_key"
+          },
+          "version": {
+            "$ref": "../../protocol/v1/common.schema.json#/$defs/semver"
+          },
           "kind": {
             "description": "A: executada pelo Agent. B: modo direto, independente do Agent (D18).",
-            "enum": ["A", "B"]
+            "enum": [
+              "A",
+              "B"
+            ]
           },
           "direct_mode_active": {
             "description": "Plano B ligado: o cadastro direto pronto passa a pegar os jobs (D20).",
             "type": "boolean"
           },
-          "requisitos": { "$ref": "#/$defs/requisitos" }
+          "requisitos": {
+            "$ref": "#/$defs/requisitos"
+          },
+          "configuracao": {
+            "description": "Fase 4: a configuração desta automação nesta máquina, já resolvida pelo Portal (a geral da automação com a da máquina por cima). Só os campos declarados em configuracao do automation.yaml; nunca segredo. O Agent grava em configuracoes\\<chave>\\configuracao.json (preservado entre versões) e passa em PORTAL_CONFIGURACAO_ARQUIVO aos testes e às execuções.",
+            "type": "object",
+            "required": [
+              "valores"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "valores": {
+                "type": "object",
+                "maxProperties": 60,
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9_]{0,59}$"
+                },
+                "additionalProperties": {
+                  "description": "O valor do campo (texto até 4000, número, sim/não, ou JSON no tipo json)."
+                }
+              }
+            }
+          }
         }
       }
     },
     "person_hours": {
       "description": "Horário da pessoa no PC de funcionário (fora dele o robô pode usar a tela). null na máquina dedicada.",
       "oneOf": [
-        { "type": "null" },
+        {
+          "type": "null"
+        },
         {
           "type": "object",
-          "required": ["days", "start", "end"],
+          "required": [
+            "days",
+            "start",
+            "end"
+          ],
           "additionalProperties": false,
           "properties": {
             "days": {
@@ -89,10 +151,18 @@
               "minItems": 1,
               "maxItems": 7,
               "uniqueItems": true,
-              "items": { "type": "integer", "minimum": 1, "maximum": 7 }
+              "items": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 7
+              }
             },
-            "start": { "$ref": "#/$defs/hour_minute" },
-            "end": { "$ref": "#/$defs/hour_minute" }
+            "start": {
+              "$ref": "#/$defs/hour_minute"
+            },
+            "end": {
+              "$ref": "#/$defs/hour_minute"
+            }
           }
         }
       ]
@@ -102,16 +172,36 @@
       "type": "integer",
       "minimum": 1,
       "maximum": 16
+    },
+    "recursos": {
+      "description": "Fase 4: o que este Portal entende além do contrato básico. 'inventario': aceita agent.profile.updated.inventario. 'implantacao': aceita as etapas (etapa, testando, aguardando_configuracao) no andamento e agent.implantacao.relatorio. Sem o recurso, o Agent conta só o que o contrato básico aceita (Portal antigo).",
+      "type": "array",
+      "maxItems": 10,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "inventario",
+          "implantacao"
+        ]
+      }
     }
   },
   "$defs": {
     "component": {
       "type": "object",
-      "required": ["key", "version"],
+      "required": [
+        "key",
+        "version"
+      ],
       "additionalProperties": false,
       "properties": {
-        "key": { "type": "string", "pattern": "^[a-z][a-z0-9._-]{0,63}$" },
-        "version": { "$ref": "../../protocol/v1/common.schema.json#/$defs/version" }
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9._-]{0,63}$"
+        },
+        "version": {
+          "$ref": "../../protocol/v1/common.schema.json#/$defs/version"
+        }
       }
     },
     "hour_minute": {
@@ -123,28 +213,47 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "modo": { "enum": ["tela", "navegador", "segundo_plano"] },
+        "modo": {
+          "enum": [
+            "tela",
+            "navegador",
+            "segundo_plano"
+          ]
+        },
         "programas": {
           "type": "array",
           "maxItems": 30,
           "items": {
             "type": "object",
-            "required": ["chave", "obrigatorio", "regras"],
+            "required": [
+              "chave",
+              "obrigatorio",
+              "regras"
+            ],
             "additionalProperties": false,
             "properties": {
-              "chave": { "$ref": "#/$defs/chave_de_componente" },
-              "nome": { "type": "string", "maxLength": 120 },
+              "chave": {
+                "$ref": "#/$defs/chave_de_componente"
+              },
+              "nome": {
+                "type": "string",
+                "maxLength": 120
+              },
               "versao": {
                 "description": "Faixa como no pip: >=16, >=16,<17, ==2024.*.",
                 "type": "string",
                 "maxLength": 60
               },
-              "obrigatorio": { "type": "boolean" },
+              "obrigatorio": {
+                "type": "boolean"
+              },
               "regras": {
                 "description": "Vazio: o componente não está no catálogo do Portal; não conferido, o Agent não barra por ele.",
                 "type": "array",
                 "maxItems": 10,
-                "items": { "$ref": "#/$defs/regra_de_deteccao" }
+                "items": {
+                  "$ref": "#/$defs/regra_de_deteccao"
+                }
               }
             }
           }
@@ -153,7 +262,10 @@
           "description": "https://host[:porta][/caminho] ou host:porta. O Agent abre uma conexão TCP (5 s); https sem porta usa 443, http usa 80.",
           "type": "array",
           "maxItems": 30,
-          "items": { "type": "string", "maxLength": 300 }
+          "items": {
+            "type": "string",
+            "maxLength": 300
+          }
         }
       }
     },
@@ -165,11 +277,26 @@
     "regra_de_deteccao": {
       "description": "Regra declarativa: nada roda na máquina. programa: expressão sobre o nome em Uninstall; executavel: nome exato em App Paths (sem diferença de maiúsculas); servico: nome exato do serviço; odbc: expressão sobre o nome do driver; runtime: chave do runtime (python, dotnet, dotnet-desktop, java, node, powershell).",
       "type": "object",
-      "required": ["tipo", "padrao"],
+      "required": [
+        "tipo",
+        "padrao"
+      ],
       "additionalProperties": false,
       "properties": {
-        "tipo": { "enum": ["programa", "executavel", "servico", "odbc", "runtime"] },
-        "padrao": { "type": "string", "minLength": 1, "maxLength": 200 }
+        "tipo": {
+          "enum": [
+            "programa",
+            "executavel",
+            "servico",
+            "odbc",
+            "runtime"
+          ]
+        },
+        "padrao": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
       }
     }
   }

@@ -89,12 +89,13 @@ class SqlAlchemyCatalogRepository:
         return self._category_to_dto(row)
 
     def list_automations(self) -> list[AutomationDTO]:
-        rows = self.db.scalars(select(Automation).order_by(Automation.name)).all()
+        rows = self.db.scalars(select(Automation).where(Automation.apagada_em.is_(None)).order_by(Automation.name)).all()
         return [self._automation_to_dto(row) for row in rows]
 
     def get_automation(self, automation_id: int) -> AutomationDTO | None:
+        """Apagada não existe para o Catálogo (a linha fica só para o histórico)."""
         row = self.db.get(Automation, automation_id)
-        return self._automation_to_dto(row) if row else None
+        return self._automation_to_dto(row) if row is not None and row.apagada_em is None else None
 
     def get_automation_by_key(self, key: str) -> AutomationDTO | None:
         row = self.db.scalar(select(Automation).where(Automation.key == key))
@@ -165,9 +166,27 @@ class SqlAlchemyCatalogRepository:
         self.db.flush()
         return self._automation_to_dto(row)
 
+    def apagar_automation(self, automation_id: int, agora: datetime) -> AutomationDTO:
+        """Fica arquivada e inativa (tudo o que já ignora arquivada continua ignorando) e marcada como apagada.
+        A chave e o slug ganham ``~apagada-<id>``, fora do formato de chave válida: ficam livres para uma
+        automação nova, e nada que procura pela chave acha a apagada."""
+        row = self.db.get(Automation, automation_id)
+        if row is None or row.apagada_em is not None:
+            raise ValueError("Automation not found.")
+        sufixo = f"~apagada-{row.id}"
+        if row.key:
+            row.key = row.key[: 180 - len(sufixo)] + sufixo
+        row.slug = row.slug[: 180 - len(sufixo)] + sufixo
+        row.status = "archived"
+        row.is_active = False
+        row.apagada_em = agora
+        self.db.add(row)
+        self.db.flush()
+        return self._automation_to_dto(row)
+
     def restore_automation(self, automation_id: int) -> AutomationDTO:
         row = self.db.get(Automation, automation_id)
-        if row is None:
+        if row is None or row.apagada_em is not None:
             raise ValueError("Automation not found.")
         row.status = "active"
         row.is_active = True

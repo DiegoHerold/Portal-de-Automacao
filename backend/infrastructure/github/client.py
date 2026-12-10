@@ -5,6 +5,9 @@ Two ways to reach a repository (04/12/2026):
 - OAuth user token (``GithubCredencial(token=...)``): the account linked by the code at
   github.com/login/device; no App key needed.
 Every method takes ``cred``: an ``installation_id`` (int) or a ``GithubCredencial``.
+
+Nothing here logs: the token goes only in the ``Authorization`` header. The redirect to codeload carries
+``?token=...`` in the URL, so the ``httpx``/``httpcore`` loggers stay at WARNING (``infrastructure.logging``).
 """
 
 from __future__ import annotations
@@ -17,6 +20,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 import jwt
@@ -49,6 +53,7 @@ class GithubTreeEntry:
     path: str
     type: str
     sha: str
+    size: int | None = None  # blobs only
 
 
 @dataclass(frozen=True)
@@ -220,7 +225,7 @@ class GithubAppClient:
 
     def get_file_content(self, cred: Cred, owner: str, repo: str, path: str, ref: str) -> str:
         response = self._http.get(
-            f"/repos/{owner}/{repo}/contents/{path}",
+            f"/repos/{owner}/{repo}/contents/{quote(path, safe='/')}",
             params={"ref": ref},
             headers=self._headers(cred),
         )
@@ -247,6 +252,14 @@ class GithubAppClient:
 
     def list_repository_tree(self, cred: Cred, owner: str, repo: str, ref: str) -> list[GithubTreeEntry]:
         commit_sha = self.get_latest_commit_sha(cred, owner, repo, ref)
+        entradas, truncada = self.arvore_do_commit(cred, owner, repo, commit_sha)
+        if truncada:
+            raise GithubApiError(500, "A arvore do repositorio e grande demais para listar em uma unica chamada.")
+        return entradas
+
+    def arvore_do_commit(self, cred: Cred, owner: str, repo: str, commit_sha: str) -> tuple[list[GithubTreeEntry], bool]:
+        """A árvore inteira (recursiva) de um commit exato e se o GitHub cortou a lista (``truncated``: repositório
+        grande demais para uma chamada só)."""
         response = self._http.get(
             f"/repos/{owner}/{repo}/git/trees/{commit_sha}",
             params={"recursive": "1"},
@@ -254,13 +267,13 @@ class GithubAppClient:
         )
         self._raise_for_status(response)
         data = response.json()
-        if data.get("truncated"):
-            raise GithubApiError(500, "A arvore do repositorio e grande demais para listar em uma unica chamada.")
-        return [
-            GithubTreeEntry(path=item["path"], type=item["type"], sha=item["sha"])
+        entradas = [
+            GithubTreeEntry(path=item["path"], type=item["type"], sha=item["sha"],
+                            size=item.get("size") if isinstance(item.get("size"), int) else None)
             for item in data.get("tree", [])
             if item["type"] in ("blob", "tree")
         ]
+        return entradas, bool(data.get("truncated"))
 
     def get_blob(self, cred: Cred, owner: str, repo: str, sha: str) -> bytes:
         response = self._http.get(f"/repos/{owner}/{repo}/git/blobs/{sha}", headers=self._headers(cred))

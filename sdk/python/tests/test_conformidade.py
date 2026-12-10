@@ -286,6 +286,24 @@ def test_sem_arquivo_de_dependencias_e_erro_quando_usa_biblioteca_de_fora(tmp_pa
     assert achado(resultado, "SEM_DEPENDENCIAS").gravidade == ERRO
 
 
+def test_dependencia_so_no_pyproject_e_erro_quando_a_maquina_instala_pelo_requirements(tmp_path: Path) -> None:
+    """A máquina monta o Python só pelo requirements.txt; o teste de prontidão confere também o pyproject.toml."""
+    pyproject = PYPROJECT.replace("dependencies = [\n", "dependencies = [\n    \"openadapt[capture]>=1.19,<2\",\n"
+                                  "    \"pywin32>=306\",\n    \"colorama; sys_platform == 'linux'\",\n")
+    requisitos = f"portal-automacoes-sdk=={VERSAO_SDK}\npywin32==312\n"
+    resultado = validar(com(tmp_path, {"pyproject.toml": pyproject, "requirements.txt": requisitos}))
+    fora = [a for a in resultado.achados if a.codigo == "DEPENDENCIA_FORA_DO_REQUIREMENTS"]
+    assert [(a.gravidade, a.arquivo, a.linha) for a in fora] == [(ERRO, "pyproject.toml", 6)]
+    assert "openadapt" in fora[0].mensagem and "optional-dependencies" in (fora[0].sugestao or "")
+    # Só no PC de desenvolvimento: em [project.optional-dependencies] não chega à máquina nem ao teste.
+    opcional = PYPROJECT + '\n[project.optional-dependencies]\ngravacao = ["openadapt[capture]>=1.19,<2"]\n'
+    resultado = validar(com(tmp_path, {"pyproject.toml": opcional, "requirements.txt": requisitos}))
+    assert "DEPENDENCIA_FORA_DO_REQUIREMENTS" not in codigos(resultado)
+    # Sem requirements.txt, o pyproject.toml é o que se instala: nada a comparar.
+    resultado = validar(com(tmp_path, {"pyproject.toml": pyproject, "requirements.txt": None}))
+    assert "DEPENDENCIA_FORA_DO_REQUIREMENTS" not in codigos(resultado)
+
+
 def test_import_que_nao_compila_e_erro(tmp_path: Path) -> None:
     resultado = validar(com(tmp_path, {"exemplo/quebrado.py": "def x(:\n"}))
     assert achado(resultado, "ARQUIVO_NAO_COMPILA").arquivo == "exemplo/quebrado.py"

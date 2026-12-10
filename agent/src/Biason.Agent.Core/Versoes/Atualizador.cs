@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Biason.Agent.Comum;
 using Biason.Agent.Confianca;
+using Biason.Agent.Core.Implantacao;
 using Biason.Agent.Core.Portal;
 using P = Biason.Agent.Core.Protocolo.Protocolo;
 
@@ -58,16 +59,22 @@ public sealed class Atualizador
     private readonly SemaphoreSlim _mudou = new(0);
     private readonly object _trava = new();
     private (long Revisao, long Aplicada, string Estado, string Versao, string? Codigo)? _contado;
+    private Action<JsonObject>? _relatar;
 
+    /// <param name="recursos">Fase 4: o que o Portal entende além do contrato básico (sem ele, o de <c>estado\recursos.json</c>).</param>
     public Atualizador(Configuracao config, Registro registro, TimeProvider relogio, string versaoDesteNucleo,
-                       PreparoAntecipado? preparo = null)
+                       PreparoAntecipado? preparo = null, RecursosDoPortal? recursos = null)
     {
         _config = config;
         _registro = registro;
         _relogio = relogio;
         _versao = versaoDesteNucleo;
         _preparo = preparo;
+        Recursos = recursos ?? new RecursosDoPortal(config.PastaDoEstado);
     }
+
+    /// <summary>Fase 4: os <c>recursos</c> do último estado desejado recebido.</summary>
+    public RecursosDoPortal Recursos { get; }
 
     /// <summary>Esperando a máquina ficar livre ou já aplicando: ofertas novas são recusadas com <c>AGENT_UPDATING</c>.</summary>
     public bool Atualizando { get; internal set; }
@@ -96,6 +103,10 @@ public sealed class Atualizador
     /// <summary>
     /// <c>agent.desired_state</c>: guarda se a revisão é maior que a guardada. <c>null</c> se o documento não serve
     /// (o ack recusa); <c>true</c> se mudou (a atualização acorda).
+    /// <para>
+    /// Fase 4: os <c>recursos</c> valem de qualquer revisão (o Portal atualizado manda de novo a mesma revisão, agora com
+    /// eles). Mudaram na mesma revisão: o documento é guardado de novo (traz a configuração) e a atualização acorda.
+    /// </para>
     /// </summary>
     public bool? Receber(JsonObject? payload)
     {
@@ -106,10 +117,18 @@ public sealed class Atualizador
             return null;
         }
 
+        bool recursosMudaram = Recursos.Receber(payload);
         lock (_trava)
         {
-            if (Revisao(LerDesejado()) >= revisao)
+            long guardada = Revisao(LerDesejado());
+            if (guardada > revisao || (guardada == revisao && !recursosMudaram))
             {
+                if (recursosMudaram)
+                {
+                    _mudou.Release();
+                    RevisaoNova?.Invoke();
+                }
+
                 return false;
             }
 
@@ -121,20 +140,31 @@ public sealed class Atualizador
         return true;
     }
 
+    /// <summary>O estado desejado guardado (a conferência das ofertas, Fase 4).</summary>
+    public JsonObject? Desejado() => LerDesejado();
+
+    /// <summary>Acorda a volta da atualização agora (ex.: o host de sessão conectou e os testes de prontidão esperavam).</summary>
+    public void Acordar() => _mudou.Release();
+
     /// <summary>Espera um estado desejado novo ou o tempo passar.</summary>
     public async Task EsperarAsync(TimeSpan ate, CancellationToken cancelamento)
     {
         await _mudou.WaitAsync(ate, cancelamento);
     }
 
-    /// <summary>Uma volta. <paramref name="contar"/> põe o andamento na fila de saída.</summary>
+    /// <summary>
+    /// Uma volta. <paramref name="contar"/> põe o andamento na fila de saída; <paramref name="relatar"/>, o relatório da
+    /// implantação (Fase 4, só com o recurso <c>implantacao</c>).
+    /// </summary>
     public async Task<DesfechoDaAtualizacao> ConvergirAsync(
         PortalHttps portal,
         Func<string?> token,
         Action<JsonObject> contar,
         bool contarDeNovo,
-        CancellationToken cancelamento)
+        CancellationToken cancelamento,
+        Action<JsonObject>? relatar = null)
     {
+        _relatar = relatar;
         if (contarDeNovo)
         {
             _contado = null;
@@ -376,7 +406,7 @@ public sealed class Atualizador
             {
                 _contado = null;
                 Contar(contar, revisao, local, estado, versao, codigo, desde);
-            }, cancelamento) ?? Task.FromResult(true);
+            }, cancelamento, Recursos.ComImplantacao, _relatar) ?? Task.FromResult(true);
     }
 
     private void Contar(Action<JsonObject> contar, long revisao, EstadoLocal local, string estado, string versao, string? codigo, DateTimeOffset? desde)

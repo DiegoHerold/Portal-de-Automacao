@@ -18,8 +18,8 @@ from typing import Any, Callable, Iterable
 from .._versao import VERSAO as VERSAO_SDK
 from ..manifesto import ManifestoInvalido, comando_do_manifesto
 from .achado import AVISO, ERRO, Achado
-from .projeto import (MANIFESTO, MANIFESTOS_ANTIGOS, NOME_DO_SDK, Chamada, LeituraDoCodigo, Projeto, arquivos_de_texto,
-                      normalizar)
+from .projeto import (_NOME_DA_DEPENDENCIA, MANIFESTO, MANIFESTOS_ANTIGOS, NOME_DO_SDK, Chamada, LeituraDoCodigo,
+                      Projeto, _toml, arquivos_de_texto, normalizar)
 
 MAXIMO_POR_CODIGO = 10  # passou disso, um achado só diz quantos mais há
 CHAMADAS_DE_ETAPA = {"etapa", "iniciar_etapa", "concluir_etapa"}
@@ -525,6 +525,61 @@ def dependencias(projeto: Projeto, codigo: LeituraDoCodigo) -> Iterable[Achado]:
                      sugestao=f"acrescente {nome} às dependências (ou, se é do próprio projeto, confira o nome)")
 
 
+def maquina_instala(projeto: Projeto, codigo: LeituraDoCodigo) -> Iterable[Achado]:
+    """A máquina monta o Python só pelo ``requirements.txt`` (o Portal busca a wheel de cada linha), e o teste de
+    prontidão "Bibliotecas instaladas" confere também o ``[project] dependencies`` do ``pyproject.toml``. Uma biblioteca
+    pedida só no ``pyproject.toml`` não chega à máquina e reprova a implantação: o validador avisa antes de publicar.
+    O SDK fica de fora (o Portal põe a wheel dele) e também o que só vale fora do Windows (marcador)."""
+    requisitos = projeto.pasta / "requirements.txt"
+    if not projeto.usa_python or projeto.pyproject is None or not requisitos.is_file():
+        return
+
+    dados = _toml(projeto.pyproject)
+    pedidas = (dados.get("project") or {}).get("dependencies") if isinstance(dados.get("project"), dict) else None
+    if not pedidas:
+        return
+    instaladas: set[str] = set()
+    for linha in requisitos.read_text(encoding="utf-8", errors="replace").splitlines():
+        linha = linha.split("#", 1)[0].split(" --hash")[0].strip().rstrip("\\").strip()
+        lida = _NOME_DA_DEPENDENCIA.match(linha.split(";", 1)[0]) if linha and not linha.startswith("-") else None
+        if lida:
+            instaladas.add(normalizar(lida.group(1)))
+    linhas = projeto.pyproject.splitlines()
+    for especificacao in (str(p) for p in pedidas):
+        requisito, _, marcador = especificacao.partition(";")
+        lida = _NOME_DA_DEPENDENCIA.match(requisito)
+        if not lida:
+            continue
+        nome = normalizar(lida.group(1))
+        if nome == NOME_DO_SDK or nome in instaladas or not _vale_no_windows(marcador.strip()):
+            continue
+        linha = next((i for i, texto in enumerate(linhas, 1) if f'"{lida.group(1)}' in texto or f"'{lida.group(1)}" in texto),
+                     None)
+        yield Achado("DEPENDENCIA_FORA_DO_REQUIREMENTS", ERRO, f"o pyproject.toml pede {lida.group(1)}, que não está no "
+                     "requirements.txt: a máquina instala só o requirements.txt, e o teste de prontidão "
+                     "\"Bibliotecas instaladas\" reprova a implantação", "pyproject.toml", linha,
+                     sugestao=f"acrescente {lida.group(1)}==<versão> ao requirements.txt; se ela só serve no PC de "
+                     "desenvolvimento, mova-a para [project.optional-dependencies]")
+
+
+def _vale_no_windows(marcador: str) -> bool:
+    """O marcador da dependência vale na máquina (Windows)? Sem como avaliar, conta que vale (o teste da máquina avalia
+    do mesmo jeito)."""
+    if not marcador:
+        return True
+    try:
+        from packaging.markers import Marker
+    except ImportError:
+        try:
+            from pip._vendor.packaging.markers import Marker  # type: ignore[no-redef]
+        except ImportError:
+            return True
+    try:
+        return bool(Marker(marcador).evaluate({"sys_platform": "win32", "platform_system": "Windows", "os_name": "nt"}))
+    except Exception:  # noqa: BLE001 - marcador que não se lê: o teste da máquina decide
+        return True
+
+
 @lru_cache(maxsize=1)
 def _distribuicoes_do_ambiente() -> dict[str, list[str]]:
     """Import -> distribuição, do Python que roda o validador (lento: lido uma vez)."""
@@ -617,5 +672,5 @@ def limitar(achados: list[Achado]) -> list[Achado]:
 
 REGRAS: list[Callable[[Projeto, LeituraDoCodigo], Iterable[Achado]]] = [
     manifesto, contrato, entrada, python, sdk, comunicacao, etapas, itens_e_parada, tempo_limite, testes, prontidao,
-    dependencias, compila, segredos, segredos_declarados, configuracao_declarada, requisitos, caminhos_e_enderecos,
+    dependencias, maquina_instala, compila, segredos, segredos_declarados, configuracao_declarada, requisitos, caminhos_e_enderecos,
 ]

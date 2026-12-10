@@ -128,6 +128,10 @@ class Settings(BaseSettings):
     github_tarball_max_mb: int = 500
     # Aberto, o tarball não pode passar disto (arquivos que comprimem muito enchem o disco do Portal).
     github_extraido_max_mb: int = 2048
+    # As dependências Python das automações (requirements.txt com nome==versão): ao publicar, o Portal busca a wheel
+    # de cada uma neste índice (API simples em JSON, PEP 691: o PyPI ou um espelho) e guarda por hash nesta pasta.
+    python_indice_url: str = "https://pypi.org/simple"
+    python_wheels_cache_path: str = "data/wheels"
 
     github_app_id: str | None = None
     github_app_slug: str | None = None

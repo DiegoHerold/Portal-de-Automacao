@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -65,6 +66,9 @@ class CatalogRepository(Protocol):
         raise NotImplementedError
 
     def archive_automation(self, automation_id: int) -> AutomationDTO:
+        raise NotImplementedError
+
+    def apagar_automation(self, automation_id: int, agora: datetime) -> AutomationDTO:
         raise NotImplementedError
 
     def create_source(self, automation_id: int, payload: dict[str, Any]) -> AutomationSourceDTO:
