@@ -216,7 +216,7 @@ def test_publica_do_github_o_commit_exato_e_nao_duplica(cliente, github, sessao,
                                                          "repositorio": "robo", "referencia": "v1.0.0", "tipo": "tag"})
     assert de_novo.json()["relatorio"]["versao_existente"] == {"id": versao, "mesmo_conteudo": True}
     repetida = cliente.post(f"{RASCUNHOS}/{de_novo.json()['id']}/publicar", json={})
-    assert repetida.json() == {"automation_version_id": versao, "ja_existia": True}
+    assert repetida.json() == {"automation_version_id": versao, "automation_id": publicada.json()["automation_id"], "ja_existia": True}
 
     # Mesma versão, outro conteúdo: uma versão publicada não muda.
     github.tarball = _tarball(_projeto(tmp_path / "robo2", chave, extra="X = 2\n"))
@@ -615,7 +615,7 @@ def test_publicar_de_novo_traz_de_volta_a_automacao_apagada(cliente, github, ses
     assert apagada["gravidade"] == "aviso" and apagada["mensagem"] == "a automação «Robô de teste» foi apagada do catálogo"
     assert apagada["impacto"] == "publicar traz a automação de volta com esta versão (o histórico continua)"
     assert cliente.post(f"{RASCUNHOS}/{de_novo['id']}/publicar", json={}).json() == {
-        "automation_version_id": versao, "ja_existia": True}
+        "automation_version_id": versao, "automation_id": automation_id, "ja_existia": True}
     conferir(versao)  # a versão que já existia pode ser assinada de novo
 
     # Apagada outra vez e uma versão nova: entra e a automação volta, na mesma transação.

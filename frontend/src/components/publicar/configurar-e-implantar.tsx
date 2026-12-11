@@ -49,11 +49,8 @@ export function ConfigurarEImplantar({ automacaoId, versaoId, antes, etapa, onEt
       ? <p role="alert" className="text-sm text-destructive">{req.error ?? dados.error}</p>
       : <Skeleton className="h-96 rounded-xl" />;
   }
-  const etapas: Etapa[] = [
-    ...(r.plano.variaveis.length || r.plano.segredos.length || (r.decisoes.extras ?? []).length ? ["env" as const] : []),
-    ...(d.declaracao ? ["dados" as const] : []),
-    "revisao", "implantacao",
-  ];
+  // ENV e segredos sempre (o .env e as variáveis acrescentadas valem para qualquer automação); Dados só com persistência.
+  const etapas: Etapa[] = ["env", ...(d.declaracao ? ["dados" as const] : []), "revisao", "implantacao"];
   const atual: Etapa = etapa && etapas.includes(etapa) ? etapa : etapas[0];
   const indice = etapas.indexOf(atual);
   const ir = (nova: Etapa) => {
@@ -62,6 +59,18 @@ export function ConfigurarEImplantar({ automacaoId, versaoId, antes, etapa, onEt
     onEtapa(nova);
   };
 
+  if (r.versao?.id !== versaoId) {
+    // A versão publicada não é a mais nova da automação (ou ainda não aparece): os requisitos seriam de outra versão.
+    return (
+      <div className="space-y-3" data-testid="configurar-outra-versao">
+        <p role="alert" className="text-base">
+          A versão publicada agora não é a mais nova desta automação ({r.versao ? `a mais nova é a v${r.versao.versao}` : "nenhuma versão publicada aparece"}).
+          Abra a automação para configurar a versão certa.
+        </p>
+        <Button asChild variant="outline"><Link href={`/automations/${automacaoId}#requisitos`}>Abrir a automação</Link></Button>
+      </div>
+    );
+  }
   return (
     <div className="space-y-6" data-testid="configurar" data-etapa={atual}>
       <Passos nomes={[...antes, ...etapas.map((e) => NOMES[e])]} atual={antes.length + indice}

@@ -5,7 +5,8 @@ import { AlertTriangle, CheckCircle2, ChevronDown, KeyRound, Monitor, PackageOpe
 
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
-import { ImportarEnv, Novidades, VariaveisAcrescentadas } from "@/components/requisitos/env-e-variaveis";
+import { Novidades, VariaveisAcrescentadas } from "@/components/requisitos/env-e-variaveis";
+import { FormularioDoAmbiente } from "@/components/requisitos/formulario-do-ambiente";
 import type { Segredo } from "@/components/secrets/secrets-manager";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -86,30 +87,25 @@ export function RequisitosDaAutomacaoView({ id }: { id: string }) {
         <EmptyState icon={PackageOpen} title="Nenhuma versão publicada" description="Os requisitos vêm do pacote. Publique uma versão." />
       ) : (
         <>
-          {!r.analisada && emUso.length === 0 ? (
+          {!r.analisada && emUso.length === 0 && (
             <EmptyState icon={PackageOpen} title="Versão publicada antes da análise de requisitos"
               description={r.erro_da_analise ?? "Publique a versão de novo (o mesmo pacote serve) para o Portal achar as variáveis e os segredos que ela usa."} />
-          ) : emUso.length === 0 ? (
-            <EmptyState icon={ShieldCheck} title="Esta versão não usa variáveis de ambiente nem segredos"
-              description="Nada a preencher. Se a automação lê alguma variável que o pacote não declara, acrescente abaixo ou importe um .env." />
-          ) : (
-            <>
-              <Situacao r={r} />
-              <Novidades r={r} />
-              <FontesDasVariaveis id={id} r={r} podeEditar={podeEditar} trocar={trocar} />
-              {emUso.map((s) => (
-                <CartaoDoSegredo key={s.chave} id={id} r={r} s={s} podeEditar={podeEditar} trocar={trocar} />
-              ))}
-            </>
           )}
-          {podeEditar && <ImportarEnv id={id} trocar={trocar} />}
-          <VariaveisAcrescentadas id={id} r={r} podeEditar={podeEditar} trocar={trocar} />
-          {emUso.length > 0 && (
-            <>
-              <NaoUsados id={id} r={r} podeEditar={podeEditar} trocar={trocar} />
-              <PorMaquina id={id} r={r} podeEditar={podeEditar} trocar={trocar} />
-            </>
-          )}
+          {emUso.length > 0 && <Situacao r={r} />}
+          <Novidades r={r} />
+          <FormularioDoAmbiente id={id} r={r} podeEditar={podeEditar} trocar={trocar} />
+          {emUso.length > 0 && <PorMaquina id={id} r={r} podeEditar={podeEditar} trocar={trocar} />}
+          <details className="group rounded-xl border border-border bg-card px-5 py-4" data-testid="mais-opcoes">
+            <summary className="flex cursor-pointer list-none items-center gap-2 text-base font-medium">
+              <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" aria-hidden />
+              Mais opções: de onde vem cada valor, variáveis acrescentadas e as que ficam fora
+            </summary>
+            <div className="mt-4 space-y-6">
+              {emUso.length > 0 && <FontesDasVariaveis id={id} r={r} podeEditar={podeEditar} trocar={trocar} />}
+              <VariaveisAcrescentadas id={id} r={r} podeEditar={podeEditar} trocar={trocar} />
+              {emUso.length > 0 && <NaoUsados id={id} r={r} podeEditar={podeEditar} trocar={trocar} />}
+            </div>
+          </details>
         </>
       )}
       <Avisos r={r} />

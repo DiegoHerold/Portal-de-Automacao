@@ -416,7 +416,9 @@ test("Publicar do GitHub: uma automação no repositório vai direto ao relatór
   // Depois de publicar, o assistente segue pelo endereço da versão (sem variáveis nem dados: Revisão e Publicação).
   await expect(page).toHaveURL(/\?automacao=9&publicada=55$/);
   await expect(page.getByTestId("publicado")).toContainText("Versão 1.2.0 publicada no catálogo.");
-  await expect(passos.locator("li")).toHaveText(["1Repositório", "2Análise", "3Revisão", "4Publicação e implantação"].map((t) => new RegExp(t.slice(1))));
+  await expect(passos.locator("li")).toHaveText([/Repositório/, /Análise/, /ENV e segredos/, /Revisão/, /Publicação e implantação/]);
+  await expect(page.getByTestId("formulario-do-ambiente")).toBeVisible();
+  await page.getByTestId("proxima-etapa").click();
   await expect(page.getByTestId("revisao-assinatura")).toBeVisible();
   await expect(page.getByTestId("abrir-automacao")).toHaveAttribute("href", "/automations/9#tecnico");
   expect(pedidos.find((p) => p.caminho === "/publicacao/rascunhos/rpb_g2/publicar")?.corpo).toEqual({ category_id: 2 });
@@ -546,7 +548,7 @@ test("Publicar do GitHub: várias automações no repositório, escolher duas, t
   // Publicar a da folha: as outras do lote continuam para publicar, cada uma do seu relatório.
   await page.getByTestId("publicar-versao").click();
   await expect(page.getByTestId("publicado")).toContainText("Versão 1.3.0 publicada no catálogo.");
-  await expect(page.getByTestId("revisao")).toBeVisible();
+  await expect(page.getByTestId("formulario-do-ambiente")).toBeVisible();
   await expect(lote.nth(1)).toContainText("Publicado");
   await expect(page).toHaveURL(/\?automacao=7&rascunho=rpb_b&lote=rpb_a,rpb_b$/);
   await lote.nth(0).click();

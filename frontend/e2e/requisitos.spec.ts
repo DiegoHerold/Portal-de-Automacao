@@ -146,32 +146,30 @@ test("Requisitos: a pessoa só preenche os valores, a senha fica oculta e a auto
   await expect(tela.getByTestId("faltando")).toContainText("AMBIENTE, EMAIL_ADMIN");
   await expect(tela.getByTestId("faltando")).toContainText("dominio (não existe: usuario, senha, banco)");
 
-  const proprio = tela.locator(`[data-testid='segredo'][data-chave='${PROPRIO}']`);
-  await expect(proprio).toContainText("Variáveis da automação");
-  await expect(proprio.locator("[data-campo='email_copia']")).toContainText("opcional");
-  await expect(proprio.locator("[data-campo='ambiente']")).toContainText("falta");
-  const dominio = tela.locator("[data-testid='segredo'][data-chave='dominio']");
-  await expect(dominio.locator("[data-campo='senha']")).toContainText("vira DOMINIO_DB_PASSWORD");
-  await expect(dominio.locator("[data-campo='senha'] input")).toHaveAttribute("type", "password");
+  // Uma linha por valor: o nome da variável, obrigatória/opcional, sensível oculta e onde fica guardado.
+  const linha = (nome: string) => tela.locator(`[data-testid='linha-do-ambiente'][data-nome='${nome}']`);
+  await expect(linha("EMAIL_COPIA")).toContainText("opcional");
+  await expect(linha("AMBIENTE")).toContainText("falta");
+  await expect(linha("AMBIENTE")).toContainText("cofre da automação");
+  await expect(linha("DOMINIO_DB_PASSWORD")).toContainText("segredo dominio");
+  await expect(page.getByLabel("Valor de DOMINIO_DB_PASSWORD")).toHaveAttribute("type", "password");
   await page.screenshot({ path: `${TELAS}/faltando-1440.png`, fullPage: true, animations: "disabled" });
 
-  // Só os valores: o PUT leva só o que mudou, sem nomes de variável digitados.
-  await expect(proprio.getByTestId("salvar")).toBeDisabled();
-  await proprio.locator("[data-campo='ambiente'] input").fill("teste");
-  await proprio.locator("[data-campo='email_admin'] input").fill("ti@biason.invalid");
-  await proprio.getByTestId("salvar").click();
-  await dominio.locator("[data-campo='usuario'] input").fill("folha");
-  await dominio.locator("[data-campo='senha'] input").fill("S3nh@-da-Dominio");
-  await dominio.locator("[data-campo='banco'] input").fill("Contabil");
-  await dominio.getByTestId("salvar").click();
+  // Só os valores, num Salvar só: o PUT leva só o que mudou, sem nomes de variável digitados.
+  await expect(tela.getByTestId("salvar-ambiente")).toBeDisabled();
+  await page.getByLabel("Valor de AMBIENTE").fill("teste");
+  await page.getByLabel("Valor de EMAIL_ADMIN").fill("ti@biason.invalid");
+  await page.getByLabel("Valor de DOMINIO_DB_USER").fill("folha");
+  await page.getByLabel("Valor de DOMINIO_DB_PASSWORD").fill("S3nh@-da-Dominio");
+  await page.getByLabel("Valor de DOMINIO_DB_NAME").fill("Contabil");
+  await tela.getByTestId("salvar-ambiente").click();
   await expect(tela.getByTestId("pronto")).toHaveText("Tudo preenchido: a automação pode executar.");
-  await expect(dominio.locator("[data-campo='senha'] input")).toHaveValue("");
-  await expect(dominio.locator("[data-campo='senha'] input")).toHaveAttribute("placeholder", "guardado (digite para trocar)");
-  await expect(dominio.locator("[data-campo='usuario'] input")).toHaveValue("folha");
+  await expect(page.getByLabel("Valor de DOMINIO_DB_PASSWORD")).toHaveValue("");
+  await expect(page.getByLabel("Valor de DOMINIO_DB_PASSWORD")).toHaveAttribute("placeholder", "guardado (digite para trocar)");
+  await expect(page.getByLabel("Valor de DOMINIO_DB_USER")).toHaveValue("folha");
   const puts = pedidos.filter((p) => p.metodo === "PUT").map((p) => p.corpo);
   expect(puts).toEqual([
-    { valores: { [PROPRIO]: { ambiente: "teste", email_admin: "ti@biason.invalid" } } },
-    { valores: { dominio: { usuario: "folha", senha: "S3nh@-da-Dominio", banco: "Contabil" } } },
+    { valores: { [PROPRIO]: { ambiente: "teste", email_admin: "ti@biason.invalid" }, dominio: { usuario: "folha", senha: "S3nh@-da-Dominio", banco: "Contabil" } } },
   ]);
   await page.screenshot({ path: `${TELAS}/pronto-1440.png`, fullPage: true, animations: "disabled" });
 
@@ -186,7 +184,8 @@ test("Requisitos: a pessoa só preenche os valores, a senha fica oculta e a auto
   await expect(maq).toContainText("Valores próprios: 1");
   expect(pedidos.filter((p) => p.metodo === "PUT").at(-1)?.corpo).toEqual({ valores: { dominio: { senha: "senha-so-da-65" } }, maquina_id: "mch_65" });
 
-  // O que ficou fora da execução: Usar.
+  // O que ficou fora da execução (em Mais opções): Usar.
+  await tela.getByTestId("mais-opcoes").locator("summary").click();
   const fora = tela.getByTestId("nao-usados");
   await fora.getByRole("button", { name: /Fora da execução/ }).click();
   await fora.locator("li", { hasText: "OPENADAPT_FLOW_SCRUB" }).getByRole("button", { name: "Usar" }).click();
@@ -210,9 +209,8 @@ test("Requisitos: quem só vê não tem campos; a senha nunca aparece", async ({
   await expect(tela).toHaveAttribute("data-pode-editar", "nao");
   await expect(tela.getByTestId("so-ver")).toBeVisible();
   await expect(tela.locator("input")).toHaveCount(0);
-  const dominio = tela.locator("[data-testid='segredo'][data-chave='dominio']");
-  await expect(dominio.locator("[data-campo='usuario']")).toContainText("folha");
-  await expect(dominio.locator("[data-campo='senha']")).toContainText("guardado");
+  await expect(tela.locator("[data-testid='linha-do-ambiente'][data-nome='DOMINIO_DB_USER']")).toContainText("folha");
+  await expect(tela.locator("[data-testid='linha-do-ambiente'][data-nome='DOMINIO_DB_PASSWORD']")).toContainText("guardado");
   expect(pedidos.some((p) => p.caminho === "/publicacao/automacoes/7")).toBe(false);
   expect(erros).toEqual([]);
 });

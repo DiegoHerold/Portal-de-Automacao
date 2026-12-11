@@ -364,7 +364,9 @@ class Rascunhos:
             if linha is not None and linha.requisitos is None and isinstance(relatorio.get("requisitos"), dict):
                 linha.requisitos = relatorio["requisitos"]  # versão de antes da análise: ganha a do mesmo conteúdo
             self._fechar(registro, PUBLICADO, existente["id"])
-            return {"automation_version_id": existente["id"], "ja_existia": True}
+            # O id da automação vai junto: o assistente segue nela (ENV e segredos, Dados...) mesmo com a versão repetida.
+            return {"automation_version_id": existente["id"], "automation_id": linha.automation_id if linha is not None else None,
+                    "ja_existia": True}
         pasta = self.pasta(registro)
         pacote_zip = pasta / "pacote.zip"
         if not pacote_zip.exists() or _sha256(pacote_zip) != registro.pacote_sha256:

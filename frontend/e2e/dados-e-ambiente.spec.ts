@@ -117,6 +117,7 @@ test("Requisitos 1.3: a pessoa escolhe a fonte de cada variável (padrão, segre
     return undefined;
   });
   await abrir(page, "/automations/7#requisitos");
+  await page.getByTestId("mais-opcoes").locator("summary").click();
   const fontesDaTela = page.getByTestId("fontes");
   await expect(fontesDaTela).toContainText("De onde vem cada valor");
   await expect(fontesDaTela.locator("[data-variavel='LIMITE_DE_EMPRESAS']")).toContainText("inteiro");
@@ -137,11 +138,11 @@ test("Requisitos 1.3: a pessoa escolhe a fonte de cada variável (padrão, segre
   expect(pedidos.filter((p) => p.metodo === "PUT").at(-1)?.corpo).toEqual({ decisoes: { variaveis: {
     AMBIENTE: { usar: true, fonte: { tipo: "padrao" } }, SMTP_HOST: { usar: true, fonte: { tipo: "segredo", segredo: "smtp", campo: "host" } } } } });
 
-  // No cartão geral, a variável de máquina não tem campo; a máquina diz o que falta.
-  const proprio = page.locator(`[data-testid='segredo'][data-chave='${PROPRIO}']`);
-  await expect(proprio.locator("[data-campo='pasta_dominio']")).toContainText("um valor por máquina");
-  await expect(proprio.locator("[data-campo='pasta_dominio'] input")).toHaveCount(0);
-  await expect(proprio.locator("[data-campo='limite_de_empresas'] input")).toHaveValue("40");
+  // No formulário, a variável de máquina não tem campo; a máquina diz o que falta.
+  const linha = (nome: string) => page.locator(`[data-testid='linha-do-ambiente'][data-nome='${nome}']`);
+  await expect(linha("PASTA_DOMINIO")).toContainText("Um valor por máquina");
+  await expect(linha("PASTA_DOMINIO").locator("input")).toHaveCount(0);
+  await expect(page.getByLabel("Valor de LIMITE_DE_EMPRESAS")).toHaveValue("40");
   await expect(page.locator("[data-testid='requisitos-por-maquina'] [data-maquina='MAQ65']")).toContainText("PASTA_DOMINIO");
   await expect(page.getByTestId("faltando")).toContainText("em MAQ65, PASTA_DOMINIO");
   await page.screenshot({ path: `${TELAS}/requisitos-fontes-1440.png`, fullPage: true, animations: "disabled" });
@@ -294,23 +295,35 @@ test("Assistente de publicação: importar o .env com prévia, acrescentar vari�
   for (const nome of ["Repositório", "Análise", "ENV e segredos", "Dados", "Revisão", "Publicação e implantação"]) await expect(passos).toContainText(nome);
   await expect(page.getByTestId("novidades")).toContainText("só isto é novo: LIMITE_DE_EMPRESAS (nova)");
 
-  // .env: prévia (sem valores na resposta), desmarcar não é preciso, aplicar.
-  await page.getByTestId("importar-env").click();
-  await page.getByTestId("texto-env").fill("AMBIENTE=producao\nAPI_SENHA=s3gr3d0\nPASTA_DOMINIO=C:\\Dominio\nlinha quebrada\n");
-  await page.getByTestId("conferir-env").click();
-  const previa = page.getByTestId("previa-env");
-  await expect(previa.getByTestId("item-env")).toHaveCount(3);
-  await expect(previa.locator("[data-nome=API_SENHA]")).toContainText("sensível");
-  await expect(previa.locator("[data-nome=PASTA_DOMINIO] input")).toHaveCount(0);
-  await expect(page.getByTestId("problemas-env")).toContainText("linha 4");
+  // .env arrastado/escolhido: os campos se preenchem aqui no navegador (o arquivo não sobe); as novas aparecem para incluir.
+  await page.getByTestId("arquivo-env").setInputFiles({ name: ".env", mimeType: "text/plain",
+    buffer: Buffer.from("AMBIENTE=producao\nLIMITE_DE_EMPRESAS=40\nPASTA_DOMINIO=C:\\Dominio\nAPI_SENHA=s3gr3d0\nlinha quebrada\n") });
+  await expect(page.getByTestId("env-lido")).toContainText(".env: 4 variável(is) lida(s)");
+  await expect(page.getByTestId("env-lido")).toContainText("1 nova(s) para incluir");
+  await expect(page.getByTestId("env-lido")).toContainText("1 com valor por máquina");
+  await expect(page.getByLabel("Valor de AMBIENTE")).toHaveValue("producao");
+  await expect(page.getByTestId("nova-do-env")).toHaveAttribute("data-nome", "API_SENHA");
+  await expect(page.getByLabel("Valor de API_SENHA")).toHaveAttribute("type", "password");
+  expect(pedidos.some((p) => p.caminho.endsWith("/requisitos/env"))).toBe(false);
   await page.screenshot({ path: `${TELAS}/assistente-env-previa-1440.png`, fullPage: true, animations: "disabled" });
-  await page.getByTestId("aplicar-env").click();
-  await expect(page.getByTestId("painel-env")).toHaveCount(0);
-  const envs = pedidos.filter((p) => p.caminho === "/automations/7/requisitos/env");
-  expect(envs.map((p) => (p.corpo as { aplicar?: boolean }).aplicar ?? false)).toEqual([false, true]);
-  await expect(page.getByTestId("acrescentada")).toHaveText(/API_SENHA/);
+  await page.getByTestId("salvar-ambiente").click();
+  await expect(page.getByTestId("env-lido")).toHaveCount(0);
+  const puts = pedidos.filter((p) => p.caminho === "/automations/7/requisitos" && p.metodo === "PUT");
+  expect((puts[0].corpo as { decisoes: { extras: unknown[] } }).decisoes.extras).toEqual([{ nome: "API_SENHA", sensivel: true, obrigatorio: true }]);
+  expect((puts[1].corpo as { valores: Record<string, Record<string, string>> }).valores[PROPRIO]).toMatchObject({ ambiente: "producao" });
 
-  // Variável acrescentada à mão (opcional).
+  // Atalho do segredo: guardar SMTP_HOST num segredo novo.
+  await page.locator("[data-testid=linha-do-ambiente][data-nome=SMTP_HOST]").getByTestId("usar-segredo").click();
+  await page.getByTestId("novo-segredo").click();
+  await expect(page.getByTestId("chave-do-segredo")).toHaveValue("smtp_host");
+  await page.getByTestId("chave-do-segredo").fill("smtp_biason");
+  await page.getByTestId("aplicar-segredo").click();
+  const fonte = pedidos.filter((p) => p.caminho === "/automations/7/requisitos" && p.metodo === "PUT").pop();
+  expect((fonte?.corpo as { decisoes: { variaveis: Record<string, unknown> } }).decisoes.variaveis.SMTP_HOST)
+    .toEqual({ usar: true, fonte: { tipo: "segredo", segredo: "smtp_biason", campo: "valor" } });
+
+  // Variável acrescentada à mão (opcional), em Mais opções.
+  await page.getByTestId("mais-opcoes").locator("summary").click();
   await page.getByTestId("nome-acrescentada").fill("pasta_saida");
   await page.getByLabel("Obrigatória").uncheck();
   await page.getByTestId("incluir-acrescentada").click();
@@ -339,6 +352,7 @@ test("Assistente de publicação: importar o .env com prévia, acrescentar vari�
 
   // Voltar ao ENV: o que foi configurado continua (está no Portal). Revisão; recarregar abre o mesmo passo.
   await page.getByTestId("etapa-anterior").click();
+  await page.getByTestId("mais-opcoes").locator("summary").click();
   await expect(page.getByTestId("acrescentada")).toHaveCount(2);
   await page.getByTestId("proxima-etapa").click();
   await expect(page).toHaveURL(/etapa=dados$/);
