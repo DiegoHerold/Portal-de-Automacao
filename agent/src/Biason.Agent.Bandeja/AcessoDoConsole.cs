@@ -126,7 +126,6 @@ internal sealed class AcessoDoConsole
             string? acao = Texto(pedido, "acao");
             if (acao == "catalogo_portal") return await LerPortalAsync(cliente, janela);
             if (acao == "historico_portal") return await LerPortalAsync(cliente, $"{janela}/execucoes");
-            if (acao == "versoes_para_assinar") return await LerPortalAsync(cliente, $"{janela}/versoes-para-assinar");
             if (pedido["automacao"] is not JsonValue id || !id.TryGetValue(out long automacao) || automacao <= 0)
                 return Estado("indisponivel");
             string baseDaAutomacao = $"automations/{automacao}";
@@ -163,29 +162,6 @@ internal sealed class AcessoDoConsole
                 ["com_filiais"] = pedido["com_filiais"] is JsonValue incluir && incluir.TryGetValue(out bool sim) && sim,
                 ["local"] = local
             });
-        }
-        catch (Exception ex) when (FalhaEsperada(ex))
-        {
-            return Estado("indisponivel");
-        }
-    }
-
-    /// <summary>
-    /// A sessão desta janela num caminho de <c>janela/{agent}/</c> (o "Assinar versões"): sem corpo, GET; com corpo, POST.
-    /// O token fica aqui; a resposta é <c>{estado, dados?, mensagem?}</c>. Prazo maior: o Portal confere o pacote.
-    /// </summary>
-    public async Task<JsonObject> JanelaAsync(Uri? portal, string agentId, string rota, JsonObject? corpo,
-        Func<JsonObject, Task<JsonObject>> consultar)
-    {
-        if (portal is null) return Estado("indisponivel");
-        await RenovarAsync(portal, agentId, consultar);
-        if (_maquina != agentId || _token is not { } token) return Estado("sem_acesso");
-        try
-        {
-            using var cliente = CriarCliente(portal, TimeSpan.FromSeconds(60));
-            cliente.BaseAddress = new Uri(portal, "/api/v1/");
-            cliente.DefaultRequestHeaders.Authorization = new("Bearer", token);
-            return await LerPortalAsync(cliente, $"janela/{Uri.EscapeDataString(agentId)}/{rota}", corpo);
         }
         catch (Exception ex) when (FalhaEsperada(ex))
         {

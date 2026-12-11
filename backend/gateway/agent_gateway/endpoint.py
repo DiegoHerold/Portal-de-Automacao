@@ -342,7 +342,8 @@ class AgentConnection:
             return await self._refuse(exc, message_id)
         except (OperationalError, InterfaceError):
             self.database_failures += 1
-            logger.exception("banco indisponível ao processar %s do Agent %s", envelope["message_type"], self.agent_id)
+            logger.exception("banco indisponível ao processar %s do Agent %s (message_id %s)", envelope["message_type"],
+                             self.agent_id, message_id)
             interno = GatewayError("Falha pontual do Portal; reenvie com espera.", code="GATEWAY_INTERNAL_ERROR")
             if self.database_failures >= FALHAS_DE_BANCO_SEGUIDAS:
                 await self._send_checked(portal_error(self.agent_id, self.agent_instance_id, interno.code,
@@ -353,7 +354,8 @@ class AgentConnection:
         except ContractViolation:
             raise
         except Exception:  # noqa: BLE001 - erro pontual: recusa e segue
-            logger.exception("falha ao processar %s do Agent %s", envelope["message_type"], self.agent_id)
+            logger.exception("falha ao processar %s do Agent %s (message_id %s)", envelope["message_type"], self.agent_id,
+                             message_id)
             return await self._refuse(GatewayError("Falha pontual do Portal; reenvie com espera.",
                                                    code="GATEWAY_INTERNAL_ERROR"), message_id)
         self.database_failures = 0

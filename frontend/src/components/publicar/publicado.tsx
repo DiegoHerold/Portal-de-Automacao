@@ -12,7 +12,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { telaDeDistribuir } from "@/lib/distribuicao";
 import { podeGerenciar } from "@/lib/permissions";
 import type { PublicacaoDaAutomacao } from "@/lib/publicacao";
-import type { Rascunho, ResultadoDaPublicacao } from "@/lib/publicar";
+import { temRequisitosParaPreencher, type Rascunho, type ResultadoDaPublicacao } from "@/lib/publicar";
 import { cn, formatDate } from "@/lib/utils";
 
 /*
@@ -73,7 +73,7 @@ export function Publicado({ resultado, rascunho, onOutra }: { resultado: Resulta
           </div>
 
           {automacaoId == null ? (
-            <p className="text-base">Falta assinar: abra o Portal Biason neste PC › <b>Assinar versões</b>. Só a versão assinada vai para as máquinas.</p>
+            <p className="text-base">Falta assinar: abra a automação no catálogo › <b>Técnico</b> e assine a versão. Só a versão assinada vai para as máquinas.</p>
           ) : semPacote ? (
             <p className="text-base" data-testid="sem-assinatura">Esta versão roda no modo direto: não tem pacote para assinar nem vai às máquinas pelo Portal Biason.</p>
           ) : (
@@ -88,7 +88,12 @@ export function Publicado({ resultado, rascunho, onOutra }: { resultado: Resulta
                     {assinaAqui ? (
                       <Button onClick={() => setAssinando(true)} data-testid="assinar-aqui"><KeyRound className="h-4 w-4" /> Assinar a v{versao}</Button>
                     ) : (
-                      <p className="text-base">Abra o Portal Biason neste PC › <b>Assinar versões</b> e assine a v{versao}.</p>
+                      <p className="text-base" data-testid="sem-chave-no-portal">
+                        O Portal ainda não tem a chave de conteúdo (<code>PUBLICACAO_PASTA_DA_CHAVE</code>), e quem configura é o administrador.
+                        Até lá, assine a v{versao} em{" "}
+                        <Link className="font-medium text-primary underline-offset-2 hover:underline" href={`/automations/${automacaoId}#tecnico`}>Técnico › Versões</Link>,
+                        pelo pedido para assinar neste PC.
+                      </p>
                     )}
                     {publicacao.error ? (
                       <div className="flex flex-wrap items-center gap-3">
@@ -108,6 +113,14 @@ export function Publicado({ resultado, rascunho, onOutra }: { resultado: Resulta
                   Escolha as máquinas. O Portal Biason de cada uma baixa, confere, prepara o ambiente e roda os testes; a versão só fica
                   disponível para executar depois disso.
                 </p>
+                {automacaoId != null && temRequisitosParaPreencher(rascunho.relatorio?.requisitos) && (
+                  <p className="text-sm" data-testid="preencher-requisitos">
+                    A automação pede segredos ou variáveis: preencha os valores em{" "}
+                    <Link className="font-medium text-primary underline-offset-2 hover:underline" href={`/automations/${automacaoId}#requisitos`}>
+                      Requisitos
+                    </Link>{" "}antes; sem eles a máquina fica aguardando a configuração.
+                  </p>
+                )}
                 {motivo ? (
                   <div className="flex flex-wrap items-center gap-3">
                     <Button disabled data-testid="enviar-para-maquinas"><Send className="h-4 w-4" /> Enviar para as máquinas</Button>

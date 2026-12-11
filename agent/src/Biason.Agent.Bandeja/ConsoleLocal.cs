@@ -62,8 +62,7 @@ internal sealed class ConsoleLocal : WebView2
                     if (json.Length > 256 * 1024 || JsonNode.Parse(json) is not JsonObject pedido
                         || pedido["acao"] is not JsonValue acao || !acao.TryGetValue(out string? nome)
                         || nome is not ("listar" or "logs" or "parar" or "catalogo" or "entrar" or "codigo" or "sair" or "opcoes" or "windows"
-                            or "catalogo_portal" or "historico_portal" or "formulario" or "itens" or "executar" or "recadastrar"
-                            or "versoes_para_assinar" or "assinar_versao")
+                            or "catalogo_portal" or "historico_portal" or "formulario" or "itens" or "executar" or "recadastrar")
                         || pedido["consulta"] is not JsonValue valor || !valor.TryGetValue(out int consulta))
                     {
                         return;
@@ -83,8 +82,6 @@ internal sealed class ConsoleLocal : WebView2
                         ["chaves"] = nome == "executar" ? pedido["chaves"]?.DeepClone() : null,
                         ["parametros"] = nome == "executar" ? pedido["parametros"]?.DeepClone() : null,
                         ["com_filiais"] = nome == "executar" ? pedido["com_filiais"]?.DeepClone() : null,
-                        // Só o id da versão: o manifesto, a senha e a assinatura ficam na janela.
-                        ["versao_id"] = nome == "assinar_versao" ? pedido["versao_id"]?.DeepClone() : null,
                     });
                     if (!IsDisposed && web.Source == Endereco)
                     {

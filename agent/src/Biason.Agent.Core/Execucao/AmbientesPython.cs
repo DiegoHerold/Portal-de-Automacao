@@ -159,7 +159,7 @@ public sealed class AmbientesPython
 
             if (File.Exists(pronto) || Directory.Exists(venv))
             {
-                _registro.Aviso("python.ambiente_refeito", "o ambiente da versão não serve como está; será montado de novo",
+                _registro.Aviso("python.ambiente_refeito", $"o ambiente de {chave} {versaoDaAutomacao} será montado de novo: {motivo}",
                     new { chave, versao = versaoDaAutomacao, motivo });
             }
 

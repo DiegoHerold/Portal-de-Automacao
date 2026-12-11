@@ -40,7 +40,7 @@ A versão do produto e as regras de compilação (nullable, avisos como erro) fi
 | `C:\ProgramData\Portal Biason\estado\` | `identidade.json` (onde está a chave e o cadastro; sem segredo), `fila.db`, `vivo`, `versao.json` (o ponteiro: atual, anterior, observação e as versões que voltaram), `estado-desejado.json`, `atualizacao.json` (revisão aplicada, piso, sequência vista) e, só na identidade fraca, `chave-software.bin` (cifrada pela DPAPI da máquina). Só o serviço, SYSTEM e Administradores. |
 | `C:\ProgramData\Portal Biason\versoes\<v>\` | As versões que o Agent baixou: `nucleo\`, o envelope assinado e a declaração com que foi aceita. Fica a atual e a anterior. Mesma permissão de `estado\`. |
 | `C:\ProgramData\Portal Biason\status\status.json` | Situação, código de conferência, `agent_id`, máquina, instância, último sinal. Qualquer usuário lê. |
-| `C:\ProgramData\Portal Biason\logs\` | `nucleo-AAAAMMDD.jsonl` e `vigia-AAAAMMDD.jsonl` (até 10 MB por arquivo, 100 MB e 14 dias no total) |
+| `C:\ProgramData\Portal Biason\logs\` | `nucleo-AAAAMMDD.jsonl` e `vigia-AAAAMMDD.jsonl` (até 10 MB por arquivo, 100 MB e 14 dias no total; aviso e erro sempre com `dados`, e o mesmo aviso repetido em 60 s vira uma linha com a contagem, ADR-069) |
 | `C:\ProgramData\Portal Biason\{automacoes,runtimes}\` | Pacotes, venvs e o Python (Fase 5). O serviço altera; os usuários leem e executam. |
 | `C:\ProgramData\Portal Biason\configuracoes\<chave>\configuracao.json` | A configuração da automação nesta máquina (Fase 4), preservada entre versões. O serviço altera; os usuários leem. Na máquina que chegou à 0.4.0 só pela atualização automática (sem o instalador criar a pasta), fica em `automacoes\.configuracoes\<chave>\`, com a mesma permissão. |
 | `C:\ProgramData\Portal Biason\{execucoes,cifrados}\` | A pasta de cada execução (só o serviço e a conta que executa) e os prints cifrados até o envio (só o serviço). |
@@ -172,35 +172,13 @@ SDK, prints, fim), mas quem lança é a janela, com o comando confirmado, na con
 (`RodadasLocais.cs`): `rodar` → `lancado`/`falhou` → `saida` → `terminou`; `parar` derruba a árvore. "No terminal" abre
 um console na pasta. O pipe da janela tem outro nome nos testes: `--pipe-da-janela`.
 
-**Assinar versões (09/12/2026):** as versões que o "Publicar automação" do Portal deixa esperando assinatura são assinadas
-na janela, em **Assinar versões** do console instalado. **O Portal nunca assina.** A página manda à casca só
-`assinar_versao {versao_id}`; o resto é da casca (`AssinaturaDaVersao.cs`, com a sessão da janela de
-`AcessoDoConsole.JanelaAsync`):
-
-1. `GET /janela/{agent}/assinatura` e `ConfiguracaoDaAssinatura.Avaliar` (ADR-043): pronto, assina; falta declarar ou
-   renovar a chave deste PC e a conta é de administrador, pede a senha de assinatura (na primeira vez, cria), cria o
-   que falta (`raiz-privada.pem`/`raiz.pem`, `chave-agent-*`, `chave-conteudo-*`, o formato da `tools/raiz`), a raiz
-   assina a declaração (as chaves que ela já declarava mais as deste PC) e `POST /janela/{agent}/assinatura` a entrega;
-   a chave de conteúdo aberta ali serve só para esta assinatura. Raiz de outro PC ou conta sem administrador: recusa
-   com o motivo.
-2. `GET /janela/{agent}/versoes-para-assinar` (a origem: repositório, tag, ramo, commit e SHA-256 do pacote) e
-   `POST /janela/{agent}/versoes/{id}/assinatura/pedido`.
-3. Antes da senha, `AssinaturaDaVersao.Conferir`: o `hash_do_manifesto` é o SHA-256 do JCS do manifesto que veio, o tipo é
-   `automacao`, o formato é `biason-release/1`, e o pacote, a versão e o commit são os da versão listada.
-4. Uma caixa do Windows mostra a automação, a versão, o repositório, a tag ou o ramo, o commit inteiro, o SHA-256 e o
-   tamanho do pacote, os arquivos, como roda (a entrada), o hash do manifesto e a validade do pedido; só o **Sim** segue.
-5. A senha na caixa da janela (`CaixaDaSenha`; nunca passa pela página nem pelo Portal) abre
-   `%USERPROFILE%\Portal Biason - chaves\chave-conteudo-privada.pem` (PKCS#8 PBES2, como a `tools/publicacao`); o
-   `key_id` dela precisa estar em `chaves_declaradas`. ES256 sobre o JCS → `{manifesto, assinaturas}` →
-   `POST /janela/{agent}/versoes/{id}/assinatura {envelope}`. A chave é descartada logo depois; cada assinatura pede a
-   senha. Nada disso vai para log nem para a página (ela recebe `ok`, `cancelada`, `recusada`, `sem_acesso` ou
-   `indisponivel`, com a mensagem).
-
-Testes: `tests/Biason.Agent.Core.Tests/AssinarVersaoTests.cs`.
+**Assinar versões saiu da janela no 0.5.0 (ADR-070):** quem assina as versões e os runtimes é o Portal, com a chave
+de conteúdo dele e a senha digitada uma vez por publicação (ADR-066). A janela só acompanha; `AssinaturaDaVersao.cs`,
+`AssinaturaDaPasta.cs` e `ConfiguracaoDaAssinatura.cs` saíram, com os testes deles.
 
 **Assinar esta pasta (ADR-042) não está ligada na janela atual:** desde o console instalado (04/12/2026), a janela não
-atende `assinar_pasta` nem `preparar_assinatura`, e a página legada que os pedia não é mais aberta. O código continua
-(`AssinaturaDaPasta.ConferirComAPasta`, `PastasLocais.ListarArquivos`), sem uso pela janela. Rodar uma pasta que já
+atende `assinar_pasta` nem `preparar_assinatura`, e a página legada que os pedia não é mais aberta. Assinar uma pasta
+nova não existe mais (ADR-070). Rodar uma pasta que já
 foi assinada continua: para uma oferta `pasta_assinada`, o núcleo busca o envelope (`attempts/{id}/pasta/manifesto`),
 confere a cadeia com a raiz embutida e manda à janela `{arquivos, entrada}`; a janela confere cada arquivo e roda a
 entrada assinada, sem confirmação.

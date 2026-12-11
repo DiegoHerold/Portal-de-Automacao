@@ -40,8 +40,7 @@ type Resposta = {
 };
 type Pedido = {
   acao: "listar" | "logs" | "parar" | "catalogo" | "entrar" | "codigo" | "sair" | "opcoes" | "windows"
-    | "catalogo_portal" | "historico_portal" | "formulario" | "itens" | "executar" | "recadastrar"
-    | "versoes_para_assinar" | "assinar_versao";
+    | "catalogo_portal" | "historico_portal" | "formulario" | "itens" | "executar" | "recadastrar";
   tentativa?: string;
   antes?: number;
   email?: string;

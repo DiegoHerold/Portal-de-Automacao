@@ -157,15 +157,25 @@ acessa. Aberto sem porta, o frontend chama a API no mesmo endereço; aberto por 
 - A API só aceita o IP real (`X-Forwarded-For`) vindo de `127.0.0.1` ou de `PORTAL_PROXY_IPS`; de qualquer outro
   endereço, vale o IP da conexão. Assim ninguém forja o IP na auditoria, no login ou nos webhooks.
 - Agents e o SDK continuam usando `BACKEND_PUBLIC_URL`. O nome pelo nginx é para quem usa as telas; o modo direto
-  do SDK exige HTTPS, que segue na porta 8000 (`PORTAL_TLS_CERT`).
+  do SDK exige HTTPS, que é o serviço `https` (abaixo) ou a API em HTTPS (`PORTAL_TLS_CERT`).
 
 ### Nos dois sistemas
 
 - `BACKEND_PUBLIC_URL` precisa ser acessível pelas máquinas dos Agents (compõe as URLs de download de pacotes).
 - `STORAGE_BACKEND=local` guarda pacotes em disco; `s3` usa um bucket compatível (variáveis `S3_*`).
-- **HTTPS da API**: o modo direto do SDK recusa `http://` e o Agent deve usar `wss://`. Com `PORTAL_TLS_CERT` e
-  `PORTAL_TLS_KEY` (PEM da CA da empresa, fora do repositório) e `BACKEND_PUBLIC_URL=https://<nome do
-  certificado>:8000`, a API sobe só com TLS 1.2/1.3 e cifras AEAD.
+- **HTTPS do Portal** (ADR-067): o modo direto do SDK recusa `http://` e o Agent usa `https://`/`wss://`. Com
+  `PORTAL_HTTPS_CERT` e `PORTAL_HTTPS_KEY` no `backend/.env` (certificado emitido pela CA interna da Biason, cadeia
+  completa em PEM com o nome no SAN, e a chave sem senha, fora do repositório e legível só pelo usuário do Portal),
+  o `portal.ps1` e o `portal.sh` sobem o serviço `https` (`scripts/https-do-portal.cjs`, Node, sem dependências) na
+  `PORTAL_HTTPS_PORT` (8443): TLS 1.2+, repasse para a API local com `X-Forwarded-For` (a auditoria vê o IP da
+  máquina) e o WebSocket do Agent. A API segue em HTTP para o frontend. Antes de subir, o certificado é conferido
+  (par, validade, SAN) e o motivo aparece em uma linha; a troca dos arquivos vale sem reiniciar (até 10 s) e um par
+  errado não entra. `status` mostra a linha `https`; `open-firewall` libera a porta; os logs são JSONL
+  (`https.out.log` no Windows, `portal.sh logs https` no Linux), com repetições agrupadas por minuto. Ponha
+  `BACKEND_PUBLIC_URL=https://<nome do certificado>:8443` (compõe as URLs de download e os retornos da Microsoft:
+  atualize o registro do aplicativo se o endereço mudar). No Linux, rode `setup` de novo uma vez para criar o
+  serviço. A alternativa antiga, a própria API em HTTPS (`PORTAL_TLS_CERT`/`PORTAL_TLS_KEY` com
+  `BACKEND_PUBLIC_URL=https://<nome>:8000`), continua valendo, mas não junto com a nova.
 - O primeiro acesso usa o administrador criado no início da API (veja `backend/README.md`); troque a senha.
 - Para desenvolver só a API: pare a API gerenciada e rode `.venv\Scripts\python -m uvicorn main:app --reload` em
   `backend/` (no Linux: `sudo systemctl stop portal-automacoes-api` e `.venv/bin/python -m uvicorn ...`).

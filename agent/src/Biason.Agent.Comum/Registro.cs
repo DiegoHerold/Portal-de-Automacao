@@ -18,6 +18,9 @@ public enum Nivel
 /// limitados; e, para o que importa a quem cuida da máquina, o log "Portal Biason" do Windows.
 /// </summary>
 /// <remarks>
+/// Aviso ou erro igual (mesmo nível, evento e mensagem) que se repete dentro de <see cref="JanelaDeRepeticao"/> não
+/// ganha uma linha por vez: a primeira é escrita e, quando a janela fecha, sai uma linha só com quantas vezes repetiu,
+/// desde quando e os dados da última. O log do Windows segue a mesma regra.
 /// Nunca recebe token, segredo nem conteúdo de cliente: quem chama passa só o que pode aparecer num suporte.
 /// </remarks>
 public sealed class Registro : IDisposable
@@ -27,6 +30,8 @@ public sealed class Registro : IDisposable
     public const long TamanhoMaximoDoArquivo = 10L * 1024 * 1024;
     public const long TamanhoMaximoDaPasta = 100L * 1024 * 1024;
     public static readonly TimeSpan Prazo = TimeSpan.FromDays(14);
+    public static readonly TimeSpan JanelaDeRepeticao = TimeSpan.FromSeconds(60);
+    private const int MaximoDeRepeticoesAbertas = 256;
 
     private static readonly JsonSerializerOptions OpcoesDosDados = new() { WriteIndented = false };
 
@@ -38,6 +43,16 @@ public sealed class Registro : IDisposable
     private readonly Lock _trava = new();
     private FileStream? _arquivo;
     private string? _caminhoAtual;
+    private readonly Dictionary<(Nivel Nivel, string Evento, string Mensagem), Repeticao> _repeticoes = [];
+
+    private sealed class Repeticao(DateTimeOffset inicio)
+    {
+        public DateTimeOffset Inicio { get; } = inicio;
+        public int Vezes { get; set; }
+        public DateTimeOffset? Desde { get; set; }
+        public DateTimeOffset? Ultima { get; set; }
+        public object? Dados { get; set; }
+    }
 
     public Registro(string pasta, string prefixo, TimeProvider relogio, bool noConsole, bool noWindows)
     {
@@ -59,8 +74,7 @@ public sealed class Registro : IDisposable
     /// <summary>Também vai para o log do Windows: só o que quem cuida da máquina precisa ver.</summary>
     public void Importante(Nivel nivel, int idDoEvento, string evento, string mensagem, object? dados = null)
     {
-        Escrever(nivel, evento, mensagem, dados);
-        if (!_noWindows)
+        if (!Escrever(nivel, evento, mensagem, dados) || !_noWindows)
         {
             return;
         }
@@ -82,31 +96,89 @@ public sealed class Registro : IDisposable
         }
     }
 
-    private void Escrever(Nivel nivel, string evento, string mensagem, object? dados)
+    /// <summary>Escreve a linha; devolve falso quando ela era repetição e ficou só contada.</summary>
+    private bool Escrever(Nivel nivel, string evento, string mensagem, object? dados)
     {
         DateTimeOffset agora = _relogio.GetUtcNow();
-        string linha = MontarLinha(agora, nivel, evento, mensagem, dados);
         lock (_trava)
         {
-            try
+            FecharRepeticoes(agora, todas: false);
+            if (nivel != Nivel.Info)
             {
-                FileStream arquivo = ArquivoDoMomento(agora, linha.Length);
-                byte[] bytes = Encoding.UTF8.GetBytes(linha + "\n");
-                arquivo.Write(bytes);
-                arquivo.Flush();
-            }
-            catch (IOException)
-            {
-                // Disco cheio ou arquivo preso: o registro não derruba o Agent.
-            }
-            catch (UnauthorizedAccessException)
-            {
+                var chave = (nivel, evento, mensagem);
+                if (_repeticoes.TryGetValue(chave, out Repeticao? repeticao))
+                {
+                    repeticao.Vezes++;
+                    repeticao.Desde ??= agora;
+                    repeticao.Ultima = agora;
+                    repeticao.Dados = dados;
+                    return false;
+                }
+
+                if (_repeticoes.Count >= MaximoDeRepeticoesAbertas)
+                {
+                    FecharRepeticoes(agora, todas: true);
+                }
+
+                _repeticoes[chave] = new Repeticao(agora);
             }
 
-            if (_noConsole)
+            GravarLinha(MontarLinha(agora, nivel, evento, mensagem, dados));
+            return true;
+        }
+    }
+
+    // Quem chama já está com a trava.
+    private void FecharRepeticoes(DateTimeOffset agora, bool todas)
+    {
+        if (_repeticoes.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var (chave, repeticao) in _repeticoes.Where(par => todas || agora - par.Value.Inicio >= JanelaDeRepeticao).ToList())
+        {
+            _repeticoes.Remove(chave);
+            if (repeticao.Vezes == 0)
             {
-                Console.Error.WriteLine(linha);
+                continue;
             }
+
+            string desde = Tempo.Formatar(repeticao.Desde!.Value);
+            string ultima = Tempo.Formatar(repeticao.Ultima!.Value);
+            string vezes = repeticao.Vezes == 1 ? "1 repetição" : $"{repeticao.Vezes} repetições";
+            GravarLinha(MontarLinha(agora, chave.Nivel, chave.Evento, $"{vezes} desde {desde}; a última às {ultima}: {chave.Mensagem}",
+                new RepeticoesAgrupadas(repeticao.Vezes, desde, ultima, repeticao.Dados)));
+        }
+    }
+
+    private sealed record RepeticoesAgrupadas(
+        [property: System.Text.Json.Serialization.JsonPropertyName("repeticoes")] int Repeticoes,
+        [property: System.Text.Json.Serialization.JsonPropertyName("desde")] string Desde,
+        [property: System.Text.Json.Serialization.JsonPropertyName("ultima")] string Ultima,
+        [property: System.Text.Json.Serialization.JsonPropertyName("dados_da_ultima")] object? DadosDaUltima);
+
+    // Quem chama já está com a trava.
+    private void GravarLinha(string linha)
+    {
+        try
+        {
+            FileStream arquivo = ArquivoDoMomento(_relogio.GetUtcNow(), linha.Length);
+            byte[] bytes = Encoding.UTF8.GetBytes(linha + "\n");
+            arquivo.Write(bytes);
+            arquivo.Flush();
+        }
+        catch (IOException)
+        {
+            // Disco cheio ou arquivo preso: o registro não derruba o Agent.
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+
+        if (_noConsole)
+        {
+            Console.Error.WriteLine(linha);
         }
     }
 
@@ -199,6 +271,7 @@ public sealed class Registro : IDisposable
     {
         lock (_trava)
         {
+            FecharRepeticoes(_relogio.GetUtcNow(), todas: true);
             _arquivo?.Dispose();
             _arquivo = null;
         }

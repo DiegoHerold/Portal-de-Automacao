@@ -113,6 +113,49 @@ public sealed class RegistroTests : IDisposable
         Assert.Equal(1, primeira.RootElement.GetProperty("dados").GetProperty("n").GetInt32());
     }
 
+    [Fact]
+    public void Aviso_repetido_vira_uma_linha_com_a_contagem_quando_a_janela_fecha()
+    {
+        var relogio = new RelogioDeTeste(new DateTimeOffset(2026, 12, 11, 12, 0, 0, TimeSpan.Zero));
+        using (var registro = new Registro(_pasta.Caminho, "nucleo", relogio, noConsole: false, noWindows: false))
+        {
+            registro.Aviso("portal.inalcancavel", "Sem conexão com o Portal", new { tentativa = 1 });
+            for (int i = 2; i <= 5; i++)
+            {
+                relogio.Avancar(TimeSpan.FromSeconds(10));
+                registro.Aviso("portal.inalcancavel", "Sem conexão com o Portal", new { tentativa = i });
+                registro.Info("conexao.tentando", "tentando de novo"); // info nunca é agrupada
+            }
+
+            registro.Erro("portal.inalcancavel", "Sem conexão com o Portal"); // outro nível: linha própria
+            relogio.Avancar(TimeSpan.FromSeconds(30)); // a janela de 60 s fecha
+            registro.Aviso("portal.inalcancavel", "Sem conexão com o Portal", new { tentativa = 6 });
+            relogio.Avancar(TimeSpan.FromSeconds(5));
+            registro.Aviso("portal.inalcancavel", "Sem conexão com o Portal", new { tentativa = 7 });
+        } // o Dispose fecha a última janela
+
+        List<JsonElement> linhas = File.ReadAllLines(Directory.GetFiles(_pasta.Caminho, "nucleo-*.jsonl").Single())
+            .Select(l => JsonDocument.Parse(l).RootElement.Clone())
+            .ToList();
+        List<JsonElement> avisos = linhas.Where(l => l.GetProperty("nivel").GetString() == "aviso").ToList();
+        Assert.Equal(4, linhas.Count(l => l.GetProperty("nivel").GetString() == "info"));
+        Assert.Single(linhas, l => l.GetProperty("nivel").GetString() == "erro");
+        Assert.Equal(4, avisos.Count);
+
+        Assert.Equal("Sem conexão com o Portal", avisos[0].GetProperty("mensagem").GetString());
+        JsonElement resumo = avisos[1];
+        Assert.Equal("portal.inalcancavel", resumo.GetProperty("evento").GetString());
+        Assert.StartsWith("4 repetições desde 2026-12-11T12:00:10", resumo.GetProperty("mensagem").GetString());
+        JsonElement dados = resumo.GetProperty("dados");
+        Assert.Equal(4, dados.GetProperty("repeticoes").GetInt32());
+        Assert.StartsWith("2026-12-11T12:00:40", dados.GetProperty("ultima").GetString());
+        Assert.Equal(5, dados.GetProperty("dados_da_ultima").GetProperty("tentativa").GetInt32());
+
+        Assert.Equal(6, avisos[2].GetProperty("dados").GetProperty("tentativa").GetInt32()); // janela nova
+        Assert.StartsWith("1 repetição desde", avisos[3].GetProperty("mensagem").GetString()); // fechada no Dispose
+        Assert.Equal(7, avisos[3].GetProperty("dados").GetProperty("dados_da_ultima").GetProperty("tentativa").GetInt32());
+    }
+
     public void Dispose() => _pasta.Dispose();
 }
 

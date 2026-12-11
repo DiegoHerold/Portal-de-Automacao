@@ -1,5 +1,5 @@
 import {
-  Activity, ArrowRight, CircleAlert, CircleCheck, CircleDashed, Copy, Cpu, FilePenLine, HardDrive, HeartPulse, History, KeyRound,
+  Activity, ArrowRight, CircleAlert, CircleCheck, CircleDashed, Copy, Cpu, HardDrive, HeartPulse, History, KeyRound,
   LayoutDashboard, ListOrdered, LogIn, LogOut, Monitor, Package, Play, RotateCcw, ShieldCheck, Wifi, WifiOff,
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -12,7 +12,6 @@ import {
   type Consultar, type Pedido as PedidoDeLeitura, type Resposta,
 } from "./execucoes-locais";
 import { CatalogoLocal, HistoricoDaMaquina } from "./automacoes";
-import { AssinarVersoes } from "./assinar-versoes";
 import { MarcaPortalBiason, SimboloPortalBiason } from "./marca";
 
 type Estado = {
@@ -58,8 +57,8 @@ const consultar: Consultar = (pedido, signal) => new Promise(resolve => {
     terminar({ consulta, estado: "indisponivel" });
   }
   // Assinar espera a pessoa conferir e digitar a senha nas caixas do Windows.
-  const tempo = pedido.acao === "assinar_versao" ? 1800000 : pedido.acao === "windows" || pedido.acao === "executar" ? 200000 :
-    pedido.acao === "entrar" || pedido.acao === "codigo" || pedido.acao === "sair" || pedido.acao === "versoes_para_assinar" ? 15000 : 7000;
+  const tempo = pedido.acao === "windows" || pedido.acao === "executar" ? 200000 :
+    pedido.acao === "entrar" || pedido.acao === "codigo" || pedido.acao === "sair" ? 15000 : 7000;
   const prazo = window.setTimeout(cancelar, tempo);
   signal?.addEventListener("abort", cancelar, { once: true });
   ponte.addEventListener("message", receber);
@@ -69,11 +68,10 @@ const abas = [
   { nome: "Visão geral", Icone: LayoutDashboard },
   { nome: "Automações", Icone: Package },
   { nome: "Execuções", Icone: History },
-  { nome: "Assinar versões", Icone: FilePenLine },
   { nome: "Diagnóstico", Icone: Activity },
 ] as const;
-const ASSINAR = 3;
-const DIAGNOSTICO = 4;
+// Assinar versões saiu no Agent 0.5.0 (ADR-070): quem assina é o Portal.
+const DIAGNOSTICO = 3;
 
 function AcessoLocal({ acesso, expirou, conectado }: { acesso: boolean; expirou: boolean; conectado: boolean }) {
   const [contaWindows, setContaWindows] = useState(false);
@@ -503,7 +501,6 @@ function Console() {
               <ExecucoesLocais consultar={consultar} recente={recente} visaoGeral={false} abrirDiagnostico={() => abrirAba(DIAGNOSTICO)} />
               <HistoricoDaMaquina consultar={consultar} />
             </>}
-            {aba === ASSINAR && <AssinarVersoes consultar={consultar} conectado={conectado} abrirDiagnostico={() => abrirAba(DIAGNOSTICO)} />}
             {aba === DIAGNOSTICO && <div className="grid items-start gap-4 lg:grid-cols-2">
               <div className="space-y-4">
                 <SaudeDaMaquina estado={estado} recente={recente} />

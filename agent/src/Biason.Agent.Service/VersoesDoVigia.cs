@@ -77,7 +77,8 @@ public sealed class VersoesDoVigia
                 return new NucleoEscolhido(VersoesNoDisco.NucleoDaVersao(Dados, atual), atual);
             }
 
-            _registro.Importante(Nivel.Erro, 2010, "versao.nao_confere", $"A versão {atual} do núcleo não confere ({motivo}); voltando para a anterior");
+            _registro.Importante(Nivel.Erro, 2010, "versao.nao_confere", $"A versão {atual} do núcleo não confere ({motivo}); voltando para a anterior",
+                new { versao = atual, motivo, anterior = ponteiro.Anterior });
             ponteiro = Voltar(ponteiro, NucleoAlterado);
         }
 
@@ -110,7 +111,8 @@ public sealed class VersoesDoVigia
             }
             else
             {
-                _registro.Importante(Nivel.Erro, 2010, "versao.nao_confere", $"A versão {proxima} pedida pelo núcleo não confere ({motivo}); continua na atual");
+                _registro.Importante(Nivel.Erro, 2010, "versao.nao_confere", $"A versão {proxima} pedida pelo núcleo não confere ({motivo}); continua na atual",
+                    new { versao = proxima, motivo, atual = ponteiro.Atual });
                 ponteiro = Gravar(ComRuim(ponteiro, proxima, NucleoAlterado));
             }
         }

@@ -175,7 +175,7 @@ public sealed class Nucleo
                 catch (PortalInalcancavel ex)
                 {
                     espera = _esperaDeRede.Proxima();
-                    Falha(Situacao.SemConexao, "portal.inalcancavel", $"Sem conexão com o Portal; nova tentativa às {Hora(espera)}", ex.Message);
+                    Falha(Situacao.SemConexao, "portal.inalcancavel", "Sem conexão com o Portal", ex.Message, espera: espera);
                 }
                 catch (RecusaDoPortal ex)
                 {
@@ -319,7 +319,7 @@ public sealed class Nucleo
         if (recusa.Status == HttpStatusCode.TooManyRequests)
         {
             TimeSpan espera = TimeSpan.FromMinutes(1) + _esperaDeRede.Proxima();
-            Falha(Situacao.SemConexao, "portal.limite", $"O Portal pediu para esperar; nova tentativa às {Hora(espera)}", recusa.Message);
+            Falha(Situacao.SemConexao, "portal.limite", "O Portal pediu para esperar", recusa.Message, espera: espera);
             return espera;
         }
 
@@ -328,7 +328,7 @@ public sealed class Nucleo
             // 502/503/504: o Portal (ou o nginx na frente dele) está fora do ar ou reiniciando. É falta de conexão, não
             // recusa: tenta de novo com a espera de rede, sem os 15 minutos.
             TimeSpan espera = _esperaDeRede.Proxima();
-            Falha(Situacao.SemConexao, "portal.indisponivel", $"O Portal está indisponível (HTTP {(int)recusa.Status}); nova tentativa às {Hora(espera)}", recusa.Message);
+            Falha(Situacao.SemConexao, "portal.indisponivel", $"O Portal está indisponível (HTTP {(int)recusa.Status})", recusa.Message, espera: espera);
             return espera;
         }
 
@@ -371,7 +371,7 @@ public sealed class Nucleo
         catch (ConexaoRecusada ex)
         {
             TimeSpan espera = _esperaDeRede.Proxima();
-            Falha(Situacao.SemConexao, "conexao.recusada", $"O Portal não aceitou a conexão; nova tentativa às {Hora(espera)}", ex.Message);
+            Falha(Situacao.SemConexao, "conexao.recusada", "O Portal não aceitou a conexão", ex.Message, espera: espera);
             return espera;
         }
 
@@ -396,7 +396,7 @@ public sealed class Nucleo
                 }
 
                 TimeSpan espera = _esperaDeRede.Proxima();
-                Falha(Situacao.SemConexao, "conexao.sem_handshake", $"O Portal não confirmou a conexão; nova tentativa às {Hora(espera)}", contexto.ErroDoHandshake);
+                Falha(Situacao.SemConexao, "conexao.sem_handshake", "O Portal não confirmou a conexão", contexto.ErroDoHandshake, espera: espera);
                 return espera;
             }
 
@@ -489,7 +489,7 @@ public sealed class Nucleo
 
             if (texto.Length == 0)
             {
-                _registro.Aviso("conexao.binario", "o Portal mandou um quadro binário (ignorado)");
+                _registro.Aviso("conexao.binario", "o Portal mandou um quadro binário (ignorado)", new { contexto.AgentId });
                 continue;
             }
 
@@ -505,7 +505,7 @@ public sealed class Nucleo
 
             if (mensagem is null)
             {
-                _registro.Aviso("conexao.invalida", "o Portal mandou algo que não é um objeto JSON (ignorado)");
+                _registro.Aviso("conexao.invalida", "o Portal mandou algo que não é um objeto JSON (ignorado)", new { tamanho = texto.Length });
                 continue;
             }
 
@@ -594,7 +594,12 @@ public sealed class Nucleo
     {
         string codigo = P.Texto(erro, "code") ?? "desconhecido";
         bool repetivel = erro?["retryable"] is JsonValue valor && valor.TryGetValue(out bool r) && r;
-        _registro.Aviso("portal.erro", "o Portal recusou uma mensagem", new { codigo, repetivel, correlacao });
+        string? tipo = correlacao is null ? null : contexto.Fila.TipoDa(correlacao);
+        string? detalhe = P.Texto(erro, "message");
+        _registro.Aviso(
+            "portal.erro",
+            $"o Portal recusou a mensagem {tipo ?? "(fora da fila)"} ({codigo}){(repetivel ? "; vai ser reenviada" : "")}",
+            new { tipo, message_id = correlacao, codigo, detalhe, repetivel });
         if (correlacao is not null && !repetivel)
         {
             contexto.Fila.PorEmQuarentena(correlacao, codigo);
@@ -720,7 +725,8 @@ public sealed class Nucleo
                 MudarSeDiferente(
                     Situacao.Substituido,
                     $"Outra conexão com a identidade desta máquina entrou no lugar desta. Nova tentativa às {Hora(espera)}.",
-                    1004);
+                    1004,
+                    new { codigo, motivo, espera_segundos = (int)Math.Round(espera.TotalSeconds), nova_tentativa_em = Tempo.Formatar(_relogio.GetUtcNow() + espera) });
                 return espera;
             case CodigosDeFechamento.RevogadoOuQuarentena:
             case CodigosDeFechamento.SessaoVencida:
@@ -733,7 +739,7 @@ public sealed class Nucleo
         }
 
         TimeSpan volta = reconectarDepois ?? _esperaDeRede.Proxima();
-        Falha(Situacao.SemConexao, "conexao.caiu", $"A conexão com o Portal caiu; nova tentativa às {Hora(volta)}", $"{codigo} {motivo}");
+        Falha(Situacao.SemConexao, "conexao.caiu", "A conexão com o Portal caiu", $"{codigo} {motivo}", espera: volta);
         return volta;
     }
 
@@ -863,7 +869,7 @@ public sealed class Nucleo
         while (await relogio.WaitForNextTickAsync(parar));
     }
 
-    private void MudarSeDiferente(Situacao situacao, string mensagem, int? idNoWindows = null)
+    private void MudarSeDiferente(Situacao situacao, string mensagem, int? idNoWindows = null, object? dados = null)
     {
         if (_status.Atual == situacao)
         {
@@ -873,7 +879,7 @@ public sealed class Nucleo
         _status.Mudar(situacao, mensagem);
         if (idNoWindows is { } id)
         {
-            _registro.Importante(Nivel.Aviso, id, $"situacao.{StatusPublico.NomeDa(situacao)}", mensagem);
+            _registro.Importante(Nivel.Aviso, id, $"situacao.{StatusPublico.NomeDa(situacao)}", mensagem, dados ?? new { situacao = StatusPublico.NomeDa(situacao) });
         }
         else
         {
@@ -881,17 +887,27 @@ public sealed class Nucleo
         }
     }
 
-    private void Falha(Situacao situacao, string evento, string mensagem, string? detalhe, int? idNoWindows = null)
+    private void Falha(Situacao situacao, string evento, string mensagem, string? detalhe, int? idNoWindows = null, TimeSpan? espera = null)
     {
         bool mudou = _status.Atual != situacao;
-        _status.Mudar(situacao, mensagem, d => d.UltimaFalha = Tempo.Formatar(_relogio.GetUtcNow()));
+        DateTimeOffset agora = _relogio.GetUtcNow();
+        // A janela mostra a hora local da próxima tentativa; o registro guarda a mensagem fixa (para agrupar
+        // repetições) e o instante em UTC nos dados.
+        string paraAJanela = espera is { } p ? $"{mensagem}; nova tentativa às {Hora(p)}" : mensagem;
+        _status.Mudar(situacao, paraAJanela, d => d.UltimaFalha = Tempo.Formatar(agora));
+        var dados = new
+        {
+            detalhe,
+            espera_segundos = espera is { } e ? (int?)Math.Round(e.TotalSeconds) : null,
+            nova_tentativa_em = espera is { } f ? Tempo.Formatar(agora + f) : null,
+        };
         if (mudou && idNoWindows is { } id)
         {
-            _registro.Importante(Nivel.Erro, id, evento, mensagem, new { detalhe });
+            _registro.Importante(Nivel.Erro, id, evento, mensagem, dados);
         }
         else
         {
-            _registro.Aviso(evento, mensagem, new { detalhe });
+            _registro.Aviso(evento, mensagem, dados);
         }
     }
 

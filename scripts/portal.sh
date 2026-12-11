@@ -9,13 +9,15 @@
 #   portal-automacoes-worker     worker Celery
 #   portal-automacoes-beat       beat Celery (sem ele nada dispara sozinho)
 #   portal-automacoes-frontend   frontend Next.js standalone (porta 3000)
+#   portal-automacoes-https      HTTPS do Portal para os Agents e o SDK (PORTAL_HTTPS_CERT/KEY, porta 8443;
+#                                sem os dois no backend/.env o servico sai sem fazer nada)
 # O Redis e o servico da distribuicao (redis-server/redis) e nao e criado aqui.
 #
 # Uso:
 #   sudo ./scripts/portal.sh setup           # dependencias, backend/.env, banco, build e servicos
 #   sudo ./scripts/portal.sh start
 #   ./scripts/portal.sh status               # 0 quando tudo esta no ar
-#   ./scripts/portal.sh logs [api|worker|beat|frontend|postgres|migrate]
+#   ./scripts/portal.sh logs [api|worker|beat|frontend|https|postgres|migrate]
 #   sudo ./scripts/portal.sh restart         # aplica migrations novas e o build novo
 #   sudo ./scripts/portal.sh stop
 #   sudo ./scripts/portal.sh open-firewall   # libera 3000/8000 para a subrede local (ufw ou firewalld)
@@ -56,7 +58,8 @@ TLS_CIPHERS='ECDHE+AESGCM:ECDHE+CHACHA20:!aNULL:!eNULL:!MD5:!DSS'
 UNIT_DIR=/etc/systemd/system
 PREFIX=portal-automacoes
 TARGET="$PREFIX.target"
-SERVICES=(postgres migrate api worker beat frontend)
+SERVICES=(postgres migrate api worker beat frontend https)
+DEFAULT_HTTPS_PORT=8443
 # Gravado por "nginx <nome>": o frontend so ouve em 127.0.0.1 e o acesso e pelo nome.
 NGINX_DROPIN="$UNIT_DIR/$PREFIX-frontend.service.d/nginx.conf"
 
@@ -353,7 +356,7 @@ write_units() {
 [Unit]
 Description=Portal de Automacoes
 After=network-online.target
-Wants=network-online.target ${pg_unit}$PREFIX-migrate.service $PREFIX-api.service $PREFIX-worker.service $PREFIX-beat.service $PREFIX-frontend.service
+Wants=network-online.target ${pg_unit}$PREFIX-migrate.service $PREFIX-api.service $PREFIX-worker.service $PREFIX-beat.service $PREFIX-frontend.service $PREFIX-https.service
 
 [Install]
 WantedBy=multi-user.target
@@ -480,6 +483,22 @@ RestartSec=5
 EOF
     } > "$UNIT_DIR/$PREFIX-frontend.service"
 
+    {
+        common_service 'HTTPS (Agents e SDK)'
+        cat <<EOF
+After=network-online.target $PREFIX-api.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+$(hardening)
+WorkingDirectory=$(p "$REPO_ROOT")
+ExecStart=$script run-https $(q "$NODE")
+Restart=on-failure
+RestartSec=5
+EOF
+    } > "$UNIT_DIR/$PREFIX-https.service"
+
     systemctl daemon-reload
     systemctl enable --quiet "$TARGET"
 }
@@ -520,11 +539,31 @@ api_health_url() {
     if [ -n "$cert" ] && [ -n "$key" ]; then printf '%s/health' "${public_url%/}"; else printf 'http://127.0.0.1:%s/health' "$API_PORT"; fi
 }
 
+# HTTPS do Portal (ADR-067): a porta que os Agents e o SDK usam, com o certificado da CA interna da Biason
+# (scripts/https-do-portal.cjs termina o TLS e repassa para a API local). Nao combina com PORTAL_TLS_CERT.
+https_port() {
+    local port
+    port="$(env_value PORTAL_HTTPS_PORT)"
+    printf '%s' "${port:-$DEFAULT_HTTPS_PORT}"
+}
+
+https_enabled() { [ -n "$(env_value PORTAL_HTTPS_CERT)" ] || [ -n "$(env_value PORTAL_HTTPS_KEY)" ]; }
+
+assert_https_settings() {
+    https_enabled || return 0
+    [ -n "$(env_value PORTAL_HTTPS_CERT)" ] && [ -n "$(env_value PORTAL_HTTPS_KEY)" ] \
+        || die 'defina PORTAL_HTTPS_CERT e PORTAL_HTTPS_KEY juntos no backend/.env.'
+    [ -z "$(env_value PORTAL_TLS_CERT)" ] \
+        || die 'use PORTAL_HTTPS_CERT/KEY (HTTPS do Portal) ou PORTAL_TLS_CERT/KEY (a API em HTTPS), nao os dois.'
+    [ -f "$UNIT_DIR/$PREFIX-https.service" ] || die "servico do HTTPS ainda nao instalado. Rode: sudo $SELF setup"
+}
+
 wait_started() {
     local health
     health="$(api_health_url)"
     wait_until 'a API' 60 http_ok "$health"
     wait_until 'o frontend' 60 http_ok "http://127.0.0.1:$FRONTEND_PORT/"
+    if https_enabled; then wait_until 'o HTTPS do Portal' 30 tcp_open "$(https_port)"; fi
     local lan
     lan="$(lan_address)"
     echo
@@ -533,10 +572,12 @@ wait_started() {
     else
         printf '\033[32mPortal no ar: http://localhost:%s (rede local: http://%s:%s)\033[0m\n' "$FRONTEND_PORT" "$lan" "$FRONTEND_PORT"
     fi
-    if [ -n "$(env_value PORTAL_TLS_CERT)" ]; then
+    if https_enabled; then
+        printf '\033[32mHTTPS para os Agents e o SDK: porta %s (%s)\033[0m\n' "$(https_port)" "$(env_value PORTAL_HTTPS_CERT)"
+    elif [ -n "$(env_value PORTAL_TLS_CERT)" ]; then
         printf '\033[32mAPI em HTTPS: %s\033[0m\n' "$(env_value BACKEND_PUBLIC_URL)"
     else
-        warn 'ATENCAO: API em HTTP, sem TLS. O modo direto do SDK recusa http://. Defina PORTAL_TLS_CERT e PORTAL_TLS_KEY no backend/.env.'
+        warn 'ATENCAO: API em HTTP, sem TLS. O modo direto do SDK recusa http://. Defina PORTAL_HTTPS_CERT e PORTAL_HTTPS_KEY no backend/.env.'
     fi
     echo "Logs: $SELF logs (journalctl -u '$PREFIX-*')"
 }
@@ -552,8 +593,8 @@ start_target() {
     wait_started
 }
 
-cmd_start() { require_root start; assert_installed; assert_pg_port_free start; step 'Iniciando o portal'; start_target start; }
-cmd_restart() { require_root restart; assert_installed; assert_pg_port_free restart; step 'Reiniciando o portal (aplica migrations e build novos)'; start_target restart; }
+cmd_start() { require_root start; assert_installed; assert_https_settings; assert_pg_port_free start; step 'Iniciando o portal'; start_target start; }
+cmd_restart() { require_root restart; assert_installed; assert_https_settings; assert_pg_port_free restart; step 'Reiniciando o portal (aplica migrations e build novos)'; start_target restart; }
 cmd_stop() { require_root stop; step 'Parando o portal'; systemctl stop "$TARGET" "$PREFIX-*"; }
 
 cmd_status() {
@@ -565,7 +606,12 @@ cmd_status() {
     systemctl is-active --quiet "$PREFIX-worker.service" && checks[worker]=1 || checks[worker]=0
     systemctl is-active --quiet "$PREFIX-beat.service" && checks[beat]=1 || checks[beat]=0
     http_ok "http://127.0.0.1:$FRONTEND_PORT/" && checks[frontend]=1 || checks[frontend]=0
-    for name in postgres redis api worker beat frontend; do
+    local names=(postgres redis api worker beat frontend)
+    if https_enabled; then
+        names+=(https)
+        systemctl is-active --quiet "$PREFIX-https.service" && tcp_open "$(https_port)" && checks[https]=1 || checks[https]=0
+    fi
+    for name in "${names[@]}"; do
         if [ "${checks[$name]}" = 1 ]; then state=UP; else state=DOWN; all=1; fi
         printf '%-10s%s\n' "$name" "$state"
     done
@@ -590,6 +636,7 @@ cmd_open_firewall() {
     # Publicado pelo nginx: a rede entra pela 80/443; a 3000 fica so em 127.0.0.1.
     local web_port="$FRONTEND_PORT"
     if [ -f "$NGINX_DROPIN" ]; then web_port=80,443; fi
+    if https_enabled; then web_port="$web_port,$(https_port)"; fi
     if command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then
         ufw allow from "$network" to any port "$web_port,$API_PORT" proto tcp comment 'Portal de Automacoes' >/dev/null
     elif command -v firewall-cmd >/dev/null && firewall-cmd --state >/dev/null 2>&1; then
@@ -751,6 +798,21 @@ cmd_run_api() {
     exec "$VENV_PYTHON" "${args[@]}"
 }
 
+cmd_run_https() {
+    local node="$1" cert key
+    cert="$(env_value PORTAL_HTTPS_CERT)"; key="$(env_value PORTAL_HTTPS_KEY)"
+    if [ -z "$cert" ] && [ -z "$key" ]; then
+        echo 'HTTPS do Portal desligado (sem PORTAL_HTTPS_CERT/KEY no backend/.env).'
+        exit 0
+    fi
+    [ -n "$cert" ] && [ -n "$key" ] || die 'defina PORTAL_HTTPS_CERT e PORTAL_HTTPS_KEY juntos no backend/.env.'
+    [ -z "$(env_value PORTAL_TLS_CERT)" ] || die 'use PORTAL_HTTPS_CERT/KEY ou PORTAL_TLS_CERT/KEY, nao os dois.'
+    # Confere antes (chave do par, validade, nomes): a causa vai para o journal em uma linha.
+    "$node" "$REPO_ROOT/scripts/https-do-portal.cjs" --conferir --cert "$cert" --chave "$key" >/dev/null
+    exec "$node" "$REPO_ROOT/scripts/https-do-portal.cjs" --cert "$cert" --chave "$key" --porta "$(https_port)" \
+        --destino "127.0.0.1:$API_PORT"
+}
+
 cmd_run_postgres() {
     exec "$1/postgres" -D "$PG_DATA" -p "$(pg_port)" -k "$RUN_DIR"
 }
@@ -777,6 +839,7 @@ case "${1:-status}" in
     remove-services) cmd_remove_services ;;
     nginx) cmd_nginx "${2:-}" ;;
     run-api) cmd_run_api ;;
+    run-https) cmd_run_https "${2:?}" ;;
     run-postgres) cmd_run_postgres "${2:?}" ;;
     wait-postgres) cmd_wait_postgres "${2:?}" ;;
     *) sed -n '2,/^set -euo/p' "$SCRIPT_PATH" | sed '$d; s/^# \{0,1\}//'; exit 2 ;;

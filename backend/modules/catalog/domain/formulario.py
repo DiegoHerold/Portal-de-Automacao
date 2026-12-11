@@ -415,6 +415,17 @@ def da_automacao(campos: Iterable[Campo]) -> list[Campo]:
     return [replace(c, origem=ORIGEM_AUTOMACAO, fora_de_uso=False) for c in campos]
 
 
+def entrada_do_manifesto(manifesto: Any) -> list[Campo]:
+    """As entradas que o manifesto da versão sugere. A versão guarda o ``automation.yaml`` como foi escrito: o campo
+    é ``parametros`` (o nome do contrato) ou ``parameters`` (o nome antigo), como em ``parse_automation_manifest``.
+    Manifesto com campos fora do formato não sugere nenhum (a tela continua editável)."""
+    dados = manifesto if isinstance(manifesto, dict) else {}
+    try:
+        return da_automacao(validar_campos(dados.get("parametros", dados.get("parameters")) or []))
+    except ValueError:
+        return []
+
+
 def manter_marcas(atuais: Iterable[Campo], editados: Iterable[Campo]) -> list[Campo]:
     """Edição no Portal: ``origem`` e ``fora_de_uso`` vêm do que está gravado, nunca do navegador.
     Campo novo criado na tela é do Portal; a automação não o marca como fora de uso."""

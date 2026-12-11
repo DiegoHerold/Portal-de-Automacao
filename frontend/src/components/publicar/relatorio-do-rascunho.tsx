@@ -1,11 +1,13 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { CheckCircle2, FileStack, Info, Package, ShieldAlert } from "lucide-react";
+import { CheckCircle2, FileStack, Info, KeyRound, Package, ShieldAlert } from "lucide-react";
 
 import { SectionCard } from "@/components/shared/section-card";
 import { Badge } from "@/components/ui/badge";
-import { ORIGEM_DO_MOTIVO, onde, tamanho, type Dependencia, type Pendencia, type Rascunho, type Relatorio } from "@/lib/publicar";
+import {
+  ORIGEM_DO_MOTIVO, onde, tamanho, type AnaliseDeRequisitos, type Dependencia, type Pendencia, type Rascunho, type Relatorio,
+} from "@/lib/publicar";
 import { rascunhoDePublicacaoMeta } from "@/lib/status";
 
 /*
@@ -60,6 +62,7 @@ export function RelatorioDoRascunho({ rascunho }: { rascunho: Rascunho }) {
       {r && (
         <>
           <Pendencias lista={r.pendencias} />
+          {r.requisitos && <OQueAMaquinaPrecisa analise={r.requisitos} />}
           {r.sensiveis.length > 0 && <Sensiveis relatorio={r} />}
           {r.dependencias && r.dependencias.length > 0 && <Dependencias lista={r.dependencias} />}
           <FicamFora relatorio={r} />
@@ -118,6 +121,78 @@ function Pendencias({ lista }: { lista: Pendencia[] }) {
               </li>
             );
           })}
+        </ul>
+      )}
+    </SectionCard>
+  );
+}
+
+const GRAVIDADE = { erro: "destructive", aviso: "warning", info: "neutral" } as const;
+
+/** Agent 0.5.0: o resumo do que a máquina vai precisar, da análise do SDK. Os valores se preenchem depois, em Requisitos. */
+function OQueAMaquinaPrecisa({ analise: a }: { analise: AnaliseDeRequisitos }) {
+  if (a.erro) {
+    return (
+      <SectionCard title="O que a máquina vai precisar" data-testid="requisitos-do-rascunho">
+        <p className="text-warning" data-testid="requisitos-erro">{maiuscula(a.erro)}. Os requisitos se ajustam depois, na aba Requisitos.</p>
+      </SectionCard>
+    );
+  }
+  const execucao = (a.variaveis ?? []).filter((v) => v.na_execucao !== false && !v.fornecida_por);
+  const deSegredo = (a.variaveis ?? []).filter((v) => v.fornecida_por);
+  const divergencias = (a.divergencias ?? []).filter((d) => d.gravidade !== "info");
+  const linhas: Array<{ rotulo: string; valor: ReactNode; testid: string }> = [];
+  if (a.python?.usa) {
+    linhas.push({ rotulo: "Python", testid: "req-python", valor: a.python.exata
+      ? <>Python {a.python.exata}{a.python.dependencias ? ` · ${a.python.dependencias} dependências` : ""}</>
+      : <span className="text-destructive">sem a versão exata (.python-version)</span> });
+  }
+  if ((a.segredos ?? []).length) {
+    linhas.push({ rotulo: "Segredos", testid: "req-segredos", valor: (
+      <ul className="space-y-0.5">{a.segredos!.map((s) => (
+        <li key={s.chave}><span className="font-mono">{s.chave}</span>
+          {s.campos.length > 0 && <span className="text-muted-foreground"> ({s.campos.join(", ")})</span>}
+          {s.obrigatorio === false && <span className="text-muted-foreground"> · opcional</span>}
+        </li>))}</ul>) });
+  }
+  if (execucao.length) {
+    linhas.push({ rotulo: "Variáveis", testid: "req-variaveis", valor: (
+      <span>{execucao.map((v) => v.nome).join(", ")}
+        {deSegredo.length > 0 && <span className="block text-sm text-muted-foreground">
+          {deSegredo.map((v) => v.nome).join(", ")} vêm dos segredos acima.</span>}
+      </span>) });
+  }
+  if ((a.configuracao ?? []).length) {
+    linhas.push({ rotulo: "Configuração", testid: "req-configuracao", valor: a.configuracao!.map((c) => c.rotulo).join(", ") });
+  }
+  const programas = (a.programas ?? []).map((p) => p.id ?? p.caminho).filter(Boolean);
+  if (programas.length) linhas.push({ rotulo: "Programas", testid: "req-programas", valor: programas.join(", ") });
+  if ((a.acessos ?? []).length) linhas.push({ rotulo: "Acessos", testid: "req-acessos", valor: a.acessos!.map((x) => x.endereco).join(", ") });
+
+  return (
+    <SectionCard title="O que a máquina vai precisar" data-testid="requisitos-do-rascunho"
+      description="Lido do projeto. Depois de publicar, preencha só os valores na aba Requisitos da automação; os nomes já vêm prontos.">
+      {linhas.length === 0 ? (
+        <p className="text-muted-foreground" data-testid="sem-requisitos">Nada para preencher: a automação não pede segredo, variável nem configuração.</p>
+      ) : (
+        <dl className="divide-y divide-border">
+          {linhas.map((l) => (
+            <div key={l.rotulo} className="grid gap-1 py-2.5 sm:grid-cols-[10rem_1fr]" data-testid={l.testid}>
+              <dt className="flex items-center gap-2 font-medium text-titulo">
+                {l.rotulo === "Segredos" && <KeyRound className="h-4 w-4 text-muted-foreground" aria-hidden />}{l.rotulo}
+              </dt>
+              <dd>{l.valor}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {divergencias.length > 0 && (
+        <ul className="mt-4 space-y-2" data-testid="req-divergencias">
+          {divergencias.map((d, i) => (
+            <li key={`${d.codigo}-${i}`} className="flex items-start gap-2 text-sm" data-codigo={d.codigo}>
+              <Badge tone={GRAVIDADE[d.gravidade]}>{d.gravidade === "erro" ? "Erro" : "Aviso"}</Badge> {maiuscula(d.mensagem)}
+            </li>
+          ))}
         </ul>
       )}
     </SectionCard>

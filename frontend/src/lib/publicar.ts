@@ -61,7 +61,29 @@ export type Relatorio = {
   automacao_existente: AutomacaoExistente | null;
   /** Só em automação Python com requirements.txt, depois que o Portal buscou as wheels. */
   dependencias?: Dependencia[] | null;
+  /** Agent 0.5.0: o que a máquina vai precisar, lido do projeto pelo SDK (biason-requisitos/1). */
+  requisitos?: AnaliseDeRequisitos | null;
 };
+
+export type AnaliseDeRequisitos = {
+  formato: string;
+  erro?: string;
+  variaveis?: Array<{ nome: string; sensivel: boolean; obrigatorio: boolean | null; descricao: string | null; no_codigo: boolean;
+    fornecida_por: Record<string, string> | null; na_execucao: boolean | null }>;
+  segredos?: Array<{ chave: string; campos: string[]; declarado: boolean; obrigatorio: boolean | null }>;
+  configuracao?: Array<{ chave: string; rotulo: string; obrigatorio: boolean | null }>;
+  programas?: Array<{ id: string | null; caminho?: string; versao: string | null }>;
+  acessos?: Array<{ endereco: string }>;
+  python?: { usa?: boolean; exata?: string | null; dependencias?: number };
+  divergencias?: Array<{ codigo: string; gravidade: "erro" | "aviso" | "info"; nome: string; mensagem: string }>;
+};
+
+/** Há algo para preencher na aba Requisitos depois de publicar (segredo, variável da execução ou configuração)? */
+export function temRequisitosParaPreencher(a: AnaliseDeRequisitos | null | undefined): boolean {
+  if (!a || a.erro) return false;
+  return (a.segredos?.length ?? 0) > 0 || (a.configuracao?.length ?? 0) > 0
+    || (a.variaveis ?? []).some((v) => v.na_execucao !== false && !v.fornecida_por);
+}
 
 export type Rascunho = {
   id: string;

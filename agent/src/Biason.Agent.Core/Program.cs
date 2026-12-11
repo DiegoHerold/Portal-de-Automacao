@@ -91,6 +91,7 @@ try
 }
 catch (Exception ex) when (!parar.IsCancellationRequested)
 {
-    registro.Importante(Nivel.Erro, 1010, "nucleo.falhou", $"O núcleo parou com erro: {ex.GetType().Name}: {ex.Message}");
+    registro.Importante(Nivel.Erro, 1010, "nucleo.falhou", $"O núcleo parou com erro: {ex.GetType().Name}: {ex.Message}",
+        new { erro = ex.GetType().FullName, hresult = ex.HResult });
     return 1;
 }

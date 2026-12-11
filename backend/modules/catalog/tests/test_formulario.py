@@ -462,3 +462,23 @@ def test_lista_gravada_sem_estrutura_pega_a_do_manifesto() -> None:
     completos = f.completar_estrutura([gravada, outra, c("texto", chave="rubricas_ignoradas")], [_rubricas()])
     assert completos[0].rotulo == "Minhas rubricas" and completos[0].estrutura == _rubricas().estrutura
     assert completos[1].estrutura == () and completos[2].estrutura == ()  # sem sugestão, ou não é JSON: igual
+
+
+# -- entradas sugeridas pelo manifesto da versão -----------------------------------------------
+
+ENTRADAS = [{"chave": "competencia", "rotulo": "Competência", "tipo": "mes_ano", "obrigatorio": True},
+            {"chave": "modo", "rotulo": "O que fazer", "tipo": "lista", "padrao": "completo",
+             "opcoes": ["completo", "rubricas", "integracao"]}]
+
+
+@pytest.mark.parametrize("campo", ["parametros", "parameters"])
+def test_entrada_do_manifesto_le_o_nome_do_contrato_e_o_antigo(campo) -> None:
+    """A versão guarda o automation.yaml como foi escrito: com parametros (contrato), as entradas não podem sumir."""
+    entrada = f.entrada_do_manifesto({campo: ENTRADAS})
+    assert [(c.chave, c.tipo, c.origem) for c in entrada] == [("competencia", "mes_ano", f.ORIGEM_AUTOMACAO),
+                                                               ("modo", "lista", f.ORIGEM_AUTOMACAO)]
+
+
+@pytest.mark.parametrize("manifesto", [None, {}, {"parametros": None}, {"parametros": [{"chave": "Inválida!"}]}])
+def test_entrada_do_manifesto_sem_campos_validos_fica_vazia(manifesto) -> None:
+    assert f.entrada_do_manifesto(manifesto) == []

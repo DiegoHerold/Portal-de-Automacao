@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Awaitable, Callable
 from http import HTTPStatus
 from uuid import uuid4
@@ -9,6 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.responses import Response
 
+logger = logging.getLogger("portal.api")
 
 ERROR_CODE_BY_STATUS = {
     status.HTTP_400_BAD_REQUEST: "VALIDATION_ERROR",
@@ -58,6 +60,15 @@ def install_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+        # A resposta leva só o correlation_id; o registro leva o mesmo id com o erro, para quem dá suporte achar.
+        logger.error(
+            "erro interno em %s %s (correlation_id %s): %s",
+            request.method,
+            request.url.path,
+            getattr(request.state, "correlation_id", None),
+            type(exc).__name__,
+            exc_info=exc,
+        )
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content=error_payload(

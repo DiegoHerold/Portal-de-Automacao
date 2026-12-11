@@ -2,7 +2,7 @@
 
 Um runtime é o ambiente em que o Agent roda o pacote de uma automação (por exemplo, `python-desktop`). Nesta tela se cadastram os runtimes e suas versões, e se decide quais versões estão publicadas e podem ser usadas.
 
-A tela tem duas abas, que ficam no endereço: **Runtimes** (`/runtimes`, a de sempre) e **Componentes** (`/runtimes#componentes`, o que as automações pedem das máquinas).
+A tela tem três abas, que ficam no endereço: **Runtimes** (`/runtimes`, a de sempre), **Python das máquinas** (`/runtimes#python`, o Python assinado que o Portal Biason instala) e **Componentes** (`/runtimes#componentes`, o que as automações pedem das máquinas).
 
 ## O que aparece
 
@@ -37,6 +37,27 @@ Criação, publicação, depreciação e bloqueio vão para a auditoria.
 - Automações em modo direto (entrypoint `externa`, instaladas na própria máquina) não usam runtime do Portal.
 - O Catálogo inclui `powershell` `5.1.0` para as automações com scripts do Windows PowerShell. O Agent usa o executável que já vem com o Windows.
 - Para uma automação Python enviada a máquinas pela aba **Técnico**, o pacote declara a versão exata em `.python-version`. O Agent baixa e confere o runtime assinado dessa versão e monta o ambiente com as wheels e os hashes do pacote. O andamento aparece em **Enviar e acompanhar**.
+
+## Aba Python das máquinas (`/runtimes#python`)
+
+O ciclo de vida do Python que o Portal Biason instala nas máquinas (Agent 0.5.0, ADR-068): preparar, assinar, ver quem usa, ver os problemas e descontinuar. Qual versão cada automação usa vem do pacote assinado dela (`.python-version`); aqui fica só o que existe para entregar.
+
+### O que aparece
+
+- **Problemas** no alto, quando há: uma versão de automação distribuída pede um Python que não existe, ainda não foi assinado, foi descontinuado ou foi recusado ("O Python 3.12.10 não existe na área Runtimes, mas 1 versão(ões) de automação distribuída(s) precisa(m) dele."), com as automações, as máquinas e **O que fazer**; e implantações que falharam no runtime numa máquina (com o código do catálogo).
+- Um cartão por versão, da mais nova para a mais velha:
+  - **Situação**: **Pronto para as máquinas** (assinado e conferido pela cadeia inteira, como o Agent confere), **Aguardando assinatura** (preparado), **Descontinuado** (com quando e o motivo) ou **Recusado** (o motivo, o código e O que fazer);
+  - tamanho, quantos arquivos e quando foi assinado; preparado, quando e de que arquivo, com o **SHA-256 do arquivo recebido** para conferir com o do lançamento oficial;
+  - **Validado em N máquinas**: a implantação de uma automação com essa versão terminou bem na máquina (ambiente criado, dependências instaladas e testes de prontidão aprovados);
+  - **Automações que usam** e **Máquinas** (cada uma com Validado na máquina, Falhou na máquina, Esperando a máquina ou Preparando, a automação e a versão).
+
+### O que dá para fazer (quem gerencia runtimes)
+
+- **Preparar versão**: a versão exata (`3.12.10`) e o arquivo oficial `cpython-<versão>+<data>-x86_64-pc-windows-msvc-install_only.tar.gz` do python-build-standalone (até 300 MB). O Portal abre numa pasta temporária (sem link nem caminho para fora), confere a versão pelo `include/patchlevel.h` (nada é executado no servidor), tira o que a máquina não usa (as mesmas regras da ferramenta do PC) e grava o `runtime.zip`. Recusas aparecem na janela: versão diferente da do arquivo, sem `python/python.exe`, arquivo que não abre, versão já assinada ou já preparada.
+- **Assinar** (aguardando assinatura): pede a **Senha da chave de conteúdo** e assina com a chave do Portal, como as automações (ADR-066: mesma chave, mesmo limite de 5 senhas erradas em 15 minutos, mesma auditoria, a senha não fica guardada). A versão só fica se passar na conferência de quem entrega às máquinas. Sem a chave no servidor, o botão fica desligado com o motivo.
+- **Descartar preparo** (ainda não assinado): apaga o preparo.
+- **Descontinuar** (pronto), com motivo opcional: nenhuma máquina nova recebe a versão (a prévia da distribuição avisa e o Agent não baixa); as que já têm continuam com ela. A janela avisa quantas versões de automação usam o Python. **Reativar** volta a entregar.
+- Versão assinada não muda: para corrigir, prepare outra versão do Python.
 
 ## Aba Componentes (`/runtimes#componentes`)
 
@@ -79,11 +100,13 @@ Os componentes são o que as automações pedem das máquinas no `automation.yam
 - **Gerenciar** (`runtimes.gerenciar`, que dá `runtime.manage`): é a funcionalidade prevista para cadastrar runtimes.
 - Hoje a tela mostra Novo runtime, Nova versão, Publicar, Depreciar e Bloquear para quem abre a tela, e as rotas de runtime no backend só exigem login: não conferem `runtime.read` nem `runtime.manage`.
 - **Componentes**: `runtimes.ver` vê a lista (sem Novo componente nem os ícones); `runtimes.gerenciar` cria, edita, desativa e apaga. Aqui o backend confere as duas em cada rota.
+- **Python das máquinas**: `runtimes.ver` vê as versões, quem usa e os problemas; `runtimes.gerenciar` prepara, assina (com a senha da chave de conteúdo), descarta, descontinua e reativa. O backend confere em cada rota.
 - Admin vê e gerencia tudo.
 
 ## Por dentro
 
 - Tela: `frontend/src/app/(dashboard)/runtimes/page.tsx`, `frontend/src/components/runtimes/runtimes-e-componentes.tsx` (as duas abas), `frontend/src/components/runtimes/runtimes-manager.tsx`, `frontend/src/lib/catalog-api.ts`, `frontend/src/lib/catalog-utils.ts`
+- Python das máquinas: `frontend/src/components/runtimes/python-das-maquinas.tsx`, `frontend/src/lib/python-das-maquinas.ts`
 - Componentes: `frontend/src/components/runtimes/componentes-manager.tsx` (lista, formulário, apagar, desativar), `frontend/src/lib/componentes.ts` (tipos, tipos de regra, conferência mínima, corpo do `POST`/`PUT`)
 - API:
   - `GET /runtimes` — lista com as versões.
@@ -93,6 +116,11 @@ Os componentes são o que as automações pedem das máquinas no `automation.yam
   - `POST /runtime-versions/{id}/deprecate` — deprecia.
   - `POST /runtime-versions/{id}/block` — bloqueia (com motivo opcional).
   - `GET /agents` — Agents cadastrados, para a aba Agents.
+  - `GET /runtimes/python-das-maquinas` (`runtimes.ver`) — `{pasta, assinar_no_portal, versoes: [{chave, versao, situacao, recusa, detalhe, erro_explicado, tamanho, sha256, arquivos, key_id, assinado_em, preparo, descontinuado, automacoes, maquinas}], problemas: [{codigo, python, mensagem, erro_explicado, automacoes, maquinas}]}`; `situacao`: `pronto`, `aguardando_assinatura`, `descontinuado`, `recusado`.
+  - `POST /runtimes/python-das-maquinas/preparar` (`runtimes.gerenciar`, multipart `arquivo` + `versao`) — `201` com a versão aguardando assinatura; recusas `{erro, codigo?}`: `409` `JA_PUBLICADA`/`JA_PREPARADA`, `413` grande demais, `422` arquivo ou versão que não confere.
+  - `POST /runtimes/python-das-maquinas/{versao}/assinar` `{senha}` (`runtimes.gerenciar`) — a versão pronta; recusas da assinatura no Portal (`404 SEM_CHAVE_NO_PORTAL`, `409 CHAVE_DESCONHECIDA`, `422 SENHA_INCORRETA`, `429 MUITAS_TENTATIVAS`) e do preparo (`404 SEM_PREPARO`, `409 HASH_DIFERENTE`, `409` assinatura que não passa na conferência).
+  - `DELETE /runtimes/python-das-maquinas/{versao}/preparo` (`runtimes.gerenciar`) — `204`; assinada: `409 JA_PUBLICADA`.
+  - `POST /runtimes/python-das-maquinas/{versao}/descontinuar` `{motivo?}` e `.../reativar` (`runtimes.gerenciar`) — a versão; descontinuar preparo: `409 SEM_ASSINATURA`.
   - `GET /componentes` (`runtimes.ver`) — `[{chave, nome, tipo, descricao, regras [{tipo, padrao}], instalacao, runtime_chave, instrucoes, origem_oficial, licenca, precisa_admin, precisa_reiniciar, politica_de_atualizacao, sistemas, arquiteturas, ativo, criado_em, atualizado_em, usado_por}]`.
   - `POST /componentes` (`runtimes.gerenciar`) — cria (`201`); `422` com a mensagem (regra inválida, chave repetida...).
   - `PUT /componentes/{chave}` (`runtimes.gerenciar`) — a tela manda o componente inteiro (também para desativar e reativar, com `ativo` trocado).
@@ -100,9 +128,11 @@ Os componentes são o que as automações pedem das máquinas no `automation.yam
 - Regras no backend:
   - `backend/modules/catalog/api/componentes.py` (rotas dos componentes), `backend/modules/catalog/application/componentes.py`, `backend/modules/catalog/domain/componentes.py` (tipos, regras e a conferência das expressões regulares)
   - `backend/modules/fleet/domain/deteccao.py` (como cada regra acha o componente no inventário) e `backend/modules/fleet/domain/compatibilidade.py` (o que falta vira Requer intervenção ou Compatível com instalação)
+  - `backend/modules/catalog/api/python_das_maquinas.py` (rotas do Python das máquinas), `backend/modules/catalog/application/runtimes.py` (listar, preparar, assinar, descontinuar; a pasta `AGENT_RUNTIMES_DIR`), `backend/modules/catalog/infrastructure/runtimes_em_uso.py` (quem usa, de `preparos_de_automacao` e `implantacoes_de_maquina`), `assinar_runtime_no_portal` em `backend/modules/catalog/application/publicacao.py`
   - `backend/modules/catalog/api/routes.py` (rotas)
   - `backend/modules/catalog/application/use_cases/runtimes.py` (chave única, situações, auditoria)
   - `backend/modules/catalog/application/use_cases/versions.py` (publicar automação exige runtime publicado)
   - `backend/modules/catalog/domain/runtime.py`, `backend/modules/catalog/domain/states.py`
   - `backend/modules/dispatch/infrastructure/repositories/sqlalchemy_dispatch.py` (só distribui com runtime publicado)
-- Testes de tela: `frontend/e2e/distribuicao.spec.ts` (Componentes: lista, novo com o `422` do Portal, editar, desativar o que está em uso, apagar o que não está, e quem só vê).
+- Testes de tela: `frontend/e2e/distribuicao.spec.ts` (Componentes: lista, novo com o `422` do Portal, editar, desativar o que está em uso, apagar o que não está, e quem só vê) e `frontend/e2e/python-das-maquinas.spec.ts` (problema, preparar, assinar com senha errada e certa, quem usa, descontinuar e reativar, e quem só vê).
+- Testes do backend: `backend/tests/db/test_python_das_maquinas.py` (do arquivo oficial à versão pronta, recusas, auditoria sem a senha, permissões e as regras iguais às da ferramenta do PC).

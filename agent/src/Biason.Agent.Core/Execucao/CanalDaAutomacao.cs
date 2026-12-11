@@ -190,7 +190,7 @@ public sealed partial class CanalDaAutomacao : IAsyncDisposable
                 }
                 catch (JsonException)
                 {
-                    _registro.Aviso("execucao.canal_invalido", "a automação mandou algo que não é JSON; conexão fechada");
+                    _registro.Aviso("execucao.canal_invalido", "a automação mandou algo que não é JSON; conexão fechada", new { pipe = Nome, pid_permitido = PidPermitido });
                 }
                 finally
                 {
@@ -207,7 +207,8 @@ public sealed partial class CanalDaAutomacao : IAsyncDisposable
     {
         if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle, out uint pid))
         {
-            _registro.Aviso("execucao.canal_recusado", "não deu para saber quem conectou no canal da execução");
+            _registro.Aviso("execucao.canal_recusado", "não deu para saber quem conectou no canal da execução",
+                new { erro = Marshal.GetLastPInvokeError() });
             return false;
         }
 
@@ -231,7 +232,8 @@ public sealed partial class CanalDaAutomacao : IAsyncDisposable
 
         if (Texto(ola, "tipo") != "ola" || !TokenConfere(Texto(ola, "token")))
         {
-            _registro.Aviso("execucao.canal_recusado", "o primeiro quadro do canal não trouxe o token desta execução");
+            _registro.Aviso("execucao.canal_recusado", "o primeiro quadro do canal não trouxe o token desta execução",
+                new { tipo = Texto(ola, "tipo"), pipe = Nome });
             await EscreverAsync(pipe, new JsonObject { ["tipo"] = "erro", ["motivo"] = "token_invalido" }, fim);
             return;
         }

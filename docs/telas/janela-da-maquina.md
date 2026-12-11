@@ -3,8 +3,8 @@
 O aplicativo do Portal Biason abre pelo ícone da bandeja, pelo atalho **Portal Biason** no menu Iniciar ou por
 `PortalBiason.Icone.exe --janela`. Para desinstalar: Configurações > Aplicativos > Aplicativos instalados >
 **Portal Biason**, ou botão direito no atalho do Iniciar > Desinstalar.
-O console instalado abre sem login e sem rede com **Visão geral**, **Automações**, **Execuções**, **Assinar versões**
-e **Diagnóstico**.
+O console instalado abre sem login e sem rede com **Visão geral**, **Automações**, **Execuções** e
+**Diagnóstico**.
 O ícone da bandeja, da janela e do instalador é a marca do Portal Biason, o "B" em blocos (ADR-053), com o ponto
 da situação no canto. O menu lateral traz a marca no topo, o número de execuções em andamento em **Execuções** e, no
 rodapé, a máquina, a versão e a situação do Agent. O cabeçalho mostra o nome da máquina sobre o título da aba e
@@ -37,36 +37,11 @@ do pedido oferece um atalho para **Execuções**.
 Sem conexão, o inventário e as observações autorizadas do Agent continuam disponíveis. Novos pedidos
 dependem do Portal.
 
-**Assinar versões** lista as versões que o **Publicar automação** do Portal deixou esperando assinatura (do GitHub
-ou de uma pasta enviada pelo navegador), só das automações que a conta pode aprovar: a automação, a versão, a origem
-(repositório, tag ou ramo e o commit curto) e quando foi criada, cada uma com **Assinar**. Sem nenhuma, aparece
-"Nenhuma versão esperando assinatura". **O Portal nunca assina**: a assinatura acontece neste PC, com a chave de
-conteúdo guardada em `%USERPROFILE%\Portal Biason - chaves\` e a senha dela.
-
-Ao clicar em **Assinar**, a página manda à janela só o número da versão. A janela:
-
-1. Consulta a situação das chaves no Portal. Se a chave deste PC ainda não está declarada (ou a declaração vence em
-   30 dias), um **administrador** digita a senha de assinatura (na primeira vez, cria a senha, digitada duas vezes):
-   a janela cria o que falta, a raiz assina a declaração de chaves e o Portal a recebe (ADR-043). Quem não é
-   administrador recebe a explicação do que falta. Se a raiz do Portal foi criada em outro PC, a janela não cria
-   outra: diz para assinar naquele PC.
-2. Pede ao Portal o manifesto da versão e confere, antes de pedir a senha: o hash do manifesto é o do manifesto que
-   veio, o tipo é automação, o SHA-256 do pacote, a versão e o commit são os da versão listada. Se algo não bate, nada
-   é assinado e a página mostra o motivo.
-3. Mostra numa caixa do Windows o que vai assinar: a automação, a versão, o repositório, a tag ou o ramo, o commit
-   inteiro, o SHA-256 e o tamanho do pacote, o número de arquivos, como a automação roda, o hash do manifesto e até
-   quando o pedido vale. Só com o **Sim** continua.
-4. Pede a senha da chave numa caixa dela (a senha nunca passa pela página nem pelo Portal), abre a chave e confere
-   que ela é uma das chaves de conteúdo declaradas no Portal. Senha errada pode ser digitada de novo, até cinco vezes.
-5. Assina o manifesto e manda o envelope ao Portal, que confere a cadeia e o pacote e publica a versão.
-
-A página mostra o desfecho (assinada, cancelada ou recusada com o motivo do Portal ou da conferência) e atualiza a
-lista. Cancelar em qualquer caixa não manda nada ao Portal. Uma assinatura por vez; cada uma pede a senha.
-
-**Assinar esta pasta** (a pasta local assinada, ADR-042) **não está ligada na janela atual**: o console instalado não
-tem esse botão e a janela não atende os pedidos `assinar_pasta` e `preparar_assinatura` da interface web legada, que
-o Agent não abre mais. O código de conferência da pasta (`AssinaturaDaPasta.ConferirComAPasta`) e as rotas do Portal
-continuam, sem uso pela janela.
+**Assinar versões saiu da janela no Agent 0.5.0 (ADR-070).** Quem assina é o Portal, com a chave de conteúdo dele e
+a senha digitada uma vez por publicação (ADR-066): em **Publicar automação**, em **Técnico › Versões** da automação e em
+**Runtimes › Python das máquinas**. Declarar ou renovar as chaves fica em **Configurações › Publicação** do Portal. A
+janela só acompanha. **Assinar esta pasta** (ADR-042) também não existe mais na janela; as rotas do Portal que as duas
+usavam continuam só para os Agents 0.4.0.
 
 **Pedir cadastro de novo** (ADR-054): quando o Agent foi **revogado** ou o cadastro foi **recusado** no Portal, a
 Visão geral e o Diagnóstico mostram um cartão com esse botão, sem precisar reinstalar nem entrar na conta. O Agent
@@ -86,13 +61,6 @@ A casca consulta `GET /janela/{agent_id}`, `GET /janela/{agent_id}/execucoes`,
 `GET /automations/{id}/formulario` e `GET /automations/{id}/itens`, e envia o pedido por
 `POST /automations/{id}/itens/pedir-execucao`. A sessão e o destino do pedido ficam na casca.
 A aba de automações permite preencher os parâmetros do pedido. A definição do formulário é mantida pelo Catálogo.
-
-**Assinar versões** pede à casca `versoes_para_assinar` (a casca consulta `GET /janela/{agent_id}/versoes-para-assinar`)
-e `assinar_versao` com `{versao_id}`. Para assinar, a casca usa `GET /janela/{agent_id}/assinatura`, `POST
-/janela/{agent_id}/assinatura` (só quando um administrador declara ou renova as chaves), `GET
-/janela/{agent_id}/versoes-para-assinar` (a origem da versão), `POST /janela/{agent_id}/versoes/{id}/assinatura/pedido`
-e `POST /janela/{agent_id}/versoes/{id}/assinatura` com `{envelope}`. A resposta à página é `ok` (assinada), `cancelada`,
-`recusada` (com a mensagem), `sem_acesso` ou `indisponivel`; nunca leva a senha, a chave nem o envelope.
 
 Para ver dados offline, confirme a conta em **Diagnóstico** enquanto o Portal estiver disponível. O núcleo consulta o Portal
 para autorizar a leitura das tentativas desta máquina e associa as permissões ao SID da conta Windows. Ver detalhes
@@ -133,8 +101,7 @@ As seções abaixo documentam a rota legada do Portal durante a migração. O Ag
   etapas com estimativa e tempo real, telas e logs para quem pode ver), com **Parar**, **Continuar** e **Encerrar**,
   sem as saídas para outras telas do Portal (detalhes técnicos, pendências).
 - **Assinar esta pasta** (menu **…**): a página legada ainda pede à janela `preparar_assinatura` e `assinar_pasta`,
-  mas a janela atual não atende esses pedidos (desde o console instalado, 04/12/2026). **Não funciona hoje**; a
-  assinatura que funciona é a de versões publicadas pelo Portal, em **Assinar versões** do console instalado.
+  mas a janela não atende esses pedidos. **Não funciona**: quem assina é o Portal (ADR-070).
 - **Pasta local:** **Rodar** e **Rodar num terminal** usam o formulário do Executar; antes de pedir, a janela mostra uma
   caixa do Windows com a pasta e o comando, e só com o **Sim** a execução sai. Pasta que esta conta do Windows não tem
   ligada: "pasta não ligada nesta conta" e **Apontar a pasta**. (Publicar pelo Importar do Catálogo saiu da janela: a
@@ -153,8 +120,6 @@ As seções abaixo documentam a rota legada do Portal durante a migração. O Ag
 - Cada automação aparece pelas permissões dela: ver execuções ou executar; **Executar**/**Rodar** com "Executar";
   **Parar**, **Cancelar** e **Continuar** com "Parar e retomar execuções".
 - **Adicionar pasta**, **Atualizar** e **Tirar** pedem "Gerenciar máquinas".
-- **Assinar versões** lista e assina só as versões das automações que a conta pode **aprovar**. Declarar ou renovar as
-  chaves deste PC no Portal (a primeira assinatura neste PC) é só de **administrador**.
 - A pasta local **só roda por quem está na máquina**: o Portal não consegue mandá-la rodar (nem pela Fila, nem pelo
   Executar do Portal, nem por webhook), e o Agent recusa a execução local que ninguém confirmou na janela
   (`LOCAL_NOT_CONFIRMED`).
@@ -183,7 +148,7 @@ As seções abaixo documentam a rota legada do Portal durante a migração. O Ag
 
 ## Por dentro
 
-- Console local: `frontend/agent-console/` (`console.tsx` com o menu, `assinar-versoes.tsx` com **Assinar versões**)
+- Console local: `frontend/agent-console/` (`console.tsx` com o menu)
   e `agent/src/Biason.Agent.Bandeja/ConsoleLocal.cs`. Compila com `node frontend/scripts/compilar-console.cjs <pasta>`.
   O instalador coloca `index.html`, `console.js` e `console.css` em `console\` junto do ícone.
   O WebView2 carrega a página por host virtual, com o diretório instalado como origem dos arquivos.
@@ -197,17 +162,13 @@ As seções abaixo documentam a rota legada do Portal durante a migração. O Ag
   `frontend/src/components/janela/publicar-pasta.tsx`, `frontend/src/lib/casca.ts` (os pedidos à janela). O
   formulário é `frontend/src/components/automacao/executar-automacao.tsx` (com `maquinaId` e, na pasta local,
   `confirmarLocal`).
-- Janela (casca): `agent/src/Biason.Agent.Bandeja/AreaDeTrabalho.cs` (faixa de cima, os pedidos da página e as
-  caixas do Windows da assinatura), `ConsoleLocal.cs` (o WebView2 local e os pedidos aceitos), `AcessoDoConsole.cs`
-  (a sessão da janela no Portal), `AssinaturaDaVersao.cs` (a conferência do pedido, o texto da confirmação e o
-  caminho do **Assinar**), `AssinaturaDaPasta.cs` (a chave de conteúdo, o hash e a assinatura do manifesto, e a caixa
-  da senha), `ConfiguracaoDaAssinatura.cs` (a raiz, as chaves e a declaração, ADR-043), `PastasLocais.cs` (as pastas
+- Janela (casca): `agent/src/Biason.Agent.Bandeja/AreaDeTrabalho.cs` (faixa de cima e os pedidos da página), `ConsoleLocal.cs` (o WebView2 local e os pedidos aceitos), `AcessoDoConsole.cs`
+  (a sessão da janela no Portal), `PastasLocais.cs` (as pastas
   vinculadas), `RodadasLocais.cs` (o comando confirmado e o processo) e `ConexaoComONucleo.cs` (o pipe
   `PortalBiason.Janela`). No núcleo, `agent/src/Biason.Agent.Core/Execucao/ServidorDaJanela.cs`.
 - Pedidos do console instalado à casca (`chrome.webview.postMessage {acao, consulta, ...}`, só do documento local):
   `estado`, `copiar_codigo`, `listar`, `logs`, `parar`, `catalogo`, `entrar`, `codigo`, `sair`, `opcoes`, `windows`,
-  `catalogo_portal`, `historico_portal`, `formulario`, `itens`, `executar`, `recadastrar`, `versoes_para_assinar` e
-  `assinar_versao` (`{versao_id}`).
+  `catalogo_portal`, `historico_portal`, `formulario`, `itens`, `executar` e `recadastrar`.
 - Pedidos da página legada à janela (`chrome.webview.postMessage {id, pedido, dados}`): `casca`, `pastas`,
   `escolher_pasta`, `lembrar_pasta`, `esquecer_pasta`, `abrir_pasta`, `ler_pasta`, `rodar_pasta`, `empacotar_pasta`,
   `preparar_assinatura` e `assinar_pasta`. A janela atual não abre essa página nem atende esses pedidos.
@@ -223,19 +184,10 @@ As seções abaixo documentam a rota legada do Portal durante a migração. O Ag
   - `DELETE /janela/{agent_id}/pastas/{automation_id}` — tira a pasta desta máquina (a automação é arquivada).
   - `POST /automations/{id}/itens/pedir-execucao` com `maquina_id` — o Executar preso à máquina; com `local: true`, o
     Rodar da pasta local (só da pasta desta máquina; 422 em outra máquina, sem máquina ou vindo de webhook/pendência).
-  - `GET /janela/{agent_id}/assinatura` — a raiz, a declaração vigente (com as chaves públicas), a próxima sequência e
-    `pode_configurar` (administrador); `POST /janela/{agent_id}/assinatura` (`{raiz_pem, declaracao}`) — sem raiz no
-    Portal, grava a raiz depois de conferir que a declaração é dela; depois, só recebe a declaração (ADR-043).
-  - `GET /janela/{agent_id}/versoes-para-assinar` — `{pronta, versoes}`: `pronta` diz se o Portal tem a raiz e uma
-    declaração válida com chave de conteúdo; cada versão traz `versao_id`, `automation_id`, `automacao`, `versao`,
-    `repositorio`, `commit`, `tag`, `ramo`, `pacote_sha256` e `criada_em` (só das automações que a pessoa aprova).
-  - `POST /janela/{agent_id}/versoes/{id}/assinatura/pedido` (sem corpo) — o pedido de assinatura (vale 24 h): o
-    manifesto, `hash_do_manifesto`, `chaves_declaradas`, `expira_em` e o resumo. `POST
-    /janela/{agent_id}/versoes/{id}/assinatura` (`{envelope}`) — confere a cadeia e o pacote e publica
-    (`situacao: "assinada"`). As recusas vêm como `{erro, codigo, motivo}`. Pedem "aprovar" a automação.
-  - `POST /janela/{agent_id}/pastas/{id}/assinatura/pedido` (`{manifesto, arquivos}`) e `POST
-    /janela/{agent_id}/pastas/{id}/assinatura` (`{versao_id, envelope}`) — a assinatura da pasta local; existem no
-    Portal, mas a janela atual não as usa (veja **Assinar esta pasta**).
+  - `GET|POST /janela/{agent_id}/assinatura`, `GET /janela/{agent_id}/versoes-para-assinar`, `POST
+    /janela/{agent_id}/versoes/{id}/assinatura[/pedido]` e `POST /janela/{agent_id}/pastas/{id}/assinatura[/pedido]` —
+    o Assinar versões e o Assinar esta pasta das janelas até a 0.4.0. A 0.5.0 não usa (ADR-070); saem do Portal quando
+    nenhum Agent abaixo da 0.5.0 estiver conectado.
   - `GET /janela/{agent_id}/execucoes` (`situacao`, `automacao`, `dias`, `antes`, `limite`) — o histórico desta máquina,
     com o resumo do período.
   - `POST /auth/login` e `POST /auth/codigo` com `janela` — o login da janela; `POST /auth/microsoft/janela`
@@ -249,7 +201,5 @@ As seções abaixo documentam a rota legada do Portal durante a migração. O Ag
   - `GET /painel/avisos` — atualiza a página quando algo muda.
 - Testes: `backend/tests/db/test_janela_da_maquina.py`, `backend/tests/db/test_agent_execucao_dotnet.py` (a pasta
   local de ponta a ponta com o núcleo de verdade), `frontend/e2e/janela-da-maquina.spec.ts`,
-  `agent/tests/Biason.Agent.Core.Tests/ConfiancaDoPortalTests.cs`, `PastasLocaisTests.cs`, `RodarPastaLocalTests.cs`,
-  `AssinarVersaoTests.cs` (a conferência do pedido, cancelar, chave não declarada e o envelope que o Agent aceita) e
-  `ConfigurarAssinaturaTests.cs`; no Portal, `backend/tests/db/test_publicar_por_rascunho.py` (a janela lista, pede o
+  `agent/tests/Biason.Agent.Core.Tests/ConfiancaDoPortalTests.cs`, `PastasLocaisTests.cs` e `RodarPastaLocalTests.cs`; no Portal, `backend/tests/db/test_publicar_por_rascunho.py` (a janela lista, pede o
   manifesto e assina).

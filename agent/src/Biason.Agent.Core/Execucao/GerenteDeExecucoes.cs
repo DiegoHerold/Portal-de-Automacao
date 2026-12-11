@@ -172,7 +172,8 @@ public sealed class GerenteDeExecucoes
     {
         if (commit?.ContainsKey("offline_authorization") == true)
         {
-            _registro.Aviso("execucao.commit_offline_indisponivel", "o início offline ainda não está habilitado");
+            _registro.Aviso("execucao.commit_offline_indisponivel", "o início offline ainda não está habilitado",
+                new { execution_attempt_id = commit["execution_attempt_id"]?.ToString() });
             return false;
         }
         string? tentativa = P.Texto(commit, "execution_attempt_id");

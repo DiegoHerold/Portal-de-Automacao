@@ -155,7 +155,7 @@ public sealed class IdentidadeLocal : IDisposable
             try
             {
                 string nome = sufixo is null ? $"PortalBiason-{installationId}" : $"PortalBiason-{installationId}-{sufixo}";
-                noTpm = ChaveNoTpm.Criar(nome, aviso => registro.Aviso("identidade.tpm", aviso));
+                noTpm = ChaveNoTpm.Criar(nome, aviso => registro.Aviso("identidade.tpm", aviso, new { nome }));
             }
             catch (CryptographicException ex)
             {
@@ -175,7 +175,7 @@ public sealed class IdentidadeLocal : IDisposable
         {
             chave = ChaveEmSoftware.Criar(Path.Combine(pasta, ArquivoDaChaveEmSoftware));
             referencia = new ReferenciaDaChave { Tipo = "software", Nome = ArquivoDaChaveEmSoftware };
-            registro.Aviso("identidade.criada", $"chave nova em software (identidade fraca: {motivo})");
+            registro.Aviso("identidade.criada", $"chave nova em software (identidade fraca: {motivo})", new { motivo, modo = modo.ToString() });
         }
 
         var estado = new EstadoDaIdentidade { InstallationId = installationId, Chave = referencia };

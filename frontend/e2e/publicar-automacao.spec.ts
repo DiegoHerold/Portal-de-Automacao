@@ -208,6 +208,21 @@ const RELATORIO_GITHUB = {
     { codigo: "ENTRADA_INEXISTENTE", gravidade: "erro", mensagem: "o módulo robo_folha.cli do entrypoint não existe no pacote", arquivo: "automation.yaml",
       linha: 7, sugestao: "aponte entrypoint.module para um módulo que existe (ex.: robo_folha.main)", impacto: "impede publicar esta versão", corrigivel: false }],
   pacote: null, versao_existente: null, automacao_existente: null,
+  requisitos: {
+    formato: "biason-requisitos/1",
+    python: { usa: true, exata: "3.12.10", dependencias: 4 },
+    segredos: [{ chave: "dominio", campos: ["usuario", "senha", "banco"], declarado: true, obrigatorio: true },
+      { chave: "smtp", campos: ["senha"], declarado: false, obrigatorio: false }],
+    variaveis: [
+      { nome: "AMBIENTE", sensivel: false, obrigatorio: true, descricao: null, no_codigo: true, fornecida_por: null, na_execucao: true },
+      { nome: "DOMINIO_DB_USER", sensivel: false, obrigatorio: true, descricao: null, no_codigo: true, fornecida_por: { dominio: "usuario" }, na_execucao: true },
+      { nome: "GRAVAR_TELA", sensivel: false, obrigatorio: false, descricao: null, no_codigo: true, fornecida_por: null, na_execucao: false }],
+    configuracao: [{ chave: "competencia", rotulo: "Competência", obrigatorio: true }],
+    programas: [{ id: "dominio-contabil", versao: null }], acessos: [],
+    divergencias: [
+      { codigo: "SEGREDO_NAO_DECLARADO", gravidade: "aviso", nome: "smtp", mensagem: "o código lê o segredo 'smtp', que não está em segredos: do automation.yaml" },
+      { codigo: "VARIAVEL_FORA_DA_EXECUCAO", gravidade: "info", nome: "GRAVAR_TELA", mensagem: "GRAVAR_TELA só é lida em ferramentas" }],
+  },
 };
 
 function rascunho(campos: Record<string, unknown>) {
@@ -316,6 +331,16 @@ test("Publicar do GitHub: uma automação no repositório vai direto ao relatór
   await expect(relatorio.getByTestId("resumo-pacote")).toContainText("Não montado");
   const pendencias = relatorio.getByTestId("pendencia");
   await expect(pendencias).toHaveCount(2);
+  // O que a máquina vai precisar (Agent 0.5.0): da análise do SDK; o que só ferramentas leem e o "info" não aparecem.
+  const requisitos = relatorio.getByTestId("requisitos-do-rascunho");
+  await expect(requisitos.getByTestId("req-python")).toContainText("Python 3.12.10 · 4 dependências");
+  await expect(requisitos.getByTestId("req-segredos")).toContainText("dominio (usuario, senha, banco)smtp (senha) · opcional");
+  await expect(requisitos.getByTestId("req-variaveis")).toContainText("AMBIENTEDOMINIO_DB_USER vêm dos segredos acima.");
+  await expect(requisitos.getByTestId("req-variaveis")).not.toContainText("GRAVAR_TELA");
+  await expect(requisitos.getByTestId("req-configuracao")).toContainText("Competência");
+  await expect(requisitos.getByTestId("req-programas")).toContainText("dominio-contabil");
+  await expect(requisitos.getByTestId("req-divergencias").locator("li")).toHaveCount(1);
+  await expect(requisitos.getByTestId("req-divergencias")).toContainText("Aviso O código lê o segredo 'smtp'");
   await expect(pendencias.first()).toContainText("Erro");
   await expect(pendencias.first()).toContainText("ENTRADA_INEXISTENTE");
   await expect(pendencias.first()).toContainText("automation.yaml:7");
@@ -376,11 +401,14 @@ test("Publicar do GitHub: uma automação no repositório vai direto ao relatór
   // Depois de publicar: assinar (a tela espera e confere sozinha) e só então enviar para as máquinas.
   const publicado = page.getByTestId("publicado");
   await expect(publicado).toContainText("Versão 1.2.0 publicada no catálogo.");
-  await expect(publicado.getByTestId("passo-assinar")).toContainText("Abra o Portal Biason neste PC › Assinar versões e assine a v1.2.0.");
+  await expect(publicado.getByTestId("sem-chave-no-portal")).toContainText("O Portal ainda não tem a chave de conteúdo");
+  await expect(publicado.getByTestId("sem-chave-no-portal")).toContainText("assine a v1.2.0 em Técnico › Versões");
   await expect(publicado.getByTestId("esperando-assinatura")).toBeVisible();
   await expect(publicado.getByTestId("enviar-para-maquinas")).toBeDisabled();
   await expect(publicado.getByTestId("motivo-de-enviar")).toHaveText("Fica liberado depois da assinatura.");
   await expect(publicado.getByTestId("abrir-automacao")).toHaveAttribute("href", "/automations/9#tecnico");
+  await expect(publicado.getByTestId("preencher-requisitos").getByRole("link", { name: "Requisitos" }))
+    .toHaveAttribute("href", "/automations/9#requisitos");
   expect(pedidos.find((p) => p.caminho === "/publicacao/rascunhos/rpb_g2/publicar")?.corpo).toEqual({ category_id: 2 });
   await page.screenshot({ path: `${TELAS}/publicado-esperando-assinatura-1920.png`, animations: "disabled" });
   await expect(publicado.getByTestId("passo-assinar")).toHaveAttribute("data-feito", "sim", { timeout: 20_000 });

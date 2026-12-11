@@ -44,6 +44,8 @@ $apiPort = 8000
 $frontendPort = 3000
 $managedPgPort = 5433
 $tlsCiphers = 'ECDHE+AESGCM:ECDHE+CHACHA20:!aNULL:!eNULL:!MD5:!DSS'
+$httpsScript = Join-Path $PSScriptRoot 'https-do-portal.cjs'
+$defaultHttpsPort = 8443
 
 function Write-Step([string]$Message) {
     Write-Host ">> $Message" -ForegroundColor Cyan
@@ -254,6 +256,34 @@ function Get-TlsSettings {
     return @{ Cert = $cert; Key = $key; PublicUrl = $publicUrl.TrimEnd('/') }
 }
 
+# HTTPS do Portal (ADR-067): a porta que os Agents e o SDK usam, com o certificado da CA interna da Biason.
+# O servico 'https' (scripts\https-do-portal.cjs) termina o TLS e repassa para a API local; a API segue em HTTP
+# para o frontend. Nao combina com PORTAL_TLS_CERT (a API ja em HTTPS).
+function Get-HttpsSettings {
+    if (-not (Test-Path $envFile)) { return $null }
+    $values = Read-EnvFile
+    $cert = $values['PORTAL_HTTPS_CERT']
+    $key = $values['PORTAL_HTTPS_KEY']
+    if (-not $cert -and -not $key) { return $null }
+    if (-not $cert -or -not $key) { throw 'Defina PORTAL_HTTPS_CERT e PORTAL_HTTPS_KEY juntos no backend\.env.' }
+    if ($values['PORTAL_TLS_CERT']) { throw 'Use PORTAL_HTTPS_CERT/KEY (HTTPS do Portal) ou PORTAL_TLS_CERT/KEY (a API em HTTPS), nao os dois.' }
+    $port = if ($values['PORTAL_HTTPS_PORT']) { [int]$values['PORTAL_HTTPS_PORT'] } else { $defaultHttpsPort }
+    return @{ Cert = $cert; Key = $key; Port = $port }
+}
+
+# Confere o certificado antes de subir (chave do par, validade, nomes); devolve o resumo ou para com a causa.
+function Assert-HttpsCertificate([hashtable]$Https) {
+    $anterior = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $saida = & node $httpsScript --conferir --cert $Https.Cert --chave $Https.Key 2>&1
+    } finally { $ErrorActionPreference = $anterior }
+    # No PowerShell 5.1 cada linha do stderr vira ErrorRecord: "$_" devolve so o texto da linha.
+    $texto = (@($saida) | ForEach-Object { "$_" }) -join "`n"
+    if ($LASTEXITCODE -ne 0) { throw "HTTPS do Portal: $($texto.Trim())" }
+    return $texto | ConvertFrom-Json
+}
+
 # Com TLS, o health check usa o nome do certificado: a validacao nunca e desligada.
 function Get-ApiHealthUrl {
     $tls = Get-TlsSettings
@@ -349,7 +379,14 @@ function Get-ProcessDefinitions {
            Arguments = "-m celery -A workers.celery_app.celery_app beat --loglevel=info --schedule=`"$schedule`"" }
         @{ Name = 'frontend'; File = 'node'; Directory = (Join-Path $frontendDir '.next\standalone')
            Arguments = 'server.js' }
-    )
+    ) + @(Get-HttpsDefinition)
+}
+
+function Get-HttpsDefinition {
+    $https = Get-HttpsSettings
+    if (-not $https) { return @() }
+    return @(@{ Name = 'https'; File = 'node'; Directory = $repoRoot
+        Arguments = "`"$httpsScript`" --cert `"$($https.Cert)`" --chave `"$($https.Key)`" --porta $($https.Port) --destino 127.0.0.1:$apiPort" })
 }
 
 function Get-ManagedProcess([string]$Name) {
@@ -419,25 +456,33 @@ function Invoke-Start {
     $env:NODE_ENV = 'production'
     $env:HOSTNAME = '0.0.0.0'
     $env:PORT = "$frontendPort"
+    $https = Get-HttpsSettings
+    $certificado = if ($https) { Assert-HttpsCertificate $https } else { $null }
     foreach ($definition in Get-ProcessDefinitions) { Start-ManagedProcess $definition }
 
     $apiHealth = Get-ApiHealthUrl
     Wait-Until { Test-Http $apiHealth } 'a API' 60
     Wait-Until { Test-Http "http://127.0.0.1:$frontendPort/" } 'o frontend' 60
+    if ($https) { Wait-Until { Test-TcpPort $https.Port } 'o HTTPS do Portal' 30 }
 
     $lan = Get-LanAddress
     Write-Host ''
     Write-Host "Portal no ar: http://localhost:$frontendPort (rede local: http://${lan}:$frontendPort)" -ForegroundColor Green
-    if (Get-TlsSettings) {
+    if ($https) {
+        $nome = ($certificado.nomes | Select-Object -First 1) -replace '^(DNS|IP Address):', ''
+        Write-Host "HTTPS para os Agents e o SDK: https://${nome}:$($https.Port) (certificado ate $($certificado.valido_ate), $($certificado.dias_restantes) dias)" -ForegroundColor Green
+    } elseif (Get-TlsSettings) {
         Write-Host "API em HTTPS: $((Get-TlsSettings).PublicUrl)" -ForegroundColor Green
     } else {
-        Write-Host 'ATENCAO: API em HTTP, sem TLS. O modo direto do SDK recusa http://. Defina PORTAL_TLS_CERT e PORTAL_TLS_KEY no backend\.env.' -ForegroundColor Yellow
+        Write-Host 'ATENCAO: API em HTTP, sem TLS. O modo direto do SDK recusa http://. Defina PORTAL_HTTPS_CERT e PORTAL_HTTPS_KEY no backend\.env.' -ForegroundColor Yellow
     }
     Write-Host "Logs: $logDir"
 }
 
 function Invoke-Stop {
-    foreach ($definition in Get-ProcessDefinitions) { Stop-ManagedProcess $definition.Name }
+    # 'https' sempre: tirar PORTAL_HTTPS_CERT do .env com ele no ar nao pode deixa-lo rodando.
+    $names = @(Get-ProcessDefinitions | ForEach-Object { $_.Name }) + @('https') | Select-Object -Unique
+    foreach ($name in $names) { Stop-ManagedProcess $name }
     Stop-ManagedPostgres
 }
 
@@ -451,6 +496,8 @@ function Show-Status {
         'beat'     = [bool](Get-ManagedProcess 'beat')
         'frontend' = Test-Http "http://127.0.0.1:$frontendPort/"
     }
+    $https = Get-HttpsSettings
+    if ($https) { $checks['https'] = [bool](Get-ManagedProcess 'https') -and (Test-TcpPort $https.Port) }
     foreach ($check in $checks.GetEnumerator()) {
         $state = if ($check.Value) { 'UP' } else { 'DOWN' }
         Write-Host ('{0,-10}{1}' -f $check.Key, $state)
@@ -460,13 +507,19 @@ function Show-Status {
 
 function Open-Firewall {
     $ruleName = 'Portal de Automacoes (rede local)'
-    if (Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue) {
-        Write-Step 'Regra de firewall ja existe'
+    $ports = @($frontendPort, $apiPort)
+    $https = Get-HttpsSettings
+    if ($https) { $ports += $https.Port }
+    $rule = Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue
+    if ($rule) {
+        # A regra antiga nao tinha a porta do HTTPS: acerta as portas em vez de parar.
+        $rule | Get-NetFirewallPortFilter | Set-NetFirewallPortFilter -LocalPort $ports
+        Write-Step "Regra de firewall ja existia; portas $($ports -join ', ')"
         return
     }
     New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Action Allow -Protocol TCP `
-        -LocalPort $frontendPort, $apiPort -RemoteAddress LocalSubnet -Profile Private, Domain | Out-Null
-    Write-Step "Portas $frontendPort e $apiPort liberadas para a subrede local"
+        -LocalPort $ports -RemoteAddress LocalSubnet -Profile Private, Domain | Out-Null
+    Write-Step "Portas $($ports -join ', ') liberadas para a subrede local"
 }
 
 switch ($Command) {

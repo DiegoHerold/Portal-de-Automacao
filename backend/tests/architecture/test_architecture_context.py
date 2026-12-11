@@ -115,8 +115,11 @@ def test_portal_runs_on_windows_and_linux_with_the_same_commands() -> None:
     comandos_ps1 = set(re.search(r"ValidateSet\(([^)]*)\)", ps1).group(1).replace("'", "").replace(" ", "").split(","))
     comandos_sh = set(re.findall(r"^\s{4}([a-z-]+)\) cmd_", sh, re.M))
     assert comandos_ps1 <= comandos_sh, comandos_ps1 - comandos_sh
-    for servico in ("postgres", "migrate", "api", "worker", "beat", "frontend"):
+    for servico in ("postgres", "migrate", "api", "worker", "beat", "frontend", "https"):
         assert f"$PREFIX-{servico}.service" in sh, servico
+    # HTTPS do Portal (ADR-067): o mesmo repasse nos dois sistemas, sem ponte avulsa.
+    assert "https-do-portal.cjs" in ps1 and "https-do-portal.cjs" in sh
+    assert "PORTAL_HTTPS_CERT" in ps1 and "PORTAL_HTTPS_CERT" in sh
     assert "User=$PORTAL_USER" in sh
 
 

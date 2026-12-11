@@ -38,7 +38,6 @@ internal sealed class AreaDeTrabalho : Form
     private readonly AcessoDoConsole _acesso = new();
     private ConsoleLocal? _console;
     private readonly Control _faixa;
-    private bool _assinando;
 
     private StatusDoAgent _status = new();
 
@@ -149,50 +148,12 @@ internal sealed class AreaDeTrabalho : Form
         {
             _ = _acesso.RenovarAsync(Endereco(_status.Portal), agentId, _nucleo.LerAsync);
         }
-        if (acao == "assinar_versao")
-        {
-            return await AssinarVersaoAsync(agentId, pedido);
-        }
-        if (acao is "catalogo_portal" or "historico_portal" or "formulario" or "itens" or "executar" or "versoes_para_assinar")
+        if (acao is "catalogo_portal" or "historico_portal" or "formulario" or "itens" or "executar")
         {
             return await _acesso.ConsultarPortalAsync(Endereco(_status.Portal), agentId, pedido, _nucleo.LerAsync,
                 id => ConfirmarPastaAsync(agentId, id));
         }
         return await _nucleo.LerAsync(pedido);
-    }
-
-    /// <summary>
-    /// "Assinar versões": a página manda só o id da versão. A janela confere a situação das chaves, pede o manifesto ao
-    /// Portal, confere-o, mostra o que vai assinar numa caixa do Windows e, com o Sim, pede a senha na caixa dela,
-    /// assina aqui e devolve o envelope ao Portal. O Portal nunca assina. Uma assinatura por vez.
-    /// </summary>
-    private async Task<JsonObject> AssinarVersaoAsync(string agentId, JsonObject pedido)
-    {
-        if (pedido["versao_id"] is not JsonValue valor || !valor.TryGetValue(out long versaoId) || versaoId <= 0)
-        {
-            return new JsonObject { ["estado"] = "indisponivel" };
-        }
-
-        if (_assinando)
-        {
-            return new JsonObject { ["estado"] = "indisponivel", ["mensagem"] = "Já há uma assinatura em andamento nesta janela." };
-        }
-
-        _assinando = true;
-        try
-        {
-            Uri? portal = Endereco(_status.Portal);
-            var assinar = new AssinarVersao(
-                (rota, corpo) => _acesso.JanelaAsync(portal, agentId, rota, corpo, _nucleo.LerAsync),
-                texto => !IsDisposed && MessageBox.Show(this, texto, "Portal Biason · assinar versão", MessageBoxButtons.YesNo,
-                    MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes,
-                senha => IsDisposed ? null : CaixaDaSenha.Pedir(this, senha.Titulo, senha.Texto, senha.Criar, senha.Aviso));
-            return await assinar.AssinarAsync(versaoId);
-        }
-        finally
-        {
-            _assinando = false;
-        }
     }
 
     private async Task<bool> ConfirmarPastaAsync(string agentId, long automacao)

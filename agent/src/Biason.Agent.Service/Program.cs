@@ -24,7 +24,8 @@ catch (Exception ex) when (ex is ArgumentException or InvalidOperationException 
         TimeProvider.System,
         noConsole: false,
         noWindows: !emPrimeiroPlano);
-    registroDoErro.Importante(Nivel.Erro, 2005, "vigia.configuracao", $"O serviço Portal Biason não achou a configuração: {ex.Message}");
+    registroDoErro.Importante(Nivel.Erro, 2005, "vigia.configuracao", $"O serviço Portal Biason não achou a configuração: {ex.Message}",
+        new { erro = ex.GetType().FullName });
     return 2;
 }
 

@@ -14,11 +14,10 @@ from modules.catalog.domain.formulario import (
     Campo,
     Formulario,
     completar_estrutura,
-    da_automacao,
     de_esquema_json,
     de_guardados,
+    entrada_do_manifesto,
     para_esquema_json,
-    validar_campos,
 )
 from modules.catalog.domain.itens import Item
 from modules.catalog.domain.manifest import ItemSpec, parse_automation_manifest
@@ -83,12 +82,7 @@ class SqlAlchemyItemRegistry:
         if form is not None:
             return Formulario(de_guardados(form.entrada), completar_estrutura(de_guardados(form.colunas), do_manifesto),
                               "portal")
-        manifesto = self.manifesto(automation_id) or {}
-        try:
-            entrada = da_automacao(validar_campos(manifesto.get("parameters") or []))
-        except ValueError:
-            entrada = []
-        return Formulario(entrada, do_manifesto, "manifesto")
+        return Formulario(entrada_do_manifesto(self.manifesto(automation_id)), do_manifesto, "manifesto")
 
     def item_da_automacao(self, automation_id: int) -> dict[str, Any] | None:
         """Nome, chave e grupo do item: do manifesto ou, sem ele, da declaração."""

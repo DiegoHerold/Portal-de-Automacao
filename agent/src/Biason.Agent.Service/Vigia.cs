@@ -140,7 +140,8 @@ public sealed class Vigia
 
             if (Travado(subiuEm))
             {
-                _registro.Importante(Nivel.Aviso, 2003, "vigia.nucleo_travado", "O núcleo parou de marcar que está vivo; reiniciando");
+                _registro.Importante(Nivel.Aviso, 2003, "vigia.nucleo_travado", "O núcleo parou de marcar que está vivo; reiniciando",
+                    new { pid = nucleo.Id, versao = escolhido.Versao, sem_sinal_ha_s = (int)_config.TravadoDepoisDe.TotalSeconds });
                 travou = true;
                 Matar(nucleo);
             }
@@ -182,7 +183,8 @@ public sealed class Vigia
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or FileNotFoundException)
         {
-            _registro.Importante(Nivel.Erro, 2004, "vigia.nucleo_nao_subiu", $"O núcleo não subiu: {ex.Message}");
+            _registro.Importante(Nivel.Erro, 2004, "vigia.nucleo_nao_subiu", $"O núcleo não subiu: {ex.Message}",
+                new { erro = ex.GetType().FullName, versao = escolhido.Versao, executavel = Path.GetFileName(escolhido.Executavel) });
             return null;
         }
     }
@@ -224,7 +226,8 @@ public sealed class Vigia
         }
         catch (OperationCanceledException)
         {
-            _registro.Aviso("vigia.nucleo_nao_parou", "o núcleo não parou a tempo; encerrado à força");
+            _registro.Aviso("vigia.nucleo_nao_parou", "o núcleo não parou a tempo; encerrado à força",
+                new { pid = nucleo.Id, espera_s = (int)EsperaParaParar.TotalSeconds });
             Matar(nucleo);
         }
     }

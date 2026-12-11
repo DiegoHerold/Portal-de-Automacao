@@ -677,24 +677,7 @@ class PublicacaoAssinada:
         ids = list(dict.fromkeys(version_ids))
         if not ids or len(ids) > MAXIMO_DE_VERSOES_POR_ASSINATURA:
             raise PublicacaoRecusadaNoPortal(f"Escolha de 1 a {MAXIMO_DE_VERSOES_POR_ASSINATURA} versões para assinar.")
-        if self._chave_do_portal is None:
-            raise PublicacaoRecusadaNoPortal("Este Portal não tem chave para assinar (PUBLICACAO_PASTA_DA_CHAVE).", 404,
-                                             "SEM_CHAVE_NO_PORTAL")
-        if self._tentativas.bloqueada(user_id):
-            raise PublicacaoRecusadaNoPortal("Muitas senhas erradas seguidas. Espere 15 minutos e tente de novo.", 429,
-                                             "MUITAS_TENTATIVAS")
-        if not self.pronta_no_portal():
-            self._exigir_cadeia()
-            raise PublicacaoRecusadaNoPortal("A chave do Portal não está na declaração de chaves vigente: declare-a com a raiz.",
-                                             409, Recusa.CHAVE_DESCONHECIDA.value)
-        try:
-            chave = self._chave_do_portal.abrir(senha)
-        except SenhaDaChaveRecusada:
-            self._tentativas.errou(user_id)
-            self._auditar("publicacao.senha_recusada", user_id, None, ip, user_agent, {"versoes": ids})
-            raise PublicacaoRecusadaNoPortal("Senha incorreta.", 422, "SENHA_INCORRETA") from None
-        except ChaveDoPortalIndisponivel as exc:
-            raise PublicacaoRecusadaNoPortal(f"A chave do Portal não está utilizável: {exc}", 409, "SEM_CHAVE_NO_PORTAL") from None
+        chave = self._abrir_chave_do_portal(senha, user_id, ip, user_agent, {"versoes": ids})
         key_id = confianca.key_id(chave.public_key())
         resultados: list[dict[str, Any]] = []
         try:
@@ -716,6 +699,47 @@ class PublicacaoAssinada:
                       {"key_id": key_id, "versoes": ids, "assinadas": assinadas})
         return {"key_id": key_id, "assinadas": len(assinadas), "recusadas": len(resultados) - len(assinadas),
                 "versoes": resultados}
+
+    def assinar_runtime_no_portal(self, montar: Callable[[], dict[str, Any]], gravar: Callable[[bytes], Any], alvo: dict[str, Any],
+                                  senha: str, user_id: int, ip: str | None = None, user_agent: str | None = None) -> Any:
+        """Agent 0.5.0 (ADR-068): assina o manifesto de um runtime preparado na área Runtimes, com a mesma chave, o
+        mesmo limite de senhas e a mesma auditoria das automações. ``montar`` dá o manifesto (conferido com o
+        preparo); ``gravar`` recebe o envelope e confere pela cadeia inteira (o que o Agent vai baixar)."""
+        manifesto = montar()
+        chave = self._abrir_chave_do_portal(senha, user_id, ip, user_agent, alvo)
+        try:
+            key_id = confianca.key_id(chave.public_key())
+            envelope = {"manifesto": manifesto,
+                        "assinaturas": [{"key_id": key_id, "alg": "ES256", "assinatura": confianca.assinar(chave, manifesto)}]}
+        finally:
+            del chave
+        resultado = gravar(json.dumps(envelope, ensure_ascii=False, indent=2).encode("utf-8"))
+        self._auditar("publicacao.runtime_assinado_no_portal", user_id, None, ip, user_agent,
+                      {**alvo, "key_id": key_id, "sha256": manifesto["pacote"]["sha256"]})
+        return resultado
+
+    def _abrir_chave_do_portal(self, senha: str, user_id: int, ip: str | None, user_agent: str | None,
+                               alvo: dict[str, Any]) -> Any:
+        """A chave de conteúdo do Portal aberta na memória, ou a recusa (sem chave, bloqueio, fora da declaração,
+        senha errada). Senha errada conta para o limite e vai para a auditoria com o alvo, nunca com a senha."""
+        if self._chave_do_portal is None:
+            raise PublicacaoRecusadaNoPortal("Este Portal não tem chave para assinar (PUBLICACAO_PASTA_DA_CHAVE).", 404,
+                                             "SEM_CHAVE_NO_PORTAL")
+        if self._tentativas.bloqueada(user_id):
+            raise PublicacaoRecusadaNoPortal("Muitas senhas erradas seguidas. Espere 15 minutos e tente de novo.", 429,
+                                             "MUITAS_TENTATIVAS")
+        if not self.pronta_no_portal():
+            self._exigir_cadeia()
+            raise PublicacaoRecusadaNoPortal("A chave do Portal não está na declaração de chaves vigente: declare-a com a raiz.",
+                                             409, Recusa.CHAVE_DESCONHECIDA.value)
+        try:
+            return self._chave_do_portal.abrir(senha)
+        except SenhaDaChaveRecusada:
+            self._tentativas.errou(user_id)
+            self._auditar("publicacao.senha_recusada", user_id, None, ip, user_agent, alvo)
+            raise PublicacaoRecusadaNoPortal("Senha incorreta.", 422, "SENHA_INCORRETA") from None
+        except ChaveDoPortalIndisponivel as exc:
+            raise PublicacaoRecusadaNoPortal(f"A chave do Portal não está utilizável: {exc}", 409, "SEM_CHAVE_NO_PORTAL") from None
 
     def _manifesto_do_pedido(self, version_id: int, pedido_id: str | None, user_id: int, ip: str | None,
                              user_agent: str | None) -> dict[str, Any]:

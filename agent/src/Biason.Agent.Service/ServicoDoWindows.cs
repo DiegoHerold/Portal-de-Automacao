@@ -72,7 +72,8 @@ public sealed class ServicoDoWindows : ServiceBase
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
         {
-            _registro.Importante(Nivel.Erro, 2007, "vigia.limpeza_falhou", $"Desinstalação: não deu para apagar a chave do TPM ({ex.Message})");
+            _registro.Importante(Nivel.Erro, 2007, "vigia.limpeza_falhou", $"Desinstalação: não deu para apagar a chave do TPM ({ex.Message})",
+                new { erro = ex.GetType().FullName, hresult = ex.HResult });
         }
     }
 }

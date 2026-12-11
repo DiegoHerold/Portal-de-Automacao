@@ -1,15 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Boxes, Puzzle } from "lucide-react";
+import { Boxes, PackageCheck, Puzzle } from "lucide-react";
 
 import { ComponentesManager } from "@/components/runtimes/componentes-manager";
+import { PythonDasMaquinasManager } from "@/components/runtimes/python-das-maquinas";
 import { RuntimesManager } from "@/components/runtimes/runtimes-manager";
 import { cn } from "@/lib/utils";
 
-/** Runtimes em duas abas (Fase 3): os runtimes e as versões, e o catálogo de componentes. A aba fica no endereço. */
+/** Runtimes em três abas: os runtimes e as versões, o Python das máquinas (Agent 0.5.0: preparar, assinar, quem usa) e o
+ * catálogo de componentes. A aba fica no endereço. */
 const ABAS = [
   { id: "runtimes", rotulo: "Runtimes", icone: Boxes },
+  { id: "python", rotulo: "Python das máquinas", icone: PackageCheck },
   { id: "componentes", rotulo: "Componentes", icone: Puzzle },
 ] as const;
 type Aba = (typeof ABAS)[number]["id"];
@@ -20,7 +23,7 @@ export function RuntimesEComponentes() {
   useEffect(() => {
     const ler = () => {
       const hash = window.location.hash.replace("#", "");
-      setAba(hash === "componentes" ? "componentes" : "runtimes");
+      setAba(hash === "componentes" || hash === "python" ? hash : "runtimes");
     };
     ler();
     window.addEventListener("hashchange", ler);
@@ -43,7 +46,7 @@ export function RuntimesEComponentes() {
           </button>
         ))}
       </nav>
-      {aba === "runtimes" ? <RuntimesManager /> : <ComponentesManager />}
+      {aba === "runtimes" ? <RuntimesManager /> : aba === "python" ? <PythonDasMaquinasManager /> : <ComponentesManager />}
     </div>
   );
 }

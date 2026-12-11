@@ -229,6 +229,23 @@ public sealed class FilaLocal : IDisposable
         }
     }
 
+    /// <summary>O tipo de uma mensagem que ainda está na saída ou já foi para a quarentena (para o registro dizer o que o Portal recusou).</summary>
+    public string? TipoDa(string messageId)
+    {
+        lock (_trava)
+        {
+            using SqliteCommand comando = _conexao.CreateCommand();
+            comando.CommandText = """
+                SELECT message_type FROM saida WHERE message_id = $id
+                UNION ALL
+                SELECT message_type FROM quarentena WHERE message_id = $id
+                LIMIT 1
+                """;
+            comando.Parameters.AddWithValue("$id", messageId);
+            return comando.ExecuteScalar() as string;
+        }
+    }
+
     public int ContarQuarentena()
     {
         lock (_trava)
