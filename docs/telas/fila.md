@@ -38,7 +38,8 @@ Motivos que citam uma automação que a pessoa não vê aparecem sem o nome dela
   pedido; dentro do mesmo pedido, os jobs mais longos primeiro (sem estimativa vai por último).
 - Cada job vai para a máquina compatível que fica livre antes. Compatível é a máquina com Agent
   habilitado ou com instância direta aprovada daquela automação. Automação com dados (aba Dados, ADR-071): a máquina
-  com os dados bloqueados (transferência, migração, manutenção) ou a antiga principal fica fora da vez.
+  com os dados bloqueados (transferência, migração, manutenção), a antiga principal e a cópia independente ficam fora
+  da vez: a automação com dados executa só na principal ou em quem usa o banco dela.
 - Automação de tela: no máximo um job por máquina, somando modo agente e modo direto.
 - Job que retoma um job perdido (Continuar) só vai para a máquina onde parou, a não ser que a
   automação guarde o progresso fora da máquina.

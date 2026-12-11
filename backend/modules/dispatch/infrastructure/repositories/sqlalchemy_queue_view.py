@@ -153,7 +153,8 @@ class SqlAlchemyQueueReader:
 
     def maquinas_sem_os_dados(self, automation_id: int | None) -> frozenset[str]:
         """Máquinas que não executam esta automação pelos dados (ADR-071): bloqueadas (transferência, migração,
-        manutenção) ou a antiga principal. O Agent recusaria a oferta (``DADOS_BLOQUEADOS``) e o job voltaria a ela."""
+        manutenção), a antiga principal e a cópia independente (a automação com dados executa só na principal ou em
+        quem usa o banco dela; decisão de 11/12/2026). Sem isso o Agent recusaria a oferta e o job voltaria a ela."""
         if automation_id is None:
             return frozenset()
         from modules.storage.dados.modelos import ConjuntoDeDadosRecord, MaquinaDoConjuntoRecord
@@ -162,7 +163,8 @@ class SqlAlchemyQueueReader:
             select(MaquinaDoConjuntoRecord.machine_id)
             .join(ConjuntoDeDadosRecord, ConjuntoDeDadosRecord.id == MaquinaDoConjuntoRecord.conjunto_id)
             .where(ConjuntoDeDadosRecord.automation_id == automation_id,
-                   or_(MaquinaDoConjuntoRecord.bloqueio.is_not(None), MaquinaDoConjuntoRecord.papel == "antiga_principal")))
+                   or_(MaquinaDoConjuntoRecord.bloqueio.is_not(None),
+                       MaquinaDoConjuntoRecord.papel.in_(("antiga_principal", "copia")))))
         return frozenset(linhas)
 
     def savepoint(self) -> Any:

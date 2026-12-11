@@ -170,8 +170,8 @@ def marca(variaveis: list[dict[str, Any]], versoes: dict[str, int | None]) -> st
 
 def validar_decisoes(bruto: Any) -> dict[str, Any]:
     """``{"variaveis": {NOME: {"usar": bool, "fonte"?: {"tipo": "valor"|"padrao"} | {"tipo": "segredo", "segredo",
-    "campo"}}}, "segredos": {chave: {"usar": bool}}, "extras": [{"nome", "sensivel", "descricao"}]}``: o que a pessoa
-    decidiu sobre a análise. Tudo opcional."""
+    "campo"}}}, "segredos": {chave: {"usar": bool}}, "extras": [{"nome", "sensivel", "obrigatorio", "descricao"}]}``: o
+    que a pessoa decidiu sobre a análise. Tudo opcional."""
     if bruto is None:
         return {"variaveis": {}, "segredos": {}, "extras": []}
     if not isinstance(bruto, dict):
@@ -208,7 +208,8 @@ def validar_decisoes(bruto: Any) -> dict[str, Any]:
         if any(e["nome"] == nome for e in extras):
             raise RequisitosInvalidos(f"Variável {nome} repetida.")
         descricao = str(extra.get("descricao") or "").strip()[:300] or None
-        extras.append({"nome": nome, "sensivel": bool(extra.get("sensivel", parece_sensivel(nome))), "descricao": descricao})
+        extras.append({"nome": nome, "sensivel": bool(extra.get("sensivel", parece_sensivel(nome))),
+                       "obrigatorio": extra.get("obrigatorio") is not False, "descricao": descricao})
     return {"variaveis": variaveis, "segredos": segredos, "extras": extras}
 
 
@@ -272,7 +273,7 @@ def montar_plano(analise: dict[str, Any] | None, decisoes: dict[str, Any] | None
             continue
         usar = decisoes["variaveis"].get(extra["nome"], {}).get("usar", True)
         variaveis.append(VariavelDoPlano(nome=extra["nome"], segredo=proprio, campo=campo_livre(extra["nome"]),
-                                         sensivel=extra["sensivel"], obrigatorio=usar, usar=usar,
+                                         sensivel=extra["sensivel"], obrigatorio=usar and extra["obrigatorio"], usar=usar,
                                          descricao=extra["descricao"], origem="pessoa", na_execucao=True))
     if len(variaveis) > LIMITE_DE_VARIAVEIS:
         raise RequisitosInvalidos(f"A automação usa mais de {LIMITE_DE_VARIAVEIS} variáveis de ambiente.")
@@ -435,3 +436,72 @@ def _texto(valor: Any) -> str | None:
 
 def _nome_do_segredo(chave: str) -> str:
     return chave.replace("_", " ").replace("-", " ").capitalize()
+
+
+# -- arquivo .env (importar na aba Requisitos e no assistente de publicação) -------------------------------------------
+
+LIMITE_DO_ENV = 64 * 1024
+_LINHA_DO_ENV = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$")
+_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", '"': '"', "\\": "\\"}
+
+
+def ler_env(texto: Any) -> tuple[list[tuple[str, str]], list[str]]:
+    """``(pares, problemas)`` de um texto no formato ``.env``: ``NOME=valor``, ``export NOME=valor``, aspas simples
+    (literal) ou duplas (com ``\\n``, ``\\t``, ``\\"``), comentário com ``#`` no começo ou depois de espaço num valor
+    sem aspas. Repetida: vale a última, como no python-dotenv. Os problemas citam a linha, nunca o valor."""
+    if not isinstance(texto, str):
+        raise RequisitosInvalidos("Envie o conteúdo do .env em texto.")
+    if len(texto.encode("utf-8")) > LIMITE_DO_ENV:
+        raise RequisitosInvalidos(f"O .env passa de {LIMITE_DO_ENV // 1024} KB: confira se é o arquivo certo.")
+    pares: dict[str, str] = {}
+    problemas: list[str] = []
+    for numero, linha in enumerate(texto.lstrip("\ufeff").splitlines(), start=1):
+        if not linha.strip() or linha.lstrip().startswith("#"):
+            continue
+        achado = _LINHA_DO_ENV.match(linha)
+        if achado is None:
+            problemas.append(f"linha {numero}: não está no formato NOME=valor")
+            continue
+        nome, bruto = achado.group(1), achado.group(2).strip()
+        if bruto[:1] in ("'", '"'):
+            aspas = bruto[0]
+            fim = bruto.find(aspas, 1)
+            while aspas == '"' and fim > 0 and bruto[fim - 1] == "\\":
+                fim = bruto.find(aspas, fim + 1)
+            if fim < 0:
+                problemas.append(f"linha {numero}: {nome} abre aspas e não fecha (valor em várias linhas não é aceito)")
+                continue
+            valor = bruto[1:fim]
+            if aspas == '"':
+                valor = re.sub(r"\\(.)", lambda m: _ESCAPES.get(m.group(1), "\\" + m.group(1)), valor)
+        else:
+            valor = re.split(r"\s+#", bruto, maxsplit=1)[0].strip()
+        if not NOME_DA_VARIAVEL.match(nome):
+            problemas.append(f"linha {numero}: o nome {nome[:40]} não serve para variável de ambiente")
+            continue
+        pares.pop(nome, None)
+        pares[nome] = valor
+    return list(pares.items()), problemas
+
+
+def novidades(atual: Plano, anterior: Plano | None) -> list[dict[str, str]]:
+    """O que a versão mais nova pede de diferente da anterior: variável nova, que ficou obrigatória ou sensível, ou que
+    mudou de segredo. O resto continua com o que já está configurado."""
+    if anterior is None:
+        return []
+    antes = {v.nome: v for v in anterior.variaveis if v.origem != "pessoa"}
+    saida: list[dict[str, str]] = []
+    for v in atual.variaveis:
+        if v.origem == "pessoa":
+            continue
+        velha = antes.get(v.nome)
+        if velha is None:
+            saida.append({"nome": v.nome, "motivo": "nova"})
+        elif v.obrigatorio and not velha.obrigatorio:
+            saida.append({"nome": v.nome, "motivo": "agora obrigatória"})
+        elif (v.segredo, v.campo) != (velha.segredo, velha.campo):
+            saida.append({"nome": v.nome, "motivo": "vem de outro segredo"})
+        elif v.sensivel and not velha.sensivel:
+            saida.append({"nome": v.nome, "motivo": "agora sensível"})
+    return saida
+

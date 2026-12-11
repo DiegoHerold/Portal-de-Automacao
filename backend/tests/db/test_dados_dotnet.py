@@ -23,8 +23,8 @@ Tudo o que a pessoa faz vai pela API HTTPS do Portal, como um administrador loga
 7. ``transferir_principal`` para a segunda: ela vira a principal com a identidade oficial dentro do SQLite, a primeira
    fica ``antiga_principal`` protegida, o arquivo dela continua lá sem mudar, os temporários somem; o destino rodou os
    testes de prontidão entre o ``validar`` e a troca (passo 6 do contrato); a execução que esperava roda na nova
-   principal e lê as linhas com a identidade oficial (a Fila não olha os papéis dos dados: se a antiga principal vem
-   antes na ordem, ela recusa com ``DADOS_BLOQUEADOS`` e sai do ar para a fila seguir).
+   principal e lê as linhas com a identidade oficial; a antiga principal continua no ar e não recebe oferta (a
+   automação com dados executa só na principal).
 8. Nenhum conteúdo dos dados no Portal: as tabelas dos dados não têm coluna binária, nenhuma linha delas (nem os
    comandos ao Agent) leva o texto das linhas do banco, e o token da transferência some no fim.
 
@@ -89,7 +89,9 @@ def main() -> None:
                     "SELECT valor FROM portal_conjunto_de_dados WHERE chave = 'identidade'").fetchone()[0]
             finally:
                 conexao.close()
-            a.log(f"linhas={linhas} identidade={identidade} conjunto={os.environ.get('PORTAL_CONJUNTO_DE_DADOS')}")
+            a.log(f"linhas={linhas} identidade={identidade} conjunto={os.environ.get('PORTAL_CONJUNTO_DE_DADOS')}"
+                  f" ambiente={os.environ.get('AMBIENTE')} saida={os.environ.get('PASTA_SAIDA')}"
+                  f" token_ok={os.environ.get('API_TOKEN') == 'tk-123'}")
 
 
 if __name__ == "__main__":
@@ -113,10 +115,10 @@ def wheels_com_yaml(wheels_do_sdk, tmp_path_factory) -> Path:
     return pasta
 
 
-def _manifesto(chave: str) -> dict[str, Any]:
+def _manifesto(chave: str, versao: str = "1.0.0") -> dict[str, Any]:
     return {
         "schema_version": "1.3",
-        "automation": {"id": chave, "name": f"Dados de ponta a ponta {chave[-8:]}", "version": "1.0.0"},
+        "automation": {"id": chave, "name": f"Dados de ponta a ponta {chave[-8:]}", "version": versao},
         "runtime": {"id": "python-desktop", "version": "3.12"},
         "entrypoint": {"type": "python-module", "module": "dados_teste"},
         "execution": {"mode": "segundo_plano", "timeout_seconds": 600},
@@ -130,7 +132,8 @@ def _manifesto(chave: str) -> dict[str, Any]:
     }
 
 
-def _versao_com_dados(sessao, wheels: Path, python: str) -> tuple[int, int, str]:
+def _versao_com_dados(sessao, wheels: Path, python: str, *, chave: str | None = None, automation_id: int | None = None,
+                      versao: str = "1.0.0", requisitos: dict[str, Any] | None = None) -> tuple[int, int, str]:
     """Versão publicada (contrato 1.3, SQLite) com o pacote de verdade assinado pela cadeia de teste. O pacote leva o
     ``automation.yaml``, a descrição ``.portal/automacao.json`` (o que o Portal põe ao publicar: o Agent lê dela as
     rotinas e a estrutura), o módulo, o ``.python-version``, o ``requirements.txt`` com hashes e as wheels.
@@ -141,8 +144,8 @@ def _versao_com_dados(sessao, wheels: Path, python: str) -> tuple[int, int, str]
     from tests.db.confianca_de_teste import assinar_versao
 
     sufixo = uuid.uuid4().hex[:8]
-    chave = f"dados-dotnet-{sufixo}"
-    manifesto = _manifesto(chave)
+    chave = chave or f"dados-dotnet-{sufixo}"
+    manifesto = _manifesto(chave, versao)
     erro = validate_document("manifests/automation-manifest.schema.json", manifesto)
     assert erro is None, erro
     arquivos = {nome: dados for nome, dados in _pacote_python(wheels, python).items() if not nome.startswith("eco_teste/")}
@@ -159,19 +162,20 @@ def _versao_com_dados(sessao, wheels: Path, python: str) -> tuple[int, int, str]
     conteudo = memoria.getvalue()
     sha256 = hashlib.sha256(conteudo).hexdigest()
 
-    categoria = sessao.execute(text("INSERT INTO categories (name, slug, is_active) VALUES (:n, :s, true) RETURNING id"),
-                               {"n": f"Dados {sufixo}", "s": f"dados-{sufixo}"}).scalar_one()
-    automation_id = sessao.execute(text(
-        "INSERT INTO automations (name, slug, key, category_id, executor_type, default_priority, timeout_seconds,"
-        " max_retries, is_active, status) VALUES (:n, :s, :k, :c, 'agent', 'normal', 3600, 0, true, 'active') RETURNING id"),
-        {"n": manifesto["automation"]["name"], "s": chave, "k": chave, "c": categoria}).scalar_one()
+    if automation_id is None:
+        categoria = sessao.execute(text("INSERT INTO categories (name, slug, is_active) VALUES (:n, :s, true) RETURNING id"),
+                                   {"n": f"Dados {sufixo}", "s": f"dados-{sufixo}"}).scalar_one()
+        automation_id = sessao.execute(text(
+            "INSERT INTO automations (name, slug, key, category_id, executor_type, default_priority, timeout_seconds,"
+            " max_retries, is_active, status) VALUES (:n, :s, :k, :c, 'agent', 'normal', 3600, 0, true, 'active') RETURNING id"),
+            {"n": manifesto["automation"]["name"], "s": chave, "k": chave, "c": categoria}).scalar_one()
     version_id = sessao.execute(text(
         "INSERT INTO automation_versions (automation_id, version, manifest, runtime_id, entrypoint_type, entrypoint,"
-        " artifact_bucket, artifact_object_key, artifact_size, artifact_sha256, status, published_at)"
-        " VALUES (:a, '1.0.0', CAST(:m AS jsonb), 'python-desktop', 'python-module', CAST(:e AS jsonb), 'local', 'x', :n,"
-        " :h, 'published', now()) RETURNING id"),
-        {"a": automation_id, "m": json.dumps(manifesto), "e": json.dumps(manifesto["entrypoint"]), "n": len(conteudo),
-         "h": sha256}).scalar_one()
+        " artifact_bucket, artifact_object_key, artifact_size, artifact_sha256, status, published_at, requisitos)"
+        " VALUES (:a, :ver, CAST(:m AS jsonb), 'python-desktop', 'python-module', CAST(:e AS jsonb), 'local', 'x', :n,"
+        " :h, 'published', now(), CAST(:r AS jsonb)) RETURNING id"),
+        {"a": automation_id, "ver": versao, "m": json.dumps(manifesto), "e": json.dumps(manifesto["entrypoint"]),
+         "n": len(conteudo), "h": sha256, "r": json.dumps(requisitos) if requisitos else None}).scalar_one()
     runtime_id, versao_runtime, objeto, pacote_id = novo("rtm"), novo("rtv"), novo("obj"), novo("pkg")
     sessao.execute(text("INSERT INTO runtimes (id, key, name, status) VALUES (:i, :k, 'Python desktop', 'published')"),
                    {"i": runtime_id, "k": f"python-desktop-{runtime_id}"})
@@ -537,23 +541,10 @@ def test_dados_sqlite_entre_dois_agents_de_verdade(sessao, portal_real, gestor, 
         print(f"7. principal transferida para {copia.nome} ({time.monotonic() - inicio:.0f}s): identidade oficial no SQLite"
               f" dela; {principal.nome} antiga_principal/transferido com o banco intacto\n{_passos(final)}")
 
-        # A execução que esperava roda na nova principal, sobre os dados oficiais. A Fila não olha os papéis dos dados: entrega
-        # à primeira máquina com vaga pela ordem do id. Se a antiga principal vem antes, ela recusa (bloqueio "transferido")
-        # e o job voltaria a ela a cada volta; a máquina antiga sai do ar (como quando é aposentada) e a fila segue.
-        if principal_id < copia_id:
-            antes_da_recusa = len(_ofertas(sessao, execucao))
-
-            def recusada_pela_antiga() -> list[tuple[str | None, str]] | None:
-                despachar_agora(sessao)
-                ofertar_agora(sessao)
-                ofertas = _ofertas(sessao, execucao)
-                return ofertas if len(ofertas) > antes_da_recusa and ofertas[-1][0] else None
-
-            ofertas = esperar(recusada_pela_antiga, 120, lambda: f"{_ofertas(sessao, execucao)}\n{_decisoes(sessao, execucao)}")
-            assert ofertas[-1] == ("DADOS_BLOQUEADOS", agent_da_origem), ofertas
-            print("   a antiga principal (primeira na ordem da fila) recusou a oferta com DADOS_BLOQUEADOS; ela sai do ar")
-            principal.nucleo.parar()
-
+        # A execução que esperava roda na nova principal, sobre os dados oficiais. A Fila tira da vez a antiga principal
+        # (e a cópia): a automação com dados executa só na principal. A antiga continua no ar e não recebe oferta; a nova
+        # pode recusar enquanto aplica o estado desejado novo (IMPLANTACAO_PENDENTE), e o job volta para ela.
+        ofertas_antes = len(_ofertas(sessao, execucao))
         def rodando() -> tuple[str, str] | None:
             despachar_agora(sessao)
             ofertar_agora(sessao)
@@ -562,10 +553,12 @@ def test_dados_sqlite_entre_dois_agents_de_verdade(sessao, portal_real, gestor, 
         tentativa, agent = esperar(rodando, 240, lambda: f"a execução não foi aceita: {_ofertas(sessao, execucao)}\n"
                                                          f"{copia.nucleo.final_do_log()}")
         assert agent == copia.nucleo.status()["agent_id"], "a execução foi para quem não é a principal"
+        depois = _ofertas(sessao, execucao)[ofertas_antes:]
+        assert all(quem != agent_da_origem for _, quem in depois), f"a antiga principal recebeu oferta: {depois}"
         esperar(lambda: _estado_da_tentativa(sessao, tentativa) in ("succeeded", "failed", "cancelled"), 300,
                 lambda: f"a execução não terminou: {_estado_da_tentativa(sessao, tentativa)}\n{copia.nucleo.final_do_log()}")
         assert _estado_da_tentativa(sessao, tentativa) == "succeeded", copia.nucleo.final_do_log()
-        assert f"linhas=3 identidade={oficial} conjunto={oficial}" in _logs(sessao, tentativa), _logs(sessao, tentativa)
+        assert f"linhas=3 identidade={oficial} conjunto={oficial}" in " ".join(_logs(sessao, tentativa)), _logs(sessao, tentativa)
         execucao = None
         print(f"   a execução pedida antes rodou na nova principal: {_logs(sessao, tentativa)}")
 
@@ -600,3 +593,132 @@ def test_dados_sqlite_entre_dois_agents_de_verdade(sessao, portal_real, gestor, 
             adm.close()
         for maquina in maquinas:
             maquina.fechar()
+
+
+def _executar_e_ler(adm, sessao, version_id: int, maquina: Maquina) -> str:
+    """Pede a execução, espera o núcleo de verdade aceitar e terminar, e devolve o log da tentativa."""
+    from modules.dispatch.api.fila import despachar_agora
+
+    pedido = adm.post("/api/v1/fila/execucoes", json={"automation_version_id": version_id, "itens": [], "parametros": {},
+                                                      "prioridade": 0})
+    assert pedido.status_code == 201, pedido.text
+    execucao = pedido.json().get("execution_id") or pedido.json()["id"]
+    try:
+        def aceita() -> tuple[str, str] | None:
+            despachar_agora(sessao)
+            ofertar_agora(sessao)
+            return _aceita(sessao, execucao)
+
+        tentativa, _ = esperar(aceita, 600, lambda: f"{_ofertas(sessao, execucao)}\n{_decisoes(sessao, execucao)}\n"
+                                                  f"{maquina.nucleo.final_do_log()}")
+        esperar(lambda: _estado_da_tentativa(sessao, tentativa) in ("succeeded", "failed", "cancelled"), 300,
+                lambda: maquina.nucleo.final_do_log())
+        assert _estado_da_tentativa(sessao, tentativa) == "succeeded", maquina.nucleo.final_do_log()
+        return " ".join(_logs(sessao, tentativa))
+    except BaseException:
+        sessao.execute(text("UPDATE task_executions SET status = 'cancelled' WHERE execution_id = :e"
+                            " AND status IN ('queued', 'ready')"), {"e": execucao})
+        sessao.commit()
+        raise
+
+
+def test_assistente_env_dump_execucao_e_atualizacao_com_agent_de_verdade(
+        sessao, portal_real, gestor, nucleo_exe, sessao_exe, raiz_de_teste, wheels_com_yaml, python_assinado, tmp_path) -> None:
+    """O assistente de publicação de ponta a ponta (12/12/2026; ADR-073), com o núcleo de verdade e SQLite de verdade:
+
+    1. ``.env`` importado antes de a versão ir à máquina: prévia sem valores; aplicar põe a declarada e duas novas
+       (uma sensível) no cofre.
+    2. Dados: a máquina e um dump que está nela (um SQLite com linhas, sem a marca do Portal).
+    3. Distribuída: quando a versão fica instalada, o Portal inicia a importação sozinho; o Agent restaura, grava a
+       identidade oficial e valida; o dump de origem não muda.
+    4. Executa: o processo recebeu as três variáveis (a sensível sem aparecer no log) e leu as linhas importadas.
+    5. Valor trocado sem publicar de novo: a execução seguinte usa o valor novo.
+    6. Versão nova com uma variável nova: só ela aparece como novidade, os valores continuam, os dados continuam na
+       principal com a mesma identidade e nada é importado de novo.
+    """
+    analise = {"formato": "biason-requisitos/1", "divergencias": [], "segredos": [], "variaveis": [
+        {"nome": "AMBIENTE", "sensivel": False, "obrigatorio": True, "declarada": True, "fornecida_por": None,
+         "na_execucao": True, "origens": []}]}
+    automation_id, version_id, chave = _versao_com_dados(sessao, wheels_com_yaml, python_assinado, requisitos=analise)
+    dump = tmp_path / "dumps" / "folha.db"
+    dump.parent.mkdir()
+    linhas = [("201", "Empresa X"), ("202", "Empresa Y")]
+    _gravar_linhas(dump, linhas)
+    sha_do_dump = _sha256(dump)
+    adm = None
+    try:
+        maquina = Maquina(nucleo_exe, sessao_exe, portal_real, gestor, tmp_path / "m1", raiz_de_teste,
+                          "--porta-de-transferencia", "0")
+        adm = _administrador(portal_real, sessao)
+        machine_id = _machine_id(sessao, maquina)
+        base = f"/api/v1/automations/{automation_id}"
+
+        # 1. O .env, antes de a versão ir à máquina.
+        env = "AMBIENTE=producao\nPASTA_SAIDA=C:\\saida\nAPI_TOKEN=tk-123\n"
+        previa = adm.post(f"{base}/requisitos/env", json={"texto": env})
+        assert previa.status_code == 200, previa.text
+        assert "tk-123" not in previa.text and "producao" not in previa.text
+        assert {i["nome"]: i["situacao"] for i in previa.json()["itens"]} == {
+            "AMBIENTE": "preenche", "PASTA_SAIDA": "nova", "API_TOKEN": "nova"}
+        aplicado = adm.post(f"{base}/requisitos/env", json={"texto": env, "aplicar": True})
+        assert aplicado.status_code == 200 and aplicado.json()["aplicadas"] == 3, aplicado.text
+        assert aplicado.json()["requisitos"]["pronto"] is True
+        sensivel = {v["nome"]: v["sensivel"] for v in aplicado.json()["requisitos"]["plano"]["variaveis"]}
+        assert sensivel == {"AMBIENTE": False, "PASTA_SAIDA": False, "API_TOKEN": True}
+
+        # 2. Os dados: esta máquina, importando o dump que está nela.
+        escolha = adm.put(f"{base}/dados/preparacao", json={"maquina_id": machine_id, "tipo": "importar", "caminho": str(dump)})
+        assert escolha.status_code == 200, escolha.text
+        print(f"\n1-2. .env aplicado (3 valores no cofre) e dump escolhido: {dump}")
+
+        # 3. Distribuída: a importação começa sozinha quando a versão fica instalada.
+        _distribuir(sessao, version_id, [maquina], python_assinado)
+
+        def importou() -> dict[str, Any] | None:
+            operacao = next((o for o in _dados(adm, automation_id)["operacoes"] if o["tipo"] == "importar"), None)
+            return operacao if operacao and operacao["estado"] not in ABERTAS else None
+
+        operacao = esperar(importou, 900, lambda: f"{maquina.nucleo.final_do_log()}\n{_diagnostico(sessao, maquina)}")
+        assert operacao["estado"] == "concluida" and operacao["automatica"] is True, _passos(operacao)
+        dados = _dados(adm, automation_id)
+        oficial = dados["conjunto"]["identidade"]
+        assert dados["preparacao"] is None and dados["conjunto"]["principal"] == machine_id
+        lido = _ler_banco(_banco(maquina, chave))
+        assert lido["linhas"] == linhas and lido["identidade"] == oficial, lido
+        assert _sha256(dump) == sha_do_dump, "a importação mexeu no dump de origem"
+        print(f"3. importação automática concluída:\n{_passos(operacao)}")
+
+        # 4. Executa com as variáveis e os dados importados.
+        log = _executar_e_ler(adm, sessao, version_id, maquina)
+        assert f"linhas=2 identidade={oficial}" in log and "ambiente=producao" in log, log
+        assert "saida=C:\\saida" in log and "token_ok=True" in log and "tk-123" not in log, log
+        print(f"4. executou: {log}")
+
+        # 5. Valor trocado sem publicar de novo.
+        trocado = adm.put(f"{base}/requisitos", json={"valores": {f"ambiente.{chave}": {"ambiente": "teste"}}})
+        assert trocado.status_code == 200, trocado.text
+        log = _executar_e_ler(adm, sessao, version_id, maquina)
+        assert "ambiente=teste" in log, log
+        print(f"5. valor trocado sem republicar: {log}")
+
+        # 6. Versão nova: só a novidade; valores, dados e identidade continuam; nada é importado de novo.
+        analise_nova = json.loads(json.dumps(analise))
+        analise_nova["variaveis"].append({"nome": "LIMITE_DE_EMPRESAS", "sensivel": False, "obrigatorio": False,
+                                          "fornecida_por": None, "na_execucao": True, "origens": []})
+        _, versao_nova, _ = _versao_com_dados(sessao, wheels_com_yaml, python_assinado, chave=chave,
+                                              automation_id=automation_id, versao="1.1.0", requisitos=analise_nova)
+        requisitos = adm.get(f"{base}/requisitos").json()
+        assert requisitos["novidades"] == [{"nome": "LIMITE_DE_EMPRESAS", "motivo": "nova"}]
+        assert requisitos["pronto"] is True
+        _distribuir(sessao, versao_nova, [maquina], python_assinado)
+        log = _executar_e_ler(adm, sessao, versao_nova, maquina)
+        assert f"linhas=2 identidade={oficial}" in log and "ambiente=teste" in log, log
+        dados = _dados(adm, automation_id)
+        assert [o["tipo"] for o in dados["operacoes"]].count("importar") == 1
+        assert dados["conjunto"]["identidade"] == oficial and _ler_banco(_banco(maquina, chave))["linhas"] == linhas
+        de_novo = adm.put(f"{base}/dados/preparacao", json={"maquina_id": machine_id, "tipo": "inicializar"})
+        assert de_novo.status_code == 409, de_novo.text
+        print(f"6. v1.1.0: novidade só LIMITE_DE_EMPRESAS; dados e valores preservados: {log}")
+    finally:
+        if adm is not None:
+            adm.close()

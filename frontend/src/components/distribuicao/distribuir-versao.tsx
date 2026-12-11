@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { ChevronDown, Monitor, Search, Send, ShieldCheck } from "lucide-react";
 
 import { DistribuicoesDaVersao } from "@/components/distribuicao/distribuicoes-da-versao";
@@ -57,7 +57,20 @@ import { cn } from "@/lib/utils";
  * então o Portal cria a distribuição (POST /distribuicoes, com ``confirmado: true``).
  */
 
-export function DistribuirVersao({ automationId, versaoId }: { automationId: string; versaoId: string }) {
+/** Dentro do assistente de publicação (12/12/2026): sem o título da página e, criada a distribuição, sem sair da tela. */
+const Embutida = createContext<{ embutido: boolean; onCriada?: (distribuicaoId: string) => void }>({ embutido: false });
+
+export function DistribuirVersao({ automationId, versaoId, embutido = false, onCriada }: {
+  automationId: string; versaoId: string; embutido?: boolean; onCriada?: (distribuicaoId: string) => void;
+}) {
+  return (
+    <Embutida.Provider value={{ embutido, onCriada }}>
+      <DistribuirVersaoDaPagina automationId={automationId} versaoId={versaoId} />
+    </Embutida.Provider>
+  );
+}
+
+function DistribuirVersaoDaPagina({ automationId, versaoId }: { automationId: string; versaoId: string }) {
   const { user } = useAuth();
   const gestor = podeGerenciar(user, "maquinas");
   const previa = useApi<PreviaDaDistribuicao>(gestor ? caminhoDaPrevia(versaoId) : null);
@@ -97,10 +110,13 @@ export function DistribuirVersao({ automationId, versaoId }: { automationId: str
 
 function Cabecalho({ automationId, previa }: { automationId: string; previa?: PreviaDaDistribuicao }) {
   const v = previa?.versao;
+  const { embutido } = useContext(Embutida);
   return (
     <div className="space-y-1.5">
-      <p className="eyebrow"><Link href={`/automations/${automationId}#tecnico`} className="hover:underline">{v?.automacao ?? "Catálogo"}</Link></p>
-      <h1 className="titulo-condensado text-4xl">{v ? `Distribuir v${v.versao}` : "Distribuir"}</h1>
+      {!embutido && <p className="eyebrow"><Link href={`/automations/${automationId}#tecnico`} className="hover:underline">{v?.automacao ?? "Catálogo"}</Link></p>}
+      {embutido
+        ? <h3 className="titulo-condensado text-xl">Escolha as máquinas</h3>
+        : <h1 className="titulo-condensado text-4xl">{v ? `Distribuir v${v.versao}` : "Distribuir"}</h1>}
       {v && (
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-base text-muted-foreground" data-testid="versao-da-previa">
           <span className="font-mono text-sm">{v.chave}</span>
@@ -334,6 +350,7 @@ function ConfirmarDistribuicao({ previa, escolhidas, fechar }: { previa: PreviaD
   const { token } = useAuth();
   const { toast } = useToast();
   const router = useRouter();
+  const { onCriada } = useContext(Embutida);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [aberta, setAberta] = useState<string | null>(null);
@@ -349,7 +366,12 @@ function ConfirmarDistribuicao({ previa, escolhidas, fechar }: { previa: PreviaD
       const ids = previa.maquinas.filter((m) => escolhidas.has(m.id) && podeEscolher(m)).map((m) => m.id);
       const d = await criarDistribuicao(token, v.id, ids);
       toast({ title: "Distribuição criada", description: `v${v.versao} para ${ids.length} máquina(s).`, kind: "success" });
-      router.push(telaDaDistribuicao(d.versao?.automation_id ?? v.automation_id, d.id));
+      if (onCriada) {
+        fechar();
+        onCriada(String(d.id));
+      } else {
+        router.push(telaDaDistribuicao(d.versao?.automation_id ?? v.automation_id, d.id));
+      }
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível criar a distribuição.");
       setAberta(distribuicaoAberta(e));

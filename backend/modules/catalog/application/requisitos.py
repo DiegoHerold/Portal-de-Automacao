@@ -16,8 +16,11 @@ from modules.catalog.domain.requisitos import (
     RequisitosInvalidos,
     descrever_faltando,
     faltando,
+    ler_env,
     marca,
     montar_plano,
+    novidades,
+    parece_sensivel,
     segredo_da_maquina,
     validar_decisoes,
     validar_valor,
@@ -34,6 +37,7 @@ class RepositorioDeRequisitos(Protocol):
     def automacao(self, automation_id: int) -> tuple[str, str] | None: ...  # (chave, nome)
     def versao_mais_nova(self, automation_id: int) -> tuple[int, str, dict[str, Any] | None] | None: ...
     def versao(self, version_id: int) -> tuple[int, str, dict[str, Any] | None] | None: ...  # (automation_id, versao, requisitos)
+    def versao_anterior(self, automation_id: int) -> tuple[int, str, dict[str, Any] | None] | None: ...
     def decisoes(self, automation_id: int) -> dict[str, Any]: ...
     def gravar_decisoes(self, automation_id: int, decisoes: dict[str, Any], user_id: int | None, agora: datetime) -> None: ...
     def maquinas(self, automation_id: int) -> dict[str, str]: ...
@@ -101,6 +105,13 @@ class ServicoDeRequisitos:
         geral, por_maquina, so_da_maquina = self._situacoes(automation_id, plano, sorted(maquinas))
         falta_geral = faltando(plano, geral)
         falta_nas_maquinas = {m: faltando(plano, por_maquina[m], so_da_maquina[m]) for m in maquinas}
+        anterior = self.repo.versao_anterior(automation_id) if versao else None
+        plano_anterior = None
+        if anterior is not None and isinstance(anterior[2], dict) and "erro" not in anterior[2]:
+            try:
+                plano_anterior = self.plano(automation_id, anterior[2])
+            except RequisitosRecusados:
+                plano_anterior = None
         return {
             "automacao": {"id": automation_id, "nome": nome},
             "versao": {"id": versao[0], "versao": versao[1]} if versao else None,
@@ -118,7 +129,97 @@ class ServicoDeRequisitos:
                               if s.get("existe")}}
                          for m in sorted(maquinas, key=lambda i: maquinas[i].lower())],
             "decisoes": self.repo.decisoes(automation_id),
+            # Atualização: só o que a versão nova pede de diferente; o resto continua configurado.
+            "versao_anterior": {"id": anterior[0], "versao": anterior[1]} if anterior else None,
+            "novidades": novidades(plano, plano_anterior),
         }
+
+    # -- importar um .env --------------------------------------------------------------------------------------------
+    def importar_env(self, automation_id: int, corpo: Any, ator: Any) -> tuple[dict[str, Any], set[str]]:
+        """``{texto, aplicar?, substituir?, ignorar?: [NOME]}``. Sem ``aplicar``: a prévia de cada variável do .env (o
+        que acontece com ela), sem gravar. Com ``aplicar``: as novas viram variáveis da automação, as desligadas voltam
+        a ser usadas e os valores vão para o cofre pelo mesmo caminho do preencher (validados, ligados à automação). A
+        variável que já tem valor só muda com ``substituir``; a que vem de um segredo preenche o campo dele, sem pedir
+        de novo. Nunca devolve valores."""
+        if not isinstance(corpo, dict):
+            raise RequisitosRecusados("Envie um objeto.")
+        try:
+            pares, problemas = ler_env(corpo.get("texto"))
+        except RequisitosInvalidos as exc:
+            raise RequisitosRecusados(str(exc)) from exc
+        ignorar = {str(n) for n in corpo.get("ignorar") or [] if isinstance(n, str)}
+        substituir = corpo.get("substituir") is True
+        versao = self.repo.versao_mais_nova(automation_id)
+        if versao is None:
+            raise RequisitosRecusados("Publique uma versão antes: os requisitos vêm do pacote.", 409, "SEM_VERSAO")
+        plano = self.plano(automation_id, versao[2])
+        geral, _, _ = self._situacoes(automation_id, plano, [])
+        por_nome = {v.nome: v for v in plano.variaveis}
+        em_uso = {s.chave for s in plano.segredos if s.usar}
+        itens: list[dict[str, Any]] = []
+        for nome, valor in pares:
+            v = por_nome.get(nome)
+            item: dict[str, Any] = {"nome": nome, "com_valor": valor != ""}
+            if nome in ignorar:
+                item |= {"situacao": "ignorada", "sensivel": v.sensivel if v else parece_sensivel(nome)}
+            elif v is None:
+                item |= {"situacao": "nova", "sensivel": parece_sensivel(nome), "destino": "cofre da automação"}
+            elif v.fonte == "padrao":
+                item |= {"situacao": "usa_o_padrao", "sensivel": v.sensivel,
+                         "motivo": "a fonte escolhida é o padrão do automation.yaml"}
+            elif v.escopo == "maquina":
+                item |= {"situacao": "por_maquina", "sensivel": v.sensivel,
+                         "motivo": "tem um valor para cada máquina: preencha em Por máquina"}
+            else:
+                ja_tem = v.campo in ((geral.get(v.segredo) or {}).get("com_valor") or [])
+                destino = "cofre da automação" if v.segredo == next(
+                    (s.chave for s in plano.segredos if s.proprio), None) else f"segredo {v.segredo}"
+                motivo = validar_valor(v, valor) if valor != "" else None
+                if motivo:
+                    item |= {"situacao": "invalida", "sensivel": v.sensivel, "motivo": motivo}
+                elif valor == "":
+                    item |= {"situacao": "sem_valor", "sensivel": v.sensivel, "motivo": "vazia no .env"}
+                elif ja_tem and not substituir:
+                    item |= {"situacao": "ja_tem_valor", "sensivel": v.sensivel, "destino": destino}
+                else:
+                    item |= {"situacao": "substitui" if ja_tem else ("religa" if not v.usar or v.segredo not in em_uso
+                                                                     else "preenche"),
+                             "sensivel": v.sensivel, "destino": destino}
+            itens.append(item)
+        aplicaveis = {"nova", "preenche", "substitui", "religa"}
+        resumo = {s: sum(1 for i in itens if i["situacao"] == s) for s in dict.fromkeys(i["situacao"] for i in itens)}
+        saida: dict[str, Any] = {"itens": itens, "problemas": problemas, "resumo": resumo,
+                                 "aplicaveis": sum(1 for i in itens if i["situacao"] in aplicaveis)}
+        if corpo.get("aplicar") is not True:
+            return saida, set()
+        valores_por_nome = dict(pares)
+        decisoes = validar_decisoes(self.repo.decisoes(automation_id))
+        mudou = False
+        for item in itens:
+            if item["situacao"] == "nova" and item["com_valor"]:
+                decisoes["extras"].append({"nome": item["nome"], "sensivel": item["sensivel"], "obrigatorio": True,
+                                           "descricao": "importada do .env"})
+                mudou = True
+            elif item["situacao"] == "religa":
+                v = por_nome[item["nome"]]
+                decisoes["variaveis"][v.nome] = {**decisoes["variaveis"].get(v.nome, {}), "usar": True}
+                if v.segredo not in em_uso:
+                    decisoes["segredos"][v.segredo] = {"usar": True}
+                mudou = True
+        maquinas: set[str] = set()
+        if mudou:
+            maquinas |= self.gravar(automation_id, {"decisoes": decisoes}, ator)
+        plano = self.plano(automation_id, versao[2])
+        destino = {v.nome: v for v in plano.em_uso()}
+        valores: dict[str, dict[str, str]] = {}
+        for item in itens:
+            v = destino.get(item["nome"])
+            if item["situacao"] in aplicaveis and v is not None and valores_por_nome[item["nome"]] != "":
+                valores.setdefault(v.segredo, {})[v.campo] = valores_por_nome[item["nome"]]
+        if valores:
+            maquinas |= self.gravar(automation_id, {"valores": valores}, ator)
+        saida["aplicadas"] = sum(len(c) for c in valores.values())
+        return saida, maquinas
 
     # -- gravar --------------------------------------------------------------------------------------------------
     def gravar(self, automation_id: int, corpo: Any, ator: Any) -> set[str]:

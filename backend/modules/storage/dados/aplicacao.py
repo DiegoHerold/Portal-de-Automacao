@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import secrets
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
@@ -76,6 +77,8 @@ class RepositorioDeDados(Protocol):
     def pedir(self, agent_id: str, payload: dict[str, Any], validade: datetime) -> str: ...
     def andamento_da_maquina(self, machine_id: str) -> dict[str, Any]: ...
     def conjuntos_com_backup_vencido(self, agora: datetime) -> list[Any]: ...
+    def maquinas_com_agent(self) -> dict[str, str]: ...
+    def conjuntos_com_preparacao(self, machine_id: str) -> list[Any]: ...
     def operacoes_esperando_prontidao(self, machine_id: str) -> list[Any]: ...
     def auditar(self, ator: Any, acao: str, recurso: str, depois: dict[str, Any] | None = None) -> None: ...
     def novo_id(self, prefixo: str) -> str: ...
@@ -130,7 +133,9 @@ class ServicoDeDados:
             conjunto.atualizado_em = agora
         membros = {m.machine_id: m for m in self.repo.membros(conjunto.id)}
         tem_principal = any(m.papel == "principal" for m in membros.values())
-        for machine_id in sorted(self.repo.maquinas_da_automacao(automation_id)):
+        escolhida = (conjunto.preparacao or {}).get("maquina_id")
+        # A máquina escolhida na preparação inicial (ADR-073) vira a principal, mesmo chegando junto com outras.
+        for machine_id in sorted(self.repo.maquinas_da_automacao(automation_id), key=lambda m: (m != escolhida, m)):
             if machine_id in membros:
                 continue
             if declaracao.tipo == "banco_externo":
@@ -614,7 +619,98 @@ class ServicoDeDados:
             conjunto = self.repo.conjunto_por_id(operacao.conjunto_id, travar=True)
             if conjunto is not None:
                 self._avancar(operacao, conjunto, efeito)
+        for conjunto in self.repo.conjuntos_com_preparacao(machine_id):
+            self._iniciar_preparacao(conjunto, efeito)
         return efeito
+
+    # -- preparação inicial (ADR-073) -----------------------------------------------------------------------------
+    def definir_preparacao(self, automation_id: int, corpo: Any, ator: Any) -> Efeito:
+        """``{maquina_id, tipo: inicializar|importar|restaurar, caminho?, backup_id?}``: a máquina que fica com os dados
+        e como prepará-los, escolhidos antes de a versão chegar lá. Quando a versão fica instalada nessa máquina, o
+        Portal inicia a operação de sempre (``iniciar``) e limpa a escolha. Só para dados ainda não preparados: com a
+        principal já validada (uma atualização), nada é restaurado sozinho."""
+        if not isinstance(corpo, dict) or corpo.get("tipo") not in ("inicializar", "importar", "restaurar"):
+            raise DadosRecusados("tipo: inicializar (banco vazio ou adotar o que já está na máquina), importar (um dump "
+                                 "que está na máquina) ou restaurar (um backup).")
+        machine_id = corpo.get("maquina_id")
+        candidatas = self.repo.maquinas_com_agent()
+        if not isinstance(machine_id, str) or machine_id not in candidatas:
+            raise DadosRecusados("Escolha uma máquina ativa com o Portal Biason aprovado.")
+        self.sincronizar(automation_id)
+        conjunto, declaracao, versao = self._conjunto(automation_id, travar=True)
+        if declaracao.tipo == "banco_externo":
+            raise DadosRecusados("Banco externo: os dados ficam no servidor do banco; não há preparação na máquina.")
+        tipo = corpo["tipo"]
+        if not declaracao.suporta(tipo):
+            raise DadosRecusados(f"A versão {versao[1]} não declara as rotinas de manutenção para {tipo}.", 409,
+                                 "SEM_ROTINA")
+        principal = self._principal(conjunto.id)
+        if principal is not None and (principal.dados_presentes or principal.validacao == "ok"):
+            raise DadosRecusados(f"Os dados já estão preparados na principal ({self._nome(principal.machine_id)}): nada "
+                                 "é restaurado sozinho. Para pôr outros, use a aba Dados (com backup de proteção antes).",
+                                 409, "DADOS_JA_PREPARADOS")
+        if principal is not None and principal.machine_id != machine_id:
+            raise DadosRecusados(f"A principal dos dados já é {self._nome(principal.machine_id)}: escolha ela, ou troque "
+                                 "a principal na aba Dados.")
+        preparacao: dict[str, Any] = {"maquina_id": machine_id, "tipo": tipo,
+                                      "escolhida_por": int(ator.id) if getattr(ator, "id", None) is not None else None,
+                                      "escolhida_em": self._agora().isoformat()}
+        if tipo == "importar":
+            preparacao["caminho"] = validar_caminho_de_dump(corpo.get("caminho"))
+        if tipo == "restaurar":
+            backup = self.repo.backup(str(corpo.get("backup_id") or ""))
+            if backup is None or backup.conjunto_id != conjunto.id:
+                raise DadosRecusados("Escolha um backup deste conjunto.")
+            preparacao["backup_id"] = backup.id
+        conjunto.preparacao = preparacao
+        conjunto.atualizado_em = self._agora()
+        self.repo.auditar(ator, "dados.preparacao", conjunto.id, {k: v for k, v in preparacao.items() if k != "escolhida_por"})
+        efeito = Efeito()
+        self._iniciar_preparacao(conjunto, efeito)  # automação que já está na máquina: começa agora
+        return efeito
+
+    def remover_preparacao(self, automation_id: int, ator: Any) -> None:
+        conjunto = self.repo.conjunto(automation_id, travar=True)
+        if conjunto is not None and conjunto.preparacao:
+            conjunto.preparacao = None
+            conjunto.atualizado_em = self._agora()
+            self.repo.auditar(ator, "dados.preparacao_removida", conjunto.id)
+
+    def _instalada(self, conjunto: Any, machine_id: str) -> bool:
+        """A versão da automação passou da instalação nesta máquina (a etapa de configuração já roda: é onde ela
+        espera os dados)."""
+        versao = self.repo.versao_na_maquina(conjunto.automation_id, machine_id)
+        chave = self._chave(conjunto)
+        for item in self.repo.andamento_da_maquina(machine_id).get("items") or []:
+            if isinstance(item, dict) and item.get("kind") == "automation" and item.get("key") == chave \
+                    and item.get("version") == versao:
+                return item.get("state") in ("ok", "aguardando_configuracao", "testando") \
+                    or item.get("etapa") in ("configuracao", "testes")
+        return False
+
+    def _iniciar_preparacao(self, conjunto: Any, efeito: Efeito) -> None:
+        """Começa a preparação escolhida quando a máquina dela é a principal e já tem a versão instalada. Esperando
+        (máquina desconectada, operação em andamento): tenta no próximo andamento. Recusada por outro motivo: guarda o
+        motivo na escolha, para a tela mostrar, sem repetir."""
+        preparacao = dict(conjunto.preparacao or {})
+        machine_id = preparacao.get("maquina_id")
+        membro = self.repo.membro(conjunto.id, machine_id) if machine_id else None
+        if membro is None or membro.papel != "principal" or preparacao.get("erro") or not self._instalada(conjunto, machine_id):
+            return
+        corpo = {k: preparacao[k] for k in ("tipo", "maquina_id", "caminho") if preparacao.get(k)}
+        if preparacao.get("backup_id"):
+            backup = self.repo.backup(preparacao["backup_id"])
+            corpo["backup_id"] = backup.id if backup is not None else ""
+        ator = SimpleNamespace(id=preparacao.get("escolhida_por"))
+        try:  # iniciar só recusa antes de criar a operação: nada fica pela metade
+            _, efeito_da_operacao = self.iniciar(conjunto.automation_id, corpo, ator, automatica=True)
+        except DadosRecusados as exc:
+            if exc.codigo in ("MAQUINA_DESCONECTADA", "OPERACAO_EM_ANDAMENTO"):
+                return
+            conjunto.preparacao = {**preparacao, "erro": exc.mensagem}
+            return
+        efeito.maquinas |= efeito_da_operacao.maquinas
+        conjunto.preparacao = None
 
     def cancelar(self, automation_id: int, operacao_id: str, ator: Any) -> Efeito:
         """Para uma operação travada: roda a recuperação (desbloquear a origem, descartar os temporários)."""
@@ -698,8 +794,10 @@ class ServicoDeDados:
             item["tecnologia"] = conjunto.tecnologia
         return item
 
-    def bloqueio_para_executar(self, version_id: int) -> str | None:
-        """``None`` se os dados permitem executar a versão em alguma máquina; senão, a frase do motivo."""
+    def bloqueio_para_executar(self, version_id: int, machine_id: str | None = None) -> str | None:
+        """``None`` se os dados permitem executar a versão (na máquina escolhida, ou em alguma); senão, a frase do
+        motivo. Automação com dados executa só na principal ou em quem usa o banco dela (decisão de 11/12/2026): a
+        cópia independente e a antiga principal guardam dados, mas não recebem execuções."""
         versao = self.repo.versao(version_id)
         if versao is None:
             return None
@@ -729,12 +827,21 @@ class ServicoDeDados:
             return "A automação ainda não tem máquina principal dos dados: defina na aba Dados da automação."
         prontas = []
         for membro in membros:
-            if membro.bloqueio or membro.validacao != "ok" or membro.papel == "antiga_principal":
+            if membro.bloqueio or membro.validacao != "ok" or membro.papel in ("antiga_principal", "copia"):
                 continue
             if membro.papel == "usa_principal" and conjunto.tipo != "banco_externo" and not self._disponivel(principal):
                 continue
             if self.repo.conectada(membro.machine_id):
                 prontas.append(membro)
+        if machine_id is not None and prontas:
+            if any(m.machine_id == machine_id for m in prontas):
+                return None
+            escolhida = next((m for m in membros if m.machine_id == machine_id), None)
+            papel = {"copia": "tem uma cópia independente dos dados", "antiga_principal": "foi a principal (os dados de lá "
+                     "ficaram protegidos)"}.get(escolhida.papel if escolhida else "", "não está com os dados prontos")
+            alvo = principal.machine_id if principal is not None else prontas[0].machine_id
+            return (f"{self._nome(machine_id)} {papel}: esta automação executa só na máquina principal dos dados "
+                    f"({self._nome(alvo)}).")
         if prontas:
             return None
         if principal is not None and not self.repo.conectada(principal.machine_id):
@@ -766,6 +873,15 @@ class ServicoDeDados:
                                     "versao": {"id": versao[0], "versao": versao[1]} if versao else None,
                                     "declaracao": declaracao.como_dict() if declaracao else None}
         conjunto = self.repo.conjunto(automation_id)
+        if declaracao is not None:
+            # Quem pode ficar com os dados (para escolher antes de a versão chegar) e a preparação escolhida.
+            candidatas = self.repo.maquinas_com_agent()
+            resposta["candidatas"] = [{"id": i, "nome": n, "conectada": self.repo.conectada(i)}
+                                      for i, n in sorted(candidatas.items(), key=lambda x: x[1].lower())]
+            preparacao = dict((conjunto.preparacao if conjunto is not None else None) or {})
+            resposta["preparacao"] = ({**{k: v for k, v in preparacao.items() if k != "escolhida_por"},
+                                       "maquina_nome": candidatas.get(preparacao.get("maquina_id"), self._nome(preparacao.get("maquina_id")))}
+                                      if preparacao else None)
         if declaracao is None or conjunto is None:
             resposta.update({"conjunto": None, "maquinas": [], "operacoes": [], "backups": [], "pendencias": []})
             return resposta
@@ -814,6 +930,15 @@ class ServicoDeDados:
     def _pendencias(self, conjunto: Any, declaracao: Declaracao, versao: Any, membros: list[Any],
                     principal: Any | None) -> list[str]:
         pendencias: list[str] = []
+        if conjunto.preparacao:
+            preparacao = conjunto.preparacao
+            if preparacao.get("erro"):
+                pendencias.append(f"A preparação escolhida não começou: {preparacao['erro']} Troque a escolha ou use as "
+                                  "ações da máquina.")
+            else:
+                pendencias.append(f"Preparação escolhida ({preparacao.get('tipo')} em {self._nome(preparacao.get('maquina_id'))}): "
+                                  "começa sozinha quando a versão estiver instalada lá.")
+            return pendencias
         if declaracao.tipo != "banco_externo" and principal is None:
             pendencias.append("Defina a máquina principal: ela fica com os dados oficiais.")
         if principal is not None:

@@ -50,7 +50,9 @@ import { cn } from "@/lib/utils";
 
 const RELER_MS = 5000;
 
-export function AcompanharDistribuicao({ automationId, distribuicaoId }: { automationId: string; distribuicaoId: string }) {
+export function AcompanharDistribuicao({ automationId, distribuicaoId, embutido = false }: {
+  automationId: string; distribuicaoId: string; /** No assistente de publicação: sem o título da página. */ embutido?: boolean;
+}) {
   const { user } = useAuth();
   const gestor = podeGerenciar(user, "maquinas");
   const [andando, setAndando] = useState(true);
@@ -77,11 +79,11 @@ export function AcompanharDistribuicao({ automationId, distribuicaoId }: { autom
       </div>
     );
   }
-  return <VistaDaDistribuicao d={d} automationId={automationId} emAndamento={emAndamento} trocar={(nova) => dist.mutate(nova)} />;
+  return <VistaDaDistribuicao d={d} automationId={automationId} emAndamento={emAndamento} trocar={(nova) => dist.mutate(nova)} embutido={embutido} />;
 }
 
-function VistaDaDistribuicao({ d, automationId, emAndamento, trocar }: {
-  d: Distribuicao; automationId: string; emAndamento: boolean; trocar: (d: Distribuicao) => void;
+function VistaDaDistribuicao({ d, automationId, emAndamento, trocar, embutido = false }: {
+  d: Distribuicao; automationId: string; emAndamento: boolean; trocar: (d: Distribuicao) => void; embutido?: boolean;
 }) {
   const [cancelando, setCancelando] = useState(false);
   const contagem = contarEstados(d);
@@ -100,8 +102,10 @@ function VistaDaDistribuicao({ d, automationId, emAndamento, trocar }: {
     <div className="space-y-8" data-testid="distribuicao" data-situacao={d.situacao}>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-1.5">
-          <p className="eyebrow"><Link href={`/automations/${idDaAutomacao}#tecnico`} className="hover:underline">{d.versao?.automacao ?? "Automação"}</Link></p>
-          <h1 className="titulo-condensado text-4xl">Distribuição de v{d.versao?.versao}</h1>
+          {!embutido && <p className="eyebrow"><Link href={`/automations/${idDaAutomacao}#tecnico`} className="hover:underline">{d.versao?.automacao ?? "Automação"}</Link></p>}
+          {embutido
+            ? <h3 className="titulo-condensado text-xl">Implantação nas máquinas</h3>
+            : <h1 className="titulo-condensado text-4xl">Distribuição de v{d.versao?.versao}</h1>}
           <p className="text-base text-muted-foreground">
             {d.criada_por ? `${d.criada_por} criou ` : "Criada "}às {horario(d.criada_em)} ({haQuanto(d.criada_em)})
             {d.versao?.id && <> · <Link href={telaDeDistribuir(idDaAutomacao, d.versao.id)} className="text-primary hover:underline">distribuir de novo</Link></>}

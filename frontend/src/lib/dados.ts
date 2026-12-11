@@ -66,6 +66,14 @@ export type DadosDaAutomacao = {
   backups: BackupDosDados[];
   pendencias: string[];
   pode_mudar?: boolean;
+  /** Quem pode ficar com os dados (máquinas com o Portal Biason aprovado) e a preparação escolhida (ADR-073). */
+  candidatas?: { id: string; nome: string; conectada: boolean }[];
+  preparacao?: PreparacaoDosDados | null;
+};
+
+export type PreparacaoDosDados = {
+  maquina_id: string; maquina_nome: string; tipo: "inicializar" | "importar" | "restaurar";
+  caminho?: string; backup_id?: string; escolhida_em?: string; erro?: string;
 };
 
 export const caminhoDosDados = (id: number | string) => `/automations/${id}/dados`;
@@ -116,4 +124,28 @@ export function tamanho(bytes: number | null): string {
   if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`;
   if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
   return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+}
+
+export function definirPreparacao(token: string | null, id: number | string,
+  pedido: { maquina_id: string; tipo: PreparacaoDosDados["tipo"]; caminho?: string; backup_id?: string }) {
+  return apiRequest<DadosDaAutomacao>(`${caminhoDosDados(id)}/preparacao`, { method: "PUT", token, body: JSON.stringify(pedido) });
+}
+
+export function removerPreparacao(token: string | null, id: number | string) {
+  return apiRequest<DadosDaAutomacao>(`${caminhoDosDados(id)}/preparacao`, { method: "DELETE", token });
+}
+
+/** O formato de um dump pelo nome do arquivo e se combina com a tecnologia declarada (o Agent confere de verdade). */
+export function formatoDoDump(caminho: string, tecnologia: string | null): { formato: string; compativel: boolean | null } {
+  const ext = caminho.toLowerCase().split(/[\\/]/).pop()?.split(".").slice(1).pop() ?? "";
+  const formatos: Record<string, [string, string[]]> = {
+    db: ["arquivo SQLite", ["sqlite"]], sqlite: ["arquivo SQLite", ["sqlite"]], sqlite3: ["arquivo SQLite", ["sqlite"]],
+    backup: ["backup do Portal Biason", ["sqlite", "postgresql", "sqlserver", "mysql"]],
+    zip: ["pacote ZIP (backup ou pasta de bancos)", ["sqlite"]],
+    sql: ["dump SQL", ["postgresql", "mysql", "sqlserver", "sqlite"]], dump: ["dump do PostgreSQL", ["postgresql"]],
+    bak: ["backup do SQL Server", ["sqlserver"]],
+  };
+  const achado = formatos[ext];
+  if (!achado) return { formato: ext ? `.${ext} (formato não reconhecido)` : "sem extensão", compativel: null };
+  return { formato: achado[0], compativel: tecnologia ? achado[1].includes(tecnologia) : null };
 }

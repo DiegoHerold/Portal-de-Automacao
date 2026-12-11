@@ -58,8 +58,11 @@ export type Faltando = { segredo: string; proprio: boolean; motivo: string; camp
 export type Decisoes = {
   variaveis?: Record<string, { usar: boolean; fonte?: FonteDaVariavel }>;
   segredos?: Record<string, { usar: boolean }>;
-  extras?: { nome: string; sensivel?: boolean; descricao?: string | null }[];
+  extras?: VariavelAcrescentada[];
 };
+
+/** Variável que a pessoa acrescentou (à mão ou importando um .env): vai ao processo como as achadas no pacote. */
+export type VariavelAcrescentada = { nome: string; sensivel?: boolean; obrigatorio?: boolean; descricao?: string | null };
 
 export type RequisitosDaAutomacao = {
   automacao: { id: number; nome: string };
@@ -76,6 +79,9 @@ export type RequisitosDaAutomacao = {
   pronto: boolean;
   maquinas: { id: string; nome: string; faltando: Faltando[]; proprios: Record<string, SituacaoDoSegredo> }[];
   decisoes: Decisoes;
+  /** Atualização: a versão de antes e só o que a nova pede de diferente (o resto continua configurado). */
+  versao_anterior?: { id: number; versao: string } | null;
+  novidades?: { nome: string; motivo: string }[];
 };
 
 export const caminhoDosRequisitos = (automationId: number | string) => `/automations/${automationId}/requisitos`;
@@ -111,3 +117,41 @@ export function campoObrigatorio(r: RequisitosDaAutomacao, segredo: SegredoDoPla
 export function frasesDoQueFalta(itens: Faltando[]): string {
   return itens.map((f) => (f.proprio ? f.variaveis.join(", ") || f.segredo : `${f.segredo} (${f.motivo}: ${f.campos.join(", ")})`)).join("; ");
 }
+
+/** O que acontece com cada variável de um .env (``POST /requisitos/env``). Nunca traz o valor. */
+export type ItemDoEnv = {
+  nome: string;
+  com_valor: boolean;
+  situacao: "nova" | "preenche" | "substitui" | "religa" | "ja_tem_valor" | "sem_valor" | "invalida" | "usa_o_padrao" | "por_maquina" | "ignorada";
+  sensivel: boolean;
+  destino?: string;
+  motivo?: string;
+};
+
+export type ResultadoDoEnv = {
+  itens: ItemDoEnv[];
+  problemas: string[];
+  resumo: Record<string, number>;
+  aplicaveis: number;
+  aplicadas?: number;
+  requisitos?: RequisitosDaAutomacao;
+};
+
+export function importarEnv(token: string | null, automationId: number | string, corpo: {
+  texto: string; aplicar?: boolean; substituir?: boolean; ignorar?: string[];
+}) {
+  return apiRequest<ResultadoDoEnv>(`${caminhoDosRequisitos(automationId)}/env`, { method: "POST", token, body: JSON.stringify(corpo) });
+}
+
+export const SITUACOES_DO_ENV: Record<ItemDoEnv["situacao"], { rotulo: string; aplica: boolean }> = {
+  nova: { rotulo: "nova: entra como variável da automação", aplica: true },
+  preenche: { rotulo: "preenche", aplica: true },
+  substitui: { rotulo: "troca o valor guardado", aplica: true },
+  religa: { rotulo: "volta a ser usada e preenche", aplica: true },
+  ja_tem_valor: { rotulo: "já tem valor (marque substituir para trocar)", aplica: false },
+  sem_valor: { rotulo: "vazia no .env", aplica: false },
+  invalida: { rotulo: "valor inválido", aplica: false },
+  usa_o_padrao: { rotulo: "usa o padrão do automation.yaml", aplica: false },
+  por_maquina: { rotulo: "um valor por máquina", aplica: false },
+  ignorada: { rotulo: "fica de fora", aplica: false },
+};

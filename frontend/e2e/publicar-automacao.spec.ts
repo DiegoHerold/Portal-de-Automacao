@@ -243,6 +243,17 @@ function publicacaoDaAutomacao(versaoId: number, estado: "aguardando" | "assinad
       hash_do_manifesto: null } } };
 }
 
+/** Depois de publicar, o assistente lê os requisitos e os dados da automação (aqui, sem variáveis nem persistência). */
+function configuracaoVazia(caminho: string, id: number, versaoId: number, versao: string): Resposta | undefined {
+  if (caminho === `/automations/${id}/requisitos`) return resposta({ automacao: { id, nome: "Robô" }, versao: { id: versaoId, versao },
+    analisada: true, erro_da_analise: null, python: null, execucao: null, programas: [], acessos: [],
+    plano: { formato: "biason-variaveis/1", variaveis: [], segredos: [], divergencias: [] }, segredos: {}, faltando: [], pronto: true,
+    maquinas: [], decisoes: {}, versao_anterior: null, novidades: [] });
+  if (caminho === `/automations/${id}/dados`) return resposta({ automacao: { id, nome: "Robô" }, versao: { id: versaoId, versao },
+    declaracao: null, conjunto: null, maquinas: [], operacoes: [], backups: [], pendencias: [] });
+  return undefined;
+}
+
 const AUTOMACAO_7 = { id: 7, name: "Robô do ponto", slug: "robo-ponto", key: "biason.robo-ponto", category_id: 1, executor_type: "agent",
   default_priority: "normal", timeout_seconds: 3600, max_retries: 0, is_active: true, status: "active", description: null };
 
@@ -251,6 +262,7 @@ test("Publicar do GitHub: uma automação no repositório vai direto ao relatór
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   let preparos = 0;
   let leiturasDaAssinatura = 0;
+  let assinou = false;
   const pronto = rascunho({ id: "rpb_g2", situacao: "pronto", caminho: "", relatorio: { ...RELATORIO_GITHUB, ok: true, erros: 0,
     pendencias: [RELATORIO_GITHUB.pendencias[0]], pacote: { sha256: SHA_DO_PACOTE, tamanho: 2400, arquivos: 3, conteudo_sha256: SHA_DO_PACOTE } } });
   const { erros, pedidos } = await preparar(page, (r, caminho, corpo) => {
@@ -270,10 +282,13 @@ test("Publicar do GitHub: uma automação no repositório vai direto ao relatór
       if (!(corpo as { category_id?: number } | null)?.category_id) return recusa("Escolha a categoria da automação nova.");
       return resposta({ automation_version_id: 55, automation_id: 9, ja_existia: false });
     }
+    const configuracao = configuracaoVazia(caminho, 9, 55, "1.2.0");
+    if (configuracao) return configuracao;
+    if (caminho === "/distribuicoes/previa") return recusa("sem máquinas neste teste", 404);
     if (caminho === "/publicacao/automacoes/9") {
-      // As duas primeiras leituras ainda esperam; a assinatura chega na terceira (a tela relê a cada 5 s).
+      // A assinatura chega quando o teste diz (a tela relê a cada 5 s enquanto espera).
       leiturasDaAssinatura += 1;
-      return resposta(publicacaoDaAutomacao(55, leiturasDaAssinatura >= 3 ? "assinada" : "aguardando"));
+      return resposta(publicacaoDaAutomacao(55, assinou ? "assinada" : "aguardando"));
     }
     return undefined;
   });
@@ -290,7 +305,7 @@ test("Publicar do GitHub: uma automação no repositório vai direto ao relatór
 
   // Conexão: uma só ativa (a desativada não conta), então segue sozinho. Nove repositórios: a lista ganha a busca.
   const passos = page.getByTestId("passos");
-  await expect(passos.locator("li")).toHaveText([/Conexão/, /Repositório/, /Ramo/, /Automações/, /Conferência/, /Publicar/]);
+  await expect(passos.locator("li")).toHaveText([/Repositório · Projeto/, /Análise/, /ENV e segredos/, /Dados/, /Revisão/, /Publicação e implantação/]);
   await expect(passos.locator("[aria-current=step]")).toContainText("Repositório");
   const assistente = page.getByTestId("origem-github");
   await expect(assistente.getByTestId("repositorio")).toHaveCount(9);
@@ -319,7 +334,7 @@ test("Publicar do GitHub: uma automação no repositório vai direto ao relatór
   expect(pedidos.find((p) => p.caminho === "/publicacao/rascunhos/github/automacoes")?.corpo).toEqual(
     { conexao_id: 3, dono: "biason", repositorio: "robo-folha", referencia: "main", tipo: "ramo" });
   await expect(page.getByTestId("lote")).toHaveCount(0);
-  await expect(passos.locator("[aria-current=step]")).toContainText("Conferência");
+  await expect(passos.locator("[aria-current=step]")).toContainText("Análise");
 
   // Relatório com pendências: o erro primeiro, com onde, impacto e como resolver; sensíveis à parte.
   const relatorio = page.getByTestId("relatorio");
@@ -398,24 +413,27 @@ test("Publicar do GitHub: uma automação no repositório vai direto ao relatór
   await page.screenshot({ path: `${TELAS}/pronto-para-publicar-1920.png`, fullPage: true, animations: "disabled" });
   await page.getByTestId("publicar-versao").click();
 
-  // Depois de publicar: assinar (a tela espera e confere sozinha) e só então enviar para as máquinas.
-  const publicado = page.getByTestId("publicado");
-  await expect(publicado).toContainText("Versão 1.2.0 publicada no catálogo.");
-  await expect(publicado.getByTestId("sem-chave-no-portal")).toContainText("O Portal ainda não tem a chave de conteúdo");
-  await expect(publicado.getByTestId("sem-chave-no-portal")).toContainText("assine a v1.2.0 em Técnico › Versões");
-  await expect(publicado.getByTestId("esperando-assinatura")).toBeVisible();
-  await expect(publicado.getByTestId("enviar-para-maquinas")).toBeDisabled();
-  await expect(publicado.getByTestId("motivo-de-enviar")).toHaveText("Fica liberado depois da assinatura.");
-  await expect(publicado.getByTestId("abrir-automacao")).toHaveAttribute("href", "/automations/9#tecnico");
-  await expect(publicado.getByTestId("preencher-requisitos").getByRole("link", { name: "Requisitos" }))
-    .toHaveAttribute("href", "/automations/9#requisitos");
+  // Depois de publicar, o assistente segue pelo endereço da versão (sem variáveis nem dados: Revisão e Publicação).
+  await expect(page).toHaveURL(/\?automacao=9&publicada=55$/);
+  await expect(page.getByTestId("publicado")).toContainText("Versão 1.2.0 publicada no catálogo.");
+  await expect(passos.locator("li")).toHaveText(["1Repositório", "2Análise", "3Revisão", "4Publicação e implantação"].map((t) => new RegExp(t.slice(1))));
+  await expect(page.getByTestId("revisao-assinatura")).toBeVisible();
+  await expect(page.getByTestId("abrir-automacao")).toHaveAttribute("href", "/automations/9#tecnico");
   expect(pedidos.find((p) => p.caminho === "/publicacao/rascunhos/rpb_g2/publicar")?.corpo).toEqual({ category_id: 2 });
+  await page.getByTestId("proxima-etapa").click();
+  await expect(page).toHaveURL(/etapa=implantacao$/);
+  // Assinar (a tela espera e confere sozinha) e só então enviar para as máquinas, sem sair do assistente.
+  const implantacao = page.getByTestId("configurar");
+  await expect(implantacao.getByTestId("sem-chave-no-portal")).toContainText("O Portal ainda não tem a chave de conteúdo");
+  await expect(implantacao.getByTestId("sem-chave-no-portal")).toContainText("assine a v1.2.0 em Técnico › Versões");
+  await expect(implantacao.getByTestId("esperando-assinatura")).toBeVisible();
+  await expect(implantacao.getByTestId("motivo-de-enviar")).toHaveText("Fica liberado depois da assinatura.");
   await page.screenshot({ path: `${TELAS}/publicado-esperando-assinatura-1920.png`, animations: "disabled" });
-  await expect(publicado.getByTestId("passo-assinar")).toHaveAttribute("data-feito", "sim", { timeout: 20_000 });
-  await expect(publicado.getByTestId("assinada")).toContainText("Assinada em 10/12/2026");
-  await expect(publicado.getByTestId("enviar-para-maquinas")).toHaveAttribute("href", "/automations/9/versoes/55/distribuir");
-  await expect(publicado.getByTestId("motivo-de-enviar")).toHaveCount(0);
-  await expect(passos.locator("[aria-current=step]")).toHaveCount(0);
+  assinou = true;
+  await expect(implantacao.getByTestId("passo-assinar")).toHaveAttribute("data-feito", "sim", { timeout: 20_000 });
+  await expect(implantacao.getByTestId("assinada")).toContainText("Assinada em 10/12/2026");
+  await expect(implantacao.getByTestId("enviar-para-maquinas")).toBeVisible();
+  await expect(implantacao.getByTestId("motivo-de-enviar")).toHaveCount(0);
   await page.screenshot({ path: `${TELAS}/publicado-assinado-1920.png`, animations: "disabled" });
   // Assinada, a tela para de reler.
   const leituras = leiturasDaAssinatura;
@@ -457,6 +475,8 @@ test("Publicar do GitHub: várias automações no repositório, escolher duas, t
     if (caminho === "/publicacao/rascunhos/rpb_a" && r.method() === "GET") return resposta(doPonto);
     if (caminho === "/publicacao/rascunhos/rpb_b" && r.method() === "GET") return resposta(daFolha);
     if (caminho === "/publicacao/rascunhos/rpb_b/publicar") return resposta({ automation_version_id: 80, automation_id: 12, ja_existia: false });
+    const configuracao = configuracaoVazia(caminho, 12, 80, "1.3.0");
+    if (configuracao) return configuracao;
     if (caminho === "/publicacao/automacoes/12") return resposta(publicacaoDaAutomacao(80, "aguardando"));
     return undefined;
   });
@@ -526,7 +546,7 @@ test("Publicar do GitHub: várias automações no repositório, escolher duas, t
   // Publicar a da folha: as outras do lote continuam para publicar, cada uma do seu relatório.
   await page.getByTestId("publicar-versao").click();
   await expect(page.getByTestId("publicado")).toContainText("Versão 1.3.0 publicada no catálogo.");
-  await expect(page.getByTestId("publicado").getByTestId("enviar-para-maquinas")).toBeDisabled();
+  await expect(page.getByTestId("revisao")).toBeVisible();
   await expect(lote.nth(1)).toContainText("Publicado");
   await expect(page).toHaveURL(/\?automacao=7&rascunho=rpb_b&lote=rpb_a,rpb_b$/);
   await lote.nth(0).click();
@@ -756,6 +776,8 @@ test("Publicar de uma pasta: lista somada, envio em partes (409, falha, recarreg
       return resposta(doRascunho());
     }
     if (caminho === "/publicacao/rascunhos/rpb_p1/publicar") return resposta({ automation_version_id: 71, automation_id: 7, ja_existia: false });
+    const configuracao = configuracaoVazia(caminho, 7, 71, "2.0.0");
+    if (configuracao) return configuracao;
     return undefined;
   });
 

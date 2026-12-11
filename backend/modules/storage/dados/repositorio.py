@@ -88,6 +88,19 @@ class SqlAlchemyDados:
             AgentRecord.machine_id == machine_id, AgentRecord.enabled.is_(True), AgentRecord.revoked_at.is_(None),
             AgentRecord.identity_status == "aprovada").limit(1))
 
+    def maquinas_com_agent(self) -> dict[str, str]:
+        """``{id: nome}`` das máquinas ativas com Agent aprovado (as que podem ficar com os dados)."""
+        from modules.fleet.infrastructure.orm.models import AgentRecord, MachineRecord
+
+        return {i: n for i, n in self.db.execute(
+            select(MachineRecord.id, MachineRecord.name).join(AgentRecord, AgentRecord.machine_id == MachineRecord.id)
+            .where(MachineRecord.status == "ativa", AgentRecord.enabled.is_(True), AgentRecord.revoked_at.is_(None),
+                   AgentRecord.identity_status == "aprovada"))}
+
+    def conjuntos_com_preparacao(self, machine_id: str) -> list[ConjuntoDeDadosRecord]:
+        return list(self.db.scalars(select(ConjuntoDeDadosRecord).where(
+            ConjuntoDeDadosRecord.preparacao["maquina_id"].astext == machine_id).with_for_update()))
+
     def maquina_do_agent(self, agent_id: str) -> str | None:
         from modules.fleet.infrastructure.orm.models import AgentRecord
 
@@ -248,10 +261,10 @@ def dados_para_o_estado_desejado(db: Session, machine_id: str, automacoes: list[
     return saida
 
 
-def conferir_dados_para_executar(db: Session, version_id: int) -> str | None:
-    """``None`` se os dados permitem executar; senão, a frase para a pessoa."""
+def conferir_dados_para_executar(db: Session, version_id: int, machine_id: str | None = None) -> str | None:
+    """``None`` se os dados permitem executar (na máquina escolhida, se houver); senão, a frase para a pessoa."""
     try:
-        return montar_dados(db).bloqueio_para_executar(int(version_id))
+        return montar_dados(db).bloqueio_para_executar(int(version_id), machine_id)
     except Exception:  # noqa: BLE001
         log.exception("dados: não deu para conferir a versão %s antes de executar", version_id)
         return None

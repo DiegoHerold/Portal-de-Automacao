@@ -78,7 +78,7 @@ class MontarFila:
         self.nomes_etapas = nomes_etapas          # automation_version_id -> {chave da etapa: nome}
 
     def _sem_os_dados(self, automation_id: int | None) -> frozenset[str]:
-        """As máquinas que os dados da automação tiram da vez (bloqueadas ou antiga principal; ADR-071)."""
+        """As máquinas que os dados da automação tiram da vez (bloqueadas, antiga principal e cópia; ADR-071)."""
         ler = getattr(self.reader, "maquinas_sem_os_dados", None)
         return ler(automation_id) if ler is not None else frozenset()
 

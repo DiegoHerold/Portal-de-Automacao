@@ -171,7 +171,7 @@ function OQueAMaquinaPrecisa({ analise: a }: { analise: AnaliseDeRequisitos }) {
 
   return (
     <SectionCard title="O que a máquina vai precisar" data-testid="requisitos-do-rascunho"
-      description="Lido do projeto. Depois de publicar, preencha só os valores na aba Requisitos da automação; os nomes já vêm prontos.">
+      description="Lido do projeto. No próximo passo (ENV e segredos) você preenche os valores, importa um .env ou acrescenta variáveis; os nomes já vêm prontos.">
       {linhas.length === 0 ? (
         <p className="text-muted-foreground" data-testid="sem-requisitos">Nada para preencher: a automação não pede segredo, variável nem configuração.</p>
       ) : (

@@ -110,7 +110,7 @@ test("nova automação: um caminho só para o GitHub, a pasta, a instalada e o Z
   await janela.getByTestId("nova-da-pasta").click();
   await expect(page).toHaveURL(/\/automations\/publicar\?origem=pasta$/);
   await expect(page.getByTestId("origem-pasta")).toBeVisible();
-  await expect(page.getByTestId("passos").locator("li")).toHaveText([/Origem/, /Relatório/, /Envio/, /Publicar/]);
+  await expect(page.getByTestId("passos").locator("li")).toHaveText([/Origem/, /Relatório/, /Envio/, /ENV e segredos/, /Dados/, /Revisão/, /Publicação e implantação/]);
   expect(erros).toEqual([]);
 });
 

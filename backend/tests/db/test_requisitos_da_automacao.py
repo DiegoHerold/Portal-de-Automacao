@@ -286,3 +286,83 @@ def test_contrato_13_fonte_de_cada_variavel_tipo_padrao_e_valor_por_maquina(clie
     assert resposta.json()["variaveis"]["AMBIENTE"] == "producao"
     sessao.execute(text("DELETE FROM secrets WHERE key IN (:a, :b)"), {"a": smtp, "b": novo})
     sessao.commit()
+
+
+def test_importar_env_variaveis_proprias_e_o_que_a_versao_nova_pede(cliente, sessao) -> None:
+    """O .env colado: prévia sem valores; aplicar põe cada valor no lugar (cofre da automação ou o campo do segredo que
+    já fornece a variável, sem pedir de novo), cria as variáveis novas e não sobrescreve sem ``substituir``. A variável
+    acrescentada chega ao processo pelo Agent. Na versão nova, só o que mudou aparece em ``novidades``."""
+    versao = _versao(sessao)
+    sessao.execute(text("UPDATE automation_versions SET requisitos = CAST(:r AS jsonb) WHERE id = :v"),
+                   {"r": json.dumps(_analise()), "v": versao.version_id})
+    sessao.execute(text("DELETE FROM secrets WHERE key LIKE 'dominio_teste%'"))
+    sessao.commit()
+    ag, token = _maquina(cliente, sessao)
+    _inventario(sessao, ag)
+    _criar(cliente, versao, [ag.machine_id])
+    base = f"{API}/automations/{versao.automation_id}/requisitos"
+    texto = ("# exportado da máquina antiga\nAMBIENTE=producao\nexport DOMINIO_DB_PASSWORD=\"" + SENHA + "\"\n"
+             "DOMINIO_DB_USER=folha\nPASTA_DE_SAIDA='C:\\saida' # comentário\nAPI_TOKEN=abc123\nlinha quebrada\n")
+
+    previa = cliente.post(f"{base}/env", json={"texto": texto})
+    assert previa.status_code == 200, previa.text
+    assert SENHA not in previa.text and "abc123" not in previa.text and "producao" not in previa.text
+    situacoes = {i["nome"]: (i["situacao"], i.get("destino"), i["sensivel"]) for i in previa.json()["itens"]}
+    assert situacoes == {
+        "AMBIENTE": ("preenche", "cofre da automação", False),
+        "DOMINIO_DB_PASSWORD": ("preenche", "segredo dominio_teste", True),
+        "DOMINIO_DB_USER": ("preenche", "segredo dominio_teste", False),
+        "PASTA_DE_SAIDA": ("nova", "cofre da automação", False),
+        "API_TOKEN": ("nova", "cofre da automação", True)}
+    assert previa.json()["problemas"] == ["linha 7: não está no formato NOME=valor"]
+    assert cliente.get(base).json()["pronto"] is False  # a prévia não grava nada
+
+    aplicado = cliente.post(f"{base}/env", json={"texto": texto, "aplicar": True, "ignorar": ["API_TOKEN"]})
+    assert aplicado.status_code == 200, aplicado.text
+    corpo = aplicado.json()
+    assert corpo["aplicadas"] == 4 and SENHA not in aplicado.text
+    req = corpo["requisitos"]
+    assert req["pronto"] is True
+    extras = {e["nome"]: e for e in req["decisoes"]["extras"]}
+    assert set(extras) == {"PASTA_DE_SAIDA"} and extras["PASTA_DE_SAIDA"]["obrigatorio"] is True
+    assert req["segredos"]["dominio_teste"]["visiveis"] == {"usuario": "folha"}
+
+    entrega = cliente.post(f"{BASE}/preparos/{versao.chave}/1.0.0/ambiente", json={"para": "teste"},
+                           headers={"Authorization": f"Bearer {token}"})
+    assert entrega.status_code == 200, entrega.text
+    assert entrega.json()["variaveis"] == {"AMBIENTE": "producao", "DOMINIO_DB_USER": "folha",
+                                           "DOMINIO_DB_PASSWORD": SENHA, "PASTA_DE_SAIDA": "C:\\saida"}
+
+    # De novo, com outro valor: sem substituir, o que já tem valor fica; com substituir, troca.
+    outro = "AMBIENTE=teste\n"
+    assert cliente.post(f"{base}/env", json={"texto": outro}).json()["itens"][0]["situacao"] == "ja_tem_valor"
+    assert cliente.post(f"{base}/env", json={"texto": outro, "aplicar": True}).json()["aplicadas"] == 0
+    assert cliente.post(f"{base}/env", json={"texto": outro, "aplicar": True, "substituir": True}).json()["aplicadas"] == 1
+    entrega = cliente.post(f"{BASE}/preparos/{versao.chave}/1.0.0/ambiente", json={"para": "teste"},
+                           headers={"Authorization": f"Bearer {token}"})
+    assert entrega.json()["variaveis"]["AMBIENTE"] == "teste"
+
+    # Variável acrescentada à mão pode ser opcional; inválido não grava.
+    decisoes = req["decisoes"] | {"extras": [{"nome": "PASTA_DE_SAIDA", "sensivel": False, "obrigatorio": False}]}
+    opcional = cliente.put(base, json={"decisoes": decisoes})
+    assert opcional.status_code == 200, opcional.text
+    assert next(v for v in opcional.json()["plano"]["variaveis"] if v["nome"] == "PASTA_DE_SAIDA")["obrigatorio"] is False
+    assert cliente.post(f"{base}/env", json={"texto": "X=\"sem fim\n"}).json()["problemas"]
+    assert cliente.post(f"{base}/env", json={"texto": "A" * 70000}).status_code == 422
+
+    # Versão nova: a configuração continua; só a variável nova aparece como novidade.
+    analise_nova = _analise()
+    analise_nova["variaveis"].append({"nome": "LIMITE_DE_EMPRESAS", "sensivel": False, "obrigatorio": True,
+                                      "fornecida_por": None, "na_execucao": True, "origens": []})
+    sessao.execute(text(
+        "INSERT INTO automation_versions (automation_id, version, manifest, runtime_id, entrypoint_type, entrypoint,"
+        " artifact_bucket, artifact_object_key, artifact_size, artifact_sha256, status, published_at, requisitos)"
+        " SELECT automation_id, '1.1.0', manifest, runtime_id, entrypoint_type, entrypoint, artifact_bucket,"
+        " artifact_object_key, artifact_size, artifact_sha256, 'published', now() + interval '1 minute', CAST(:r AS jsonb)"
+        " FROM automation_versions WHERE id = :v"), {"r": json.dumps(analise_nova), "v": versao.version_id})
+    sessao.commit()
+    nova = cliente.get(base).json()
+    assert nova["versao"]["versao"] == "1.1.0" and nova["versao_anterior"]["versao"] == "1.0.0"
+    assert nova["novidades"] == [{"nome": "LIMITE_DE_EMPRESAS", "motivo": "nova"}]
+    assert [f for f in nova["faltando"]] and "LIMITE_DE_EMPRESAS" in json.dumps(nova["faltando"])
+    assert nova["segredos"]["dominio_teste"]["visiveis"] == {"usuario": "folha"}  # o que já estava, continua

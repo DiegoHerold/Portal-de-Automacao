@@ -13,6 +13,9 @@ Ver: quem vê a automação. Mudar: quem aprova a automação (``can_approve``).
 - ``POST /automations/{id}/dados/operacoes/{operacao_id}/cancelar``: roda a recuperação (desbloqueia a origem, apaga
   os temporários).
 - ``PUT /automations/{id}/dados/backup-automatico`` ``{ativo, intervalo_horas, retencao_dias, testar, local?}``.
+- ``PUT /automations/{id}/dados/preparacao`` ``{maquina_id, tipo: inicializar|importar|restaurar, caminho?, backup_id?}``
+  (ADR-073): a máquina que fica com os dados e como prepará-los, antes de a versão chegar; o Portal inicia a operação
+  quando a versão fica instalada lá. ``DELETE`` desfaz a escolha. Devolve o corpo do GET.
 
 Depois do commit, as máquinas afetadas recebem o estado desejado novo.
 """
@@ -103,3 +106,23 @@ def backup_automatico(automation_id: int, corpo: Any = Body(...), db: Session = 
     servico = montar_dados(db)
     _executar(db, lambda: servico.politica_de_backup(automation_id, corpo, user))
     return servico.ver(automation_id)
+
+
+@router.put("/preparacao")
+def definir_preparacao(automation_id: int, corpo: Any = Body(...), db: Session = Depends(get_db),
+                       user: Any = Depends(get_current_user)) -> dict[str, Any]:
+    ensure_automation_action(db, user, automation_id, "can_approve")
+    servico = montar_dados(db)
+    efeito = _executar(db, lambda: servico.definir_preparacao(automation_id, corpo, user))
+    _estado_desejado(db, efeito)
+    return servico.ver(automation_id)
+
+
+@router.delete("/preparacao")
+def remover_preparacao(automation_id: int, db: Session = Depends(get_db),
+                       user: Any = Depends(get_current_user)) -> dict[str, Any]:
+    ensure_automation_action(db, user, automation_id, "can_approve")
+    servico = montar_dados(db)
+    _executar(db, lambda: servico.remover_preparacao(automation_id, user))
+    return servico.ver(automation_id)
+

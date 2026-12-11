@@ -115,8 +115,8 @@ export function PublicarRascunho({ rascunho, alvo, onPublicado, onPrepararDeNovo
         </Field>
       )}
       <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-        <li>A versão entra no catálogo e não muda mais.</li>
-        <li>Para ir às máquinas, ela ainda precisa ser assinada no Portal Biason.</li>
+        <li>A versão entra no catálogo e não muda mais; ainda não vai às máquinas.</li>
+        <li>Em seguida: variáveis e segredos, dados, revisão e, por fim, assinar e enviar às máquinas.</li>
       </ul>
       {erro && <p role="alert" className="text-sm text-destructive">{erro}</p>}
       <Button size="lg" className="w-full" onClick={() => void publicar()} disabled={!pode} data-testid="publicar-versao">

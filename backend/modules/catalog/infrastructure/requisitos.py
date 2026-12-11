@@ -39,6 +39,17 @@ class SqlAlchemyRequisitos:
                       CatalogAutomationVersionRecord.id.desc()).limit(1)).first()
         return (linha.id, linha.version, linha.requisitos) if linha is not None else None
 
+    def versao_anterior(self, automation_id: int) -> tuple[int, str, dict[str, Any] | None] | None:
+        """A versão publicada antes da mais nova (para mostrar só o que a nova pede de diferente)."""
+        linhas = self.db.execute(
+            select(CatalogAutomationVersionRecord.id, CatalogAutomationVersionRecord.version,
+                   CatalogAutomationVersionRecord.requisitos)
+            .where(CatalogAutomationVersionRecord.automation_id == automation_id,
+                   CatalogAutomationVersionRecord.status == "published")
+            .order_by(CatalogAutomationVersionRecord.published_at.desc().nulls_last(),
+                      CatalogAutomationVersionRecord.id.desc()).limit(2)).all()
+        return (linhas[1].id, linhas[1].version, linhas[1].requisitos) if len(linhas) > 1 else None
+
     def versao(self, version_id: int) -> tuple[int, str, dict[str, Any] | None] | None:
         linha = self.db.execute(
             select(CatalogAutomationVersionRecord.automation_id, CatalogAutomationVersionRecord.version,

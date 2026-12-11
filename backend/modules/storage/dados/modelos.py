@@ -35,6 +35,9 @@ class ConjuntoDeDadosRecord(Base):
     # {ativo, intervalo_horas, retencao_dias, testar, local}
     politica_de_backup: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     proximo_backup_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Preparação inicial (ADR-073): {maquina_id, tipo, caminho?, backup_id?, escolhida_por, escolhida_em}; o Portal
+    # inicia a operação quando a versão fica instalada na máquina e limpa (null) — nunca roda numa atualização.
+    preparacao: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 

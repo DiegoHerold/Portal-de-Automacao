@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, ArchiveRestore, CheckCircle2, Database, HardDrive, Monitor, PackageOpen, ShieldCheck } from "lucide-react";
 
+import { PreparacaoDosDados } from "@/components/dados/preparacao-dos-dados";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
 import { Badge } from "@/components/ui/badge";
@@ -46,8 +47,8 @@ const BLOQUEIOS: Record<string, string> = {
 export function DadosDaAutomacaoView({ id }: { id: string }) {
   const req = useApi<DadosDaAutomacao>(caminhoDosDados(id));
   const d = req.data;
-  const aberta = (d?.operacoes ?? []).some((o) => ABERTAS.has(o.estado));
-  // Com operação andando, relê a cada 4 s (os passos chegam do Agent).
+  const aberta = (d?.operacoes ?? []).some((o) => ABERTAS.has(o.estado)) || Boolean(d?.preparacao && !d.preparacao.erro);
+  // Com operação andando (ou a preparação escolhida esperando a versão), relê a cada 4 s (os passos chegam do Agent).
   useEffect(() => {
     if (!aberta) return;
     const t = window.setInterval(() => void req.refetch(), 4000);
@@ -80,12 +81,17 @@ export function DadosDaAutomacaoView({ id }: { id: string }) {
 
       {!d.versao ? (
         <EmptyState icon={PackageOpen} title="Nenhuma versão publicada" description="A persistência vem do automation.yaml. Publique uma versão." />
-      ) : !d.declaracao || !d.conjunto ? (
+      ) : !d.declaracao ? (
         <EmptyState icon={ShieldCheck} title="Esta automação não guarda dados entre execuções"
           description={`A v${d.versao.versao} declara persistência "nenhuma" (ou é de um contrato anterior ao 1.3). Nada a cuidar aqui.`} />
+      ) : !d.conjunto ? (
+        <PreparacaoDosDados id={id} d={d} podeMudar={podeMudar} trocar={trocar} />
       ) : (
         <>
           <Pendencias d={d} />
+          {!d.maquinas.some((m) => m.papel === "principal" && (m.validacao === "ok" || m.dados_presentes)) && (
+            <PreparacaoDosDados id={id} d={d} podeMudar={podeMudar} trocar={trocar} />
+          )}
           <Resumo d={d} />
           <Maquinas id={id} d={d} podeMudar={podeMudar} trocar={trocar} pedir={setPedido} />
           <Operacoes id={id} d={d} podeMudar={podeMudar} trocar={trocar} />

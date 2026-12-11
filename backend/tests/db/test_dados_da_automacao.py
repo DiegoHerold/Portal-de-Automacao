@@ -244,6 +244,16 @@ def test_copia_para_a_segunda_maquina_tem_identidade_propria(cliente, sessao) ->
     assert linha["papel"] == "copia" and linha["identidade"] == nova and linha["validacao"] == "ok"
     assert dados["conjunto"]["identidade"] == oficial and dados["conjunto"]["principal"] == principal.machine_id
 
+    # A cópia guarda os dados, mas não executa: a Fila não a oferece e o Executar nela é recusado (só na principal).
+    from modules.dispatch.infrastructure.repositories.sqlalchemy_queue_view import SqlAlchemyQueueReader
+    from modules.storage.dados.repositorio import conferir_dados_para_executar
+
+    assert SqlAlchemyQueueReader(sessao).maquinas_sem_os_dados(versao.automation_id) == frozenset({destino.machine_id})
+    recusa = conferir_dados_para_executar(sessao, versao.version_id, destino.machine_id)
+    assert recusa and "cópia independente" in recusa and "só na máquina principal" in recusa
+    assert conferir_dados_para_executar(sessao, versao.version_id, principal.machine_id) is None
+    assert conferir_dados_para_executar(sessao, versao.version_id) is None
+
 
 def _transferir_ate_o_restaurar(cliente, sessao, versao, principal, destino, oficial) -> dict[str, Any]:
     operacao = _iniciar(cliente, versao, {"tipo": "transferir_principal", "destino_id": destino.machine_id})
@@ -430,3 +440,83 @@ def test_papel_e_pessoa_sem_permissao(cliente, sessao) -> None:
     sem_persistencia = _versao(sessao)
     resposta = cliente.get(f"{API}/automations/{sem_persistencia.automation_id}/dados")
     assert resposta.status_code == 200 and resposta.json()["conjunto"] is None
+
+
+def test_preparacao_escolhida_antes_comeca_quando_a_versao_chega_e_nunca_numa_atualizacao(cliente, sessao) -> None:
+    """ADR-073: no assistente, antes de a versão ir às máquinas, a pessoa escolhe quem fica com os dados e como
+    prepará-los (aqui, importar um dump que está na máquina). A escolhida vira a principal mesmo chegando junto com
+    outra; a importação começa sozinha quando a versão fica instalada lá e a escolha some. Com os dados já preparados
+    (uma atualização), nada é restaurado sozinho."""
+    versao = _versao(sessao)
+    _persistencia(sessao, versao)
+    maquinas = [_maquina(cliente, sessao)[0] for _ in range(2)]
+    for ag in maquinas:
+        _inventario(sessao, ag)
+    escolhida = max(maquinas, key=lambda ag: ag.machine_id)  # a que não seria a principal pela ordem
+    outra = next(ag for ag in maquinas if ag is not escolhida)
+    base = f"{API}/automations/{versao.automation_id}/dados"
+
+    assert {c["id"] for c in _dados(cliente, versao)["candidatas"]} >= {ag.machine_id for ag in maquinas}
+    recusada = cliente.put(f"{base}/preparacao", json={"maquina_id": escolhida.machine_id, "tipo": "importar",
+                                                       "caminho": "relativo/dump.db"})
+    assert recusada.status_code == 422, recusada.text
+    caminho = "C:\\dumps\\folha-2026-12.db"
+    escolha = cliente.put(f"{base}/preparacao", json={"maquina_id": escolhida.machine_id, "tipo": "importar",
+                                                      "caminho": caminho})
+    assert escolha.status_code == 200, escolha.text
+    assert escolha.json()["preparacao"]["maquina_id"] == escolhida.machine_id
+    assert escolha.json()["preparacao"]["caminho"] == caminho and escolha.json()["maquinas"] == []
+    assert not _pedidos(sessao, escolhida)
+
+    _criar(cliente, versao, [ag.machine_id for ag in maquinas])
+    dados = _dados(cliente, versao)
+    assert dados["conjunto"]["principal"] == escolhida.machine_id
+    assert not _pedidos(sessao, escolhida)  # ainda não instalada: espera
+    # A versão chegou e parou na configuração esperando os dados: a importação começa.
+    _andamento(sessao, escolhida, _revisao(sessao, escolhida.machine_id),
+               [{"key": versao.chave, "version": "1.0.0", "state": "aguardando_configuracao", "etapa": "configuracao",
+                 "motivos": [{"requisito": "dados:sem_dados", "detalhe": "a pasta de dados está vazia"}]}])
+    restaurar = _ultimo_pedido(sessao, escolhida)
+    assert restaurar["acao"] == "restaurar"
+    assert restaurar["argumentos"]["origem"] == {"tipo": "caminho", "caminho": caminho}
+    assert not _pedidos(sessao, outra)
+    dados = _dados(cliente, versao)
+    assert dados["preparacao"] is None
+    operacao = next(o for o in dados["operacoes"] if o["tipo"] == "importar")
+    assert operacao["automatica"] is True
+    identidade = restaurar["conjunto"]["identidade"]
+    _responder(sessao, escolhida, restaurar, identidade=identidade, estrutura=2, dados_presentes=True)
+    validar = _ultimo_pedido(sessao, escolhida)
+    assert validar["acao"] == "validar"
+    _responder(sessao, escolhida, validar, identidade=identidade, estrutura=2, dados_presentes=True)
+    assert _operacao(sessao, operacao["id"])["estado"] == "concluida"
+
+    # Atualização: a escolha de novo é recusada; outro andamento não pede nada.
+    pedidos_antes = len(_pedidos(sessao, escolhida))
+    de_novo = cliente.put(f"{base}/preparacao", json={"maquina_id": escolhida.machine_id, "tipo": "inicializar"})
+    assert de_novo.status_code == 409 and "nada é restaurado sozinho" in de_novo.text
+    _andamento(sessao, escolhida, _revisao(sessao, escolhida.machine_id),
+               [{"key": versao.chave, "version": "1.0.0", "state": "ok"}])
+    assert len(_pedidos(sessao, escolhida)) == pedidos_antes
+    auditoria = sessao.execute(text("SELECT count(*) FROM audit_events WHERE action = 'dados.preparacao'")).scalar_one()
+    assert auditoria >= 1
+
+
+def test_preparacao_recusada_pelo_que_ja_existe_fica_com_o_motivo(cliente, sessao) -> None:
+    """A importação sobre dados que já estão na máquina não roda sozinha (pediria substituir): a escolha guarda o
+    motivo para a tela, sem repetir a cada andamento."""
+    versao, maquinas = _cenario(cliente, sessao)
+    principal, _ = _por_id(maquinas, _dados(cliente, versao))
+    sessao.execute(text("UPDATE maquinas_do_conjunto SET dados_presentes = true WHERE machine_id = :m"),
+                   {"m": principal.machine_id})
+    sessao.commit()
+    base = f"{API}/automations/{versao.automation_id}/dados"
+    escolha = cliente.put(f"{base}/preparacao", json={"maquina_id": principal.machine_id, "tipo": "importar",
+                                                      "caminho": "C:\\dumps\\x.db"})
+    assert escolha.status_code == 409 and "DADOS_JA_PREPARADOS" in escolha.text
+    sessao.execute(text("UPDATE maquinas_do_conjunto SET dados_presentes = false WHERE machine_id = :m"),
+                   {"m": principal.machine_id})
+    sessao.commit()
+    assert cliente.put(f"{base}/preparacao", json={"maquina_id": principal.machine_id, "tipo": "importar",
+                                                   "caminho": "C:\\dumps\\x.db"}).status_code == 200
+    assert cliente.delete(f"{base}/preparacao").json()["preparacao"] is None

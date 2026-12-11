@@ -5,6 +5,7 @@ import { AlertTriangle, CheckCircle2, ChevronDown, KeyRound, Monitor, PackageOpe
 
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
+import { ImportarEnv, Novidades, VariaveisAcrescentadas } from "@/components/requisitos/env-e-variaveis";
 import type { Segredo } from "@/components/secrets/secrets-manager";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -38,6 +39,8 @@ import { cn } from "@/lib/utils";
  * Executar é recusado dizendo o quê, e a máquina fica "Aguardando configuração". Valor por máquina vale por cima do geral.
  * Contrato 1.3 (ADR-071): em "De onde vem cada valor" a pessoa escolhe a fonte de cada variável declarada (digitar, um
  * campo de um segredo que existe ou de um novo, o padrão); a de escopo "máquina" se preenche em Por máquina.
+ * 12/12/2026: importar um .env (prévia antes de gravar) e acrescentar variáveis que o pacote não declara; numa versão
+ * nova, o aviso diz só o que mudou. É o mesmo componente do passo "ENV e segredos" do assistente de publicação.
  */
 
 type Formulario = Record<string, Record<string, string>>;
@@ -81,21 +84,32 @@ export function RequisitosDaAutomacaoView({ id }: { id: string }) {
 
       {!r.versao ? (
         <EmptyState icon={PackageOpen} title="Nenhuma versão publicada" description="Os requisitos vêm do pacote. Publique uma versão." />
-      ) : !r.analisada && emUso.length === 0 ? (
-        <EmptyState icon={PackageOpen} title="Versão publicada antes da análise de requisitos"
-          description={r.erro_da_analise ?? "Publique a versão de novo (o mesmo pacote serve) para o Portal achar as variáveis e os segredos que ela usa."} />
-      ) : emUso.length === 0 ? (
-        <EmptyState icon={ShieldCheck} title="Esta versão não usa variáveis de ambiente nem segredos"
-          description="Nada a preencher: a automação roda só com o pacote e a configuração." />
       ) : (
         <>
-          <Situacao r={r} />
-          <FontesDasVariaveis id={id} r={r} podeEditar={podeEditar} trocar={trocar} />
-          {emUso.map((s) => (
-            <CartaoDoSegredo key={s.chave} id={id} r={r} s={s} podeEditar={podeEditar} trocar={trocar} />
-          ))}
-          <NaoUsados id={id} r={r} podeEditar={podeEditar} trocar={trocar} />
-          <PorMaquina id={id} r={r} podeEditar={podeEditar} trocar={trocar} />
+          {!r.analisada && emUso.length === 0 ? (
+            <EmptyState icon={PackageOpen} title="Versão publicada antes da análise de requisitos"
+              description={r.erro_da_analise ?? "Publique a versão de novo (o mesmo pacote serve) para o Portal achar as variáveis e os segredos que ela usa."} />
+          ) : emUso.length === 0 ? (
+            <EmptyState icon={ShieldCheck} title="Esta versão não usa variáveis de ambiente nem segredos"
+              description="Nada a preencher. Se a automação lê alguma variável que o pacote não declara, acrescente abaixo ou importe um .env." />
+          ) : (
+            <>
+              <Situacao r={r} />
+              <Novidades r={r} />
+              <FontesDasVariaveis id={id} r={r} podeEditar={podeEditar} trocar={trocar} />
+              {emUso.map((s) => (
+                <CartaoDoSegredo key={s.chave} id={id} r={r} s={s} podeEditar={podeEditar} trocar={trocar} />
+              ))}
+            </>
+          )}
+          {podeEditar && <ImportarEnv id={id} trocar={trocar} />}
+          <VariaveisAcrescentadas id={id} r={r} podeEditar={podeEditar} trocar={trocar} />
+          {emUso.length > 0 && (
+            <>
+              <NaoUsados id={id} r={r} podeEditar={podeEditar} trocar={trocar} />
+              <PorMaquina id={id} r={r} podeEditar={podeEditar} trocar={trocar} />
+            </>
+          )}
         </>
       )}
       <Avisos r={r} />

@@ -78,13 +78,6 @@ export type AnaliseDeRequisitos = {
   divergencias?: Array<{ codigo: string; gravidade: "erro" | "aviso" | "info"; nome: string; mensagem: string }>;
 };
 
-/** Há algo para preencher na aba Requisitos depois de publicar (segredo, variável da execução ou configuração)? */
-export function temRequisitosParaPreencher(a: AnaliseDeRequisitos | null | undefined): boolean {
-  if (!a || a.erro) return false;
-  return (a.segredos?.length ?? 0) > 0 || (a.configuracao?.length ?? 0) > 0
-    || (a.variaveis ?? []).some((v) => v.na_execucao !== false && !v.fornecida_por);
-}
-
 export type Rascunho = {
   id: string;
   origem: "github" | "pasta";
