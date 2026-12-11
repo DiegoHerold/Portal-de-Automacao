@@ -262,6 +262,7 @@ test("Publicar do GitHub: uma automação no repositório vai direto ao relatór
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   let preparos = 0;
   let leiturasDaAssinatura = 0;
+  let chaveDeclarada = false;
   let assinou = false;
   const pronto = rascunho({ id: "rpb_g2", situacao: "pronto", caminho: "", relatorio: { ...RELATORIO_GITHUB, ok: true, erros: 0,
     pendencias: [RELATORIO_GITHUB.pendencias[0]], pacote: { sha256: SHA_DO_PACOTE, tamanho: 2400, arquivos: 3, conteudo_sha256: SHA_DO_PACOTE } } });
@@ -286,9 +287,21 @@ test("Publicar do GitHub: uma automação no repositório vai direto ao relatór
     if (configuracao) return configuracao;
     if (caminho === "/distribuicoes/previa") return recusa("sem máquinas neste teste", 404);
     if (caminho === "/publicacao/automacoes/9") {
-      // A assinatura chega quando o teste diz (a tela relê a cada 5 s enquanto espera).
       leiturasDaAssinatura += 1;
-      return resposta(publicacaoDaAutomacao(55, assinou ? "assinada" : "aguardando"));
+      return resposta({ ...publicacaoDaAutomacao(55, assinou ? "assinada" : "aguardando"), assinar_no_portal: chaveDeclarada,
+        impedimento_no_portal: chaveDeclarada ? null : "chave_fora_da_declaracao" });
+    }
+    if (caminho === "/publicacao/versoes/55/pedido-no-pc") {
+      return resposta({ pedido: "pas_do_assistente", expira_em: em(3600), versao_id: 55, automacao: "Robô da folha",
+        tipo: "automacao", chave: "biason.robo-folha", versao: "1.2.0", versao_minima: "0.0.0", commit: COMMIT,
+        pacote: { sha256: SHA_DO_PACOTE, tamanho: 2400 }, arquivos: 3, hash_do_manifesto: SHA_DO_PACOTE,
+        chaves_declaradas: ["abc123"], declaracao: 1, manifesto: {} }, 201);
+    }
+    if (caminho === "/publicacao/assinar-no-portal") {
+      expect(corpo).toMatchObject({ versoes: [55], pedidos: { "55": "pas_do_assistente" } });
+      if ((corpo as { senha: string }).senha !== "senha-da-chave-do-teste") return recusa("Senha incorreta.", 422);
+      assinou = true;
+      return resposta({ key_id: "abc123", assinadas: 1, recusadas: 0, versoes: [{ versao_id: 55, situacao: "assinada" }] });
     }
     return undefined;
   });
@@ -420,18 +433,31 @@ test("Publicar do GitHub: uma automação no repositório vai direto ao relatór
   await expect(page.getByTestId("formulario-do-ambiente")).toBeVisible();
   await page.getByTestId("proxima-etapa").click();
   await expect(page.getByTestId("revisao-assinatura")).toBeVisible();
+  await expect(page.getByTestId("assinar-aqui")).toHaveCount(0);
   await expect(page.getByTestId("abrir-automacao")).toHaveAttribute("href", "/automations/9#tecnico");
   expect(pedidos.find((p) => p.caminho === "/publicacao/rascunhos/rpb_g2/publicar")?.corpo).toEqual({ category_id: 2 });
   await page.getByTestId("proxima-etapa").click();
   await expect(page).toHaveURL(/etapa=implantacao$/);
-  // Assinar (a tela espera e confere sozinha) e só então enviar para as máquinas, sem sair do assistente.
+  // A etapa explica o bloqueio e libera a assinatura no Portal quando a chave é declarada.
   const implantacao = page.getByTestId("configurar");
-  await expect(implantacao.getByTestId("sem-chave-no-portal")).toContainText("O Portal ainda não tem a chave de conteúdo");
-  await expect(implantacao.getByTestId("sem-chave-no-portal")).toContainText("assine a v1.2.0 em Técnico › Versões");
+  await expect(implantacao.getByTestId("sem-chave-no-portal")).toContainText("A chave de conteúdo do servidor precisa constar na declaração vigente");
+  await expect(implantacao.getByTestId("abrir-assinatura-no-pc")).toBeVisible();
   await expect(implantacao.getByTestId("esperando-assinatura")).toBeVisible();
   await expect(implantacao.getByTestId("motivo-de-enviar")).toHaveText("Fica liberado depois da assinatura.");
   await page.screenshot({ path: `${TELAS}/publicado-esperando-assinatura-1920.png`, animations: "disabled" });
-  assinou = true;
+  chaveDeclarada = true;
+  await implantacao.getByTestId("assinar-aqui").click();
+  const assinatura = page.getByRole("dialog").filter({ hasText: "Assinar e publicar v1.2.0" });
+  await expect(assinatura).toBeVisible();
+  const senha = assinatura.getByLabel("Senha da chave de conteúdo");
+  await expect(senha).toBeEditable();
+  await senha.fill("senha-errada");
+  await assinatura.getByTestId("assinar-no-portal").click();
+  await expect(assinatura.getByRole("alert")).toContainText("Senha incorreta");
+  await expect(senha).toHaveValue("");
+  await senha.fill("senha-da-chave-do-teste");
+  await assinatura.getByTestId("assinar-no-portal").click();
+  await expect(assinatura).toHaveCount(0);
   await expect(implantacao.getByTestId("passo-assinar")).toHaveAttribute("data-feito", "sim", { timeout: 20_000 });
   await expect(implantacao.getByTestId("assinada")).toContainText("Assinada em 10/12/2026");
   await expect(implantacao.getByTestId("enviar-para-maquinas")).toBeVisible();

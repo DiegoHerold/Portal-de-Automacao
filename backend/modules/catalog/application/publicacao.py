@@ -257,8 +257,10 @@ class PublicacaoAssinada:
                 "hash_do_manifesto": publicacao.manifesto_sha256 if publicacao else None,
             }
         declaracao, codigo, _ = self._declaracao()
+        impedimento = self._impedimento_no_portal()
         return {"configurada": self.config.ativa, "assinar_no_pc": self.pronta_no_pc(),
-                "assinar_no_portal": self.pronta_no_portal(), "raiz_criada": self._raiz() is not None,
+                "assinar_no_portal": impedimento is None, "impedimento_no_portal": impedimento,
+                "raiz_criada": self._raiz() is not None,
                 "declaracao_valida": declaracao is not None, "declaracao_codigo": codigo, "versoes": versoes}
 
     def pronta_no_pc(self) -> bool:
@@ -268,21 +270,25 @@ class PublicacaoAssinada:
         declaracao, _, _ = self._declaracao()
         return declaracao is not None and bool(declaracao.chaves_do_papel("conteudo"))
 
-    def _key_id_do_portal(self) -> str | None:
+    def _impedimento_no_portal(self) -> str | None:
         if self._chave_do_portal is None:
-            return None
+            return "sem_configuracao"
+        if self._raiz() is None:
+            return "sem_raiz"
+        declaracao, _, _ = self._declaracao()
+        if declaracao is None:
+            return "declaracao_invalida"
         try:
-            return self._chave_do_portal.key_id()
+            key_id = self._chave_do_portal.key_id()
         except ChaveDoPortalIndisponivel:
-            return None
+            return "chave_indisponivel"
+        if key_id not in {c.key_id for c in declaracao.chaves_do_papel("conteudo")}:
+            return "chave_fora_da_declaracao"
+        return None
 
     def pronta_no_portal(self) -> bool:
         """Agent 0.5.0 (ADR-066): o Portal tem a chave de conteúdo cifrada e a declaração vigente a aceita."""
-        key_id = self._key_id_do_portal()
-        if key_id is None or self._raiz() is None:
-            return False
-        declaracao, _, _ = self._declaracao()
-        return declaracao is not None and key_id in {c.key_id for c in declaracao.chaves_do_papel("conteudo")}
+        return self._impedimento_no_portal() is None
 
     # -- 1. o pedido de assinatura ---------------------------------------------------------------------
     def _exigir_ativa(self) -> None:
@@ -728,7 +734,11 @@ class PublicacaoAssinada:
         if self._tentativas.bloqueada(user_id):
             raise PublicacaoRecusadaNoPortal("Muitas senhas erradas seguidas. Espere 15 minutos e tente de novo.", 429,
                                              "MUITAS_TENTATIVAS")
-        if not self.pronta_no_portal():
+        impedimento = self._impedimento_no_portal()
+        if impedimento == "chave_indisponivel":
+            raise PublicacaoRecusadaNoPortal("A chave de conteúdo do servidor está indisponível ou inválida.", 409,
+                                             "SEM_CHAVE_NO_PORTAL")
+        if impedimento is not None:
             self._exigir_cadeia()
             raise PublicacaoRecusadaNoPortal("A chave do Portal não está na declaração de chaves vigente: declare-a com a raiz.",
                                              409, Recusa.CHAVE_DESCONHECIDA.value)

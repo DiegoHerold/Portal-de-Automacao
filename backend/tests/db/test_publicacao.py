@@ -999,16 +999,32 @@ def test_assinar_no_portal_recusas_e_limite_de_senhas(cliente, sessao, monkeypat
     # da chave de verdade, e as configurações também leem o .env (a variável de ambiente vale por cima).
     monkeypatch.setenv("PUBLICACAO_PASTA_DA_CHAVE", "")
     get_settings.cache_clear()
-    assert cliente.get(f"{API}/automacoes/{automation_id}").json()["assinar_no_portal"] is False
+    estado = cliente.get(f"{API}/automacoes/{automation_id}").json()
+    assert estado["assinar_no_portal"] is False
+    assert estado["impedimento_no_portal"] == "sem_configuracao"
     assert (assinar().status_code, assinar().json()["codigo"]) == (404, "SEM_CHAVE_NO_PORTAL")
 
     # Uma chave que a declaração vigente não tem: recusada sem nem pedir a senha.
     monkeypatch.setenv("PUBLICACAO_PASTA_DA_CHAVE", str(_pasta_da_chave(tmp_path, ec.generate_private_key(ec.SECP256R1()))))
     get_settings.cache_clear()
-    assert cliente.get(f"{API}/automacoes/{automation_id}").json()["assinar_no_portal"] is False
+    estado = cliente.get(f"{API}/automacoes/{automation_id}").json()
+    assert estado["assinar_no_portal"] is False
+    assert estado["impedimento_no_portal"] == "chave_fora_da_declaracao"
     r = assinar()
     assert (r.status_code, r.json()["codigo"]) == (409, "CHAVE_DESCONHECIDA")
     get_settings.cache_clear()
+
+    # A declaração aceita a pública, mas o servidor precisa conseguir ler a privada cifrada.
+    pasta_incompleta = tmp_path / "incompleta"
+    pasta_incompleta.mkdir()
+    (pasta_incompleta / "chave-conteudo.pem").write_text(confianca.pem_da_chave(CONTEUDO.public_key()), encoding="ascii")
+    monkeypatch.setenv("PUBLICACAO_PASTA_DA_CHAVE", str(pasta_incompleta))
+    get_settings.cache_clear()
+    estado = cliente.get(f"{API}/automacoes/{automation_id}").json()
+    assert estado["assinar_no_portal"] is False
+    assert estado["impedimento_no_portal"] == "chave_indisponivel"
+    r = assinar()
+    assert (r.status_code, r.json()["codigo"]) == (409, "SEM_CHAVE_NO_PORTAL")
 
     # A chave certa: cinco senhas erradas em 15 min bloqueiam a pessoa, até com a certa.
     (tmp_path / "certa").mkdir()

@@ -38,16 +38,24 @@ class ChaveDoPortal:
             raise ChaveIndisponivel(f"{nome} ilegível: {exc.strerror or exc}") from None
 
     def key_id(self) -> str:
-        """O ``key_id`` da pública (sem senha), para conferir com a declaração vigente."""
+        """Confere que a privada está cifrada e identifica a pública, sem abrir a chave."""
+        self._ler_privada_cifrada()
+        return self._id_da_publica()
+
+    def _id_da_publica(self) -> str:
         try:
             return confianca.key_id(self._ler(NOME_DA_PUBLICA).decode("ascii"))
         except (UnicodeDecodeError, ValueError) as exc:
             raise ChaveIndisponivel(f"{NOME_DA_PUBLICA} não é uma chave pública P-256") from exc
 
-    def abrir(self, senha: str) -> ec.EllipticCurvePrivateKey:
+    def _ler_privada_cifrada(self) -> bytes:
         conteudo = self._ler(NOME_DA_PRIVADA)
         if b"ENCRYPTED PRIVATE KEY" not in conteudo:
             raise ChaveIndisponivel(f"{NOME_DA_PRIVADA} não é uma chave cifrada: o Portal só usa chave com senha")
+        return conteudo
+
+    def abrir(self, senha: str) -> ec.EllipticCurvePrivateKey:
+        conteudo = self._ler_privada_cifrada()
         if not senha or len(senha) > SENHA_MAXIMA:
             raise SenhaRecusada()
         try:
@@ -56,7 +64,7 @@ class ChaveDoPortal:
             raise SenhaRecusada() from None
         if not isinstance(chave, ec.EllipticCurvePrivateKey) or not isinstance(chave.curve, ec.SECP256R1):
             raise ChaveIndisponivel(f"{NOME_DA_PRIVADA} não tem uma chave ECDSA P-256")
-        if confianca.key_id(chave.public_key()) != self.key_id():
+        if confianca.key_id(chave.public_key()) != self._id_da_publica():
             raise ChaveIndisponivel(f"{NOME_DA_PRIVADA} e {NOME_DA_PUBLICA} não são o mesmo par")
         return chave
 

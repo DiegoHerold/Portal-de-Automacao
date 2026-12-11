@@ -162,9 +162,9 @@ export function AutomationVersionsPanel({ automation }: { automation: Automation
             A raiz de confiança ainda não foi criada: nenhuma versão pode ser assinada.
           </p>
         )}
-        {podeEnviar && !publicacao.data?.configurada && (
+        {podeEnviar && publicacao.data && !publicacao.data.configurada && !publicacao.data.assinar_no_portal && (
           <p className="mx-5 mt-4 text-sm text-muted-foreground">
-            Para assinar e enviar no Portal, configure a assinatura pelo Key Vault em Configurações &gt; Publicação.
+            Para assinar no Portal, confira a chave de conteúdo e a declaração vigente em Configurações &gt; Publicação.
           </p>
         )}
         {versions.loading ? (

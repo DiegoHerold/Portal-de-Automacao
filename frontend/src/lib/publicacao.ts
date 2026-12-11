@@ -26,6 +26,7 @@ export type PublicacaoDaAutomacao = {
   assinar_no_pc?: boolean;
   /** Agent 0.5.0 (ADR-066): o Portal tem a chave de conteúdo cifrada e declarada; a senha vem da tela a cada publicação. */
   assinar_no_portal?: boolean;
+  impedimento_no_portal?: "sem_configuracao" | "sem_raiz" | "declaracao_invalida" | "chave_indisponivel" | "chave_fora_da_declaracao" | null;
   raiz_criada: boolean;
   declaracao_valida: boolean;
   declaracao_codigo: string | null;

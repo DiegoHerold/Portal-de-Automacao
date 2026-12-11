@@ -125,12 +125,12 @@ export function AssinarVersao({ versaoId, versao, aberto, noPc = false, noPortal
   }
 
   async function assinarAqui() {
-    if (!token || !previa || !senha) return;
+    if (!token || !previa || !senha || indo) return;
     setIndo(true);
     setErro(null);
     try {
       const r = await assinarNoPortal(token, [versaoId], senha, { [versaoId]: previa.pedido });
-      const desta = r.versoes[0];
+      const desta = r.versoes.find((v) => v.versao_id === versaoId);
       if (desta?.situacao !== "assinada") {
         setErro(desta?.erro ?? "A versão não foi assinada.");
         return;
@@ -189,7 +189,7 @@ export function AssinarVersao({ versaoId, versao, aberto, noPc = false, noPortal
   );
 
   return (
-    <Modal open={aberto} onClose={onFechar} title={`Assinar e publicar v${versao}`} className="max-w-3xl"
+    <Modal open={aberto} onClose={() => { if (!indo) onFechar(); }} title={`Assinar e publicar v${versao}`} className="max-w-3xl"
       description={noPortal
         ? "Confira o que vai ser assinado e digite a senha da chave de conteúdo. O Portal assina e confere antes de publicar."
         : noPc

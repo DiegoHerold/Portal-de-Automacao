@@ -32,6 +32,7 @@ import { cn, formatDate } from "@/lib/utils";
 export type Etapa = "env" | "dados" | "revisao" | "implantacao";
 const NOMES: Record<Etapa, string> = { env: "ENV e segredos", dados: "Dados", revisao: "Revisão", implantacao: "Publicação e implantação" };
 const RELER_MS = 5000;
+type ModoDeAssinar = "portal" | "cofre" | "pc";
 
 export function ConfigurarEImplantar({ automacaoId, versaoId, antes, etapa, onEtapa, onOutra }: {
   automacaoId: number; versaoId: number;
@@ -161,7 +162,7 @@ function Revisao({ r, d, etapas, ir, versaoId, automacaoId }: {
         )}
         <Item ok={assinatura?.estado === "assinada" || assinatura?.estado === "nao_se_aplica"} titulo="Assinatura" testid="revisao-assinatura">
           {assinatura?.estado === "assinada" ? "Assinada." : assinatura?.estado === "nao_se_aplica" ? "Modo direto: sem pacote para assinar."
-            : "Ainda não assinada: é o primeiro passo da publicação."}
+            : "Assine a versão na próxima etapa, em Publicação e implantação."}
         </Item>
       </ul>
     </section>
@@ -182,18 +183,36 @@ function Item({ ok, titulo, onAlterar, testid, children }: { ok: boolean; titulo
   );
 }
 
+function explicarImpedimento(dados: PublicacaoDaAutomacao): string {
+  switch (dados.impedimento_no_portal) {
+    case "sem_raiz":
+      return "A raiz de confiança da publicação precisa ser criada em Configurações › Publicação.";
+    case "declaracao_invalida":
+      return `Envie uma declaração de chaves válida em Configurações › Publicação${dados.declaracao_codigo ? ` (${dados.declaracao_codigo})` : ""}.`;
+    case "chave_indisponivel":
+      return "O Portal não conseguiu ler o par de chaves de conteúdo. Peça ao administrador para conferir os arquivos e as permissões da pasta da chave.";
+    case "chave_fora_da_declaracao":
+      return "A chave de conteúdo do servidor precisa constar na declaração vigente. Peça ao administrador para atualizar a declaração em Configurações › Publicação.";
+    default:
+      return "O Portal ainda não tem a chave de conteúdo. Peça ao administrador para configurar PUBLICACAO_PASTA_DA_CHAVE no servidor.";
+  }
+}
+
 /** Assinar e distribuir, e acompanhar a implantação (download, ambiente, dados e testes de prontidão) sem sair daqui. */
 function Implantacao({ automacaoId, versaoId, versao }: { automacaoId: number; versaoId: number; versao: string }) {
   const { user } = useAuth();
-  const [assinando, setAssinando] = useState(false);
+  const [assinando, setAssinando] = useState<ModoDeAssinar | null>(null);
   const [distribuicao, setDistribuicao] = useState<string | null>(null);
-  const [esperando, setEsperando] = useState(true);
+  const [esperando, setEsperando] = useState(false);
   const publicacao = useApi<PublicacaoDaAutomacao>(`/publicacao/automacoes/${automacaoId}`, { pollMs: esperando ? RELER_MS : undefined });
   const assinatura = publicacao.data?.versoes?.[String(versaoId)] ?? null;
   const assinada = assinatura?.estado === "assinada";
   const semPacote = assinatura?.estado === "nao_se_aplica";
-  useEffect(() => { setEsperando(!publicacao.error && !assinada && !semPacote); }, [publicacao.error, assinada, semPacote]);
-  const assinaAqui = Boolean(publicacao.data?.assinar_no_portal && publicacao.data.pode_publicar);
+  const podeAguardarAssinatura = Boolean(!publicacao.error && assinatura?.pode_assinar && !assinada && !semPacote);
+  useEffect(() => { setEsperando(podeAguardarAssinatura); }, [podeAguardarAssinatura]);
+  const dados = publicacao.data;
+  const assinaAqui = dados?.assinar_no_portal;
+  const usaCofre = dados?.configurada && (dados.assinar_no_pc ?? dados.declaracao_valida);
   const gerenciaMaquinas = podeGerenciar(user, "maquinas");
 
   if (semPacote) {
@@ -206,25 +225,35 @@ function Implantacao({ automacaoId, versaoId, versao }: { automacaoId: number; v
           <p className="text-base text-success" data-testid="assinada">Assinada{assinatura?.assinada_em ? ` em ${formatDate(assinatura.assinada_em)}` : ""}.</p>
         ) : (
           <div className="space-y-2">
-            {assinaAqui ? (
-              <Button onClick={() => setAssinando(true)} data-testid="assinar-aqui"><KeyRound className="h-4 w-4" /> Assinar a v{versao}</Button>
-            ) : (
-              <p className="text-base" data-testid="sem-chave-no-portal">
-                O Portal ainda não tem a chave de conteúdo (<code>PUBLICACAO_PASTA_DA_CHAVE</code>), e quem configura é o administrador.
-                Até lá, assine a v{versao} em{" "}
-                <Link className="font-medium text-primary underline-offset-2 hover:underline" href={`/automations/${automacaoId}#tecnico`}>Técnico › Versões</Link>,
-                pelo pedido para assinar neste PC.
-              </p>
-            )}
             {publicacao.error ? (
               <div className="flex flex-wrap items-center gap-3">
                 <p role="alert" className="text-sm text-destructive">{publicacao.error}</p>
                 <Button variant="outline" size="sm" onClick={() => void publicacao.refetch()}><RotateCw className="h-4 w-4" /> Tentar de novo</Button>
               </div>
+            ) : !dados ? (
+              <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status"><Spinner /> Consultando a assinatura…</p>
+            ) : !dados.pode_publicar ? (
+              <p className="text-sm text-muted-foreground">Peça a assinatura a alguém com permissão para publicar esta automação.</p>
+            ) : !assinatura ? (
+              <p className="text-sm text-muted-foreground">A situação da assinatura desta versão está indisponível.</p>
+            ) : !assinatura.pode_assinar ? (
+              <p className="text-sm text-muted-foreground">Esta versão está indisponível para assinatura. Confira a situação dela em Técnico › Versões.</p>
+            ) : assinaAqui || usaCofre ? (
+              <Button onClick={() => setAssinando(assinaAqui ? "portal" : "cofre")} data-testid="assinar-aqui">
+                <KeyRound className="h-4 w-4" /> {assinaAqui ? `Assinar a v${versao}` : "Assinar com a Microsoft"}
+              </Button>
             ) : (
-              <p className="flex items-center gap-2 text-sm text-muted-foreground" aria-live="polite" data-testid="esperando-assinatura">
-                <Spinner className="h-4 w-4" /> Esperando a assinatura: a tela confere sozinha a cada 5 s.
-              </p>
+              <>
+                <p className="text-base" data-testid="sem-chave-no-portal">{explicarImpedimento(dados)}</p>
+                {dados.assinar_no_pc && (
+                  <Button variant="outline" onClick={() => setAssinando("pc")} data-testid="abrir-assinatura-no-pc">
+                    <KeyRound className="h-4 w-4" /> Assinar neste PC
+                  </Button>
+                )}
+              </>
+            )}
+            {podeAguardarAssinatura && (
+              <p className="text-sm text-muted-foreground" data-testid="esperando-assinatura">Aguardando assinatura. A etapa é atualizada automaticamente.</p>
             )}
           </div>
         )}
@@ -247,8 +276,8 @@ function Implantacao({ automacaoId, versaoId, versao }: { automacaoId: number; v
         )}
       </Etapa>
       {assinando && (
-        <AssinarVersao versaoId={versaoId} versao={versao} aberto={assinando} noPortal
-          onFechar={() => { setAssinando(false); void publicacao.refetch(); }} />
+        <AssinarVersao versaoId={versaoId} versao={versao} aberto noPortal={assinando === "portal"} noPc={assinando === "pc"}
+          onFechar={() => { setAssinando(null); void publicacao.refetch(); }} />
       )}
     </ol>
   );
