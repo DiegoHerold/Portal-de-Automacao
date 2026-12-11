@@ -38,6 +38,9 @@ public sealed class RelatorioDaImplantacao
     public const string NaoAtende = "nao_atende";
     public const string Falhou = "falhou";
 
+    /// <summary>O detalhe de cada etapa (a causa de uma falha cabe inteira: o pip e o import põem a causa no fim).</summary>
+    public const int MaximoDoDetalhe = 1500;
+
     private readonly TimeProvider _relogio;
     private readonly Dictionary<string, Etapa> _etapas = new(StringComparer.Ordinal);
 
@@ -60,6 +63,14 @@ public sealed class RelatorioDaImplantacao
     public string Versao { get; }
 
     public long Revisao { get; }
+
+    /// <summary>
+    /// A rodada desta volta (muda a cada <see cref="Recomecar"/>): o andamento, o relatório e o log da mesma volta levam a
+    /// mesma, e o Portal sabe qual falha é a mais nova (Agent 0.5.0).
+    /// </summary>
+    public string Rodada { get; private set; } = NovaRodada();
+
+    private static string NovaRodada() => Guid.NewGuid().ToString("N")[..16];
 
     public DateTimeOffset IniciadaEm { get; }
 
@@ -95,6 +106,7 @@ public sealed class RelatorioDaImplantacao
         }
 
         Situacao = EmAndamento;
+        Rodada = NovaRodada();
         ConfiguracaoFaltando = null;
         Testes = null;
         EtapaAtual = null;
@@ -127,7 +139,7 @@ public sealed class RelatorioDaImplantacao
         }
 
         e.Situacao = "aguardando";
-        e.Detalhe = Cortar(detalhe, 500);
+        e.Detalhe = Cortar(detalhe, MaximoDoDetalhe);
         EtapaAtual = etapa;
         Tocar();
     }
@@ -180,6 +192,7 @@ public sealed class RelatorioDaImplantacao
             ["key"] = Chave,
             ["version"] = Versao,
             ["revision"] = Revisao,
+            ["rodada"] = Rodada,
             ["situacao"] = Situacao,
             ["iniciada_em"] = Tempo.Formatar(IniciadaEm),
             ["atualizada_em"] = Tempo.Formatar(AtualizadaEm),
@@ -307,7 +320,7 @@ public sealed class RelatorioDaImplantacao
         Etapa e = _etapas[etapa];
         e.Zerar();
         e.Situacao = situacao;
-        e.Detalhe = Cortar(detalhe, 500);
+        e.Detalhe = Cortar(detalhe, MaximoDoDetalhe);
         Tocar();
     }
 
@@ -323,7 +336,7 @@ public sealed class RelatorioDaImplantacao
         e.Fim = _relogio.GetUtcNow();
         e.DuracaoMs = (long)Math.Max(0, _relogio.GetElapsedTime(e.InicioMarcado).TotalMilliseconds);
         e.Codigo = codigo;
-        e.Detalhe = detalhe is null ? null : Cortar(detalhe, 500);
+        e.Detalhe = detalhe is null ? null : Cortar(detalhe, MaximoDoDetalhe);
         EtapaAtual = etapa;
         Tocar();
     }

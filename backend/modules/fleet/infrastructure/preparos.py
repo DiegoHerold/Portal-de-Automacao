@@ -76,7 +76,8 @@ def itens_desejados(db: Session, machine_id: str) -> tuple[list[dict[str, Any]],
     from modules.shared.infrastructure.contracts import catalog
 
     consulta = (_versoes_ativas().add_columns(CatalogAutomationVersionRecord.manifest,
-                                              CatalogAutomationVersionRecord.automation_id)
+                                              CatalogAutomationVersionRecord.automation_id,
+                                              CatalogAutomationVersionRecord.requisitos)
                 .where(PreparoDeAutomacaoRecord.machine_id == machine_id))
     linhas = db.execute(consulta.order_by(PublicacaoRecord.chave, PublicacaoRecord.versao)).all()
     automacoes = [{"key": linha.chave, "version": linha.versao, "kind": "A", "direct_mode_active": False}
@@ -99,6 +100,16 @@ def itens_desejados(db: Session, machine_id: str) -> tuple[list[dict[str, Any]],
         custo = _tamanho({"configuracao": configuracoes[indice]})
         if custo <= orcamento:
             automacoes[indice]["configuracao"] = configuracoes[indice]
+            orcamento -= custo
+    # Ambiente (Agent 0.5.0): as variáveis que o Agent põe no processo e de qual segredo vem cada uma, com a marca;
+    # nunca os valores (o Agent pede ao Portal na hora de testar e de executar).
+    from modules.catalog.infrastructure.requisitos import ambiente_para_o_estado_desejado
+
+    ambientes = ambiente_para_o_estado_desejado(db, machine_id, [(linha.automation_id, linha.requisitos) for linha in linhas])
+    for indice in por_prontidao([i for i, ambiente in enumerate(ambientes) if ambiente is not None]):
+        custo = _tamanho({"ambiente": ambientes[indice]})
+        if custo <= orcamento:
+            automacoes[indice]["ambiente"] = ambientes[indice]
             orcamento -= custo
     # Requisitos (Fase 3): só das versões que declaram algo.
     declaram = [i for i, linha in enumerate(linhas)
@@ -142,6 +153,18 @@ def pacote_atribuido(db: Session, machine_id: str, agent_id: str, chave: str, ve
                        PublicacaoRecord.chave == chave, PublicacaoRecord.versao == versao))
     linha = db.execute(consulta).first()
     return linha.package_id if linha else None
+
+
+def versao_atribuida(db: Session, machine_id: str, agent_id: str, chave: str, versao: str) -> int | None:
+    """O id da versão (``automation_versions``) que a máquina deste Agent deve preparar, pelas mesmas regras de
+    ``pacote_atribuido`` (Agent 0.5.0: o ambiente da versão só vai à máquina dela)."""
+    consulta = (_versoes_ativas().add_columns(CatalogAutomationVersionRecord.id.label("versao_id"))
+                .join(MachineRecord, MachineRecord.id == PreparoDeAutomacaoRecord.machine_id)
+                .join(AgentRecord, AgentRecord.machine_id == MachineRecord.id)
+                .where(MachineRecord.id == machine_id, MachineRecord.status == "ativa", AgentRecord.id == agent_id,
+                       PublicacaoRecord.chave == chave, PublicacaoRecord.versao == versao))
+    linha = db.execute(consulta).first()
+    return int(linha.versao_id) if linha else None
 
 
 def conferir_destinos(db: Session, destinos: Any, version_id: int, *, travar: bool = False) -> list[str]:

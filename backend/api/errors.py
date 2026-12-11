@@ -51,7 +51,8 @@ def install_error_handlers(app: FastAPI) -> None:
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 code="VALIDATION_ERROR",
                 message="Request validation failed.",
-                details={"errors": exc.errors()},
+                # Sem "input" nem "ctx": o pydantic devolveria o que chegou (uma senha, um segredo) na resposta.
+                details={"errors": [{k: v for k, v in erro.items() if k not in ("input", "ctx", "url")} for erro in exc.errors()]},
             ),
         )
 

@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Download, KeyRound, ShieldAlert, ShieldCheck, Upload } from "lucide-react";
+import { Download, KeyRound, LockKeyhole, ShieldAlert, ShieldCheck, Upload } from "lucide-react";
 
 import { caminhoDosDestinos, EscolherDestinos, type DestinoDaVersao } from "@/components/automations/destinos-da-versao";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { Spinner } from "@/components/ui/spinner";
 import { useToast } from "@/components/ui/toast";
@@ -16,6 +17,7 @@ import {
   COMANDO_DE_ASSINAR,
   ESTADOS,
   assinar,
+  assinarNoPortal,
   baixarJson,
   curto,
   descreverEntrada,
@@ -33,6 +35,8 @@ import { formatDateTime } from "@/lib/utils";
  * assina. Sem ele (30/11/2026, Fase 5), assina-se no PC de quem publica, em três passos: baixar o pedido
  * (vale 24 h), rodar a ferramenta (pede SIM e a senha da chave de conteúdo) e enviar o manifesto assinado.
  * Nos dois, o Portal confere a assinatura com a chave declarada antes de gravar.
+ * Agent 0.5.0 (ADR-066): com a chave de conteúdo no Portal, basta a senha dela aqui. O Portal abre a chave só para
+ * esta assinatura e assina o pedido mostrado (o hash na tela é o assinado); a senha não fica guardada em lugar nenhum.
  */
 
 export function SeloDaAssinatura({ assinatura }: { assinatura?: AssinaturaDaVersao }) {
@@ -72,9 +76,12 @@ function Passo({ numero, titulo, children }: { numero: number; titulo: string; c
 const TIPOS: Record<string, string> = { automacao: "Automação", agent: "Agent", runtime: "Runtime", navegador: "Navegador" };
 const NOME_DO_PEDIDO = "pedido-de-assinatura.json";
 
-export function AssinarVersao({ versaoId, versao, aberto, noPc = false, podeEnviar = false, onFechar }: { versaoId: number; versao: string; aberto: boolean;
+export function AssinarVersao({ versaoId, versao, aberto, noPc = false, noPortal = false, podeEnviar = false, onFechar }: {
+  versaoId: number; versao: string; aberto: boolean;
   /** Sem Key Vault: assinar neste PC (baixar o pedido, rodar a ferramenta, enviar). */
   noPc?: boolean;
+  /** Agent 0.5.0: a chave de conteúdo está no Portal; a pessoa só digita a senha dela. */
+  noPortal?: boolean;
   podeEnviar?: boolean;
   onFechar: () => void }) {
   const { token } = useAuth();
@@ -85,7 +92,9 @@ export function AssinarVersao({ versaoId, versao, aberto, noPc = false, podeEnvi
   const [baixado, setBaixado] = useState(false);
   const [maquinas, setMaquinas] = useState<string[]>([]);
   const [revisado, setRevisado] = useState(false);
-  const destinos = useApi<DestinoDaVersao[]>(aberto && !noPc && podeEnviar ? caminhoDosDestinos(versaoId) : null);
+  const [senha, setSenha] = useState("");
+  const pedePrevia = noPc || noPortal;
+  const destinos = useApi<DestinoDaVersao[]>(aberto && !pedePrevia && podeEnviar ? caminhoDosDestinos(versaoId) : null);
   const arquivo = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -95,11 +104,12 @@ export function AssinarVersao({ versaoId, versao, aberto, noPc = false, podeEnvi
     setErro(null);
     setIndo(false);
     setBaixado(false);
-    (noPc ? prepararAssinaturaNoPc(token, versaoId) : prepararAssinatura(token, versaoId, podeEnviar))
+    setSenha("");
+    (pedePrevia ? prepararAssinaturaNoPc(token, versaoId) : prepararAssinatura(token, versaoId, podeEnviar))
       .then((p) => vivo && setPrevia(p))
       .catch((e) => vivo && setErro(e instanceof Error ? e.message : "Não foi possível preparar a assinatura."));
     return () => { vivo = false; };
-  }, [aberto, token, versaoId, noPc, podeEnviar]);
+  }, [aberto, token, versaoId, pedePrevia, podeEnviar]);
 
   async function irParaAMicrosoft() {
     if (!token || !previa) return;
@@ -110,6 +120,28 @@ export function AssinarVersao({ versaoId, versao, aberto, noPc = false, podeEnvi
       window.location.assign(url);
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível falar com a Microsoft agora.");
+      setIndo(false);
+    }
+  }
+
+  async function assinarAqui() {
+    if (!token || !previa || !senha) return;
+    setIndo(true);
+    setErro(null);
+    try {
+      const r = await assinarNoPortal(token, [versaoId], senha, { [versaoId]: previa.pedido });
+      const desta = r.versoes[0];
+      if (desta?.situacao !== "assinada") {
+        setErro(desta?.erro ?? "A versão não foi assinada.");
+        return;
+      }
+      toast({ title: "Versão assinada e publicada", description: `Assinada no Portal pela chave ${curto(r.key_id)}; o Portal conferiu a assinatura.`,
+        kind: "success" });
+      onFechar();
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível assinar.");
+    } finally {
+      setSenha("");
       setIndo(false);
     }
   }
@@ -137,7 +169,14 @@ export function AssinarVersao({ versaoId, versao, aberto, noPc = false, podeEnvi
     }
   }
 
-  const rodape = noPc ? (
+  const rodape = noPortal ? (
+    <>
+      <Button variant="ghost" onClick={onFechar} disabled={indo}>Cancelar</Button>
+      <Button onClick={() => void assinarAqui()} disabled={!previa || !senha || indo} data-testid="assinar-no-portal">
+        {indo ? <Spinner /> : <KeyRound className="h-4 w-4" />} Assinar e publicar
+      </Button>
+    </>
+  ) : noPc ? (
     <Button variant="ghost" onClick={onFechar} disabled={indo}>Fechar</Button>
   ) : (
     <>
@@ -151,15 +190,29 @@ export function AssinarVersao({ versaoId, versao, aberto, noPc = false, podeEnvi
 
   return (
     <Modal open={aberto} onClose={onFechar} title={`Assinar e publicar v${versao}`} className="max-w-3xl"
-      description={noPc
-        ? "Confira o que vai ser assinado. A assinatura é feita neste PC, com a chave de conteúdo e a senha dela."
-        : "Confira o que vai ser assinado. Depois, a Microsoft pede a senha e o Authenticator da conta de publicação."}
+      description={noPortal
+        ? "Confira o que vai ser assinado e digite a senha da chave de conteúdo. O Portal assina e confere antes de publicar."
+        : noPc
+          ? "Confira o que vai ser assinado. A assinatura é feita neste PC, com a chave de conteúdo e a senha dela."
+          : "Confira o que vai ser assinado. Depois, a Microsoft pede a senha e o Authenticator da conta de publicação."}
       footer={rodape}>
       <div className="space-y-4" data-testid="o-que-sera-assinado">
         {!previa && !erro && <p className="flex items-center gap-2 text-muted-foreground"><Spinner /> Montando o manifesto da versão…</p>}
         {erro && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-destructive">{erro}</p>}
         {previa && (
           <>
+            {noPortal && (
+              <form className="space-y-2 rounded-xl border border-border bg-card p-4" data-testid="senha-da-chave"
+                onSubmit={(e) => { e.preventDefault(); void assinarAqui(); }}>
+                <label htmlFor="senha-da-chave" className="flex items-center gap-2 font-medium text-titulo">
+                  <LockKeyhole className="h-4 w-4 text-muted-foreground" aria-hidden /> Senha da chave de conteúdo
+                </label>
+                <Input id="senha-da-chave" type="password" autoComplete="off" spellCheck={false} value={senha}
+                  onChange={(e) => setSenha(e.target.value)} disabled={indo} />
+                <p className="text-sm text-muted-foreground">Só abre a chave para esta assinatura: não fica guardada no Portal nem no navegador.
+                  Cinco senhas erradas seguidas bloqueiam por 15 minutos.</p>
+              </form>
+            )}
             {noPc && (
               <ol className="space-y-4 rounded-xl border border-border bg-card p-4" data-testid="assinar-no-pc">
                 <Passo numero={1} titulo="Baixar o pedido">
@@ -195,7 +248,7 @@ export function AssinarVersao({ versaoId, versao, aberto, noPc = false, podeEnvi
                 <Linha rotulo="Como roda"><span className="tabular break-all text-sm" data-testid="entrada">{descreverEntrada(previa.entrada)}</span></Linha>
               )}
               <Linha rotulo="Hash do manifesto"><span className="tabular break-all text-sm" data-testid="hash-do-manifesto">{previa.hash_do_manifesto}</span></Linha>
-              {noPc ? (
+              {pedePrevia ? (
                 <Linha rotulo="Chave de conteúdo">
                   {previa.chaves_declaradas.map((k) => curto(k)).join(", ")} <span className="text-sm text-muted-foreground">
                     (declaração nº {previa.declaracao})</span>
@@ -212,7 +265,7 @@ export function AssinarVersao({ versaoId, versao, aberto, noPc = false, podeEnvi
               <summary className="cursor-pointer px-4 py-2 text-sm text-muted-foreground">Ver o manifesto inteiro (JSON)</summary>
               <pre className="max-h-72 overflow-auto bg-muted p-4 text-xs">{JSON.stringify(previa.manifesto, null, 2)}</pre>
             </details>
-            {!noPc && podeEnviar && (
+            {!pedePrevia && podeEnviar && (
               <div className="space-y-3">
                 <p className="text-sm text-muted-foreground">
                   O Portal conferiu a estrutura e os hashes do ZIP{previa.python_revisado ? ` e verificou o runtime Python ${previa.python_revisado}` : ""}.

@@ -66,7 +66,7 @@ def _com_configuracao(sessao, versao: Any, campos: list[dict[str, Any]] | None =
 def _item_do_estado(sessao, ag: Any, chave: str) -> dict[str, Any]:
     payload = _ultimo_estado_desejado(sessao, ag.agent_id)
     assert validate_document(ESTADO_DESEJADO, payload) is None
-    assert payload["recursos"] == ["inventario", "implantacao"]
+    assert payload["recursos"] == ["inventario", "implantacao", "ambiente"]
     return next(i for i in payload["automations"] if i["key"] == chave)
 
 
@@ -274,6 +274,9 @@ def test_relatorio_fica_o_ultimo_e_aparece_na_distribuicao_e_na_maquina(cliente,
     assert set(corpo) == {"situacao", "revisao", "iniciada_em", "atualizada_em", "recebido_em", "etapas", "testes",
                           "configuracao_faltando"}
     assert (corpo["situacao"], corpo["revisao"]) == ("reprovada", revisao)
+    explicado = corpo["etapas"][7].pop("erro_explicado")  # Agent 0.5.0: do catálogo de erros
+    assert (explicado["codigo"], explicado["quem_resolve"]) == ("READINESS_FAILED", "ti") and explicado["o_que_fazer"]
+    assert not any("erro_explicado" in e for e in corpo["etapas"])
     assert corpo["etapas"] == final["etapas"] and corpo["testes"] == testes
     assert corpo["configuracao_faltando"] == [] and corpo["recebido_em"].endswith("Z")
 
@@ -358,6 +361,8 @@ def test_testando_ocupa_vaga_e_aguardando_configuracao_nao(cliente, sessao) -> N
         "na_fila", "enviada", "preparando", "testando", "aguardando_configuracao", "testando", "pronta"]
     assert linhas[b.machine_id]["estado"] == "falhou" and linhas[b.machine_id]["erro_codigo"] == "READINESS_FAILED"
     assert linhas[b.machine_id]["erro"] == "A versão foi reprovada nos testes de prontidão da máquina (READINESS_FAILED)."
+    assert linhas[b.machine_id]["erro_explicado"]["titulo"] == "Um teste de prontidão obrigatório não aprovou."
+    assert linhas[a.machine_id]["erro_explicado"] is None
     assert final["situacao"] == "com_problemas"
 
     # Tentar de novo começa sem etapa.

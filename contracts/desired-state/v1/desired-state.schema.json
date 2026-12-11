@@ -126,6 +126,60 @@
                 }
               }
             }
+          },
+          "ambiente": {
+            "description": "Agent 0.5.0: as variáveis de ambiente que o Agent põe no processo da automação (testes de prontidão e execuções) e de qual campo de qual segredo vem cada uma. Nunca os valores: o Agent pede ao Portal (POST /api/v1/agent-gateway/preparos/{chave}/{versao}/ambiente) na hora de testar e de executar, e não grava em disco. 'marca' muda com o plano e com a versão de cada segredo: o Agent refaz os testes. 'faltando': segredos obrigatórios ainda sem valor no Portal (o Agent fica aguardando a configuração).",
+            "type": "object",
+            "required": [
+              "marca",
+              "variaveis"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "marca": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "variaveis": {
+                "type": "array",
+                "maxItems": 60,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "nome",
+                    "segredo",
+                    "campo",
+                    "obrigatorio"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "nome": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,99}$"
+                    },
+                    "segredo": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9._-]{0,159}$"
+                    },
+                    "campo": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                    },
+                    "obrigatorio": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              },
+              "faltando": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9._-]{0,159}$"
+                }
+              }
+            }
           }
         }
       }
@@ -181,7 +235,8 @@
       "items": {
         "enum": [
           "inventario",
-          "implantacao"
+          "implantacao",
+          "ambiente"
         ]
       }
     }

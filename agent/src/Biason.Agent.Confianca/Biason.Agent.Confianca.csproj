@@ -7,6 +7,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Biason.Agent.Confianca.Tests" />
+    <!-- Os testes do ambiente Python montam um ManifestoVerificado sem a cadeia (o ambiente só lê os hashes). -->
+    <InternalsVisibleTo Include="Biason.Agent.Core.Tests" />
   </ItemGroup>
 
 </Project>

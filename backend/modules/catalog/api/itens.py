@@ -306,6 +306,13 @@ def pedir_execucao_da_automacao(db: Session, automation_id: int, corpo: dict[str
 
         if not isinstance(maquina, str) or not roda_na_maquina(db, str(maquina), automation_id):
             raise HTTPException(status_code=422, detail="Esta máquina não roda esta automação agora.")
+    if not local:
+        # Agent 0.5.0: sem os valores das variáveis e dos segredos obrigatórios, nem enfileira (o erro seria no meio).
+        from modules.catalog.infrastructure.requisitos import conferir_para_executar
+
+        falta = conferir_para_executar(db, versao, maquina if isinstance(maquina, str) else None)
+        if falta:
+            raise HTTPException(status_code=422, detail=falta)
     itens = [{"chave": r.chave, "rotulo": r.rotulo, "grupo": r.grupo_chave or r.chave, "atributos": dict(r.atributos or {}),
               "configuracao": configuracao_de_trabalho(spec, dict(r.atributos or {}))} for r in escolhidos]
     fila = build_fila(db)

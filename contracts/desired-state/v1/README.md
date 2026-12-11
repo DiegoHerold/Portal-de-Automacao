@@ -83,3 +83,21 @@ versão não fica disponível.
 Retomada: cada etapa concluída e ainda válida é `reaproveitada` (download no disco, venv marcado como pronto, testes
 aprovados com a mesma configuração). Mudou a configuração: refaz `configuracao`, `testes` e `registro`. A execução de uma
 versão que não está disponível é recusada com `IMPLANTACAO_PENDENTE`.
+
+## Ambiente (Agent 0.5.0)
+
+O Portal que manda `"ambiente"` em `recursos` pode pôr em cada automação o item `ambiente`:
+`{marca, variaveis: [{nome, segredo, campo, obrigatorio}], faltando: [segredo]}`. São os nomes das variáveis de
+ambiente da aba Requisitos e de qual campo de qual segredo vem cada uma, nunca os valores.
+
+- Na etapa `configuracao`, segredo em `faltando` deixa a versão `aguardando_configuracao`, com os motivos
+  `ambiente:<segredo>`. A marca do registro junta a da configuração e a do ambiente: mudou o plano ou a versão de um
+  segredo, o Agent refaz `configuracao`, `testes` e `registro`.
+- Antes dos testes e de cada execução, o Agent pede os valores (`POST /api/v1/agent-gateway/preparos/{chave}/{versao}/ambiente`,
+  ver `contracts/enrollment/v1/README.md`) e os põe só no ambiente do processo: nunca em disco, em log ou na linha de
+  comando. Os sensíveis são mascarados (`***`) na saída e no resultado dos testes.
+- O Agent recusa nomes reservados (`PATH`, `SYSTEMROOT` e os da plataforma, como os que começam com `PORTAL_`,
+  `AUTOMATION_`, `PYTHON` e `BIASON_`); as variáveis da plataforma sempre valem por cima.
+- Falhas: o Portal não entregou os valores (`ENVIRONMENT_VALUES_UNAVAILABLE`) ou ainda falta valor
+  (`ENVIRONMENT_VALUES_MISSING`). Nos testes, a versão fica aguardando. Na execução, a tentativa falha ao lançar com o
+  código.

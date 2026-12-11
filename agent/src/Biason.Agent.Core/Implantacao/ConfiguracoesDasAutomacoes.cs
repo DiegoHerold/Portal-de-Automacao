@@ -95,7 +95,7 @@ public sealed partial class ConfiguracoesDasAutomacoes
         ArgumentNullException.ThrowIfNull(valores);
         if (!ChaveValida(chave))
         {
-            throw new FalhaDoPacote("PACKAGE_PREPARATION_FAILED", "chave da automação fora do formato");
+            throw new FalhaDoPacote(CodigosDeErro.ChaveInvalida, "chave da automação fora do formato");
         }
 
         string texto = Canonico(valores);

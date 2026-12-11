@@ -11,6 +11,13 @@ Sempre (com login):
 - ``POST /publicacao/versoes/{id}/assinatura`` (publicar versões, arquivo até 64 KB) → recebe o
   ``manifesto-assinado.json`` feito no PC, confere a cadeia inteira e publica. Recusa: 422 com ``motivo``
   fixo e ``codigo`` (o do contrato quando a cadeia recusa).
+- ``POST /publicacao/assinar-no-portal`` ``{versoes: [id], senha, pedidos?: {id: pedido}}`` (publicar cada versão; Agent
+  0.5.0, ADR-066; ``pedidos``: o pedido de ``pedido-no-pc`` que a tela mostrou, para o hash conferido ser o assinado) →
+  assina com a chave de conteúdo do Portal (``PUBLICACAO_PASTA_DA_CHAVE``) e uma senha só para o conjunto, cada
+  versão pelo mesmo caminho do envelope do PC: ``200 {key_id, assinadas, recusadas, versoes: [{versao_id,
+  situacao, ...}]}``. Recusas antes de assinar: ``404 SEM_CHAVE_NO_PORTAL``, ``409 CHAVE_DESCONHECIDA`` (a
+  declaração vigente não tem a chave), ``422 SENHA_INCORRETA``, ``429 MUITAS_TENTATIVAS`` (5 erradas em 15 min por
+  pessoa). Nenhuma resposta de erro devolve a senha (api/errors.py não ecoa o que chegou).
 
 Só com a publicação configurada no ``.env`` (senão, 404):
 - ``POST /publicacao/versoes/{id}/pedido`` (publicar versões) → o que vai ser assinado (pedido fixo, 10 min).
@@ -253,6 +260,34 @@ def receber_assinatura(version_id: int, request: Request, arquivo: UploadFile = 
         db.commit()  # a recusa fica na auditoria
         return _recusa(exc)
     return _json(resultado, 201)
+
+
+@router.post("/publicacao/assinar-no-portal")
+def assinar_no_portal(request: Request, corpo: Any = Body(None), db: Session = Depends(get_db),
+                      user: Any = Depends(get_current_user)) -> JSONResponse:
+    """Agent 0.5.0 (ADR-066): uma senha assina o conjunto de versões com a chave do Portal. Síncrona de propósito: abrir
+    a chave (PBKDF2 de 600 mil voltas) e o banco não podem travar o laço de eventos. O erro de validação do Portal não
+    devolve o que chegou (api/errors.py), e esta rota nunca põe a senha na resposta nem no log."""
+    versoes = corpo.get("versoes") if isinstance(corpo, dict) else None
+    senha = corpo.get("senha") if isinstance(corpo, dict) else None
+    pedidos = corpo.get("pedidos") if isinstance(corpo, dict) else None
+    if (not isinstance(versoes, list) or not all(isinstance(v, int) and not isinstance(v, bool) and v > 0 for v in versoes)
+            or not isinstance(senha, str) or not senha
+            or (pedidos is not None and not (isinstance(pedidos, dict)
+                                             and all(k.isdigit() and isinstance(v, str) for k, v in pedidos.items())))):
+        return _json({"erro": "Envie {versoes: [id da versão], senha, pedidos?: {versão: pedido}}."}, 422)
+    for automation_id in {_automacao_da_versao(db, v) for v in versoes}:
+        ensure_automation_action(db, user, automation_id, "can_approve")
+    try:
+        resultado = publicacao(db).assinar_no_portal(versoes, senha, int(user.id), _ip(request), _ua(request),
+                                                     pedidos={int(k): v for k, v in (pedidos or {}).items()})
+        db.commit()
+    except PublicacaoRecusadaNoPortal as exc:
+        db.commit()  # a senha recusada fica na auditoria (sem o valor)
+        return _recusa(exc)
+    finally:
+        senha = corpo = None  # noqa: F841 - não guardar a senha além do pedido
+    return _json(resultado)
 
 
 @router.post("/publicacao/versoes/{version_id}/assinar", dependencies=LIGADA)

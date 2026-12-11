@@ -14,6 +14,7 @@ from infrastructure.storage import get_package_storage
 from modules.catalog.application.dto import ActorDTO
 from modules.catalog.application.publicacao import CofreDeChaves, ConfigDaPublicacao, PublicacaoAssinada
 from modules.catalog.application.runtimes import RuntimesDoProjeto
+from modules.catalog.infrastructure.publicacao.chave_do_portal import montar_chave_do_portal
 from modules.catalog.infrastructure.publicacao.key_vault import KeyVaultRest
 
 
@@ -59,7 +60,8 @@ def montar_publicacao(db: Session, *, com_cofre: bool = False) -> PublicacaoAssi
         SqlAlchemyPublicacao(db), adapters.audit, config_da_publicacao(settings),
         cofre=montar_cofre(settings) if com_cofre and settings.publicacao_ativa else None,
         ler_pacote=_ler_pacote(settings), conferir_publicavel=publicar_versao.conferir, publicar=publicar,
-        transacao=adapters.transaction, conferir_python=lambda versao: montar_runtimes(db).conferir("python", versao).valido)
+        transacao=adapters.transaction, conferir_python=lambda versao: montar_runtimes(db).conferir("python", versao).valido,
+        chave_do_portal=montar_chave_do_portal(settings.publicacao_pasta_da_chave))
 
 
 def conferencia_da_publicacao(db: Session) -> Callable[[int], str | None]:

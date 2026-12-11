@@ -62,6 +62,9 @@ public sealed class GerenteDeExecucoes
     /// <summary>Fase 4: os testes de prontidão de uma versão estão rodando (ocupam a máquina como uma execução).</summary>
     public Func<bool> Testando { get; set; } = () => false;
 
+    /// <summary>Agent 0.5.0: a versão da oferta tem variáveis de ambiente no estado desejado (a tentativa pede os valores ao Portal).</summary>
+    public Func<JsonObject, bool> PedeAmbiente { get; set; } = _ => false;
+
     /// <summary>
     /// Pastas de trabalho e prints cifrados de um núcleo anterior: nenhuma tentativa sobrevive a ele (o host de sessão
     /// derruba tudo quando o núcleo cai), e os prints sem a chave, que só existia na memória, são ilegíveis.
@@ -188,7 +191,8 @@ public sealed class GerenteDeExecucoes
 
             ISaidaParaOPortal saida = _saida ?? throw new InvalidOperationException("commit sem conexão");
             ILancador lancador = EhLocal(vaga.Oferta) && _janela is not null ? _janela : _lancador;
-            var execucao = new Tentativa(vaga.Oferta, (JsonObject)commit.DeepClone(), lancador, _pacotes, _python, saida, _config, _registro, _relogio);
+            var execucao = new Tentativa(vaga.Oferta, (JsonObject)commit.DeepClone(), lancador, _pacotes, _python, saida, _config, _registro, _relogio,
+                PedeAmbiente(vaga.Oferta));
             vaga.Tentativa = execucao;
             _ = Task.Run(async () =>
             {

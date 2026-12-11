@@ -174,6 +174,8 @@ class CatalogAutomationVersionRecord(Base):
     # Publicação assinada (27/11/2026): falso nas versões de antes dela ("sem assinatura"); as novas
     # nascem "aguardando assinatura". Sem assinatura válida, nada vai ao Agent.
     assinatura_exigida: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=true())
+    # Agent 0.5.0 (10/12/2026): variáveis de ambiente e segredos que o pacote usa (``biason-requisitos/1``).
+    requisitos: Mapped[dict | None] = mapped_column(JSONB)
 
 
 class AutomationManifestRecord(Base):
@@ -485,6 +487,17 @@ class ConfiguracaoDaAutomacaoRecord(Base):
 
     automation_id: Mapped[int] = mapped_column(ForeignKey("automations.id", ondelete="CASCADE"), primary_key=True)
     valores: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    atualizado_por: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+
+class RequisitosDaAutomacaoRecord(Base):
+    """O que a pessoa decidiu sobre os requisitos analisados (Agent 0.5.0, 10/12/2026). Os valores ficam no cofre."""
+
+    __tablename__ = "requisitos_de_automacao"
+
+    automation_id: Mapped[int] = mapped_column(ForeignKey("automations.id", ondelete="CASCADE"), primary_key=True)
+    decisoes: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     atualizado_por: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
 

@@ -414,6 +414,90 @@ class Segredos:
             dados["expira_em"] = expira_em
         self.mudar_campos(ator, segredo_id, dados)
 
+    # -- requisitos da automação (Agent 0.5.0) -------------------------------------------------------------------
+    def preencher(self, ator: Any, chave: str, nome: str, campos: list[dict[str, Any]], valores: dict[str, str],
+                  automation_id: int, descricao: str | None = None) -> dict[str, Any]:
+        """Cria ou completa o segredo ``chave`` com os campos que a automação usa e liga à automação.
+
+        ``campos``: ``[{"nome", "oculto"}]`` que o Portal preparou a partir da análise (a pessoa não digita nomes).
+        ``valores``: só os que a pessoa informou agora (vazio mantém o atual). Campo sem valor nenhum fica de fora do
+        segredo e aparece como faltando na situação. Segredo que já existe com a mesma chave é reaproveitado (nunca
+        duplicado): os campos novos entram, os que já tinham valor ficam."""
+        chave = normalizar_chave(chave)
+        informados = {str(k): v for k, v in (valores or {}).items() if isinstance(v, str) and v != ""}
+        desejados = {str(c["nome"]): bool(c.get("oculto", True)) for c in campos}
+        for campo in informados:
+            if campo not in desejados:
+                raise SegredoInvalido(f"Campo {campo} não faz parte de {chave}.")
+        existente = self.repo.segredos_por_chave([chave]).get(chave)
+        if existente is None:
+            if not informados:
+                return {"chave": chave, "criado": False, "id": None}
+            brutos = [{"nome": n, "oculto": desejados[n], "valor": informados[n]} for n in desejados if n in informados]
+            criado = self.criar(ator, {"chave": chave, "nome": nome, "descricao": descricao, "campos": brutos})
+            self.ligar(ator, criado["id"], automation_id)
+            return {"chave": chave, "criado": True, "id": criado["id"]}
+        versao = self.repo.versao_atual(existente)
+        atuais = abrir(self.cifra, versao) if versao is not None else {}
+        ocultos_atuais = {c["nome"]: c["oculto"] for c in campos_de(existente)}
+        nomes = list(dict.fromkeys([*[c["nome"] for c in campos_de(existente) if c["nome"] in atuais], *desejados]))
+        # Campo que já existe guarda a visibilidade escolhida na tela Segredos; só o novo segue a análise.
+        brutos = [{"nome": n, "oculto": ocultos_atuais.get(n, desejados.get(n, True)), "valor": informados.get(n, "")}
+                  for n in nomes if n in informados or n in atuais]
+        if brutos and informados:
+            self.mudar_campos(ator, existente.id, {"campos": brutos})
+        self.ligar(ator, existente.id, automation_id)
+        return {"chave": chave, "criado": False, "id": existente.id}
+
+    def situacao(self, automation_id: int, pedidos: dict[str, list[str]]) -> dict[str, dict[str, Any]]:
+        """Para cada chave pedida (com os campos esperados): existe, ligado à automação, ativo, vencido, quais campos têm
+        valor, a versão e o valor só dos campos visíveis (como na tela Segredos). Valor oculto nunca."""
+        agora = self._agora()
+        ligados = {g.secret_id for g in self.repo.ligacoes(automation_id=automation_id, agora=agora)}
+        por_chave = self.repo.segredos_por_chave(list(pedidos)) if pedidos else {}
+        saida: dict[str, dict[str, Any]] = {}
+        for chave, esperados in pedidos.items():
+            segredo = por_chave.get(chave)
+            if segredo is None:
+                saida[chave] = {"existe": False, "ligado": False, "ativo": False, "vencido": False, "com_valor": [],
+                                "faltando": list(esperados), "versao": None, "id": None, "visiveis": {}}
+                continue
+            versao = self.repo.versao_atual(segredo)
+            try:
+                valores = abrir(self.cifra, versao) if versao is not None else {}
+            except Exception:  # noqa: BLE001 - chave de cifra trocada: conta como sem valor
+                valores = {}
+            com_valor = sorted(n for n, v in valores.items() if v != "")
+            visiveis = {c["nome"]: valores[c["nome"]] for c in campos_de(segredo) if not c["oculto"] and c["nome"] in valores}
+            saida[chave] = {"existe": True, "ligado": segredo.id in ligados, "ativo": segredo.status == "active",
+                            "vencido": _vencida(versao, agora), "com_valor": com_valor,
+                            "faltando": [c for c in esperados if c not in com_valor],
+                            "versao": versao.version if versao is not None else None, "id": segredo.id,
+                            "visiveis": visiveis}
+        return saida
+
+    def entregar_ao_agent(self, quem: QuemPede, automation_id: int, chave: str, motivo: str) -> dict[str, str]:
+        """Os valores de um segredo ligado à automação, para o Agent pôr nas variáveis de ambiente do processo (na
+        implantação ou no lançamento). Quem chama já conferiu que a versão é da máquina daquele Agent. Auditado como
+        ``segredo.entregue`` (ou ``segredo.negado``), com o motivo; o valor nunca vai para a auditoria."""
+        agora = self._agora()
+        chave = normalizar_chave(chave)
+        segredo = self.repo.segredos_por_chave([chave]).get(chave)
+        ligados = {g.secret_id for g in self.repo.ligacoes(automation_id=automation_id, agora=agora)}
+        if segredo is None or segredo.id not in ligados or segredo.status != "active":
+            self._auditar(quem, "segredo.negado", segredo.id if segredo else f"chave:{chave}", agora, chave=chave,
+                          motivo=NAO_LIBERADO, automacao=str(automation_id), para=motivo)
+            return {}
+        versao = self.repo.versao_atual(segredo)
+        if _vencida(versao, agora):
+            self._auditar(quem, "segredo.negado", segredo.id, agora, chave=chave, motivo="versão vencida ou revogada",
+                          automacao=str(automation_id), para=motivo)
+            return {}
+        valores = abrir(self.cifra, versao)
+        self._auditar(quem, "segredo.entregue", segredo.id, agora, chave=chave, versao=versao.version, campos=sorted(valores),
+                      automacao=str(automation_id), para=motivo)
+        return valores
+
     def _segredo(self, segredo_id: str) -> Any:
         segredo = self.repo.segredo(segredo_id)
         if segredo is None:

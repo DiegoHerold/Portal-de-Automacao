@@ -27,7 +27,7 @@ const VERSAO = (id: number, version: string, status: string, extra: Record<strin
 });
 
 async function preparar(page: Page, { eu = { role: "admin", rbac_permissions: [] as string[] }, voltaDaMicrosoft = "",
-  configurada = true, raiz = true, noPc = false } = {}) {
+  configurada = true, raiz = true, noPc = false, noPortal = false } = {}) {
   const erros: string[] = [];
   const pedidos: Pedido[] = [];
   let envios = 0;
@@ -59,7 +59,12 @@ async function preparar(page: Page, { eu = { role: "admin", rbac_permissions: []
     if (caminho === "/fila") return json({ gerado_em: new Date().toISOString(), jobs: [], perdidos: [], maquinas: [] });
     if (caminho === "/automations/7/versions") return json([VERSAO(12, "2.1.0", "draft"), VERSAO(11, "2.0.0", "published"),
       VERSAO(10, "1.9.0", "deprecated")]);
-    if (caminho === "/publicacao/automacoes/7") return json({ configurada, assinar_no_pc: noPc, raiz_criada: raiz, declaracao_valida: raiz,
+    if (caminho === "/publicacao/assinar-no-portal" && r.method() === "POST") {
+      const { senha } = corpo as { senha: string };
+      if (senha !== "senha certa da chave de conteúdo") return json({ erro: "Senha incorreta.", codigo: "SENHA_INCORRETA" }, 422);
+      return json({ key_id: "c0ffee00c0ffee00", assinadas: 1, recusadas: 0, versoes: [{ versao_id: 12, situacao: "assinada" }] });
+    }
+    if (caminho === "/publicacao/automacoes/7") return json({ configurada, assinar_no_pc: noPc, assinar_no_portal: noPortal, raiz_criada: raiz, declaracao_valida: raiz,
       declaracao_codigo: null, pode_publicar: true, versoes: {
         12: { estado: "aguardando", pode_assinar: true, assinada_em: null, key_id: null, hash_do_manifesto: null },
         11: { estado: "assinada", pode_assinar: false, assinada_em: "2026-11-27T13:00:00Z", key_id: "a1b2c3d4e5f60718", hash_do_manifesto: HASH },
@@ -157,7 +162,7 @@ test("Automações › Técnico: estado da assinatura e Assinar e publicar mostr
   await expect(page).toHaveURL(/\/automations\/7#tecnico$/);  // o resultado sai do endereço
   await expect(page.getByText("Versão assinada e publicada")).toBeVisible();
   const assinar = pedidos.find((p) => p.caminho === "/publicacao/versoes/12/assinar");
-  expect(assinar?.corpo).toEqual({ pedido: "pas_1" });
+  expect(assinar?.corpo).toEqual({ pedido: "pas_1", maquinas: [], revisado: false });
   expect(pedidos.findIndex((p) => p.caminho === "/publicacao/versoes/12/pedido"))
     .toBeLessThan(pedidos.findIndex((p) => p.caminho === "/publicacao/versoes/12/assinar"));
   expect(erros).toEqual([]);
@@ -228,6 +233,41 @@ test("Automações › Técnico: sem Key Vault, assinar no PC em três passos (b
   expect(envios).toHaveLength(2);
   expect(String(envios[1].corpo)).toContain('filename="manifesto-assinado.json"');
   expect(pedidos.some((p) => p.caminho === "/publicacao/versoes/12/pedido" || p.caminho === "/publicacao/versoes/12/assinar")).toBe(false);
+  expect(erros).toEqual([]);
+});
+
+test("Automações › Técnico: com a chave no Portal, assinar pede só a senha e assina o pedido mostrado", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const { erros, pedidos } = await preparar(page, { configurada: false, noPc: true, noPortal: true });
+  await abrir(page, "/automations/7#tecnico");
+  const versoes = page.getByTestId("tecnico-versoes");
+  await versoes.getByTestId("assinar-e-publicar").click();
+  const previa = page.getByTestId("o-que-sera-assinado");
+  await expect(previa.getByTestId("hash-do-manifesto")).toHaveText(HASH);
+  await expect(previa).toContainText("Chave de conteúdo");
+  await expect(page.getByTestId("assinar-no-pc")).toHaveCount(0);  // nada de baixar pedido nem de terminal
+  await expect(page.getByTestId("ir-assinar")).toHaveCount(0);  // nada de Microsoft
+  const senha = page.getByTestId("senha-da-chave").getByLabel("Senha da chave de conteúdo");
+  await expect(senha).toHaveAttribute("type", "password");
+  await expect(page.getByTestId("assinar-no-portal")).toBeDisabled();
+  await page.screenshot({ path: `${TELAS}/assinar-no-portal-1440.png`, animations: "disabled" });
+
+  // Senha errada: o motivo do Portal, e o campo volta vazio.
+  await senha.fill("senha errada");
+  await page.getByTestId("assinar-no-portal").click();
+  await expect(previa.getByRole("alert")).toHaveText("Senha incorreta.");
+  await expect(senha).toHaveValue("");
+
+  // A certa (Enter também assina): o pedido mostrado vai junto, para o hash conferido ser o assinado.
+  await senha.fill("senha certa da chave de conteúdo");
+  await senha.press("Enter");
+  await expect(page.getByText("Versão assinada e publicada")).toBeVisible();
+  await expect(page.getByTestId("o-que-sera-assinado")).toHaveCount(0);
+  const assinaturas = pedidos.filter((p) => p.caminho === "/publicacao/assinar-no-portal");
+  expect(assinaturas.map((p) => p.corpo)).toEqual([
+    { versoes: [12], senha: "senha errada", pedidos: { 12: "pas_2" } },
+    { versoes: [12], senha: "senha certa da chave de conteúdo", pedidos: { 12: "pas_2" } }]);
+  expect(pedidos.some((p) => p.caminho.startsWith("/publicacao/versoes/12/assina"))).toBe(false);
   expect(erros).toEqual([]);
 });
 

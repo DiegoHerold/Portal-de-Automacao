@@ -165,7 +165,7 @@ public sealed class ExecucaoTests : IDisposable
         Assert.False(entrada.UsaOCanal);
 
         var fora = new EntradaDaAutomacao("segundo_plano", "executable", "..\\fora.exe", null, null, []);
-        Assert.Equal("PACKAGE_PREPARATION_FAILED", Assert.Throws<FalhaDoPacote>(() => fora.Comando(pacote)).Codigo);
+        Assert.Equal("ENTRY_INVALID", Assert.Throws<FalhaDoPacote>(() => fora.Comando(pacote)).Codigo);
         Assert.True(new EntradaDaAutomacao("segundo_plano", "python-module", null, "automacao", null, []).UsaOCanal);
     }
 
@@ -186,7 +186,7 @@ public sealed class ExecucaoTests : IDisposable
         // Sem o venv pronto, não roda (nunca cai no Python do PATH).
         Assert.Equal("RUNTIME_UNAVAILABLE", Assert.Throws<FalhaDoPacote>(() => modulo.Comando("pacote", null)).Codigo);
         var ruim = new EntradaDaAutomacao("segundo_plano", "python-module", null, "automacao;import os", null, []);
-        Assert.Equal("PACKAGE_PREPARATION_FAILED", Assert.Throws<FalhaDoPacote>(() => ruim.Comando("pacote", python)).Codigo);
+        Assert.Equal("ENTRY_INVALID", Assert.Throws<FalhaDoPacote>(() => ruim.Comando("pacote", python)).Codigo);
     }
 
     [Theory]
@@ -223,7 +223,7 @@ public sealed class ExecucaoTests : IDisposable
         AmbientesPython.ConferirDependencias(arquivo);
 
         File.WriteAllText(arquivo, $"wheel-demo @ https://exemplo.invalid/demo.whl --hash=sha256:{hash}");
-        Assert.Equal("RUNTIME_PREPARATION_FAILED", Assert.Throws<FalhaDoPacote>(() => AmbientesPython.ConferirDependencias(arquivo)).Codigo);
+        Assert.Equal(AmbientesPython.DependenciasNaoInstaladas, Assert.Throws<FalhaDoPacote>(() => AmbientesPython.ConferirDependencias(arquivo)).Codigo);
     }
 
     [Fact]

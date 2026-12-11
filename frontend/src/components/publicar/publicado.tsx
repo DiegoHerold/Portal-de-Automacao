@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
-import { Check, CheckCircle2, RotateCw, Send } from "lucide-react";
+import { Check, CheckCircle2, KeyRound, RotateCw, Send } from "lucide-react";
 
+import { AssinarVersao } from "@/components/automations/assinar-versao";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useApi } from "@/hooks/use-api";
@@ -16,8 +17,9 @@ import { cn, formatDate } from "@/lib/utils";
 
 /*
  * Depois de publicar (10/12/2026): os dois últimos passos até a versão rodar nas máquinas.
- * 1. Assinar: a tela relê ``GET /publicacao/automacoes/{id}`` a cada 5 s enquanto a versão espera a assinatura
- *    (feita na janela do Portal Biason, neste PC; o Portal nunca assina).
+ * 1. Assinar: com a chave de conteúdo no Portal (Agent 0.5.0, ADR-066), o botão Assinar pede só a senha dela; sem ela,
+ *    a assinatura é feita na janela do Portal Biason, neste PC. A tela relê ``GET /publicacao/automacoes/{id}`` a cada
+ *    5 s enquanto a versão espera.
  * 2. Enviar para as máquinas: a tela Distribuir, liberada quando a versão está assinada.
  */
 
@@ -29,6 +31,7 @@ export function Publicado({ resultado, rascunho, onOutra }: { resultado: Resulta
   const automacaoId = resultado.automation_id ?? rascunho.relatorio?.automacao_existente?.id ?? null;
   const versaoId = resultado.automation_version_id;
   const [esperando, setEsperando] = useState(true);
+  const [assinando, setAssinando] = useState(false);
   const publicacao = useApi<PublicacaoDaAutomacao>(automacaoId != null ? `/publicacao/automacoes/${automacaoId}` : null,
     { pollMs: esperando ? RELER_MS : undefined });
   const assinatura = publicacao.data?.versoes?.[String(versaoId)] ?? null;
@@ -43,6 +46,7 @@ export function Publicado({ resultado, rascunho, onOutra }: { resultado: Resulta
 
   const gerenciaMaquinas = podeGerenciar(user, "maquinas");
   const podePublicar = publicacao.data?.pode_publicar !== false;
+  const assinaAqui = Boolean(publicacao.data?.assinar_no_portal && publicacao.data.pode_publicar);
   const motivo = !assinada
     ? "Fica liberado depois da assinatura."
     : !gerenciaMaquinas
@@ -81,7 +85,11 @@ export function Publicado({ resultado, rascunho, onOutra }: { resultado: Resulta
                   </p>
                 ) : (
                   <div className="space-y-2">
-                    <p className="text-base">Abra o Portal Biason neste PC › <b>Assinar versões</b> e assine a v{versao}.</p>
+                    {assinaAqui ? (
+                      <Button onClick={() => setAssinando(true)} data-testid="assinar-aqui"><KeyRound className="h-4 w-4" /> Assinar a v{versao}</Button>
+                    ) : (
+                      <p className="text-base">Abra o Portal Biason neste PC › <b>Assinar versões</b> e assine a v{versao}.</p>
+                    )}
                     {publicacao.error ? (
                       <div className="flex flex-wrap items-center gap-3">
                         <p role="alert" className="text-sm text-destructive">{publicacao.error}</p>
@@ -125,6 +133,10 @@ export function Publicado({ resultado, rascunho, onOutra }: { resultado: Resulta
             <Button variant="ghost" onClick={onOutra} data-testid="publicar-outra">Publicar outra</Button>
           </div>
         </div>
+        {assinando && (
+          <AssinarVersao versaoId={versaoId} versao={versao} aberto={assinando} noPortal
+            onFechar={() => { setAssinando(false); void publicacao.refetch(); }} />
+        )}
       </div>
     </section>
   );

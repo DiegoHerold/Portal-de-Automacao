@@ -694,7 +694,14 @@ class Automacao:
             if comando["type"] in ("cancelar", "parar_apos_item"):
                 self._receber(comando["type"], motivo)
 
-    # -- segredos -------------------------------------------------------------------
+    # -- dados, configuração e segredos ----------------------------------------------
+    def pasta_de_dados(self) -> Path:
+        """A pasta de dados persistente desta automação (0.12.0): bancos, progresso e o que precisa durar entre
+        execuções e versões. Nunca grave na pasta do código: o pacote é assinado e a máquina confere cada arquivo."""
+        from .configuracao import pasta_de_dados
+
+        return pasta_de_dados(os.environ if self._ambiente is None else self._ambiente)
+
     def config(self, chave: str, padrao: Any = ...) -> Any:
         """A configuração desta máquina para ``chave``, declarada em ``configuracao`` do automation.yaml (0.11.0): o
         valor definido no Portal para a máquina, senão ``PORTAL_CONFIG_<CHAVE>``, senão o ``padrao`` do yaml.

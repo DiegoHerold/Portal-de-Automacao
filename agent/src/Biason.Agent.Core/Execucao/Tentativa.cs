@@ -66,6 +66,7 @@ public sealed class Tentativa
     private bool _cancelarAgora;
     private bool _perdida;
     private JsonObject? _pastaAssinada;
+    private readonly bool _pedeAmbiente;
 
     public Tentativa(
         JsonObject oferta,
@@ -76,9 +77,11 @@ public sealed class Tentativa
         ISaidaParaOPortal saida,
         Configuracao config,
         Registro registro,
-        TimeProvider relogio)
+        TimeProvider relogio,
+        bool pedeAmbiente = false)
     {
         _oferta = oferta;
+        _pedeAmbiente = pedeAmbiente;
         _commit = commit;
         _lancador = lancador;
         _pacotes = pacotes;
@@ -306,6 +309,44 @@ public sealed class Tentativa
             // A automação roda com -B; um Python filho dela (sem -I) também não grava __pycache__ nas pastas conferidas.
             ["PYTHONDONTWRITEBYTECODE"] = "1",
         };
+        // Agent 0.5.0: as variáveis de ambiente da versão (os valores vêm do Portal agora, só para este processo). As da
+        // plataforma, postas acima e abaixo, valem por cima; os valores sensíveis entram na máscara antes de a automação rodar.
+        if (!Local && _pedeAmbiente && P.Texto(_oferta["automation"], "key") is { } chaveDoAmbiente
+            && P.Texto(_oferta["automation"], "version") is { } versaoDoAmbiente)
+        {
+            Implantacao.ValoresDoAmbiente valores;
+            try
+            {
+                valores = await Implantacao.AmbienteDaAutomacao.PedirAsync(_saida.Https, Sessao(), chaveDoAmbiente, versaoDoAmbiente, "execucao", Id, fim);
+            }
+            catch (Implantacao.FalhaDoAmbiente ex)
+            {
+                throw new FalhaAoLancar(ex.Codigo, ex.Detalhe);
+            }
+
+            if (valores.Faltando.Count > 0)
+            {
+                throw new FalhaAoLancar(Implantacao.FalhaDoAmbiente.Faltando,
+                    $"faltam valores no Portal para {string.Join(", ", valores.Faltando)}: preencha em Requisitos da automação");
+            }
+
+            _mascara.Adicionar(valores.ParaMascarar);
+            foreach ((string nome, string valor) in valores.Variaveis)
+            {
+                ambiente.TryAdd(nome, valor);
+            }
+
+            _registro.Info("execucao.ambiente", "variáveis de ambiente da automação recebidas",
+                new { tentativa = Id, variaveis = valores.Variaveis.Keys.Order(StringComparer.Ordinal).ToList() }); // só os nomes
+        }
+
+        // Agent 0.5.0: a pasta de dados persistente da automação (fora do pacote assinado; o SDK dá em a.pasta_de_dados()).
+        if (P.Texto(_oferta["automation"], "key") is { } chaveDosDados && PastaDeDados(chaveDosDados) is { } pastaDeDados)
+        {
+            PastaDaConta.Garantir(pastaDeDados, conta.Sid);
+            ambiente[VariavelDaPastaDeDados] = pastaDeDados;
+        }
+
         // Fase 4: a configuração desta automação nesta máquina (o SDK lê com a.config); a mesma que os testes de prontidão usaram.
         if (!Local && Implantacao.ConfiguracoesDasAutomacoes.ArquivoExistente(_config.PastaDeDados, P.Texto(_oferta["automation"], "key")) is { } configuracao)
         {
@@ -962,7 +1003,7 @@ public sealed class Tentativa
             arquivos.Add(new JsonObject { ["caminho"] = arquivo.Caminho, ["sha256"] = arquivo.Sha256, ["tamanho"] = arquivo.Tamanho });
         }
 
-        Entrada entrada = manifesto.Entrada ?? throw new FalhaDoPacote("PACKAGE_PREPARATION_FAILED", "pasta assinada sem entrada");
+        Entrada entrada = manifesto.Entrada ?? throw new FalhaDoPacote(CodigosDeErro.EntradaInvalida, "pasta assinada sem entrada");
         var comoRodar = new JsonObject
         {
             ["modo"] = entrada.Modo switch { ModoDaEntrada.Tela => "tela", ModoDaEntrada.Navegador => "navegador", _ => "segundo_plano" },
@@ -1003,4 +1044,19 @@ public sealed class Tentativa
     }
 
     private sealed record Pastas(string Trabalho, string Artefatos, string Temporaria);
+
+    /// <summary>A variável com a pasta de dados persistente da automação (contrato do SDK, Agent 0.5.0).</summary>
+    public const string VariavelDaPastaDeDados = "PORTAL_PASTA_DE_DADOS";
+
+    private string? PastaDeDados(string chave)
+    {
+        try
+        {
+            return _pacotes.PastaDeDadosDa(chave);
+        }
+        catch (FalhaDoPacote)
+        {
+            return null; // chave fora do contrato (pasta local antiga): sem pasta de dados
+        }
+    }
 }

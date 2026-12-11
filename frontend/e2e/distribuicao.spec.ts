@@ -14,6 +14,11 @@ import { API_DE_TESTE } from "../playwright.config";
  * só vê) e as Implantações no detalhe da máquina.
  */
 
+// Agent 0.5.0: como o Portal devolve o erro explicado (contracts/errors/v1/catalogo.json).
+const PRONTIDAO_REPROVADA = { codigo: "READINESS_FAILED", titulo: "Um teste de prontidão obrigatório não aprovou.",
+  o_que_fazer: "Veja na implantação qual teste, o esperado e o obtido. Corrija na máquina (programa, acesso, pasta) ou na configuração e salve: a máquina testa de novo.",
+  quem_resolve: "ti", tenta_de_novo: false };
+
 const TELAS = "test-results/telas/distribuicao";
 mkdirSync(TELAS, { recursive: true });
 
@@ -619,7 +624,7 @@ const RELATORIO_REPROVADO = {
     { etapa: "dependencias", situacao: "concluida", duracao_ms: 41000 },
     { etapa: "configuracao", situacao: "concluida", duracao_ms: 30 },
     { etapa: "testes", situacao: "falhou", inicio: em(-90), fim: em(-30), duracao_ms: 60000, error_code: "READINESS_FAILED",
-      detalhe: "1 obrigatório reprovado de 3." },
+      detalhe: "1 obrigatório reprovado de 3.", erro_explicado: PRONTIDAO_REPROVADA },
     { etapa: "registro", situacao: "pendente" },
     { etapa: "disponivel", situacao: "pendente" },
   ],
@@ -655,7 +660,8 @@ test("Distribuição (Fase 4): visão consolidada, etapa, Testando, Aguardando c
   const { erros, pedidos } = await preparar(page, (_r, caminho) => {
     if (caminho === "/distribuicoes/43") {
       return resposta(distribuicao(43, "em_andamento", [
-        naDistribuicao(1, "MAQ-01", "falhou", { etapa: "testes", erro: "1 obrigatório reprovado de 3.", erro_codigo: "READINESS_FAILED", terminado_em: em(-30) }),
+        naDistribuicao(1, "MAQ-01", "falhou", { etapa: "testes", erro: "1 obrigatório reprovado de 3.", erro_codigo: "READINESS_FAILED",
+          erro_explicado: PRONTIDAO_REPROVADA, terminado_em: em(-30) }),
         naDistribuicao(2, "MAQ-02", "testando", { etapa: "testes" }),
         naDistribuicao(3, "MAQ-03", "aguardando_configuracao", { etapa: "configuracao",
           motivos: [{ requisito: "configuracao:pasta_saida", detalhe: "obrigatório sem valor" }] }),
@@ -696,6 +702,11 @@ test("Distribuição (Fase 4): visão consolidada, etapa, Testando, Aguardando c
   await expect(linha("MAQ-02").getByRole("progressbar")).toHaveCount(0);
   await expect(linha("MAQ-04").getByTestId("etapa")).toHaveText("Etapa: Baixando pacote");
   await expect(linha("MAQ-01").getByTestId("etapa")).toHaveText("Parou em: Executando testes");
+  // Agent 0.5.0: o erro explicado pelo catálogo (o título, o detalhe da máquina, o código) e o que fazer.
+  await expect(linha("MAQ-01").getByTestId("por-que")).toHaveText(
+    "Um teste de prontidão obrigatório não aprovou. 1 obrigatório reprovado de 3. (READINESS_FAILED)");
+  await expect(linha("MAQ-01").getByTestId("o-que-fazer")).toContainText("O que fazer: Veja na implantação qual teste");
+  await expect(linha("MAQ-01").getByTestId("o-que-fazer")).toContainText("Resolve a TI.");
   await expect(linha("MAQ-06").getByTestId("etapa")).toHaveCount(0);
 
   // Aguardando configuração: o campo pelo nome e o link para a aba Configuração; sem "Tentar de novo".
@@ -719,6 +730,7 @@ test("Distribuição (Fase 4): visão consolidada, etapa, Testando, Aguardando c
   await expect(etapa("pre_instalacao").getByTestId("detalhe")).toHaveText("Python 3.12.10 já estava preparado.");
   await expect(etapa("testes").getByTestId("situacao-da-etapa")).toHaveText("Falhou");
   await expect(etapa("testes").getByTestId("codigo-do-erro")).toHaveText("READINESS_FAILED");
+  await expect(etapa("testes").getByTestId("o-que-fazer")).toHaveAttribute("data-codigo", "READINESS_FAILED");
   await expect(etapa("registro").getByTestId("situacao-da-etapa")).toHaveCount(0);
   const testes = implantacao.getByTestId("testes");
   await expect(testes.getByTestId("pronto")).toHaveText("Não está pronta");

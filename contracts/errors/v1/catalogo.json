@@ -1,0 +1,293 @@
+{
+  "$id": "https://portal-automacoes.local/contracts/errors/v1/catalogo.json",
+  "formato": "biason-erros/1",
+  "descricao": "Agent 0.5.0: o catálogo único dos códigos de erro que chegam a uma pessoa (implantação, execução, oferta, distribuição e atualização do Portal Biason), com o que aconteceu, o que fazer, quem resolve e se o Agent tenta de novo sozinho. O código é fixo; o detalhe de cada ocorrência vem junto e nunca traz segredo. Os códigos da recusa de oferta (rejection-codes.json), da conferência da publicação (release/v1/codigos-de-recusa.json, que aparecem no detalhe) e do gateway (portal-error-codes.json) continuam nas suas listas; aqui só entra a orientação. Todo código que o Agent manda está numa dessas listas (backend/tests/contracts/test_catalogo_de_erros.py confere).",
+  "valores": {
+    "onde": ["implantacao", "execucao", "oferta", "distribuicao", "atualizacao", "sessao"],
+    "etapa": ["diagnostico", "download", "integridade", "ambiente", "pre_instalacao", "dependencias", "configuracao", "testes", "registro", "disponivel"],
+    "quem_resolve": ["ninguem", "ti", "quem_publica", "quem_mantem", "quem_preenche", "pessoa_na_maquina"]
+  },
+  "referencias": {
+    "recusa_de_oferta": "../rejection-codes.json",
+    "recusa_da_publicacao": "../../release/v1/codigos-de-recusa.json",
+    "gateway": "../portal-error-codes.json"
+  },
+  "codigos": {
+    "AUTOMATION_KEY_INVALID": {
+      "onde": ["implantacao", "execucao"], "etapa": "diagnostico",
+      "titulo": "A chave ou a versão da automação está fora do formato.",
+      "o_que_fazer": "Corrija a chave no automation.yaml (letras, números, ponto, hífen e sublinhado) e publique de novo.",
+      "quem_resolve": "quem_mantem", "tenta_de_novo": false
+    },
+    "PACKAGE_UNAVAILABLE": {
+      "onde": ["implantacao", "oferta"], "etapa": "download",
+      "titulo": "O pacote não chegou do Portal.",
+      "o_que_fazer": "Nada, se for passageiro: a máquina continua o download de onde parou na próxima volta. Se repetir, confira a conexão da máquina com o Portal.",
+      "quem_resolve": "ninguem", "tenta_de_novo": true
+    },
+    "PORTAL_COMMUNICATION_FAILED": {
+      "onde": ["implantacao"], "etapa": null,
+      "titulo": "A máquina não conseguiu falar com o Portal.",
+      "o_que_fazer": "Nada, se for passageiro: a máquina tenta de novo. Se repetir, confira a rede e o certificado do Portal na máquina.",
+      "quem_resolve": "ti", "tenta_de_novo": true
+    },
+    "PACKAGE_PREPARATION_FAILED": {
+      "onde": ["implantacao", "oferta"], "etapa": "integridade",
+      "titulo": "O pacote não confere com a publicação assinada.",
+      "o_que_fazer": "O detalhe traz o motivo da conferência (assinatura, hash, tamanho, chave). Publique e assine a versão de novo; se repetir com a mesma versão, avise a TI (pode haver adulteração ou disco com defeito).",
+      "quem_resolve": "quem_publica", "tenta_de_novo": false
+    },
+    "ENTRY_INVALID": {
+      "onde": ["implantacao", "execucao"], "etapa": "registro",
+      "titulo": "A versão não diz como rodar (entrada ausente, desconhecida ou fora do pacote).",
+      "o_que_fazer": "Corrija entrypoint no automation.yaml (path ou module que existam no pacote) e publique de novo.",
+      "quem_resolve": "quem_mantem", "tenta_de_novo": false
+    },
+    "VERSION_DESCRIPTION_INVALID": {
+      "onde": ["implantacao"], "etapa": "configuracao",
+      "titulo": "A descrição da versão (.portal/automacao.json) está ilegível.",
+      "o_que_fazer": "Publique a versão de novo pelo Portal (ele gera o arquivo a partir do automation.yaml).",
+      "quem_resolve": "quem_publica", "tenta_de_novo": false
+    },
+    "RUNTIME_UNAVAILABLE": {
+      "onde": ["implantacao", "oferta", "execucao"], "etapa": "pre_instalacao",
+      "titulo": "O Python que a automação pede não está publicado no Portal.",
+      "o_que_fazer": "Publique em Runtimes a versão do Python do .python-version da automação (ou ajuste o .python-version para uma publicada).",
+      "quem_resolve": "ti", "tenta_de_novo": false
+    },
+    "RUNTIME_PREPARATION_FAILED": {
+      "onde": ["implantacao", "oferta"], "etapa": "pre_instalacao",
+      "titulo": "O Python baixado não confere com a publicação assinada.",
+      "o_que_fazer": "Publique o runtime de novo em Runtimes; se repetir, avise a TI.",
+      "quem_resolve": "ti", "tenta_de_novo": false
+    },
+    "RUNTIME_INVALID": {
+      "onde": ["implantacao"], "etapa": "pre_instalacao",
+      "titulo": "O Python baixado não funciona nesta máquina.",
+      "o_que_fazer": "Confira se o runtime publicado é o Windows 64 bits (python-build-standalone). O detalhe traz a saída do Python.",
+      "quem_resolve": "ti", "tenta_de_novo": false
+    },
+    "ENVIRONMENT_CREATION_FAILED": {
+      "onde": ["implantacao"], "etapa": "dependencias",
+      "titulo": "Não deu para criar o ambiente Python da versão.",
+      "o_que_fazer": "O detalhe traz a causa. Disco cheio ou antivírus bloqueando a pasta de dados do Portal Biason são as causas mais comuns; a TI confere na máquina.",
+      "quem_resolve": "ti", "tenta_de_novo": false
+    },
+    "DEPENDENCY_INSTALL_FAILED": {
+      "onde": ["implantacao"], "etapa": "dependencias",
+      "titulo": "Uma dependência não instalou a partir do pacote.",
+      "o_que_fazer": "O detalhe diz qual pacote e por quê (wheel ausente, hash diferente, feita para outro Python). Corrija o requirements.txt e publique de novo: o Portal busca as wheels certas ao publicar.",
+      "quem_resolve": "quem_mantem", "tenta_de_novo": false
+    },
+    "DEPENDENCY_CHECK_FAILED": {
+      "onde": ["implantacao"], "etapa": "dependencias",
+      "titulo": "Faltam dependências de alguma dependência (pip check).",
+      "o_que_fazer": "Acrescente ao requirements.txt o que o detalhe aponta e publique de novo.",
+      "quem_resolve": "quem_mantem", "tenta_de_novo": false
+    },
+    "ENTRY_MODULE_NOT_FOUND": {
+      "onde": ["implantacao"], "etapa": "dependencias",
+      "titulo": "O módulo da entrada não foi achado no ambiente da versão.",
+      "o_que_fazer": "Confira entrypoint.module no automation.yaml contra as pastas do pacote e publique de novo.",
+      "quem_resolve": "quem_mantem", "tenta_de_novo": false
+    },
+    "ENVIRONMENT_VALUES_MISSING": {
+      "onde": ["implantacao", "execucao"], "etapa": "configuracao",
+      "titulo": "Faltam valores de variáveis ou segredos da automação.",
+      "o_que_fazer": "Preencha o que falta na aba Requisitos da automação; a máquina continua sozinha depois de salvar.",
+      "quem_resolve": "quem_preenche", "tenta_de_novo": true
+    },
+    "ENVIRONMENT_VALUES_UNAVAILABLE": {
+      "onde": ["implantacao", "execucao"], "etapa": "testes",
+      "titulo": "A máquina não recebeu do Portal os valores das variáveis.",
+      "o_que_fazer": "Nada, se for passageiro: os testes esperam e a máquina pede de novo. Se repetir, confira se a versão ainda está atribuída à máquina e se o segredo está ativo.",
+      "quem_resolve": "ti", "tenta_de_novo": true
+    },
+    "READINESS_FAILED": {
+      "onde": ["implantacao"], "etapa": "testes",
+      "titulo": "Um teste de prontidão obrigatório não aprovou.",
+      "o_que_fazer": "Veja na implantação qual teste, o esperado e o obtido. Corrija na máquina (programa, acesso, pasta) ou na configuração e salve: a máquina testa de novo.",
+      "quem_resolve": "ti", "tenta_de_novo": false
+    },
+    "AGENT_DISK_ERROR": {
+      "onde": ["implantacao"], "etapa": null,
+      "titulo": "Erro de disco na máquina.",
+      "o_que_fazer": "Libere espaço ou confira o disco; o detalhe traz o arquivo e a mensagem do Windows.",
+      "quem_resolve": "ti", "tenta_de_novo": false
+    },
+    "AGENT_FILE_ACCESS_DENIED": {
+      "onde": ["implantacao"], "etapa": null,
+      "titulo": "O Portal Biason não tem permissão numa pasta da máquina.",
+      "o_que_fazer": "Antivírus ou permissão mudada na pasta de dados do Portal Biason; a TI confere na máquina.",
+      "quem_resolve": "ti", "tenta_de_novo": false
+    },
+    "IMPLANTACAO_PENDENTE": {
+      "onde": ["oferta"], "etapa": null,
+      "titulo": "A versão ainda não terminou a implantação nesta máquina.",
+      "o_que_fazer": "Nada: o pedido volta para a fila e roda quando a máquina ficar pronta. Acompanhe na distribuição da versão.",
+      "quem_resolve": "ninguem", "tenta_de_novo": true
+    },
+    "RETIRADA_DOS_DESTINOS": {
+      "onde": ["distribuicao"], "etapa": null,
+      "titulo": "A máquina saiu dos destinos da versão antes de ficar pronta.",
+      "o_que_fazer": "Se foi engano, distribua a versão de novo para a máquina.",
+      "quem_resolve": "quem_publica", "tenta_de_novo": false
+    },
+    "VERSAO_INDISPONIVEL": {
+      "onde": ["distribuicao", "atualizacao"], "etapa": null,
+      "titulo": "A versão não está mais disponível no Portal.",
+      "o_que_fazer": "Na distribuição: a automação ficou inativa ou a versão saiu; publique ou restaure. Na atualização do Portal Biason: publique a versão do Agent no Portal.",
+      "quem_resolve": "quem_publica", "tenta_de_novo": false
+    },
+    "AUTOMATION_ERROR": {
+      "onde": ["execucao"], "etapa": null,
+      "titulo": "A automação terminou com erro.",
+      "o_que_fazer": "Veja o erro e os logs da execução; o problema é do processo (dado, site, programa), não da máquina.",
+      "quem_resolve": "quem_mantem", "tenta_de_novo": false
+    },
+    "EXIT_CODE": {
+      "onde": ["execucao"], "etapa": null,
+      "titulo": "A automação saiu com código diferente de zero.",
+      "o_que_fazer": "Veja o final da saída nos logs da execução.",
+      "quem_resolve": "quem_mantem", "tenta_de_novo": false
+    },
+    "TIMEOUT": {
+      "onde": ["execucao"], "etapa": null,
+      "titulo": "A automação passou do tempo máximo e foi encerrada.",
+      "o_que_fazer": "Confira nos logs onde parou; se o lote é grande mesmo, aumente o tempo máximo da automação.",
+      "quem_resolve": "quem_mantem", "tenta_de_novo": false
+    },
+    "RESOURCE_LIMIT": {
+      "onde": ["execucao"], "etapa": null,
+      "titulo": "A automação passou do limite de memória ou de processos.",
+      "o_que_fazer": "Veja o detalhe; ajuste o limite da automação ou o código que consome demais.",
+      "quem_resolve": "quem_mantem", "tenta_de_novo": false
+    },
+    "SESSION_HOST_LOST": {
+      "onde": ["execucao"], "etapa": null,
+      "titulo": "A sessão do Windows que executava a automação caiu.",
+      "o_que_fazer": "Alguém saiu da conta ou a máquina reiniciou; peça de novo quando a sessão estiver aberta.",
+      "quem_resolve": "pessoa_na_maquina", "tenta_de_novo": false
+    },
+    "HOST_DE_SESSAO_AUSENTE": {
+      "onde": ["execucao"], "etapa": null,
+      "titulo": "O host de sessão desconectou antes de começar.",
+      "o_que_fazer": "Abra a sessão do Windows na máquina (a janela do Portal Biason precisa estar rodando) e peça de novo.",
+      "quem_resolve": "pessoa_na_maquina", "tenta_de_novo": false
+    },
+    "SEM_HOST_DE_SESSAO": {
+      "onde": ["execucao", "implantacao", "sessao"], "etapa": "testes",
+      "titulo": "Não há sessão do Windows aberta para rodar.",
+      "o_que_fazer": "Entre na conta que executa as automações na máquina; os testes e as execuções esperam por ela.",
+      "quem_resolve": "pessoa_na_maquina", "tenta_de_novo": true
+    },
+    "HOST_CAIU": {
+      "onde": ["execucao", "implantacao", "sessao"], "etapa": null,
+      "titulo": "O host de sessão caiu durante o pedido.",
+      "o_que_fazer": "Nada, se for passageiro; se repetir, reinicie a sessão do Windows na máquina.",
+      "quem_resolve": "pessoa_na_maquina", "tenta_de_novo": true
+    },
+    "SEM_RESPOSTA": {
+      "onde": ["execucao", "implantacao", "sessao"], "etapa": null,
+      "titulo": "O host de sessão (ou a janela) não respondeu a tempo.",
+      "o_que_fazer": "Nada, se for passageiro; se repetir, reinicie a sessão do Windows na máquina.",
+      "quem_resolve": "pessoa_na_maquina", "tenta_de_novo": true
+    },
+    "JANELA_FECHADA": {
+      "onde": ["execucao"], "etapa": null,
+      "titulo": "A janela do Portal Biason não está aberta na máquina.",
+      "o_que_fazer": "Abra a janela do Portal Biason na sessão da conta que executa e peça de novo.",
+      "quem_resolve": "pessoa_na_maquina", "tenta_de_novo": false
+    },
+    "LEASE_LOST": {
+      "onde": ["execucao"], "etapa": null,
+      "titulo": "O Portal deixou de confirmar a execução antes de começar.",
+      "o_que_fazer": "Nada: a execução não começou e o pedido pode voltar à fila. Se repetir, confira a conexão da máquina.",
+      "quem_resolve": "ninguem", "tenta_de_novo": true
+    },
+    "AGENT_ERROR": {
+      "onde": ["execucao"], "etapa": null,
+      "titulo": "Erro interno do Portal Biason na máquina.",
+      "o_que_fazer": "Avise a TI com o detalhe e o horário; o log da máquina tem o restante.",
+      "quem_resolve": "ti", "tenta_de_novo": false
+    },
+    "FALHA_AO_CRIAR": {
+      "onde": ["execucao", "sessao"], "etapa": null,
+      "titulo": "O Windows não criou o processo da automação.",
+      "o_que_fazer": "Antivírus ou política do Windows bloqueando; o detalhe traz o código do Windows.",
+      "quem_resolve": "ti", "tenta_de_novo": false
+    },
+    "EXECUTAVEL_NAO_ENCONTRADO": {
+      "onde": ["execucao", "sessao"], "etapa": null,
+      "titulo": "O executável da automação não existe na máquina.",
+      "o_que_fazer": "A implantação da versão pode estar incompleta; distribua a versão de novo.",
+      "quem_resolve": "ti", "tenta_de_novo": false
+    },
+    "FORA_DAS_PASTAS_PERMITIDAS": {
+      "onde": ["execucao", "sessao"], "etapa": null,
+      "titulo": "O executável está fora das pastas permitidas.",
+      "o_que_fazer": "A automação só roda da pasta da versão implantada; distribua a versão em vez de apontar para outra pasta.",
+      "quem_resolve": "ti", "tenta_de_novo": false
+    },
+    "PEDIDO_INVALIDO": {
+      "onde": ["execucao", "sessao"], "etapa": null,
+      "titulo": "O pedido de execução tem argumento, variável ou tamanho não aceito.",
+      "o_que_fazer": "Confira as entradas do pedido (caracteres de controle, texto longo demais) e peça de novo.",
+      "quem_resolve": "quem_mantem", "tenta_de_novo": false
+    },
+    "LIMITE_INVALIDO": {
+      "onde": ["execucao", "sessao"], "etapa": null,
+      "titulo": "O limite de memória ou de processos pedido não vale.",
+      "o_que_fazer": "Corrija os limites da automação.",
+      "quem_resolve": "quem_mantem", "tenta_de_novo": false
+    },
+    "PASTA_DE_TRABALHO_INVALIDA": {
+      "onde": ["execucao", "sessao"], "etapa": null,
+      "titulo": "A pasta de trabalho da execução não existe ou não é permitida.",
+      "o_que_fazer": "Distribua a versão de novo; se repetir, avise a TI.",
+      "quem_resolve": "ti", "tenta_de_novo": false
+    },
+    "PREPARO_FALHOU": {
+      "onde": ["atualizacao"], "etapa": null,
+      "titulo": "A versão nova do Portal Biason não ficou pronta na máquina.",
+      "o_que_fazer": "O detalhe traz a causa; a máquina continua na versão atual.",
+      "quem_resolve": "ti", "tenta_de_novo": false
+    },
+    "SEM_DECLARACAO": {
+      "onde": ["atualizacao"], "etapa": null,
+      "titulo": "O Portal não tem a declaração de chaves para conferir a atualização.",
+      "o_que_fazer": "Publique a declaração de chaves no Portal.",
+      "quem_resolve": "ti", "tenta_de_novo": false
+    },
+    "NUCLEO_CAIU": {
+      "onde": ["atualizacao"], "etapa": null,
+      "titulo": "A versão nova do Portal Biason caiu ao iniciar; a anterior voltou.",
+      "o_que_fazer": "Nada na máquina; avise a TI com a versão.",
+      "quem_resolve": "ti", "tenta_de_novo": false
+    },
+    "NUCLEO_TRAVOU": {
+      "onde": ["atualizacao"], "etapa": null,
+      "titulo": "A versão nova do Portal Biason travou; a anterior voltou.",
+      "o_que_fazer": "Nada na máquina; avise a TI com a versão.",
+      "quem_resolve": "ti", "tenta_de_novo": false
+    },
+    "NUCLEO_NAO_CONECTOU": {
+      "onde": ["atualizacao"], "etapa": null,
+      "titulo": "A versão nova do Portal Biason não conectou ao Portal; a anterior voltou.",
+      "o_que_fazer": "Confira a conexão da máquina; se estiver boa, avise a TI com a versão.",
+      "quem_resolve": "ti", "tenta_de_novo": false
+    },
+    "AUTO_TESTE_FALHOU": {
+      "onde": ["atualizacao"], "etapa": null,
+      "titulo": "A versão nova do Portal Biason não passou no autoteste; a anterior voltou.",
+      "o_que_fazer": "Avise a TI com a versão.",
+      "quem_resolve": "ti", "tenta_de_novo": false
+    },
+    "NUCLEO_ALTERADO": {
+      "onde": ["atualizacao"], "etapa": null,
+      "titulo": "Os arquivos do Portal Biason na máquina não conferem com a versão assinada.",
+      "o_que_fazer": "Avise a TI: pode ser antivírus ou adulteração. O serviço não roda o que não confere.",
+      "quem_resolve": "ti", "tenta_de_novo": false
+    }
+  }
+}

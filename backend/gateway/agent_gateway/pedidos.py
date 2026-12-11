@@ -3,6 +3,8 @@
 - ``POST /api/v1/agent-gateway/attempts/{id}/segredos``: ``{"chaves": [...]}`` → ``{"segredos", "negados"}`` (sem cache);
 - ``POST /api/v1/agent-gateway/attempts/{id}/emails``: o e-mail que o Portal manda pelo Graph;
 - ``POST /api/v1/agent-gateway/attempts/{id}/emails/registro``: o e-mail que a máquina mandou.
+- ``POST /api/v1/agent-gateway/preparos/{chave}/{versao}/ambiente`` (Agent 0.5.0): as variáveis de ambiente da versão,
+  com os valores, para os testes de prontidão e a execução.
 
 A tentativa tem de ser deste Agent e desta instância (a sessão diz quem é) e estar ativa (commit em diante, até o fim);
 senão 403 (de outro: não se diz qual) ou 409. O corpo e a resposta são os do modo direto (o SDK é o mesmo); o escopo
@@ -108,3 +110,52 @@ async def registro_de_email_da_tentativa(attempt_id: str, request: Request,
         if contexto is None:
             return pedidos.erro(409, "esta execução não está ativa")
         return pedidos.registrar_email(db, contexto, corpo)
+
+
+@router.post("/preparos/{chave}/{versao}/ambiente")
+async def ambiente_do_preparo(chave: str, versao: str, request: Request,
+                              agente: AgentAutenticado = Depends(agent_autenticado),
+                              fabrica: Any = Depends(get_session_factory)) -> Any:
+    """Agent 0.5.0: as variáveis de ambiente da versão com os valores, para o Agent pôr no processo dos testes de
+    prontidão (``{"para": "teste"}``) ou da execução (``{"para": "execucao", "tentativa": id}``). Só a versão que a
+    máquina deste Agent deve preparar (senão 404, sem dizer por quê); a tentativa, se vier, tem de ser desta sessão.
+    Resposta ``{marca, variaveis: {NOME: valor}, faltando: [NOME], sensiveis: [NOME]}``, sem cache. Cada segredo
+    entregue ou negado fica na auditoria (``segredo.entregue``), com o Agent como autor; o valor nunca."""
+    from modules.catalog.application.requisitos import RequisitosRecusados
+    from modules.catalog.infrastructure.requisitos import montar_requisitos
+    from modules.fleet.infrastructure.preparos import versao_atribuida
+    from modules.governance.application.segredos import QuemPede
+
+    corpo = await pedidos.corpo_json(request)
+    if isinstance(corpo, JSONResponse):
+        return corpo
+    para = corpo.get("para")
+    if para not in ("teste", "execucao"):
+        return pedidos.erro(400, "informe 'para': teste ou execucao")
+    with fabrica() as db:
+        version_id = (versao_atribuida(db, agente.machine_id, agente.agent_id, chave, versao)
+                      if agente.machine_id and len(chave) <= 100 and len(versao) <= 64 else None)
+        if version_id is None:
+            auditar_recusa(db, request, agente, acao="agent.preparo.recusado", recurso=f"{chave}/{versao}"[:80],
+                           motivo="ambiente pedido para versão que esta máquina não prepara")
+            return pedidos.erro(404, "versão indisponível para esta máquina")
+        job, tentativa_id = "", ""
+        if para == "execucao":
+            attempt_id = corpo.get("tentativa")
+            if not isinstance(attempt_id, str) or not attempt_id:
+                return pedidos.erro(400, "informe a 'tentativa' da execução")
+            tentativa = _tentativa(db, request, agente, attempt_id)
+            if isinstance(tentativa, JSONResponse):
+                return tentativa
+            job, tentativa_id = tentativa.task_execution_id, tentativa.id
+        quem = QuemPede(task_execution_id=job, execution_attempt_id=tentativa_id, instancia_id=agente.agent_id,
+                        ip=request.client.host if request.client else None,
+                        user_agent=request.headers.get("user-agent"), tipo="agent")
+        try:
+            resposta = montar_requisitos(db).entregar(quem, version_id, agente.machine_id,
+                                                      "testes de prontidão" if para == "teste" else "execução")
+            db.commit()
+        except RequisitosRecusados as exc:
+            db.rollback()
+            return pedidos.erro(exc.status, exc.mensagem)
+    return JSONResponse(content=resposta, headers={"Cache-Control": "no-store", "Pragma": "no-cache"})

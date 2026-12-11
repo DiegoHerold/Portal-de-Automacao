@@ -61,15 +61,15 @@ public sealed record DescricaoDaVersao(
         {
             if (new FileInfo(arquivo).Length > TamanhoMaximo)
             {
-                throw new FalhaDoPacote("PACKAGE_PREPARATION_FAILED", $"{Caminho} maior que {TamanhoMaximo} bytes");
+                throw new FalhaDoPacote(CodigosDeErro.DescricaoInvalida, $"{Caminho} maior que {TamanhoMaximo} bytes");
             }
 
             descricao = JsonNode.Parse(File.ReadAllBytes(arquivo), documentOptions: new JsonDocumentOptions { MaxDepth = 64 }) as JsonObject
-                ?? throw new FalhaDoPacote("PACKAGE_PREPARATION_FAILED", $"{Caminho} não é um objeto JSON");
+                ?? throw new FalhaDoPacote(CodigosDeErro.DescricaoInvalida, $"{Caminho} não é um objeto JSON");
         }
         catch (JsonException ex)
         {
-            throw new FalhaDoPacote("PACKAGE_PREPARATION_FAILED", $"{Caminho} ilegível: {ex.Message}");
+            throw new FalhaDoPacote(CodigosDeErro.DescricaoInvalida, $"{Caminho} ilegível: {ex.Message}");
         }
 
         var campos = new List<CampoDaConfiguracao>();

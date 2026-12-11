@@ -24,6 +24,8 @@ export type PublicacaoDaAutomacao = {
   configurada: boolean;
   /** Dá para assinar no PC: raiz criada e declaração válida com chave de conteúdo (sem Key Vault). */
   assinar_no_pc?: boolean;
+  /** Agent 0.5.0 (ADR-066): o Portal tem a chave de conteúdo cifrada e declarada; a senha vem da tela a cada publicação. */
+  assinar_no_portal?: boolean;
   raiz_criada: boolean;
   declaracao_valida: boolean;
   declaracao_codigo: string | null;
@@ -168,6 +170,20 @@ export function prepararAssinaturaNoPc(token: string, versaoId: number) {
 }
 
 /** O manifesto-assinado.json feito no PC: o Portal confere a cadeia inteira e publica. */
+export type ResultadoDaAssinaturaNoPortal = {
+  key_id: string;
+  assinadas: number;
+  recusadas: number;
+  versoes: Array<{ versao_id: number; situacao: "assinada" | "recusada"; erro?: string; codigo?: string | null }>;
+};
+
+/** Agent 0.5.0 (ADR-066): uma senha assina o conjunto no Portal. ``pedidos``: o pedido que a tela mostrou de cada versão. */
+export function assinarNoPortal(token: string, versoes: number[], senha: string, pedidos?: Record<number, string>) {
+  return apiRequest<ResultadoDaAssinaturaNoPortal>("/publicacao/assinar-no-portal", {
+    method: "POST", token, body: JSON.stringify({ versoes, senha, ...(pedidos ? { pedidos } : {}) }),
+  });
+}
+
 export function enviarAssinatura(token: string, versaoId: number, arquivo: File) {
   const dados = new FormData();
   dados.append("arquivo", arquivo);

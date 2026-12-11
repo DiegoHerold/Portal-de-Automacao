@@ -123,6 +123,10 @@ class Settings(BaseSettings):
     # 09/12/2026: a pasta de trabalho dos rascunhos de publicação (o que veio do GitHub ou da pasta local, antes de
     # virar versão). Limpa sozinha quando o rascunho vence ou é publicado.
     publicacao_rascunhos_path: str = "data/rascunhos"
+    # Agent 0.5.0 (ADR-066): a pasta da chave de conteúdo que assina no Portal (``chave-conteudo-privada.pem``, cifrada
+    # com senha, e ``chave-conteudo.pem``). A senha nunca fica no Portal: vem na tela, a cada publicação. Vazio = sem
+    # assinar no Portal. Fora do repositório e do armazenamento, legível só pela conta do Portal.
+    publicacao_pasta_da_chave: str = ""
     publicacao_rascunho_horas: int = 24
     # O tarball de um commit traz o repositório inteiro: o limite é maior que o do pacote.
     github_tarball_max_mb: int = 500

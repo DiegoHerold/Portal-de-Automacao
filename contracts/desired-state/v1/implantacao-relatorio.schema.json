@@ -26,6 +26,11 @@
       "type": "integer",
       "minimum": 1
     },
+    "rodada": {
+      "description": "Agent 0.5.0: a volta da implantação que gerou o relatório (muda a cada volta). O andamento e o log da mesma volta levam a mesma; o Portal mostra a falha da rodada mais nova.",
+      "type": "string",
+      "pattern": "^[a-f0-9]{8,32}$"
+    },
     "situacao": {
       "description": "em_andamento; disponivel (todos os obrigatórios aprovados e registrada); reprovada (algum teste obrigatório não aprovou); aguardando_configuracao; nao_atende; falhou (com error_code na etapa).",
       "enum": [
@@ -114,8 +119,9 @@
             "maximum": 1000
           },
           "detalhe": {
+            "description": "Agent 0.5.0: até 1500 (a causa inteira de uma falha); antes, 500.",
             "type": "string",
-            "maxLength": 500
+            "maxLength": 1500
           },
           "error_code": {
             "$ref": "../../protocol/v1/common.schema.json#/$defs/error_code"

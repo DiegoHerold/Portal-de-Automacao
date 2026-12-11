@@ -41,6 +41,7 @@ O Agent só recebe pacote com a cadeia inteira válida: ``conferir_versao`` (fil
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import zipfile
 from dataclasses import dataclass
@@ -84,6 +85,50 @@ class CofreDeChaves(Protocol):
 
 
 # -- erros e resultados ----------------------------------------------------------------------------
+class ChaveDoPortalIndisponivel(Exception):
+    """Agent 0.5.0 (ADR-066): a pasta da chave do Portal não tem um par de chave de conteúdo cifrada utilizável."""
+
+
+class SenhaDaChaveRecusada(Exception):
+    """A senha não abre a chave do Portal. Nunca diz mais que isso (nem o tamanho, nem o motivo)."""
+
+
+class ChaveParaAssinar(Protocol):
+    """A chave de conteúdo do Portal: ``key_id`` sem senha; ``abrir`` só na memória, com a senha da tela."""
+
+    def key_id(self) -> str: ...
+
+    def abrir(self, senha: str) -> Any: ...
+
+
+class TentativasDaSenha:
+    """Senha errada para a chave do Portal: no máximo ``maximo`` por pessoa em ``janela_s`` (na memória do processo).
+    Só os erros contam; uma assinatura certa não zera a janela."""
+
+    def __init__(self, maximo: int = 5, janela_s: float = 900.0, relogio: Callable[[], float] | None = None) -> None:
+        import time
+
+        self.maximo, self.janela_s = maximo, janela_s
+        self._relogio = relogio or time.monotonic
+        self._erros: dict[int, list[float]] = {}
+
+    def _recentes(self, user_id: int) -> list[float]:
+        limite = self._relogio() - self.janela_s
+        recentes = [t for t in self._erros.get(user_id, []) if t > limite]
+        self._erros[user_id] = recentes
+        return recentes
+
+    def bloqueada(self, user_id: int) -> bool:
+        return len(self._recentes(user_id)) >= self.maximo
+
+    def errou(self, user_id: int) -> None:
+        self._recentes(user_id).append(self._relogio())
+
+
+TENTATIVAS_DA_SENHA = TentativasDaSenha()
+MAXIMO_DE_VERSOES_POR_ASSINATURA = 20
+
+
 class PublicacaoRecusadaNoPortal(Exception):
     """Recusa síncrona (preparar, iniciar, receber declaração): a mensagem vai para a tela."""
 
@@ -156,7 +201,8 @@ class PublicacaoAssinada:
                  conferir_publicavel: Callable[[int, int], Any] | None = None,
                  publicar: Callable[[int, int, int], Any] | None = None,
                  transacao: Any = None, agora: Callable[[], datetime] | None = None,
-                 conferir_python: Callable[[str], bool] | None = None) -> None:
+                 conferir_python: Callable[[str], bool] | None = None, chave_do_portal: ChaveParaAssinar | None = None,
+                 tentativas: TentativasDaSenha | None = None) -> None:
         self.repo = repo
         self.auditoria = auditoria
         self.config = config
@@ -167,6 +213,8 @@ class PublicacaoAssinada:
         self._conferir_publicavel = conferir_publicavel
         self._publicar = publicar
         self._conferir_python = conferir_python
+        self._chave_do_portal = chave_do_portal
+        self._tentativas = tentativas or TENTATIVAS_DA_SENHA
         self.transacao = transacao
         self._agora = agora or (lambda: datetime.now(UTC))
         self._declaracao_lida: tuple[Any, str | None, str | None] | None = None
@@ -209,7 +257,8 @@ class PublicacaoAssinada:
                 "hash_do_manifesto": publicacao.manifesto_sha256 if publicacao else None,
             }
         declaracao, codigo, _ = self._declaracao()
-        return {"configurada": self.config.ativa, "assinar_no_pc": self.pronta_no_pc(), "raiz_criada": self._raiz() is not None,
+        return {"configurada": self.config.ativa, "assinar_no_pc": self.pronta_no_pc(),
+                "assinar_no_portal": self.pronta_no_portal(), "raiz_criada": self._raiz() is not None,
                 "declaracao_valida": declaracao is not None, "declaracao_codigo": codigo, "versoes": versoes}
 
     def pronta_no_pc(self) -> bool:
@@ -218,6 +267,22 @@ class PublicacaoAssinada:
             return False
         declaracao, _, _ = self._declaracao()
         return declaracao is not None and bool(declaracao.chaves_do_papel("conteudo"))
+
+    def _key_id_do_portal(self) -> str | None:
+        if self._chave_do_portal is None:
+            return None
+        try:
+            return self._chave_do_portal.key_id()
+        except ChaveDoPortalIndisponivel:
+            return None
+
+    def pronta_no_portal(self) -> bool:
+        """Agent 0.5.0 (ADR-066): o Portal tem a chave de conteúdo cifrada e a declaração vigente a aceita."""
+        key_id = self._key_id_do_portal()
+        if key_id is None or self._raiz() is None:
+            return False
+        declaracao, _, _ = self._declaracao()
+        return declaracao is not None and key_id in {c.key_id for c in declaracao.chaves_do_papel("conteudo")}
 
     # -- 1. o pedido de assinatura ---------------------------------------------------------------------
     def _exigir_ativa(self) -> None:
@@ -236,7 +301,7 @@ class PublicacaoAssinada:
         return declaracao
 
     def preparar(self, version_id: int, user_id: int, ip: str | None = None, user_agent: str | None = None,
-                 *, no_pc: bool = False) -> dict[str, Any]:
+                 *, no_pc: bool = False, origem: str | None = None) -> dict[str, Any]:
         """O pedido de assinatura. ``no_pc``: para assinar no PC (sem Key Vault), vale 24 h e traz o
         ``documento`` (``pedido-de-assinatura.json``) que a ferramenta lê."""
         if not no_pc:
@@ -265,7 +330,7 @@ class PublicacaoAssinada:
                                         expira_em=agora + validade, ip=ip)
         self._auditar("publicacao.pedido_criado", user_id, versao.id, ip, user_agent,
                       {"pedido": pedido.id, "automacao": versao.automation_key, "versao": versao.versao,
-                       "hash_do_manifesto": resumo, "origem": "pc" if no_pc else None})
+                       "hash_do_manifesto": resumo, "origem": origem or ("pc" if no_pc else None)})
         previa = {
             "pedido": pedido.id, "expira_em": _iso(pedido.expira_em), "versao_id": versao.id,
             "automation_id": versao.automation_id, "automacao": versao.automation_nome,
@@ -521,7 +586,7 @@ class PublicacaoAssinada:
 
     # -- assinada no PC -------------------------------------------------------------------------------
     def receber_assinatura(self, version_id: int, conteudo: bytes, user_id: int, ip: str | None = None,
-                           user_agent: str | None = None) -> dict[str, Any]:
+                           user_agent: str | None = None, *, origem: str = "pc") -> dict[str, Any]:
         """O ``manifesto-assinado.json`` feito no PC (``tools/publicacao assinar-automacao``). Confere a cadeia
         inteira contra o pedido guardado e grava como o caminho do Key Vault. Recusa com
         ``PublicacaoRecusadaNoPortal`` (422, ``motivo`` fixo e o ``codigo`` do contrato quando há)."""
@@ -533,7 +598,7 @@ class PublicacaoAssinada:
         def recusar(motivo: str, codigo: str | None, detalhe: str, mensagem: str | None = None,
                     pedido_id: str | None = None) -> PublicacaoRecusadaNoPortal:
             self._auditar("publicacao.assinatura_recusada", user_id, version_id, ip, user_agent,
-                          {"pedido": pedido_id, "motivo": motivo, "codigo": codigo, "detalhe": detalhe[:300], "origem": "pc"})
+                          {"pedido": pedido_id, "motivo": motivo, "codigo": codigo, "detalhe": detalhe[:300], "origem": origem})
             return PublicacaoRecusadaNoPortal(mensagem or dominio.TEXTOS[motivo], 422, codigo or motivo.upper(), motivo)
 
         # A cadeia: raiz do repositório e declaração vigente (com chave de conteúdo).
@@ -587,7 +652,7 @@ class PublicacaoAssinada:
         self._auditar("publicacao.versao_assinada", user_id, versao.id, ip, user_agent,
                       {"pedido": pedido.id, "automacao": versao.automation_key, "versao": versao.versao,
                        "key_id": verificado.assinado_por, "hash_do_manifesto": pedido.manifesto_sha256,
-                       "declaracao": declaracao.sequencia, "origem": "pc"})
+                       "declaracao": declaracao.sequencia, "origem": origem})
         if versao.status != "published":
             try:
                 self._publicar(versao.automation_id, versao.id, user_id)  # faz o commit de tudo
@@ -599,6 +664,71 @@ class PublicacaoAssinada:
                 "key_id": verificado.assinado_por, "hash_do_manifesto": pedido.manifesto_sha256}
 
     # -- declaração de chaves --------------------------------------------------------------------------
+    def assinar_no_portal(self, version_ids: list[int], senha: str, user_id: int, ip: str | None = None,
+                          user_agent: str | None = None, *, pedidos: dict[int, str] | None = None) -> dict[str, Any]:
+        """Agent 0.5.0 (ADR-066): assina um conjunto de versões com a chave de conteúdo do Portal e uma senha só.
+
+        A senha abre a chave na memória uma vez; cada versão passa pelo mesmo caminho do envelope feito no PC (pedido,
+        cadeia, pacote byte a byte, publicar), com ``origem: portal`` na auditoria. Uma versão recusada não impede as
+        outras. A senha nunca é guardada, registrada nem devolvida; senha errada conta para o limite da pessoa.
+        ``pedidos`` (versão → pedido): o pedido que a tela mostrou, para o hash conferido ser o assinado (o manifesto
+        leva a hora da publicação; um pedido novo teria outro hash). Recusa com ``PublicacaoRecusadaNoPortal`` (antes de
+        assinar qualquer versão)."""
+        ids = list(dict.fromkeys(version_ids))
+        if not ids or len(ids) > MAXIMO_DE_VERSOES_POR_ASSINATURA:
+            raise PublicacaoRecusadaNoPortal(f"Escolha de 1 a {MAXIMO_DE_VERSOES_POR_ASSINATURA} versões para assinar.")
+        if self._chave_do_portal is None:
+            raise PublicacaoRecusadaNoPortal("Este Portal não tem chave para assinar (PUBLICACAO_PASTA_DA_CHAVE).", 404,
+                                             "SEM_CHAVE_NO_PORTAL")
+        if self._tentativas.bloqueada(user_id):
+            raise PublicacaoRecusadaNoPortal("Muitas senhas erradas seguidas. Espere 15 minutos e tente de novo.", 429,
+                                             "MUITAS_TENTATIVAS")
+        if not self.pronta_no_portal():
+            self._exigir_cadeia()
+            raise PublicacaoRecusadaNoPortal("A chave do Portal não está na declaração de chaves vigente: declare-a com a raiz.",
+                                             409, Recusa.CHAVE_DESCONHECIDA.value)
+        try:
+            chave = self._chave_do_portal.abrir(senha)
+        except SenhaDaChaveRecusada:
+            self._tentativas.errou(user_id)
+            self._auditar("publicacao.senha_recusada", user_id, None, ip, user_agent, {"versoes": ids})
+            raise PublicacaoRecusadaNoPortal("Senha incorreta.", 422, "SENHA_INCORRETA") from None
+        except ChaveDoPortalIndisponivel as exc:
+            raise PublicacaoRecusadaNoPortal(f"A chave do Portal não está utilizável: {exc}", 409, "SEM_CHAVE_NO_PORTAL") from None
+        key_id = confianca.key_id(chave.public_key())
+        resultados: list[dict[str, Any]] = []
+        try:
+            for version_id in ids:
+                try:
+                    manifesto = self._manifesto_do_pedido(version_id, (pedidos or {}).get(version_id), user_id, ip, user_agent)
+                    envelope = {"manifesto": manifesto,
+                                "assinaturas": [{"key_id": key_id, "alg": "ES256", "assinatura": confianca.assinar(chave, manifesto)}]}
+                    conteudo = json.dumps(envelope, ensure_ascii=False).encode("utf-8")
+                    resultado = self.receber_assinatura(version_id, conteudo, user_id, ip, user_agent, origem="portal")
+                    resultados.append({"versao_id": version_id, "situacao": "assinada", **resultado})
+                except PublicacaoRecusadaNoPortal as exc:
+                    resultados.append({"versao_id": version_id, "situacao": "recusada", "erro": str(exc),
+                                       "codigo": exc.codigo, "status": exc.status})
+        finally:
+            del chave  # a chave aberta não sai deste método
+        assinadas = [r["versao_id"] for r in resultados if r["situacao"] == "assinada"]
+        self._auditar("publicacao.assinada_no_portal", user_id, None, ip, user_agent,
+                      {"key_id": key_id, "versoes": ids, "assinadas": assinadas})
+        return {"key_id": key_id, "assinadas": len(assinadas), "recusadas": len(resultados) - len(assinadas),
+                "versoes": resultados}
+
+    def _manifesto_do_pedido(self, version_id: int, pedido_id: str | None, user_id: int, ip: str | None,
+                             user_agent: str | None) -> dict[str, Any]:
+        """O manifesto do pedido que a tela mostrou (aberto, desta versão), ou de um pedido novo."""
+        if pedido_id is None:
+            return self.preparar(version_id, user_id, ip, user_agent, no_pc=True, origem="portal")["manifesto"]
+        pedido = self.repo.pedido(pedido_id)
+        if (pedido is None or pedido.automation_version_id != version_id or pedido.resultado is not None
+                or pedido.usado_em is not None or pedido.expira_em <= self._agora()):
+            raise PublicacaoRecusadaNoPortal("O pedido mostrado venceu ou já foi usado: abra a assinatura de novo.", 409,
+                                             "PEDIDO_INVALIDO")
+        return pedido.manifesto
+
     def preparar_declaracao(self, user_id: int, token: str, oid: str, ip: str | None = None,
                             user_agent: str | None = None) -> str:
         """Lê as duas chaves públicas do Key Vault e grava o pedido de declaração. Devolve o id."""

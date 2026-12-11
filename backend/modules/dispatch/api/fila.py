@@ -84,6 +84,11 @@ def pedir_execucao(corpo: dict[str, Any] = Body(...), db: Session = Depends(get_
     itens = corpo.get("itens") or []
     if not isinstance(itens, list) or len(itens) > 2000 or not all(isinstance(i, dict) for i in itens):
         raise HTTPException(status_code=422, detail="itens deve ser uma lista de até 2000 objetos.")
+    from modules.catalog.infrastructure.requisitos import conferir_para_executar
+
+    falta = conferir_para_executar(db, versao, None)  # Agent 0.5.0: variáveis e segredos obrigatórios com valor
+    if falta:
+        raise HTTPException(status_code=422, detail=falta)
     try:
         resultado = fila.enfileirar.execute(
             automation_version_id=versao, itens=itens, parametros=corpo.get("parametros") or {},

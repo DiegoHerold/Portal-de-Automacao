@@ -21,6 +21,7 @@ from infrastructure.orm_metadata import initialize_orm_metadata
 from modules.access.api.routes import router as access_module_router
 from modules.catalog.api.componentes import router as componentes_router
 from modules.catalog.api.configuracao import router as configuracao_router
+from modules.catalog.api.requisitos import router as requisitos_router
 from modules.catalog.api.github_integrations import router as github_integrations_router
 from modules.catalog.api.imports import router as automation_imports_router
 from modules.catalog.api.publicacao import router as publicacao_router
@@ -155,6 +156,7 @@ def register_catalog_routes(router: APIRouter) -> None:
     router.include_router(publicacao_router)
     router.include_router(componentes_router)
     router.include_router(configuracao_router)
+    router.include_router(requisitos_router)
 
 
 def register_fleet_routes(router: APIRouter) -> None:

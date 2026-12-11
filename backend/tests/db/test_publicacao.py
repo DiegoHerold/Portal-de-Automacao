@@ -885,3 +885,147 @@ def test_assinar_no_pc_precisa_da_raiz_da_chave_de_conteudo_e_de_uma_entrada_que
         sessao.commit()
     # Com a declaração de volta, o mesmo arquivo (o pedido continuou aberto) publica.
     assert _enviar(cliente, pronta, envelope_bytes).status_code == 201
+
+
+# ------------------------------------------------------------------ Agent 0.5.0: assinar no Portal (ADR-066)
+
+SENHA_DA_CHAVE = "senha-da-chave-do-Portal-NUNCA-aparece-42"
+
+
+def _pasta_da_chave(tmp_path, chave, senha: str = SENHA_DA_CHAVE):
+    from cryptography.hazmat.primitives import serialization
+
+    pasta = tmp_path / "chave-do-portal"
+    pasta.mkdir()
+    (pasta / "chave-conteudo-privada.pem").write_bytes(chave.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.BestAvailableEncryption(senha.encode())))
+    (pasta / "chave-conteudo.pem").write_text(confianca.pem_da_chave(chave.public_key()), encoding="ascii")
+    return pasta
+
+
+@pytest.fixture
+def chave_no_portal(monkeypatch, tmp_path):
+    import modules.catalog.application.publicacao as aplicacao
+    from infrastructure.config import get_settings
+
+    pasta = _pasta_da_chave(tmp_path, CONTEUDO)
+    monkeypatch.setenv("PUBLICACAO_PASTA_DA_CHAVE", str(pasta))
+    monkeypatch.setattr(aplicacao, "TENTATIVAS_DA_SENHA", aplicacao.TentativasDaSenha())
+    get_settings.cache_clear()
+    yield pasta
+    get_settings.cache_clear()
+
+
+def test_assinar_no_portal_com_uma_senha_para_o_conjunto(cliente, sessao, chave_no_portal, caplog) -> None:
+    """A chave de conteúdo cifrada no servidor; a senha vem da tela, abre a chave na memória e assina cada versão pelo
+    mesmo caminho do envelope do PC. A senha nunca volta na resposta, na auditoria ou no log."""
+    from modules.catalog.infrastructure.publicacao import montar_publicacao
+
+    caplog.set_level(logging.DEBUG)
+    sequencia = garantir_declaracao(sessao)
+    automation_id, version_id, pacote_id, conteudo = _versao_com_pacote(sessao)
+    _, outra_id, _, _ = _versao_com_pacote(sessao)
+    resumo = cliente.get(f"{API}/automacoes/{automation_id}").json()
+    assert resumo["assinar_no_portal"] is True and resumo["versoes"][str(version_id)]["pode_assinar"] is True
+    respostas: list[str] = []
+
+    def assinar(versoes, senha=SENHA_DA_CHAVE, **kwargs):
+        r = cliente.post(f"{API}/assinar-no-portal", json={"versoes": versoes, "senha": senha}, **kwargs)
+        respostas.append(r.text + " " + " ".join(f"{k}: {v}" for k, v in r.headers.items()))
+        return r
+
+    # Senha errada: nada assinado, auditoria sem o valor.
+    errada = assinar([version_id], senha="senha-errada-que-tambem-nao-aparece")
+    assert errada.status_code == 422 and errada.json() == {"erro": "Senha incorreta.", "codigo": "SENHA_INCORRETA"}
+    assert _auditoria(sessao, "publicacao.senha_recusada")[-1] == {"versoes": [version_id]}
+    assert _estado(cliente, automation_id, version_id)["estado"] != "assinada"
+
+    # A senha certa assina as duas de uma vez, cada uma conferida e publicada; a primeira pelo pedido que a tela mostrou
+    # (o hash conferido é o assinado), a outra por um pedido novo.
+    mostrado = _pedido_no_pc(cliente, version_id)
+    r = cliente.post(f"{API}/assinar-no-portal", json={"versoes": [version_id, outra_id], "senha": SENHA_DA_CHAVE,
+                                                       "pedidos": {str(version_id): mostrado["pedido"]}})
+    respostas.append(r.text)
+    assert r.status_code == 200, r.text
+    corpo = r.json()
+    assert (corpo["key_id"], corpo["assinadas"], corpo["recusadas"]) == (key_id(CONTEUDO), 2, 0)
+    assert [v["situacao"] for v in corpo["versoes"]] == ["assinada", "assinada"]
+    assert r.headers["cache-control"] == "no-store"
+    linha = _linha(sessao, "SELECT envelope, key_id, declaracao_sequencia, pedido_id, manifesto_sha256 FROM catalogo_publicacoes"
+                           " WHERE automation_version_id = :v", v=version_id)
+    assert tuple(linha[1:]) == (key_id(CONTEUDO), sequencia, mostrado["pedido"], mostrado["hash_do_manifesto"])
+    vigente = _linha(sessao, "SELECT documento FROM catalogo_declaracoes_de_chaves ORDER BY sequencia DESC LIMIT 1")[0]
+    assert confianca.verificar_publicacao(linha[0], conteudo, declaracao=vigente, raiz=RAIZ_PEM).entrada["modulo"] == "dominio_folha.cli"
+    assert _linha(sessao, "SELECT status FROM automation_packages WHERE id = :p", p=pacote_id)[0] == "published"
+    assert montar_publicacao(sessao).conferir_versao(version_id) is None
+    assert [a["origem"] for a in _auditoria(sessao, "publicacao.versao_assinada")[-2:]] == ["portal", "portal"]
+    assert _auditoria(sessao, "publicacao.assinada_no_portal")[-1] == {
+        "key_id": key_id(CONTEUDO), "versoes": [version_id, outra_id], "assinadas": [version_id, outra_id]}
+
+    # De novo: a versão já assinada é recusada sozinha, sem derrubar o pedido.
+    de_novo = assinar([version_id])
+    assert de_novo.status_code == 200 and de_novo.json()["versoes"][0]["situacao"] == "recusada"
+    assert de_novo.json()["versoes"][0]["status"] == 409
+
+    # Corpo fora do formato (inclusive JSON quebrado com a senha dentro): a resposta nunca ecoa o que chegou.
+    assert assinar([]).status_code == 422
+    quebrado = cliente.post(f"{API}/assinar-no-portal", content=b'{"senha": "' + SENHA_DA_CHAVE.encode() + b'", ',
+                            headers={"content-type": "application/json"})
+    respostas.append(quebrado.text)
+    assert quebrado.status_code == 422
+    so_texto = cliente.post(f"{API}/assinar-no-portal", json=SENHA_DA_CHAVE)
+    respostas.append(so_texto.text)
+    assert so_texto.status_code == 422
+
+    for texto in respostas + [caplog.text, json.dumps(_auditoria(sessao, "publicacao.senha_recusada")),
+                              json.dumps(_auditoria(sessao, "publicacao.assinada_no_portal"))]:
+        assert SENHA_DA_CHAVE not in texto and "senha-errada-que-tambem-nao-aparece" not in texto
+
+
+def test_assinar_no_portal_recusas_e_limite_de_senhas(cliente, sessao, monkeypatch, tmp_path) -> None:
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    import modules.catalog.application.publicacao as aplicacao
+    from infrastructure.config import get_settings
+
+    garantir_declaracao(sessao)
+    automation_id, version_id, _, _ = _versao_com_pacote(sessao)
+    monkeypatch.setattr(aplicacao, "TENTATIVAS_DA_SENHA", aplicacao.TentativasDaSenha())
+
+    def assinar(senha=SENHA_DA_CHAVE):
+        return cliente.post(f"{API}/assinar-no-portal", json={"versoes": [version_id], "senha": senha})
+
+    # Sem a pasta da chave: o Portal não assina.
+    monkeypatch.delenv("PUBLICACAO_PASTA_DA_CHAVE", raising=False)
+    get_settings.cache_clear()
+    assert cliente.get(f"{API}/automacoes/{automation_id}").json()["assinar_no_portal"] is False
+    assert (assinar().status_code, assinar().json()["codigo"]) == (404, "SEM_CHAVE_NO_PORTAL")
+
+    # Uma chave que a declaração vigente não tem: recusada sem nem pedir a senha.
+    monkeypatch.setenv("PUBLICACAO_PASTA_DA_CHAVE", str(_pasta_da_chave(tmp_path, ec.generate_private_key(ec.SECP256R1()))))
+    get_settings.cache_clear()
+    assert cliente.get(f"{API}/automacoes/{automation_id}").json()["assinar_no_portal"] is False
+    r = assinar()
+    assert (r.status_code, r.json()["codigo"]) == (409, "CHAVE_DESCONHECIDA")
+    get_settings.cache_clear()
+
+    # A chave certa: cinco senhas erradas em 15 min bloqueiam a pessoa, até com a certa.
+    (tmp_path / "certa").mkdir()
+    monkeypatch.setenv("PUBLICACAO_PASTA_DA_CHAVE", str(_pasta_da_chave(tmp_path / "certa", CONTEUDO)))
+    get_settings.cache_clear()
+    for _ in range(5):
+        assert assinar("senha-errada").json()["codigo"] == "SENHA_INCORRETA"
+    bloqueada = assinar()
+    assert (bloqueada.status_code, bloqueada.json()["codigo"]) == (429, "MUITAS_TENTATIVAS")
+    assert _estado(cliente, automation_id, version_id)["estado"] != "assinada"
+    get_settings.cache_clear()
+
+
+def test_assinar_no_portal_pede_publicar_cada_versao(cliente, sessao, chave_no_portal, monkeypatch) -> None:
+    garantir_declaracao(sessao)
+    _, version_id, _, _ = _versao_com_pacote(sessao)
+    _, email = _pessoa(sessao)  # sem permissão para publicar
+    with com_login(cliente, email) as cabecalho:
+        r = cliente.post(f"{API}/assinar-no-portal", json={"versoes": [version_id], "senha": SENHA_DA_CHAVE}, headers=cabecalho)
+    assert r.status_code == 403, r.text
+    assert cliente.post(f"{API}/assinar-no-portal", json={"versoes": [987654321], "senha": SENHA_DA_CHAVE}).status_code == 404

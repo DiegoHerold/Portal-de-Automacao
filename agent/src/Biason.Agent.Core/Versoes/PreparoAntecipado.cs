@@ -157,9 +157,9 @@ public sealed class PreparoAntecipado
 
     /// <summary>
     /// A oferta de uma versão que a implantação ainda não deixou disponível (ou que foi testada com outra configuração) é
-    /// recusada: <c>IMPLANTACAO_PENDENTE</c> com o recurso; sem ele, <c>PACKAGE_PREPARATION_FAILED</c> e só para o que a
-    /// implantação já decidiu (reprovada, sem configuração ou testada com outra). Pasta local e versão que o estado desejado
-    /// não trouxe nem foi implantada aqui: como antes (a tentativa prepara o pacote dela).
+    /// recusada: <c>IMPLANTACAO_PENDENTE</c> com o recurso (também a versão que o estado desejado ainda não trouxe); sem
+    /// ele, <c>PACKAGE_PREPARATION_FAILED</c> e só para o que a implantação já decidiu (reprovada, sem configuração ou
+    /// testada com outra). Pasta local: como antes (a tentativa prepara o pacote dela).
     /// </summary>
     public (string Codigo, string Motivo)? ConferirExecucao(JsonObject oferta, JsonObject? desejado, bool comImplantacao)
     {
@@ -174,14 +174,12 @@ public sealed class PreparoAntecipado
             .FirstOrDefault(a => P.Texto(a, "kind") == "A" && P.Texto(a, "key") == chave && P.Texto(a, "version") == versao);
         VersaoRegistrada? registrada = _pecas.Versoes.Ler(chave, versao);
         bool outraConfiguracao = registrada is { ComTestes: true } && item is not null
-            && ConfiguracoesDasAutomacoes.Marca(ConfiguracoesDasAutomacoes.Valores(item, registrada.Campos)) != registrada.Marca;
+            && AmbienteDaAutomacao.Marca(ConfiguracoesDasAutomacoes.Marca(ConfiguracoesDasAutomacoes.Valores(item, registrada.Campos)), item)
+               != registrada.Marca;
         if (comImplantacao)
         {
-            if (item is null && registrada is null)
-            {
-                return null;
-            }
-
+            // Agent 0.5.0 (ADR-063): com o recurso, nenhuma versão roda sem a implantação ter terminado nesta máquina, nem
+            // a que o estado desejado ainda não trouxe (a oferta chegou antes dele): o job volta para a fila e espera.
             if (registrada?.Situacao != VersaoRegistrada.Disponivel)
             {
                 return (ImplantacaoPendente, MotivoDaPendencia(registrada));
@@ -349,13 +347,20 @@ public sealed class PreparoAntecipado
             Mudar(volta, id, "preparando", Etapas.Configuracao);
             DescricaoDaVersao? descricao = DescricaoDaVersao.Ler(pacote.Pasta);
             JsonObject valores = ConfiguracoesDasAutomacoes.Valores(item, descricao?.Chaves);
-            (string arquivo, string marca, bool mudou) = _pecas.Configuracoes.Gravar(chave, valores);
+            (string arquivo, string marcaDaConfiguracao, bool mudou) = _pecas.Configuracoes.Gravar(chave, valores);
+            // Agent 0.5.0: a marca leva também a do ambiente (valor trocado no Portal: os testes rodam de novo).
+            string marca = AmbienteDaAutomacao.Marca(marcaDaConfiguracao, item);
             VersaoRegistrada? registrada = _pecas.Versoes.Ler(chave, versao);
             IReadOnlyList<CampoDaConfiguracao> faltando = descricao?.Faltando(valores) ?? [];
-            if (faltando.Count > 0)
+            IReadOnlyList<string> segredosFaltando = AmbienteDaAutomacao.SegredosFaltando(item);
+            if (faltando.Count > 0 || segredosFaltando.Count > 0)
             {
                 relatorio.ConfiguracaoFaltando = faltando.Select(c => c.Chave).ToList();
-                relatorio.Aguardar(Etapas.Configuracao, "sem valor: " + string.Join(", ", faltando.Select(c => c.Rotulo)));
+                relatorio.Aguardar(Etapas.Configuracao, string.Join("; ", new[]
+                {
+                    faltando.Count > 0 ? "sem valor: " + string.Join(", ", faltando.Select(c => c.Rotulo)) : null,
+                    segredosFaltando.Count > 0 ? "sem valor no Portal (Requisitos da automação): " + string.Join(", ", segredosFaltando) : null,
+                }.OfType<string>()));
                 relatorio.Terminar(RelatorioDaImplantacao.AguardandoConfiguracao);
                 if (registrada?.Situacao != VersaoRegistrada.AguardandoConfiguracao || registrada.Marca != marca)
                 {
@@ -365,11 +370,13 @@ public sealed class PreparoAntecipado
 
                 var motivos = faltando
                     .Select(c => new MotivoDeNaoAtender($"configuracao:{c.Chave}", RelatorioDaImplantacao.Cortar($"{c.Rotulo} sem valor", 300)))
+                    .Concat(segredosFaltando.Select(s => new MotivoDeNaoAtender(RelatorioDaImplantacao.Cortar($"ambiente:{s}", 120),
+                        RelatorioDaImplantacao.Cortar($"segredo {s} sem valor no Portal: preencha em Requisitos da automação", 300))))
                     .ToList();
                 if (Marcar(id, "aguardando_configuracao", motivos: motivos, etapa: Etapas.Configuracao))
                 {
                     _registro.Aviso("implantacao.aguardando_configuracao", "falta valor obrigatório na configuração da automação; a versão espera",
-                        new { chave, versao, campos = faltando.Select(c => c.Chave).ToList() }); // só as chaves
+                        new { chave, versao, campos = faltando.Select(c => c.Chave).ToList(), segredos = segredosFaltando }); // só as chaves
                     volta.Informar();
                 }
 
@@ -440,10 +447,41 @@ public sealed class PreparoAntecipado
                         return false;
                     }
 
+                    ValoresDoAmbiente? variaveis = null;
+                    if (AmbienteDaAutomacao.Pede(item))
+                    {
+                        try
+                        {
+                            variaveis = await AmbienteDaAutomacao.PedirAsync(volta.Portal, volta.Token() ?? sessao, chave, versao, "teste", null, cancelamento);
+                        }
+                        catch (FalhaDoAmbiente ex)
+                        {
+                            _registro.Aviso("implantacao.ambiente_indisponivel", "as variáveis de ambiente não vieram do Portal; os testes esperam",
+                                new { chave, versao, codigo = ex.Codigo, detalhe = ex.Detalhe });
+                            relatorio.Aguardar(Etapas.Testes, $"esperando o Portal entregar as variáveis de ambiente ({ex.Detalhe})");
+                            Mudar(volta, id, "preparando", Etapas.Testes);
+                            Relatar(volta, relatorio, forcar: true);
+                            return false;
+                        }
+
+                        if (variaveis.Faltando.Count > 0)
+                        {
+                            // O estado desejado ainda não trouxe a falta (o valor sumiu depois): espera a configuração, sem testar.
+                            relatorio.Aguardar(Etapas.Testes, "sem valor no Portal (Requisitos da automação): " + string.Join(", ", variaveis.Faltando));
+                            Mudar(volta, id, "preparando", Etapas.Testes);
+                            Relatar(volta, relatorio, forcar: true);
+                            return false;
+                        }
+
+                        _registro.Info("implantacao.ambiente", "variáveis de ambiente recebidas para os testes",
+                            new { chave, versao, variaveis = variaveis.Variaveis.Keys.Order(StringComparer.Ordinal).ToList() }); // só os nomes
+                    }
+
                     relatorio.Iniciar(Etapas.Testes);
                     Mudar(volta, id, "testando", Etapas.Testes);
                     Relatar(volta, relatorio, forcar: true);
-                    rodada = await _pecas.Testes.RodarAsync(chave, versao, executavelPython!, pacote.Pasta, arquivo, descricao!, cancelamento);
+                    rodada = await _pecas.Testes.RodarAsync(chave, versao, executavelPython!, pacote.Pasta, arquivo, descricao!, cancelamento,
+                        _pacotes.PastaDeDadosDa(chave), variaveis);
                 }
                 finally
                 {
@@ -466,8 +504,8 @@ public sealed class PreparoAntecipado
                     relatorio.Terminar(reprovada ? RelatorioDaImplantacao.Reprovada : RelatorioDaImplantacao.Falhou);
                     _pecas.Versoes.Gravar(new VersaoRegistrada(chave, versao, reprovada ? VersaoRegistrada.Reprovada : VersaoRegistrada.NaoTestada,
                         marca, descricao!.Chaves, true, volta.Revisao, _relogio.GetUtcNow(), Guardar(rodada.Testes), rodada.Detalhe));
-                    _registro.Aviso("implantacao.reprovada", "a versão não passou nos testes de prontidão; não fica disponível",
-                        new { chave, versao, resultado = rodada.Resultado.ToString() });
+                    _registro.Aviso("implantacao.reprovada", $"a versão não passou nos testes de prontidão; não fica disponível: {rodada.Detalhe}",
+                        new { chave, versao, resultado = rodada.Resultado.ToString(), detalhe = rodada.Detalhe, reprovados = Reprovados(rodada.Testes), rodada = relatorio.Rodada });
                     if (Marcar(id, "falhou", TestesReprovados, etapa: Etapas.Testes))
                     {
                         volta.Informar();
@@ -530,8 +568,10 @@ public sealed class PreparoAntecipado
                 etapa = Etapas.Integridade;
             }
 
-            Falhou(volta, id, relatorio, etapa, runtimeAberto, ex.Codigo, Detalhe(ex));
-            _registro.Aviso("preparo.recusado", "a versão ainda não está pronta", new { chave, versao, codigo = ex.Codigo, etapa });
+            string detalhe = Detalhe(ex);
+            Falhou(volta, id, relatorio, etapa, runtimeAberto, ex.Codigo, detalhe);
+            _registro.Aviso("preparo.recusado", $"a versão não ficou pronta na etapa {etapa}: {detalhe}",
+                new { chave, versao, codigo = ex.Codigo, etapa, detalhe, rodada = relatorio.Rodada });
             return false;
         }
         catch (PortalInalcancavel ex)
@@ -545,8 +585,17 @@ public sealed class PreparoAntecipado
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or HttpRequestException or TimeoutException
                                        or InvalidDataException)
         {
-            Falhou(volta, id, relatorio, andamento.Etapa, runtimeAberto, "PACKAGE_PREPARATION_FAILED", $"{ex.GetType().Name} na etapa {andamento.Etapa}");
-            _registro.Aviso("preparo.falhou", "a versão ainda não está pronta", new { chave, versao, tipo = ex.GetType().Name, etapa = andamento.Etapa });
+            string codigo = ex switch
+            {
+                UnauthorizedAccessException => "AGENT_FILE_ACCESS_DENIED",
+                IOException => "AGENT_DISK_ERROR",
+                HttpRequestException or TimeoutException => "PORTAL_COMMUNICATION_FAILED",
+                _ => "PACKAGE_PREPARATION_FAILED",
+            };
+            string detalhe = $"{ex.GetType().Name} na etapa {andamento.Etapa}: {ex.Message}";
+            Falhou(volta, id, relatorio, andamento.Etapa, runtimeAberto, codigo, detalhe);
+            _registro.Aviso("preparo.falhou", $"a versão não ficou pronta na etapa {andamento.Etapa}: {ex.Message}",
+                new { chave, versao, codigo, tipo = ex.GetType().Name, etapa = andamento.Etapa, detalhe = ex.Message, rodada = relatorio.Rodada });
             return false;
         }
     }
@@ -732,6 +781,7 @@ public sealed class PreparoAntecipado
     {
         var copia = (JsonObject)relatorio.DeepClone();
         copia.Remove("atualizada_em");
+        copia.Remove("rodada"); // a mesma falha numa volta nova não sai de novo
         foreach (JsonObject etapa in (copia["etapas"] as JsonArray ?? new JsonArray()).OfType<JsonObject>())
         {
             etapa.Remove("inicio");
@@ -768,6 +818,14 @@ public sealed class PreparoAntecipado
         RelatorioDaImplantacao.Caber(envelope, VersoesDisponiveis.BytesDosTestes);
         return envelope["testes"]!.DeepClone().AsObject();
     }
+
+    /// <summary>Os testes que não aprovaram (chave, situação e o erro): o log diz qual, não só que reprovou.</summary>
+    private static List<object> Reprovados(JsonObject? testes) =>
+        (testes?["itens"] as JsonArray ?? [])
+            .OfType<JsonObject>()
+            .Where(i => P.Texto(i, "situacao") != "aprovado")
+            .Select(i => (object)new { chave = P.Texto(i, "chave"), situacao = P.Texto(i, "situacao"), erro = P.Texto(i, "erro") ?? P.Texto(i, "obtido") })
+            .ToList();
 
     private static string MotivoDaPendencia(VersaoRegistrada? registrada) => registrada?.Situacao switch
     {

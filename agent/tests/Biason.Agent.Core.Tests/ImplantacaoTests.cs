@@ -72,7 +72,11 @@ public sealed class ImplantacaoTests : IDisposable
             new TestesDeProntidao(_lancador, _dados, _registro, _relogio));
 
         // O runtime Python assinado (só o python.exe: nada roda de verdade).
-        (byte[] envelope, byte[] pacote) = _publicacao.Versao(VersaoDoPython, new Dictionary<string, byte[]> { ["python.exe"] = [0x4d, 0x5a] },
+        (byte[] envelope, byte[] pacote) = _publicacao.Versao(VersaoDoPython, new Dictionary<string, byte[]>
+            {
+                ["python.exe"] = [0x4d, 0x5a],
+                ["Lib/ensurepip/_bundled/pip-25.0.1-py3-none-any.whl"] = [0x50, 0x4b], // o pip que instala no ambiente (Agent 0.5.0)
+            },
             chave: _publicacao.Conteudo, tipo: "runtime", chaveDoManifesto: AmbientesPython.ChaveDoRuntime);
         _portalFalso.Rotas[$"{PortalHttps.Base}/runtimes/python/{VersaoDoPython}/manifesto"] = envelope;
         _portalFalso.Rotas[$"{PortalHttps.Base}/runtimes/python/{VersaoDoPython}/pacote"] = pacote;
@@ -307,6 +311,76 @@ public sealed class ImplantacaoTests : IDisposable
     }
 
     [Fact]
+    public async Task Variaveis_de_ambiente_vem_do_portal_so_para_o_processo_e_segredo_sem_valor_espera()
+    {
+        const string Senha = "S3nh@-que-nunca-vai-ao-registro";
+        Publicar(Descricao(CampoObrigatorio()));
+        PreparoAntecipado preparo = Preparo();
+        JsonObject valores() => new() { ["pasta_dominio"] = ValorDaPasta };
+        string marca = new('a', 64);
+
+        // Segredo obrigatório sem valor no Portal: a versão espera a configuração, sem pedir valores nem testar.
+        Assert.False(await Convergir(preparo, ComAmbiente(Item(valores()), marca, "dominio"), comImplantacao: true));
+        JsonObject item = UltimoItem();
+        Assert.Equal(("aguardando_configuracao", "configuracao"), (Texto(item["state"]), Texto(item["etapa"])));
+        JsonObject motivo = Assert.Single(item["motivos"]!.AsArray())!.AsObject();
+        Assert.Equal("ambiente:dominio", Texto(motivo["requisito"]));
+        Assert.Contains("Requisitos da automação", Texto(motivo["detalhe"]));
+        Assert.Empty(_lancador.Pedidos);
+        Assert.DoesNotContain(_portalFalso.Pedidos, r => r.EndsWith("/ambiente", StringComparison.Ordinal));
+        Assert.All(_relatorios, r => ValidadorDeSchema.Conferir("agent.implantacao.relatorio", r));
+
+        // Valor preenchido: o Agent pede ao Portal e os testes recebem nas variáveis do processo (nome reservado fica de fora).
+        _portalFalso.Rotas[$"{PortalHttps.Base}/preparos/{Chave}/{Versao}/ambiente"] = Encoding.UTF8.GetBytes(new JsonObject
+        {
+            ["marca"] = marca,
+            ["variaveis"] = new JsonObject { ["AMBIENTE"] = "teste", ["DOMINIO_DB_PASSWORD"] = Senha, ["PATH"] = @"C:\mau", ["PORTAL_MODO"] = "x" },
+            ["faltando"] = new JsonArray(),
+            ["sensiveis"] = new JsonArray("DOMINIO_DB_PASSWORD"),
+        }.ToJsonString());
+        JsonObject vazou = Teste("dominio_abre", "aprovado", origem: "automacao");
+        vazou["obtido"] = $"entrou com {Senha}";
+        _lancador.Responder = _ => (Sdk(pronto: true, vazou), Normal(0));
+        Assert.True(await Convergir(preparo, ComAmbiente(Item(valores()), marca), comImplantacao: true, revisao: Revisao + 1));
+
+        PedidoDeLancamento pedido = Assert.Single(_lancador.Pedidos);
+        Assert.Equal("teste", pedido.Ambiente["AMBIENTE"]);
+        Assert.Equal(Senha, pedido.Ambiente["DOMINIO_DB_PASSWORD"]);
+        Assert.False(pedido.Ambiente.ContainsKey("PATH"));
+        Assert.False(pedido.Ambiente.ContainsKey("PORTAL_MODO"));
+        Assert.DoesNotContain(Senha, string.Join(" ", pedido.Argumentos)); // nunca na linha de comando
+        Assert.DoesNotContain(Senha, LerLogs());
+        Assert.Contains("implantacao.ambiente", LerLogs());
+        Assert.DoesNotContain(Senha, _relatorios[^1].ToJsonString()); // o resultado dos testes passa pela máscara
+        Assert.Contains("***", _relatorios[^1].ToJsonString());
+        Assert.Equal("disponivel", Texto(_relatorios[^1]["situacao"]));
+        Assert.DoesNotContain(Directory.EnumerateFiles(_dados, "*", SearchOption.AllDirectories),
+            f => !f.EndsWith(".zip", StringComparison.Ordinal) && File.ReadAllText(f).Contains(Senha, StringComparison.Ordinal)); // nem em disco
+        Assert.Null(preparo.ConferirExecucao(Oferta(), Desejado(ComAmbiente(Item(valores()), marca)), comImplantacao: true));
+
+        // Valor trocado no Portal (marca nova): a oferta espera e os testes rodam de novo com o valor novo.
+        JsonArray outra = ComAmbiente(Item(valores()), new string('b', 64));
+        Assert.Equal(PreparoAntecipado.ImplantacaoPendente, preparo.ConferirExecucao(Oferta(), Desejado(outra), comImplantacao: true)?.Codigo);
+        Assert.True(await Convergir(preparo, outra, comImplantacao: true, revisao: Revisao + 2));
+        Assert.Equal(2, _lancador.Pedidos.Count);
+        Assert.Null(preparo.ConferirExecucao(Oferta(), Desejado(outra), comImplantacao: true));
+    }
+
+    [Fact]
+    public async Task Portal_que_nao_entrega_as_variaveis_deixa_os_testes_esperando()
+    {
+        Publicar(Descricao(CampoObrigatorio()));
+        PreparoAntecipado preparo = Preparo();
+        Assert.False(await Convergir(preparo, ComAmbiente(Item(new JsonObject { ["pasta_dominio"] = ValorDaPasta }), new string('a', 64)),
+            comImplantacao: true));
+        Assert.Empty(_lancador.Pedidos);
+        JsonObject testes = Etapa(_relatorios[^1], "testes");
+        Assert.Equal("aguardando", Texto(testes["situacao"]));
+        Assert.Contains("HTTP 404", Texto(testes["detalhe"]));
+        Assert.Contains("implantacao.ambiente_indisponivel", LerLogs());
+    }
+
+    [Fact]
     public async Task Sem_o_recurso_falta_de_configuracao_e_falhou_do_contrato_basico()
     {
         Publicar(Descricao(CampoObrigatorio()));
@@ -342,11 +416,12 @@ public sealed class ImplantacaoTests : IDisposable
         Assert.Single(_lancador.Pedidos); // as regras valem igual: a versão com SDK passou nos testes
         Assert.All(_andamentos, a => ValidadorDeSchema.Conferir("agent.desired_state.status", a));
 
-        // Versão que o estado desejado não trouxe nem foi implantada aqui: como antes (a tentativa prepara).
+        // Versão que o estado desejado não trouxe nem foi implantada aqui: sem o recurso, como antes (a tentativa prepara);
+        // com ele (Agent 0.5.0), recusada: nada roda sem a implantação ter terminado na máquina.
         JsonObject outra = Oferta();
         outra["automation"]!["version"] = "9.9.9";
         Assert.Null(preparo.ConferirExecucao(outra, Desejado(Item(new JsonObject())), comImplantacao: false));
-        Assert.Null(preparo.ConferirExecucao(outra, Desejado(Item(new JsonObject())), comImplantacao: true));
+        Assert.Equal(PreparoAntecipado.ImplantacaoPendente, preparo.ConferirExecucao(outra, Desejado(Item(new JsonObject())), comImplantacao: true)?.Codigo);
 
         // O Portal foi atualizado (mesma revisão, agora com o recurso): as etapas e o relatório saem, sem testar de novo.
         Assert.True(await Convergir(preparo, Item(new JsonObject { ["pasta_dominio"] = ValorDaPasta }), comImplantacao: true));
@@ -761,6 +836,20 @@ public sealed class ImplantacaoTests : IDisposable
     private static JsonArray Item(JsonObject valores) =>
         new(new JsonObject { ["kind"] = "A", ["key"] = Chave, ["version"] = Versao, ["configuracao"] = new JsonObject { ["valores"] = valores } });
 
+    /// <summary>O item com o <c>ambiente</c> do estado desejado (Agent 0.5.0): nomes, de onde vem cada valor, a marca e o que falta.</summary>
+    private static JsonArray ComAmbiente(JsonArray automacoes, string marca, params string[] faltando)
+    {
+        automacoes[0]!["ambiente"] = new JsonObject
+        {
+            ["marca"] = marca,
+            ["variaveis"] = new JsonArray(
+                new JsonObject { ["nome"] = "AMBIENTE", ["segredo"] = "ambiente.x", ["campo"] = "ambiente", ["obrigatorio"] = true },
+                new JsonObject { ["nome"] = "DOMINIO_DB_PASSWORD", ["segredo"] = "dominio", ["campo"] = "senha", ["obrigatorio"] = true }),
+            ["faltando"] = new JsonArray(faltando.Select(f => (JsonNode?)f).ToArray()),
+        };
+        return automacoes;
+    }
+
     private static JsonObject Desejado(JsonArray automacoes) => new() { ["revision"] = Revisao, ["automations"] = automacoes.DeepClone() };
 
     private static JsonObject EstadoDesejado(long revisao, params string[] recursos)
@@ -854,18 +943,22 @@ public sealed class ImplantacaoTests : IDisposable
     }
 
     /// <summary>Os passos do Python, falsos: o venv vira uma pasta com um <c>python.exe</c> vazio (nada roda).</summary>
-    private Task RodarPassoAsync(string executavel, IReadOnlyList<string> argumentos, string passo, CancellationToken cancelamento)
+    private Task<string> RodarPassoAsync(string executavel, IReadOnlyList<string> argumentos, string passo, CancellationToken cancelamento)
     {
         _passosDoPython.Add(passo);
-        if (passo == "criar o venv")
+        if (passo.StartsWith("criar o ambiente", StringComparison.Ordinal))
         {
             string venv = argumentos[^1];
             Directory.CreateDirectory(Path.Combine(venv, "Scripts"));
             File.WriteAllBytes(Path.Combine(venv, "Scripts", "python.exe"), []);
             Directory.CreateDirectory(Path.Combine(venv, "Lib", "site-packages"));
+            File.WriteAllText(Path.Combine(venv, "pyvenv.cfg"), $"home = {Path.GetDirectoryName(executavel)}\n");
         }
 
-        return Task.CompletedTask;
+        // A busca do módulo da entrada responde como o script de verdade: achou, com o sys.path usado.
+        return Task.FromResult(passo.StartsWith("achar o módulo", StringComparison.Ordinal)
+            ? "BIASON-MODULO {\"achou\": true, \"modulo\": \"x\", \"sys_path\": []}\n"
+            : "");
     }
 
     /// <summary>
@@ -939,7 +1032,13 @@ public sealed class ImplantacaoTests : IDisposable
             long inicio = pedido.Headers.Range?.Ranges.Single().From ?? 0;
             if (!rota.EndsWith("/pacote", StringComparison.Ordinal) || inicio == 0)
             {
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(corpo) });
+                var resposta = new ByteArrayContent(corpo);
+                if (rota.EndsWith("/ambiente", StringComparison.Ordinal))
+                {
+                    resposta.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+                }
+
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = resposta });
             }
 
             if (inicio >= corpo.Length)

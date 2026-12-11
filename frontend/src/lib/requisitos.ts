@@ -1,0 +1,98 @@
+import { apiRequest } from "@/lib/api";
+
+/*
+ * Requisitos da automação (Agent 0.5.0, 10/12/2026): as variáveis de ambiente e os segredos que a automação usa,
+ * achados pelo Portal no pacote quando ele foi preparado para publicar. A pessoa só preenche os valores (vão ao cofre,
+ * ligados à automação); o Portal Biason de cada máquina pede os valores na hora dos testes e da execução.
+ * Rotas: GET/PUT /automations/{id}/requisitos. Quem preenche: quem aprova a automação e gerencia segredos.
+ */
+
+export type VariavelDoPlano = {
+  nome: string;
+  segredo: string;
+  campo: string;
+  sensivel: boolean;
+  obrigatorio: boolean;
+  usar: boolean;
+  descricao: string | null;
+  origem: "analise" | "pessoa";
+  na_execucao: boolean | null;
+};
+
+export type SegredoDoPlano = {
+  chave: string;
+  nome: string;
+  campos: { nome: string; oculto: boolean }[];
+  obrigatorio: boolean;
+  usar: boolean;
+  proprio: boolean;
+  declarado: boolean;
+};
+
+export type Divergencia = { codigo: string; gravidade: "erro" | "aviso" | "info" | string; nome?: string; mensagem: string };
+
+export type SituacaoDoSegredo = {
+  existe: boolean;
+  ligado?: boolean;
+  ativo?: boolean;
+  vencido?: boolean;
+  com_valor: string[];
+  faltando?: string[];
+  versao?: number | null;
+  /** Só os campos visíveis (como na tela Segredos). */
+  visiveis: Record<string, string>;
+};
+
+export type Faltando = { segredo: string; proprio: boolean; motivo: string; campos: string[]; variaveis: string[] };
+
+export type Decisoes = {
+  variaveis?: Record<string, { usar: boolean }>;
+  segredos?: Record<string, { usar: boolean }>;
+  extras?: { nome: string; sensivel?: boolean; descricao?: string | null }[];
+};
+
+export type RequisitosDaAutomacao = {
+  automacao: { id: number; nome: string };
+  versao: { id: number; versao: string } | null;
+  analisada: boolean;
+  erro_da_analise: string | null;
+  python: { exata?: string | null; do_manifesto?: string | null; dependencias?: number } | null;
+  execucao: { modo?: string; sessao_interativa?: boolean } | null;
+  programas: unknown[];
+  acessos: unknown[];
+  plano: { formato: string; variaveis: VariavelDoPlano[]; segredos: SegredoDoPlano[]; divergencias: Divergencia[] };
+  segredos: Record<string, SituacaoDoSegredo>;
+  faltando: Faltando[];
+  pronto: boolean;
+  maquinas: { id: string; nome: string; faltando: Faltando[]; proprios: Record<string, SituacaoDoSegredo> }[];
+  decisoes: Decisoes;
+};
+
+export const caminhoDosRequisitos = (automationId: number | string) => `/automations/${automationId}/requisitos`;
+
+export function salvarRequisitos(token: string | null, automationId: number | string, corpo: {
+  valores?: Record<string, Record<string, string>>;
+  decisoes?: Decisoes;
+  maquina_id?: string;
+}) {
+  return apiRequest<RequisitosDaAutomacao>(caminhoDosRequisitos(automationId), { method: "PUT", token, body: JSON.stringify(corpo) });
+}
+
+/** O rótulo de um campo: no segredo próprio, o nome da variável; nos outros, o campo e a variável que ele vira. */
+export function rotuloDoCampo(r: RequisitosDaAutomacao, segredo: SegredoDoPlano, campo: string): { titulo: string; detalhe: string | null } {
+  const variaveis = r.plano.variaveis.filter((v) => v.usar && v.segredo === segredo.chave && v.campo === campo);
+  if (segredo.proprio) return { titulo: variaveis[0]?.nome ?? campo, detalhe: variaveis[0]?.descricao ?? null };
+  const nomes = variaveis.map((v) => v.nome).join(", ");
+  return { titulo: campo, detalhe: nomes ? `vira ${nomes}` : null };
+}
+
+/** O campo é obrigatório para executar (variável obrigatória dele, ou segredo obrigatório que não é o próprio). */
+export function campoObrigatorio(r: RequisitosDaAutomacao, segredo: SegredoDoPlano, campo: string): boolean {
+  if (!segredo.proprio && segredo.obrigatorio) return true;
+  return r.plano.variaveis.some((v) => v.usar && v.obrigatorio && v.segredo === segredo.chave && v.campo === campo);
+}
+
+/** Uma frase com o que falta: "AMBIENTE, EMAIL_ADMIN; segredo dominio (senha)". */
+export function frasesDoQueFalta(itens: Faltando[]): string {
+  return itens.map((f) => (f.proprio ? f.variaveis.join(", ") || f.segredo : `${f.segredo} (${f.motivo}: ${f.campos.join(", ")})`)).join("; ");
+}

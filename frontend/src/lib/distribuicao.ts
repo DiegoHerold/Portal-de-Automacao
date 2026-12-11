@@ -1,4 +1,5 @@
 import { apiRequest } from "@/lib/api";
+import type { ErroExplicado } from "@/lib/erros";
 import { CLASSES_DE_COMPATIBILIDADE, situacaoDoRequisitoMeta } from "@/lib/status";
 
 /*
@@ -85,6 +86,8 @@ export type MaquinaNaDistribuicao = {
   motivos: Array<{ requisito: string; detalhe: string }>;
   erro_codigo: string | null;
   erro: string | null;
+  /** Agent 0.5.0: o que aconteceu, o que fazer e quem resolve, do catálogo de erros (null sem código ou código desconhecido). */
+  erro_explicado?: ErroExplicado | null;
   historico: Array<{ estado: string; em: string; detalhe: string | null }>;
   atualizado_em: string | null;
   iniciado_em: string | null;
@@ -335,6 +338,11 @@ export function camposQueFaltam(motivos: Array<{ requisito: string }> | null | u
   return (motivos ?? []).map((m) => m.requisito).filter((r) => r.startsWith("configuracao:")).map((r) => r.slice("configuracao:".length));
 }
 
+/** Agent 0.5.0: os segredos sem valor no Portal (``requisito = "ambiente:<segredo>"``): preencher em Requisitos. */
+export function segredosQueFaltam(motivos: Array<{ requisito: string }> | null | undefined): string[] {
+  return (motivos ?? []).map((m) => m.requisito).filter((r) => r.startsWith("ambiente:")).map((r) => r.slice("ambiente:".length));
+}
+
 /** A frase de "por que está assim" de cada máquina, para quem acompanha. */
 export function porQue(m: MaquinaNaDistribuicao, limite: number): string | null {
   switch (m.estado) {
@@ -355,6 +363,7 @@ export function porQue(m: MaquinaNaDistribuicao, limite: number): string | null 
     case "pronta":
       return null;
     case "falhou":
+      if (m.erro_explicado) return `${m.erro_explicado.titulo}${m.erro ? ` ${m.erro}` : ""} (${m.erro_explicado.codigo})`;
       return m.erro ? (m.erro_codigo ? `${m.erro} (${m.erro_codigo})` : m.erro) : m.erro_codigo ?? "Falhou sem dizer o motivo.";
     case "nao_atende":
       return m.motivos.length ? null : "A máquina não atende ao que a versão pede.";

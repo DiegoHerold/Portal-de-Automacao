@@ -208,7 +208,8 @@ export function AutomationVersionsPanel({ automation }: { automation: Automation
                     )}
                     <VersionActions
                     version={version}
-                    assinatura={(publicacao.data?.configurada || publicacao.data?.assinar_no_pc) && publicacao.data.pode_publicar
+                    assinatura={(publicacao.data?.configurada || publicacao.data?.assinar_no_pc || publicacao.data?.assinar_no_portal)
+                      && publicacao.data.pode_publicar
                       ? publicacao.data.versoes?.[String(version.id)] : undefined}
                     onSign={() => setAssinando(version)}
                     busy={busyVersionId === version.id}
@@ -239,7 +240,8 @@ export function AutomationVersionsPanel({ automation }: { automation: Automation
 
       {assinando && (
         <AssinarVersao versaoId={assinando.id} versao={assinando.version} aberto={Boolean(assinando)}
-          noPc={!publicacao.data?.configurada} podeEnviar={podeEnviar}
+          noPortal={Boolean(publicacao.data?.assinar_no_portal)}
+          noPc={!publicacao.data?.configurada && !publicacao.data?.assinar_no_portal} podeEnviar={podeEnviar}
           onFechar={() => { setAssinando(null); void refetch(); }} />
       )}
 

@@ -5,6 +5,8 @@
  * Nunca há percentual inventado: só ``progresso`` quando a máquina mediu (download).
  */
 
+import type { ErroExplicado } from "@/lib/erros";
+
 export const ETAPAS_DA_IMPLANTACAO = [
   "diagnostico",
   "download",
@@ -57,6 +59,8 @@ export type EtapaNoRelatorio = {
   tentativas?: number | null;
   detalhe?: string | null;
   error_code?: string | null;
+  /** Agent 0.5.0: o que fazer com o erro, do catálogo de erros (o Portal junta). */
+  erro_explicado?: ErroExplicado | null;
 };
 
 export type ItemDeTeste = {
@@ -116,6 +120,7 @@ export const caminhoDasImplantacoesDaMaquina = (maquinaId: string) => `/maquinas
 
 /** A tela da configuração da automação (aba Configuração). */
 export const telaDaConfiguracao = (automationId: number | string) => `/automations/${automationId}#configuracao`;
+export const telaDosRequisitos = (automationId: number | string) => `/automations/${automationId}#requisitos`;
 
 /**
  * As dez etapas na ordem, com o que a máquina mandou de cada uma. Etapa que o relatório não trouxe fica ``null``

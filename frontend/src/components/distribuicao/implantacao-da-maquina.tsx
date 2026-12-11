@@ -10,6 +10,7 @@ import { SkeletonText } from "@/components/ui/skeleton";
 import { useAuth } from "@/hooks/use-auth";
 import { ErroDaApi, apiRequest } from "@/lib/api";
 import { ESTADOS_ANDANDO, type MaquinaNaDistribuicao } from "@/lib/distribuicao";
+import { quemResolve, type ErroExplicado } from "@/lib/erros";
 import { horario } from "@/lib/fila";
 import {
   AGUARDANDO_AGENTE,
@@ -213,7 +214,19 @@ function PassoDaEtapa({ etapa, e, ultimo }: { etapa: string; e: EtapaNoRelatorio
       {medidas.length > 0 && <p className="text-sm tabular-nums text-muted-foreground" data-testid="medidas">{medidas.join(" · ")}</p>}
       {e.detalhe && <p className={cn("text-sm", e.situacao === "falhou" ? "text-destructive" : "text-muted-foreground")} data-testid="detalhe">{e.detalhe}</p>}
       {e.error_code && <p className="font-mono text-sm text-destructive" data-testid="codigo-do-erro">{e.error_code}</p>}
+      {e.erro_explicado?.o_que_fazer && <OQueFazer erro={e.erro_explicado} />}
     </Passo>
+  );
+}
+
+/** O que fazer com um erro (do catálogo de erros, junto pelo Portal) e quem resolve. */
+export function OQueFazer({ erro }: { erro: ErroExplicado }) {
+  const quem = quemResolve(erro);
+  return (
+    <p className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm" data-testid="o-que-fazer" data-codigo={erro.codigo}>
+      <span className="font-medium text-titulo">O que fazer:</span> {erro.o_que_fazer}
+      {quem && <span className="block text-muted-foreground">{quem}</span>}
+    </p>
   );
 }
 

@@ -612,7 +612,11 @@ def test_automacao_python_roda_isolada_no_venv_da_versao(cliente, sessao, maquin
     chave = next(p for p in (maquina.dados / "automacoes").iterdir() if p.is_dir())
     pasta_da_versao = next(p for p in chave.iterdir() if p.is_dir() and not p.name.startswith("."))
     prontos = list((maquina.dados / "ambientes").glob("*.pronto"))  # o venv fica em ambientes\<hash> (caminho curto)
-    assert len(prontos) == 1 and prontos[0].read_text() == f"python {python_assinado}", prontos
+    assert len(prontos) == 1, prontos
+    # Agent 0.5.0 (ADR-063): o marcador é a identidade do ambiente, conferida a cada uso (Python, runtime, dependências).
+    identidade = json.loads(prontos[0].read_text(encoding="utf-8"))
+    assert identidade["formato"] == "biason-ambiente/1" and identidade["python"] == python_assinado, identidade
+    assert identidade["modulo"] == "eco_teste" and len(identidade["runtime_sha256"]) == 64, identidade
     assert len(prontos[0].stem) == 12
     assert not list((pasta_da_versao / "pacote").rglob("__pycache__")), "a automação gravou na pasta conferida"
     assert (maquina.dados / "runtimes" / "python" / python_assinado / "python.exe").is_file()
@@ -652,7 +656,7 @@ def test_automacao_python_que_falha_fecha_como_falha_com_o_erro(cliente, sessao,
                                               {"a": tentativa}).one()
     assert status == "failed" and codigo == "AUTOMATION_ERROR", (status, codigo, mensagem)
     assert "falhou de propósito" in (mensagem or ""), mensagem
-    assert "RuntimeError: falhou de propósito" in mensagem and "�" not in mensagem, mensagem  # o fim da saída, em UTF-8
+    assert mensagem == "falhou de propósito", mensagem  # o resumo do SDK, sem o fim da saída (UTF-8 inteiro)
     assert not [e for e in maquina.nucleo.eventos_do_log() if e["evento"] == "portal.erro"]
     print(f"\nPython que falha: {status} {codigo}: {mensagem}")
 

@@ -47,7 +47,8 @@ varios = a.segredos("dominio", "banco")  # vários num pedido só
 ```
 
 - **Modo direto**: o SDK pede ao Portal com o token do job (`POST /api/v1/direto/jobs/{job}/segredos`, corpo `{"chaves": [...]}`, até 50 chaves). O Portal só entrega se a execução está ativa (aceita, confirmada, preparando ou rodando), o segredo está ligado àquela automação, está ativo e a versão atual não venceu. A resposta traz o que foi entregue e o motivo de cada recusa, sem cache.
-- **Modo agente**: o Agent ainda não entrega segredos; o SDK levanta `SegredoIndisponivel` dizendo para usar o modo direto.
+- **Modo agente**: o SDK pede pelo pipe ao Portal Biason da máquina, que pede ao Portal com o escopo da tentativa (as mesmas conferências).
+- **Variáveis de ambiente** (Agent 0.5.0): os segredos que a aba Requisitos da automação liga a variáveis (ex.: `dominio.senha` → `DOMINIO_DB_PASSWORD`) chegam ao processo como variáveis de ambiente, pedidas pelo Portal Biason na hora dos testes de prontidão e da execução (`segredo.entregue` com `para: teste` ou `execucao`). As variáveis próprias da automação ficam no segredo `ambiente.<chave da automação>`, e um valor só para uma máquina, em `<segredo>.maquina.<id da máquina>`; os três aparecem nesta tela como os outros e são criados pela aba Requisitos.
 - **Sem Portal (desenvolvimento)**: o SDK lê do ambiente, `PORTAL_SEGREDO_<CHAVE>` com um JSON dos campos ou `PORTAL_SEGREDO_<CHAVE>__<CAMPO>` por campo.
 - Segredo não entregue levanta `SegredoIndisponivel` com a chave e o motivo, nunca o valor. Campo que não existe levanta `KeyError` listando os que existem.
 - O SDK troca os valores dos campos ocultos por `***` nos eventos antes de gravar ou enviar, e o Portal faz o mesmo ao receber. Valores com menos de 4 caracteres não são mascarados.

@@ -30,4 +30,32 @@ internal static class PastaDaConta
         Directory.CreateDirectory(Path.GetDirectoryName(raiz)!);
         new DirectoryInfo(raiz).Create(seguranca);
     }
+
+    /// <summary>
+    /// A pasta de dados persistente de uma automação (Agent 0.5.0): criada uma vez com as mesmas regras e nunca apagada
+    /// aqui (o que a automação guarda entre execuções e entre versões fica). Já existindo, só garante que a conta que
+    /// executa agora pode escrever nela (a conta pode ter mudado).
+    /// </summary>
+    public static void Garantir(string raiz, string sidDaConta)
+    {
+        if (!Directory.Exists(raiz))
+        {
+            Criar(raiz, sidDaConta);
+            return;
+        }
+
+        var info = new DirectoryInfo(raiz);
+        DirectorySecurity seguranca = info.GetAccessControl();
+        var conta = new SecurityIdentifier(sidDaConta);
+        bool podeEscrever = seguranca.GetAccessRules(includeExplicit: true, includeInherited: false, typeof(SecurityIdentifier))
+            .OfType<FileSystemAccessRule>()
+            .Any(regra => regra.IdentityReference == conta && regra.AccessControlType == AccessControlType.Allow
+                          && (regra.FileSystemRights & FileSystemRights.Modify) == FileSystemRights.Modify);
+        if (!podeEscrever)
+        {
+            seguranca.AddAccessRule(new FileSystemAccessRule(conta, FileSystemRights.Modify,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+            info.SetAccessControl(seguranca);
+        }
+    }
 }

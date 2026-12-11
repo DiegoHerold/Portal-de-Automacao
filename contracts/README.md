@@ -14,7 +14,7 @@ mesmos vetores.
 |---|---|
 | `protocol/v1/` | Envelope, definições comuns (`common.schema.json`), limites (`limits.json` + schema), códigos de fechamento (`close-codes.json`), negociação de versão |
 | `messages/` | Catálogo de tipos (`message-types.json`) e o schema do payload de cada tipo, em `agent-to-portal/` e `portal-to-agent/` |
-| `errors/` | Códigos de recusa de oferta (`rejection-codes.json`) e do `portal.error` (`portal-error-codes.json`), ambos JSON Schema |
+| `errors/` | Códigos de recusa de oferta (`rejection-codes.json`) e do `portal.error` (`portal-error-codes.json`), ambos JSON Schema; e o catálogo único `v1/catalogo.json` (Agent 0.5.0): para cada código que chega a uma pessoa (implantação, execução, oferta, distribuição, atualização), o título, o que fazer, quem resolve e se a máquina tenta de novo sozinha |
 | `enrollment/v1/` | HTTPS do Agent: cadastro, desafio, sessão, entrada da tentativa, vetores de teste. Ver o README de lá |
 | `release/v1/` | Publicação assinada: manifesto, envelope assinado, declaração de chaves, pedido de declaração, códigos de recusa, raiz pública e vetores. Ver o README de lá |
 | `desired-state/v1/` | Estado desejado da máquina e o andamento, com os requisitos de cada automação e as regras de detecção (Fase 3). Ver o README de lá |

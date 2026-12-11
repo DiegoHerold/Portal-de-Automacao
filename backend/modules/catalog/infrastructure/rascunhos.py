@@ -358,6 +358,11 @@ class Rascunhos:
         existente = relatorio.get("versao_existente")
         if existente and existente.get("mesmo_conteudo"):
             self._trazer_de_volta(registro.chave, actor)  # a versão que já existe precisa poder ser assinada
+            from modules.catalog.infrastructure.orm.models import CatalogAutomationVersionRecord as AutomationVersion
+
+            linha = self.db.get(AutomationVersion, existente["id"])
+            if linha is not None and linha.requisitos is None and isinstance(relatorio.get("requisitos"), dict):
+                linha.requisitos = relatorio["requisitos"]  # versão de antes da análise: ganha a do mesmo conteúdo
             self._fechar(registro, PUBLICADO, existente["id"])
             return {"automation_version_id": existente["id"], "ja_existia": True}
         pasta = self.pasta(registro)
@@ -401,12 +406,15 @@ class Rascunhos:
             publicacao["origem"]["publicado_por"] = actor.actor_email
             pacote_registro.conteudo_sha256 = registro.conteudo_sha256
             pacote_registro.manifesto_de_publicacao = publicacao
-        if registro.tipo_de_referencia == "tag":
-            from modules.catalog.infrastructure.orm.models import CatalogAutomationVersionRecord as AutomationVersion
+        from modules.catalog.infrastructure.orm.models import CatalogAutomationVersionRecord as AutomationVersion
 
-            linha = self.db.get(AutomationVersion, versao.id)
-            if linha is not None:
+        linha = self.db.get(AutomationVersion, versao.id)
+        if linha is not None:
+            if registro.tipo_de_referencia == "tag":
                 linha.source_tag = registro.referencia[:200]
+            # As variáveis e os segredos que o pacote usa (Agent 0.5.0): base da tela Requisitos e do ambiente no Agent.
+            requisitos = relatorio.get("requisitos")
+            linha.requisitos = requisitos if isinstance(requisitos, dict) else None
         self._fechar(registro, PUBLICADO, versao.id)
         return {"automation_version_id": versao.id, "automation_id": versao.automation_id, "ja_existia": False}
 
@@ -521,6 +529,7 @@ class Rascunhos:
             registro.conteudo_sha256 = montado.conteudo_sha256
         relatorio = self._relatorio(plano, pendencias, montado)
         relatorio["dependencias"] = preparadas.como_dict() if preparadas is not None else None
+        relatorio["requisitos"] = _requisitos(raiz)
         if anterior:  # pasta: o que ficou fora foi decidido antes do envio, com a lista inteira
             for campo in ("excluidos", "motivos", "sensiveis"):
                 relatorio[campo] = anterior.get(campo, relatorio[campo])
@@ -870,6 +879,17 @@ def _extensoes(plano: Any, textos: dict[str, str]) -> list[Any]:
                                          f"{entrada.get('type') or 'desta automação'}", arquivo.caminho,
                                          sugestao="tire o arquivo do pacote (publicacao.excluir ou .deployignore)"))
     return achados
+
+
+def _requisitos(raiz: Path) -> dict[str, Any] | None:
+    """O que a automação precisa na máquina, lido do projeto (Agent 0.5.0): variáveis de ambiente, segredos,
+    configuração, Python e o modo de execução, cada um com a origem. Só lê; falhou a leitura, o relatório segue sem."""
+    if not (raiz / "automation.yaml").is_file():
+        return None
+    try:
+        return sdk.requisitos().analisar(raiz).como_dict()
+    except Exception as exc:  # noqa: BLE001 - a análise ajuda; nunca impede a importação
+        return {"formato": "biason-requisitos/1", "erro": f"não deu para ler os requisitos: {type(exc).__name__}: {exc}"[:500]}
 
 
 def _sha256(caminho: Path) -> str:

@@ -99,6 +99,11 @@ public sealed class Nucleo
             {
                 ConferirVersao = oferta => preparo.ConferirExecucao(oferta, _atualizador.Desejado(), _recursos.ComImplantacao),
                 Testando = () => preparo.Testando,
+                // Agent 0.5.0: só pede as variáveis ao Portal quando o estado desejado diz que a versão tem (Portal que entende).
+                PedeAmbiente = oferta => AmbienteDaAutomacao.Pede((_atualizador.Desejado()?["automations"] as JsonArray)?.OfType<JsonObject>()
+                    .FirstOrDefault(a => P.Texto(a, "kind") == "A"
+                                         && P.Texto(a, "key") == P.Texto(oferta["automation"], "key")
+                                         && P.Texto(a, "version") == P.Texto(oferta["automation"], "version"))),
             };
             _atualizador.MaquinaOcupada = () => _gerente.Executando;
             preparo.MaquinaOcupada = () => _gerente.Executando;

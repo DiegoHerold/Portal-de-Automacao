@@ -99,6 +99,27 @@ public static class VersaoInstalada
         }
     }
 
+    /// <summary>
+    /// Os arquivos da pasta que o manifesto não lista (caminho relativo com <c>/</c>). Só para guardar fora antes de
+    /// conferir: <see cref="ConferirArquivos"/> continua recusando qualquer arquivo a mais.
+    /// </summary>
+    public static IReadOnlyList<string> ArquivosAMais(string pasta, IReadOnlyList<ArquivoDoPacote> arquivos)
+    {
+        ArgumentNullException.ThrowIfNull(arquivos);
+        if (!Directory.Exists(pasta))
+        {
+            return [];
+        }
+
+        string raiz = Path.GetFullPath(pasta);
+        var declarados = new HashSet<string>(arquivos.Select(arquivo => arquivo.Caminho), StringComparer.OrdinalIgnoreCase);
+        return Directory.EnumerateFiles(raiz, "*", SearchOption.AllDirectories)
+            .Select(caminho => Path.GetRelativePath(raiz, caminho).Replace('\\', '/'))
+            .Where(relativo => !declarados.Contains(relativo))
+            .Order(StringComparer.Ordinal)
+            .ToList();
+    }
+
     private static byte[] LerLimitado(string caminho, int limite)
     {
         var info = new FileInfo(caminho);

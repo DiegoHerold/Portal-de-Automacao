@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { FileDown, History, LayoutDashboard, ListChecks, Play, Radio, Settings2, SlidersHorizontal, Wrench } from "lucide-react";
+import { FileDown, History, KeyRound, LayoutDashboard, ListChecks, Play, Radio, Settings2, SlidersHorizontal, Wrench } from "lucide-react";
 
 import { useApi } from "@/hooks/use-api";
 import { useAuth } from "@/hooks/use-auth";
@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { TecnicoDaAutomacao } from "@/components/automacao/tecnico-da-automacao";
 import { ArquivosDaAutomacao } from "@/components/automacao/arquivos-da-automacao";
 import { ConfiguracaoDaAutomacaoView } from "@/components/configuracao/configuracao-da-automacao";
+import { RequisitosDaAutomacaoView } from "@/components/requisitos/requisitos-da-automacao";
 import { ExecutarAutomacao } from "@/components/automacao/executar-automacao";
 import { EditorDeCampos } from "@/components/campos/editor-de-campos";
 import { LinhaDoHistorico } from "@/components/historico/historico-view";
@@ -29,6 +30,7 @@ const ABAS = [
   { id: "itens", rotulo: "Itens", icone: ListChecks },
   { id: "campos", rotulo: "Entradas", icone: SlidersHorizontal },
   { id: "configuracao", rotulo: "Configuração", icone: Settings2 },
+  { id: "requisitos", rotulo: "Requisitos", icone: KeyRound },
   { id: "arquivos", rotulo: "Arquivos", icone: FileDown },
   { id: "historico", rotulo: "Histórico", icone: History },
   { id: "tecnico", rotulo: "Técnico", icone: Wrench },
@@ -116,6 +118,7 @@ export function AutomacaoView({ id }: { id: string }) {
       {aba === "itens" && <ItensDaAutomacao id={id} embutido nome={nome} />}
       {aba === "campos" && <EditorDeCampos id={id} />}
       {aba === "configuracao" && <ConfiguracaoDaAutomacaoView id={id} />}
+      {aba === "requisitos" && <RequisitosDaAutomacaoView id={id} />}
       {aba === "arquivos" && <ArquivosDaAutomacao id={id} />}
       {aba === "historico" && <HistoricoDaAutomacao id={id} />}
       {aba === "tecnico" && <TecnicoDaAutomacao id={id} />}

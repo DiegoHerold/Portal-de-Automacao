@@ -37,7 +37,7 @@ public sealed record EntradaDaAutomacao(string Modo, string Tipo, string? Caminh
     {
         ArgumentNullException.ThrowIfNull(manifesto);
         Entrada entrada = manifesto.Entrada
-            ?? throw new FalhaDoPacote("PACKAGE_PREPARATION_FAILED", "o manifesto assinado não diz como rodar (sem entrada)");
+            ?? throw new FalhaDoPacote(CodigosDeErro.EntradaInvalida, "o manifesto assinado não diz como rodar (sem entrada)");
         string modo = entrada.Modo switch
         {
             ModoDaEntrada.Tela => "tela",
@@ -72,7 +72,7 @@ public sealed record EntradaDaAutomacao(string Modo, string Tipo, string? Caminh
                 // A linha é fixa; o módulo e a função entram como argumentos (já conferidos como identificadores no contrato).
                 return (Python(python), ["-I", "-B", "-X", "utf8", "-c", ChamarFuncao, Identificador(Modulo), Identificador(Funcao), .. Argumentos]);
             default:
-                throw new FalhaDoPacote("PACKAGE_PREPARATION_FAILED", $"tipo de entrada desconhecido: {Tipo}");
+                throw new FalhaDoPacote(CodigosDeErro.EntradaInvalida, $"tipo de entrada desconhecido: {Tipo}");
         }
     }
 
@@ -91,16 +91,16 @@ public sealed record EntradaDaAutomacao(string Modo, string Tipo, string? Caminh
     {
         bool valido = !string.IsNullOrEmpty(nome) && nome.Split('.').All(parte =>
             parte.Length > 0 && (char.IsAsciiLetter(parte[0]) || parte[0] == '_') && parte.All(c => char.IsAsciiLetterOrDigit(c) || c == '_'));
-        return valido ? nome! : throw new FalhaDoPacote("PACKAGE_PREPARATION_FAILED", "módulo ou função da entrada fora do formato");
+        return valido ? nome! : throw new FalhaDoPacote(CodigosDeErro.EntradaInvalida, "módulo ou função da entrada fora do formato");
     }
 
     private string NoPacote(string pastaDoPacote)
     {
         string raiz = Path.GetFullPath(pastaDoPacote);
-        string caminho = Path.GetFullPath(Path.Combine(raiz, Caminho ?? throw new FalhaDoPacote("PACKAGE_PREPARATION_FAILED", "entrada sem caminho")));
+        string caminho = Path.GetFullPath(Path.Combine(raiz, Caminho ?? throw new FalhaDoPacote(CodigosDeErro.EntradaInvalida, "entrada sem caminho")));
         if (!caminho.StartsWith(raiz + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !File.Exists(caminho))
         {
-            throw new FalhaDoPacote("PACKAGE_PREPARATION_FAILED", "o caminho da entrada não está no pacote");
+            throw new FalhaDoPacote(CodigosDeErro.EntradaInvalida, "o caminho da entrada não está no pacote");
         }
 
         return caminho;

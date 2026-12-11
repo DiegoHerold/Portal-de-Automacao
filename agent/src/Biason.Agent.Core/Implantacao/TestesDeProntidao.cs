@@ -84,8 +84,9 @@ public sealed class TestesDeProntidao
         return tempo < TempoMinimo ? TempoMinimo : tempo > TempoMaximo ? TempoMaximo : tempo;
     }
 
+    /// <param name="pastaDeDados">A pasta de dados persistente da automação (a mesma da execução; Agent 0.5.0).</param>
     public async Task<RodadaDaProntidao> RodarAsync(string chave, string versao, string python, string pastaDoPacote, string arquivoDaConfiguracao,
-        DescricaoDaVersao descricao, CancellationToken cancelamento)
+        DescricaoDaVersao descricao, CancellationToken cancelamento, string? pastaDeDados = null, ValoresDoAmbiente? variaveis = null)
     {
         if (_lancador?.Conta is not { } conta)
         {
@@ -99,6 +100,22 @@ public sealed class TestesDeProntidao
         PastaDaConta.Criar(raiz, conta.Sid);
         Directory.CreateDirectory(trabalho);
         Directory.CreateDirectory(evidencias);
+        // Agent 0.5.0: as variáveis que a automação lê (as mesmas da execução, pedidas ao Portal agora); as da plataforma
+        // vêm depois e valem por cima. O que sai do processo passa pela máscara dos valores sensíveis.
+        var mascara = new Execucao.Mascara();
+        mascara.Adicionar((variaveis ?? ValoresDoAmbiente.Vazio).ParaMascarar);
+        var ambiente = new Dictionary<string, string>((variaveis ?? ValoresDoAmbiente.Vazio).Variaveis, StringComparer.Ordinal)
+        {
+            [ConfiguracoesDasAutomacoes.VariavelDoArquivo] = arquivoDaConfiguracao,
+            ["PORTAL_PASTA_DA_AUTOMACAO"] = pastaDoPacote,
+            ["PYTHONDONTWRITEBYTECODE"] = "1",
+            ["PYTHONIOENCODING"] = "utf-8",
+        };
+        if (pastaDeDados is not null)
+        {
+            PastaDaConta.Garantir(pastaDeDados, conta.Sid);
+            ambiente[Execucao.Tentativa.VariavelDaPastaDeDados] = pastaDeDados;
+        }
 
         TimeSpan tempo = TempoDaRodada(descricao);
         var pedido = new PedidoDeLancamento(
@@ -107,13 +124,7 @@ public sealed class TestesDeProntidao
             ["-I", "-B", "-X", "utf8", "-c", Partida, resultado, "prontidao", pastaDoPacote, "--json", "--configuracao", arquivoDaConfiguracao,
              "--evidencias", evidencias],
             trabalho,
-            new Dictionary<string, string>(StringComparer.Ordinal)
-            {
-                [ConfiguracoesDasAutomacoes.VariavelDoArquivo] = arquivoDaConfiguracao,
-                ["PORTAL_PASTA_DA_AUTOMACAO"] = pastaDoPacote,
-                ["PYTHONDONTWRITEBYTECODE"] = "1",
-                ["PYTHONIOENCODING"] = "utf-8",
-            },
+            ambiente,
             MemoriaMb: 2048,
             Processos: 64,
             TempoMaximoSegundos: (int)tempo.TotalSeconds,
@@ -130,7 +141,7 @@ public sealed class TestesDeProntidao
             {
                 if (linha.Erro && !string.IsNullOrWhiteSpace(linha.Texto))
                 {
-                    ultimaLinhaDeErro = linha.Texto.Trim();
+                    ultimaLinhaDeErro = mascara.Aplicar(linha.Texto.Trim());
                 }
             }, cancelamento);
         }
@@ -202,7 +213,12 @@ public sealed class TestesDeProntidao
             return Reprovada(Bloco(pronto: false, detalhe, duracao), detalhe);
         }
 
-        JsonObject? saida = LerResultado(resultado);
+        JsonObject? saida = mascara.Aplicar(LerResultado(resultado)) as JsonObject;
+        if (mascara.Quantos > 0)
+        {
+            // O resultado fica na máquina até a próxima rodada (diagnóstico): sem o valor sensível que a automação imprimiu.
+            Mascarar(resultado, saida);
+        }
         if (saida is null)
         {
             string detalhe = $"os testes terminaram sem resultado legível (código de saída {termino.CodigoDeSaida?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "?"})"
@@ -376,6 +392,35 @@ public sealed class TestesDeProntidao
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or DecoderFallbackException)
         {
             return null;
+        }
+    }
+
+    /// <summary>
+    /// Regrava o resultado com o JSON já mascarado (os valores podem estar escapados no texto original: só o JSON lido é
+    /// seguro). Sem JSON legível, o arquivo sai: melhor sem diagnóstico do que com a senha em disco.
+    /// </summary>
+    private static void Mascarar(string arquivo, JsonObject? mascarado)
+    {
+        try
+        {
+            if (mascarado is null)
+            {
+                File.Delete(arquivo);
+                return;
+            }
+
+            ArquivoAtomico.GravarTexto(arquivo, mascarado.ToJsonString());
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            try
+            {
+                File.Delete(arquivo);
+            }
+            catch (Exception ex2) when (ex2 is IOException or UnauthorizedAccessException)
+            {
+                // A próxima rodada recria a pasta da versão.
+            }
         }
     }
 

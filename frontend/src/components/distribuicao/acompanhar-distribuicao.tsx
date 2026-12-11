@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AlertTriangle, ChevronDown, History, ListChecks, RotateCcw, ShieldCheck, XCircle } from "lucide-react";
 
-import { ImplantacaoDaMaquina } from "@/components/distribuicao/implantacao-da-maquina";
+import { ImplantacaoDaMaquina, OQueFazer } from "@/components/distribuicao/implantacao-da-maquina";
 import { MotivosDaMaquina } from "@/components/distribuicao/motivos";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
@@ -19,6 +19,7 @@ import {
   andamentoDa,
   caminhoDaDistribuicao,
   camposQueFaltam,
+  segredosQueFaltam,
   cancelarAFila,
   contarEstados,
   ESTADOS_ANDANDO,
@@ -33,7 +34,7 @@ import {
 } from "@/lib/distribuicao";
 import { caminhoDaConfiguracao, type ConfiguracaoDaAutomacao } from "@/lib/configuracao";
 import { horario } from "@/lib/fila";
-import { nomeDaEtapa, telaDaConfiguracao } from "@/lib/implantacao";
+import { nomeDaEtapa, telaDaConfiguracao, telaDosRequisitos } from "@/lib/implantacao";
 import { podeGerenciar } from "@/lib/permissions";
 import { corDoTom, estadoNaDistribuicaoMeta, situacaoDaDistribuicaoMeta } from "@/lib/status";
 import { haQuanto } from "@/lib/tempo";
@@ -226,6 +227,7 @@ function LinhaDaMaquina({ m, distribuicaoId, limite, trocar, automationId, emAnd
   const progresso = m.estado === "baixando" && m.progresso != null ? Math.max(0, Math.min(100, m.progresso)) : null;
   const etapa = etapaNaLinha(m);
   const faltando = m.estado === "aguardando_configuracao" ? camposQueFaltam(m.motivos) : [];
+  const segredosFaltando = m.estado === "aguardando_configuracao" ? segredosQueFaltam(m.motivos) : [];
 
   async function tentar() {
     setTentando(true);
@@ -267,6 +269,7 @@ function LinhaDaMaquina({ m, distribuicaoId, limite, trocar, automationId, emAnd
       </div>
       {motivo && <p className={cn("text-sm", m.estado === "falhou" ? "text-destructive" : "text-muted-foreground")}
         data-testid="por-que">{motivo}</p>}
+      {m.estado === "falhou" && m.erro_explicado?.o_que_fazer && <OQueFazer erro={m.erro_explicado} />}
       {(m.estado === "nao_atende" || m.estado === "bloqueada") && (
         <MotivosDaMaquina motivos={m.motivos ?? []} tom={m.estado === "bloqueada" ? "destructive" : "warning"} />
       )}
@@ -275,6 +278,13 @@ function LinhaDaMaquina({ m, distribuicaoId, limite, trocar, automationId, emAnd
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
           <span><span className="font-medium text-foreground">Falta configurar:</span> {faltando.map(rotuloDoCampo).join(", ")}.</span>
           <Link href={telaDaConfiguracao(automationId)} className="font-medium text-primary hover:underline">Abrir a configuração</Link>
+        </p>
+      )}
+      {segredosFaltando.length > 0 && (
+        <p className="flex flex-wrap items-start gap-x-2 gap-y-1 text-sm" data-testid="requisitos-faltando">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
+          <span><span className="font-medium text-foreground">Falta preencher no Portal:</span> {segredosFaltando.join(", ")}.</span>
+          <Link href={telaDosRequisitos(automationId)} className="font-medium text-primary hover:underline">Abrir os requisitos</Link>
         </p>
       )}
       <div className="flex flex-wrap gap-x-5 gap-y-1">

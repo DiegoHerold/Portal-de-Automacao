@@ -26,6 +26,7 @@ from .manifesto import ler_manifesto
 
 ARQUIVO_DA_CONFIGURACAO = "PORTAL_CONFIGURACAO_ARQUIVO"
 PASTA_DA_AUTOMACAO = "PORTAL_PASTA_DA_AUTOMACAO"
+PASTA_DE_DADOS = "PORTAL_PASTA_DE_DADOS"
 _FALTA = object()
 
 
@@ -36,6 +37,20 @@ class ConfiguracaoAusente(LookupError):
 def pasta_da_automacao(ambiente: Mapping[str, str] | None = None) -> Path:
     env = os.environ if ambiente is None else ambiente
     return Path(env.get(PASTA_DA_AUTOMACAO) or Path.cwd())
+
+
+def pasta_de_dados(ambiente: Mapping[str, str] | None = None, criar: bool = True) -> Path:
+    """A pasta de dados persistente da automação (0.12.0; Agent 0.5.0): o que ela guarda entre execuções e entre
+    versões (bancos sqlite, progresso, cadastros, resultados que precisa reler). Fica fora do pacote assinado, que a
+    máquina confere arquivo a arquivo e não pode mudar.
+
+    Na máquina, o Agent entrega em ``PORTAL_PASTA_DE_DADOS``. Fora dele (desenvolvimento e testes), a pasta ``dados``
+    ao lado do projeto (``PORTAL_PASTA_DA_AUTOMACAO`` ou a pasta atual)."""
+    env = os.environ if ambiente is None else ambiente
+    pasta = Path(env.get(PASTA_DE_DADOS) or (pasta_da_automacao(env) / "dados"))
+    if criar:
+        pasta.mkdir(parents=True, exist_ok=True)
+    return pasta
 
 
 def campos_da_configuracao(manifesto: Mapping[str, Any] | None) -> dict[str, dict[str, Any]]:

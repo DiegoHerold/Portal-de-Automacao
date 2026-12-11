@@ -11,6 +11,9 @@ Quem pode: aprovar a automação da versão (``can_approve``) e gerenciar máqui
 - ``GET /distribuicoes/{id}/maquinas/{maquina_id}/implantacao`` (Fase 4): o último relatório da implantação da versão
   da distribuição na máquina, ``{situacao, revisao, iniciada_em, atualizada_em, recebido_em, etapas, testes,
   configuracao_faltando}``; 404 enquanto a máquina não mandou.
+
+Agent 0.5.0: cada máquina com ``erro_codigo`` e cada etapa com ``error_code`` trazem ``erro_explicado`` ``{codigo,
+titulo, o_que_fazer, quem_resolve, tenta_de_novo}``, do catálogo único (``contracts/errors/v1/catalogo.json``).
 """
 
 from __future__ import annotations
@@ -28,8 +31,16 @@ from modules.fleet.application.distribuicoes import DistribuicaoRecusada
 from modules.fleet.infrastructure.distribuicoes import admitir_na_fila, montar_distribuicoes
 from modules.fleet.infrastructure.implantacoes import montar_implantacoes
 from modules.fleet.infrastructure.versoes_do_agent import avisar
+from modules.shared.infrastructure.catalogo_de_erros import explicar
 
 router = APIRouter(tags=["fleet"])
+
+
+def _explicado(detalhe: dict[str, Any]) -> dict[str, Any]:
+    """O detalhe da distribuição com o que fazer em cada máquina que falhou (do catálogo de erros)."""
+    for maquina in detalhe.get("maquinas") or []:
+        maquina["erro_explicado"] = explicar(maquina.get("erro_codigo"))
+    return detalhe
 
 
 def _recusa(exc: DistribuicaoRecusada) -> HTTPException:
@@ -87,7 +98,7 @@ def criar(corpo: dict[str, Any] = Body(...), db: Session = Depends(get_db),
         raise
     avisar(servico.agents_avisar)
     admitir_na_fila(db)
-    return montar_distribuicoes(db).detalhe(dist_id)
+    return _explicado(montar_distribuicoes(db).detalhe(dist_id))
 
 
 @router.get("/distribuicoes")
@@ -114,7 +125,7 @@ def listar(versao_id: int | None = Query(None, ge=1), automation_id: int | None 
 
 @router.get("/distribuicoes/{dist_id}")
 def detalhe(dist_id: str, db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> Any:
-    return _distribuicao_permitida(db, user, dist_id).detalhe(dist_id)
+    return _explicado(_distribuicao_permitida(db, user, dist_id).detalhe(dist_id))
 
 
 @router.post("/distribuicoes/{dist_id}/maquinas/{machine_id}/tentar-de-novo")
@@ -131,7 +142,7 @@ def tentar_de_novo(dist_id: str, machine_id: str, db: Session = Depends(get_db),
         db.rollback()
         raise
     admitir_na_fila(db)
-    return montar_distribuicoes(db).detalhe(dist_id)
+    return _explicado(montar_distribuicoes(db).detalhe(dist_id))
 
 
 @router.post("/distribuicoes/{dist_id}/cancelar")
@@ -146,7 +157,7 @@ def cancelar(dist_id: str, db: Session = Depends(get_db), user: Any = Depends(ge
     except Exception:
         db.rollback()
         raise
-    return {**montar_distribuicoes(db).detalhe(dist_id), "relatorio": relatorio}
+    return {**_explicado(montar_distribuicoes(db).detalhe(dist_id)), "relatorio": relatorio}
 
 
 @router.get("/distribuicoes/{dist_id}/maquinas/{machine_id}/implantacao")
@@ -160,4 +171,7 @@ def implantacao(dist_id: str, machine_id: str, db: Session = Depends(get_db),
     relatorio = montar_implantacoes(db).relatorio(machine_id, chave, versao)
     if relatorio is None:
         raise http_error(status.HTTP_404_NOT_FOUND, "NOT_FOUND", "A máquina ainda não mandou o relatório da implantação.")
+    for etapa in relatorio.get("etapas") or []:
+        if isinstance(etapa, dict) and etapa.get("error_code"):
+            etapa["erro_explicado"] = explicar(etapa["error_code"])
     return relatorio

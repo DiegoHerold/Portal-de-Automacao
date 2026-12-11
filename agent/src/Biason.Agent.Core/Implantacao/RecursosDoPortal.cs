@@ -18,6 +18,9 @@ public sealed class RecursosDoPortal
     /// <summary>Aceita as etapas, os estados <c>testando</c> e <c>aguardando_configuracao</c>, o relatório e <c>IMPLANTACAO_PENDENTE</c>.</summary>
     public const string Implantacao = "implantacao";
 
+    /// <summary>Agent 0.5.0: entrega as variáveis de ambiente das versões (<c>automations[].ambiente</c> e a rota do preparo).</summary>
+    public const string Ambiente = "ambiente";
+
     private readonly string? _arquivo;
     private readonly Lock _trava = new();
     private HashSet<string> _atuais;
@@ -49,7 +52,7 @@ public sealed class RecursosDoPortal
         {
             foreach (JsonNode? recurso in lista)
             {
-                if (recurso is JsonValue valor && valor.TryGetValue(out string? nome) && nome is Inventario or Implantacao)
+                if (recurso is JsonValue valor && valor.TryGetValue(out string? nome) && nome is Inventario or Implantacao or Ambiente)
                 {
                     novos.Add(nome);
                 }
@@ -89,7 +92,7 @@ public sealed class RecursosDoPortal
             {
                 foreach (JsonNode? recurso in lista)
                 {
-                    if (recurso is JsonValue valor && valor.TryGetValue(out string? nome) && nome is Inventario or Implantacao)
+                    if (recurso is JsonValue valor && valor.TryGetValue(out string? nome) && nome is Inventario or Implantacao or Ambiente)
                     {
                         lidos.Add(nome);
                     }

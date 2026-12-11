@@ -81,6 +81,31 @@ Sem o Azure Key Vault, o botão **Assinar e publicar** (Automações › aba Té
 Recusado no envio, nada é gravado e o pedido continua aberto: dá para enviar de novo o mesmo arquivo depois de
 acertar a causa (por exemplo, enviar a declaração com a chave `conteudo`).
 
+## Assinar no Portal (chave de conteúdo no servidor, Agent 0.5.0)
+
+Desde o ADR-066 as versões de automação podem ser assinadas **no próprio Portal**: a chave de conteúdo fica no
+servidor, **cifrada**, e quem publica digita a senha uma vez por operação (vale para todas as versões escolhidas
+nela). A senha não fica gravada em lugar nenhum, a chave só é aberta na memória durante a operação e nunca vai para
+as máquinas. 5 senhas erradas em 15 minutos bloqueiam a pessoa por 15 minutos. A chave `agent` continua só neste
+PC.
+
+Para instalar (uma vez; use uma chave **nova**, com senha própria e forte):
+
+1. Numa pasta nova, crie a chave e traga a pública da chave `agent`, que o pedido também exige:
+
+   ```
+   python tools\publicacao\publicacao.py criar-chave --papel conteudo --pasta C:\chave-do-portal
+   copy "%USERPROFILE%\Portal Biason - chaves\chave-agent.pem" C:\chave-do-portal\
+   ```
+2. Faça a declaração com a sequência seguinte (`pedido --sequencia N --pasta C:\chave-do-portal`), assine com a
+   raiz e envie em **Configurações › Publicação**, como em "Antes, uma vez". A chave de conteúdo antiga deixa de
+   valer: versões já publicadas continuam valendo.
+3. Copie **só** `chave-conteudo-privada.pem` e `chave-conteudo.pem` para uma pasta do servidor que só o usuário do
+   Portal lê (no .81: `chmod 700` na pasta, `600` nos arquivos) e ponha o caminho em `PUBLICACAO_PASTA_DA_CHAVE` no
+   `backend/.env`. A senha **não** vai no `.env`. Reinicie o Portal.
+4. Em **Automações › versão › Assinar** aparece o campo da senha. Sem a pasta, ou com uma chave que a declaração
+   vigente não aceita, a tela continua com a assinatura neste PC.
+
 ## O Python das automações (uma vez por versão do Python)
 
 As automações Python rodam num Python assinado, nunca no da máquina. Ele vem do
