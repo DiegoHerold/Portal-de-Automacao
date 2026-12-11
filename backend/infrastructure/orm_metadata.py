@@ -10,6 +10,7 @@ _ORM_MODEL_MODULES = (
     "modules.orchestration.infrastructure.orm.models",
     "modules.orchestration.scheduling.infrastructure.orm.models",
     "modules.orchestration.fluxos.modelos",
+    "modules.storage.dados.modelos",
     "modules.dispatch.infrastructure.orm.models",
     "modules.telemetry.infrastructure.orm.models",
     "modules.storage.infrastructure.orm.models",

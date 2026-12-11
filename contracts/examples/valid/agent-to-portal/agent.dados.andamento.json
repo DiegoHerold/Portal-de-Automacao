@@ -1,0 +1,31 @@
+{
+  "descricao": "Arquivo recebido e conferido, retomado do meio (a conexão caiu uma vez).",
+  "mensagem": {
+    "protocol_version": "1.0",
+    "sent_at": "2026-12-11T13:00:00Z",
+    "agent_id": "agt_9f2Kq7LmP3xV8nR4tY6wZ1cB",
+    "agent_instance_id": "agi_4hT8mQ2vX7pL9kR3sW6yN1dF",
+    "message_id": "msg_a_dados_0001",
+    "message_type": "agent.dados.andamento",
+    "payload": {
+      "operacao_id": "opd_3c5e7a9b1d3f5a7c9e1b3d5f",
+      "passo": "opd_3c5e7a9b1d3f5a7c9e1b3d5f.receber",
+      "acao": "receber",
+      "chave": "dominio.integracao_contabil",
+      "conjunto_id": "dts_8a1c3e5b7d9f1a3c5e7b9d1f",
+      "estado": "concluido",
+      "etapa": "fim",
+      "bytes": 1048576,
+      "total": 1048576,
+      "em": "2026-12-11T13:05:00Z",
+      "resultado": {
+        "arquivo": {
+          "id": "rec_7b9d1f3c5e7a",
+          "tamanho": 1048576,
+          "sha256": "4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b"
+        },
+        "retomado_de": 524288
+      }
+    }
+  }
+}

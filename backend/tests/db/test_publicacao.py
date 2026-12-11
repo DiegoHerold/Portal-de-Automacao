@@ -995,8 +995,9 @@ def test_assinar_no_portal_recusas_e_limite_de_senhas(cliente, sessao, monkeypat
     def assinar(senha=SENHA_DA_CHAVE):
         return cliente.post(f"{API}/assinar-no-portal", json={"versoes": [version_id], "senha": senha})
 
-    # Sem a pasta da chave: o Portal não assina.
-    monkeypatch.delenv("PUBLICACAO_PASTA_DA_CHAVE", raising=False)
+    # Sem a pasta da chave: o Portal não assina. Vazia, não só sem a variável: o backend/.env deste PC pode ter a pasta
+    # da chave de verdade, e as configurações também leem o .env (a variável de ambiente vale por cima).
+    monkeypatch.setenv("PUBLICACAO_PASTA_DA_CHAVE", "")
     get_settings.cache_clear()
     assert cliente.get(f"{API}/automacoes/{automation_id}").json()["assinar_no_portal"] is False
     assert (assinar().status_code, assinar().json()["codigo"]) == (404, "SEM_CHAVE_NO_PORTAL")

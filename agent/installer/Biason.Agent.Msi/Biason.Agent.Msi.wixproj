@@ -28,6 +28,8 @@
   <ItemGroup>
     <PackageReference Include="WixToolset.Util.wixext" Version="5.0.2" />
     <PackageReference Include="WixToolset.Netfx.wixext" Version="5.0.2" />
+    <!-- A regra de entrada da transferência de dados entre Agents (ADR-072): só a porta, só a rede local. -->
+    <PackageReference Include="WixToolset.Firewall.wixext" Version="5.0.2" />
   </ItemGroup>
 
 </Project>

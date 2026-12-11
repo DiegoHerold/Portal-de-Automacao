@@ -3,7 +3,7 @@
   "formato": "biason-erros/1",
   "descricao": "Agent 0.5.0: o catálogo único dos códigos de erro que chegam a uma pessoa (implantação, execução, oferta, distribuição e atualização do Portal Biason), com o que aconteceu, o que fazer, quem resolve e se o Agent tenta de novo sozinho. O código é fixo; o detalhe de cada ocorrência vem junto e nunca traz segredo. Os códigos da recusa de oferta (rejection-codes.json), da conferência da publicação (release/v1/codigos-de-recusa.json, que aparecem no detalhe) e do gateway (portal-error-codes.json) continuam nas suas listas; aqui só entra a orientação. Todo código que o Agent manda está numa dessas listas (backend/tests/contracts/test_catalogo_de_erros.py confere).",
   "valores": {
-    "onde": ["implantacao", "execucao", "oferta", "distribuicao", "atualizacao", "sessao"],
+    "onde": ["implantacao", "execucao", "oferta", "distribuicao", "atualizacao", "sessao", "dados"],
     "etapa": ["diagnostico", "download", "integridade", "ambiente", "pre_instalacao", "dependencias", "configuracao", "testes", "registro", "disponivel"],
     "quem_resolve": ["ninguem", "ti", "quem_publica", "quem_mantem", "quem_preenche", "pessoa_na_maquina"]
   },
@@ -126,6 +126,18 @@
       "titulo": "A versão ainda não terminou a implantação nesta máquina.",
       "o_que_fazer": "Nada: o pedido volta para a fila e roda quando a máquina ficar pronta. Acompanhe na distribuição da versão.",
       "quem_resolve": "ninguem", "tenta_de_novo": true
+    },
+    "DADOS_BLOQUEADOS": {
+      "onde": ["oferta", "dados"], "etapa": null,
+      "titulo": "As gravações desta automação estão suspensas nesta máquina.",
+      "o_que_fazer": "Nada, se há uma transferência ou migração em andamento: o pedido volta para a fila. Se a máquina deixou de ser a principal, rode na principal (aba Dados da automação).",
+      "quem_resolve": "ninguem", "tenta_de_novo": true
+    },
+    "DADOS_INDISPONIVEIS": {
+      "onde": ["oferta"], "etapa": null,
+      "titulo": "A máquina ainda não tem os dados certos desta automação.",
+      "o_que_fazer": "Abra a aba Dados da automação: inicialize, importe ou receba os dados, ou confira a máquina principal.",
+      "quem_resolve": "ti", "tenta_de_novo": true
     },
     "RETIRADA_DOS_DESTINOS": {
       "onde": ["distribuicao"], "etapa": null,
@@ -287,6 +299,108 @@
       "onde": ["atualizacao"], "etapa": null,
       "titulo": "Os arquivos do Portal Biason na máquina não conferem com a versão assinada.",
       "o_que_fazer": "Avise a TI: pode ser antivírus ou adulteração. O serviço não roda o que não confere.",
+      "quem_resolve": "ti", "tenta_de_novo": false
+    },
+    "DADOS_ROTINA_AUSENTE": {
+      "onde": ["dados"], "etapa": null,
+      "titulo": "A versão não declara a rotina de manutenção para isto.",
+      "o_que_fazer": "Declare a rotina em manutencao no automation.yaml (por exemplo portal_automacoes.dados.padrao:backup) e publique uma versão nova.",
+      "quem_resolve": "quem_mantem", "tenta_de_novo": false
+    },
+    "DADOS_ROTINA_FALHOU": {
+      "onde": ["dados"], "etapa": null,
+      "titulo": "A rotina de manutenção dos dados falhou.",
+      "o_que_fazer": "Veja o detalhe do passo na aba Dados. Corrija a causa (permissão, espaço, banco) e peça de novo.",
+      "quem_resolve": "ti", "tenta_de_novo": false
+    },
+    "DADOS_VERSAO_NAO_INSTALADA": {
+      "onde": ["dados"], "etapa": null,
+      "titulo": "A máquina ainda não tem a versão da automação instalada.",
+      "o_que_fazer": "Espere a implantação ficar pronta na máquina e peça de novo.",
+      "quem_resolve": "ninguem", "tenta_de_novo": true
+    },
+    "DADOS_SEM_HOST": {
+      "onde": ["dados"], "etapa": null,
+      "titulo": "Ninguém entrou no Windows com a conta que executa nesta máquina.",
+      "o_que_fazer": "Entre no Windows com a conta que executa: a operação roda quando o host de sessão estiver de pé.",
+      "quem_resolve": "pessoa_na_maquina", "tenta_de_novo": true
+    },
+    "DADOS_JA_EXISTEM": {
+      "onde": ["dados"], "etapa": null,
+      "titulo": "A máquina já tem dados deste conjunto.",
+      "o_que_fazer": "Para pôr outros dados no lugar, peça de novo marcando substituir: o Portal faz um backup de proteção antes.",
+      "quem_resolve": "quem_publica", "tenta_de_novo": false
+    },
+    "DADOS_SEM_DADOS": {
+      "onde": ["dados"], "etapa": null,
+      "titulo": "A máquina ainda não tem os dados da automação.",
+      "o_que_fazer": "Na aba Dados: inicialize (banco vazio ou adotar o existente), importe um dump ou copie da principal.",
+      "quem_resolve": "quem_publica", "tenta_de_novo": false
+    },
+    "DADOS_IDENTIDADE_DIFERENTE": {
+      "onde": ["dados"], "etapa": null,
+      "titulo": "Os dados desta máquina são de outro conjunto (outra identidade).",
+      "o_que_fazer": "Confira se a pasta ou o banco é o certo. Para trocar pelos dados certos, restaure ou copie da principal na aba Dados.",
+      "quem_resolve": "ti", "tenta_de_novo": false
+    },
+    "DADOS_ESTRUTURA_INCOMPATIVEL": {
+      "onde": ["dados"], "etapa": null,
+      "titulo": "Os dados estão numa estrutura mais nova que a desta versão.",
+      "o_que_fazer": "Execute uma versão compatível: voltar a versão não volta a estrutura dos dados.",
+      "quem_resolve": "quem_publica", "tenta_de_novo": false
+    },
+    "DADOS_MIGRACAO_PENDENTE": {
+      "onde": ["dados"], "etapa": null,
+      "titulo": "Esta versão espera uma estrutura de dados mais nova.",
+      "o_que_fazer": "Rode a migração na aba Dados (só na principal, com backup de proteção antes).",
+      "quem_resolve": "quem_publica", "tenta_de_novo": false
+    },
+    "DADOS_EXECUCAO_EM_ANDAMENTO": {
+      "onde": ["dados"], "etapa": null,
+      "titulo": "Há uma execução da automação rodando na máquina.",
+      "o_que_fazer": "Espere a execução terminar e peça de novo, ou pare a execução.",
+      "quem_resolve": "ninguem", "tenta_de_novo": true
+    },
+    "DADOS_SEM_ESPACO": {
+      "onde": ["dados"], "etapa": null,
+      "titulo": "Falta espaço em disco para receber ou restaurar os dados.",
+      "o_que_fazer": "Libere espaço na máquina (o dobro do tamanho do arquivo) e peça de novo.",
+      "quem_resolve": "ti", "tenta_de_novo": false
+    },
+    "DADOS_INTEGRIDADE": {
+      "onde": ["dados"], "etapa": null,
+      "titulo": "O arquivo recebido ou restaurado não confere com o hash.",
+      "o_que_fazer": "Peça de novo: o arquivo é transferido outra vez. Se repetir, gere um backup novo na origem.",
+      "quem_resolve": "ti", "tenta_de_novo": true
+    },
+    "DADOS_TRANSFERENCIA_FALHOU": {
+      "onde": ["dados"], "etapa": null,
+      "titulo": "A máquina de destino não conseguiu buscar o arquivo na de origem.",
+      "o_que_fazer": "Confira se as duas estão na mesma rede e se a regra de firewall do Portal Biason (porta 47650) existe na origem. Sem rota direta, use um backup numa pasta de rede autorizada.",
+      "quem_resolve": "ti", "tenta_de_novo": true
+    },
+    "DADOS_TRANSFERENCIA_VENCIDA": {
+      "onde": ["dados"], "etapa": null,
+      "titulo": "A autorização da transferência venceu antes de terminar.",
+      "o_que_fazer": "Peça a operação de novo: o Portal emite uma autorização nova e a transferência continua de onde parou.",
+      "quem_resolve": "ninguem", "tenta_de_novo": true
+    },
+    "DADOS_ORIGEM_INACESSIVEL": {
+      "onde": ["dados"], "etapa": null,
+      "titulo": "A máquina não conseguiu ler o dump ou o backup informado.",
+      "o_que_fazer": "Confira o caminho e se a conta que executa consegue ler o arquivo (pasta local ou de rede).",
+      "quem_resolve": "ti", "tenta_de_novo": false
+    },
+    "DADOS_PEDIDO_INVALIDO": {
+      "onde": ["dados"], "etapa": null,
+      "titulo": "O pedido de operação nos dados veio fora do contrato.",
+      "o_que_fazer": "Atualize o Portal e o Agent para versões compatíveis.",
+      "quem_resolve": "ti", "tenta_de_novo": false
+    },
+    "DADOS_SEM_AGENT": {
+      "onde": ["dados"], "etapa": null,
+      "titulo": "A máquina da operação não tem Agent aprovado.",
+      "o_que_fazer": "Aprove o Agent da máquina em Máquinas e peça de novo.",
       "quem_resolve": "ti", "tenta_de_novo": false
     }
   }

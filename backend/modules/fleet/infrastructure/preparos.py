@@ -111,6 +111,20 @@ def itens_desejados(db: Session, machine_id: str) -> tuple[list[dict[str, Any]],
         if custo <= orcamento:
             automacoes[indice]["ambiente"] = ambientes[indice]
             orcamento -= custo
+    # Dados (ADR-071): o conjunto de dados da automação nesta máquina (papel, identidade, bloqueio). Vem antes dos
+    # requisitos: sem ele, a versão que guarda dados não fica pronta.
+    from modules.storage.dados.repositorio import dados_para_o_estado_desejado
+
+    com_persistencia = [i for i, linha in enumerate(linhas) if isinstance(linha.manifest, dict)
+                        and isinstance(linha.manifest.get("persistencia"), dict)
+                        and linha.manifest["persistencia"].get("tipo") not in (None, "nenhuma")]
+    if com_persistencia:
+        dados = dados_para_o_estado_desejado(db, machine_id, [linhas[i].automation_id for i in com_persistencia])
+        for indice, item in zip(com_persistencia, dados, strict=True):
+            custo = _tamanho({"dados": item}) if item is not None else 0
+            if item is not None and custo <= orcamento:
+                automacoes[indice]["dados"] = item
+                orcamento -= custo
     # Requisitos (Fase 3): só das versões que declaram algo.
     declaram = [i for i, linha in enumerate(linhas)
                 if isinstance(linha.manifest, dict) and isinstance(linha.manifest.get("requisitos"), dict)]

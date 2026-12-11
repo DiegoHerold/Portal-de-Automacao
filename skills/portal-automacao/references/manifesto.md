@@ -1,4 +1,4 @@
-# `automation.yaml` (contrato 1.2)
+# `automation.yaml` (contrato 1.3)
 
 O manifesto da automação: o único que o projeto tem, o mesmo nos dois modos (agente e direto). O Portal confere com o
 contrato ao importar; o `portal-automacoes validar` confere o mesmo contrato antes. Fonte:
@@ -8,7 +8,7 @@ contrato ao importar; o `portal-automacoes validar` confere o mesmo contrato ant
 ## Exemplo completo
 
 ```yaml
-schema_version: '1.2'
+schema_version: '1.3'
 automation:
   id: dominio.integracao_contabil      # minúsculas, números e . _ -; não muda depois de publicada
   name: Integração Contábil · Folha    # o nome na tela
@@ -24,7 +24,7 @@ execution:
   mode: tela                           # tela | navegador | segundo_plano
   timeout_seconds: 43200
 sdk:
-  minimo: 0.11.0                       # a versão do SDK que a automação precisa
+  minimo: 0.13.0                       # a versão do SDK que a automação precisa
 parametros:                            # o que se informa ao pedir uma execução
 - chave: competencia
   rotulo: Competência
@@ -54,6 +54,27 @@ configuracao:                          # o que muda de uma máquina para outra; 
 segredos:                              # o que o código lê com a.segredo("chave"); o valor fica no cofre do Portal
 - chave: dominio
   campos: [usuario, senha]
+ambiente:                              # 1.3: TODA variável que o código lê (os.environ, os.getenv); [] se nenhuma
+- nome: DOMINIO_DB_USER
+  descricao: Usuário do banco da Domínio
+  segredo: {chave: dominio, campo: usuario}   # vem do cofre: o valor não é digitado de novo
+- nome: DOMINIO_ODBC_DSN
+  descricao: Fonte ODBC da Domínio nesta máquina
+  tipo: texto
+  padrao: DominioFolha
+  escopo: maquina                      # cada máquina tem o seu valor
+  validacao: {tamanho_maximo: 60}
+persistencia:                          # 1.3: o que fica entre execuções; {tipo: nenhuma} quando nada fica
+  tipo: banco_local
+  tecnologia: sqlite
+  estrutura: 2                         # a versão da estrutura dos dados que esta versão espera
+  arquivos: [base/empresas.db]         # relativos à pasta de dados (a.pasta_de_dados())
+manutencao:                            # 1.3: as rotinas dos dados (modulo:funcao); as prontas do SDK servem a SQLite e arquivos
+  validar: portal_automacoes.dados.padrao:validar
+  inicializar: portal_automacoes.dados.padrao:inicializar
+  backup: portal_automacoes.dados.padrao:backup
+  restaurar: portal_automacoes.dados.padrao:restaurar
+  migrar: dominio_folha.dados:migrar   # os passos de migração são da automação
 requisitos:                            # o que a máquina precisa ter
   programas:
   - dominio-folha                      # pela chave do catálogo de componentes do Portal
@@ -78,7 +99,7 @@ direto:                                # só para o modo direto
 
 | Campo | Obrigatório | O que é |
 |---|---|---|
-| `schema_version` | sim | `'1.2'` (aceita `'1'`, `'1.0'` e `'1.1'` das automações antigas; com `'1.2'` o validador cobra testes de prontidão e segredos declarados) |
+| `schema_version` | sim | `'1.3'` (aceita `'1'`, `'1.0'`, `'1.1'` e `'1.2'` das automações antigas; a partir de `'1.2'` o validador cobra testes de prontidão e segredos declarados; com `'1.3'`, também `ambiente` e `persistencia`) |
 | `automation` | sim | identidade: `id`, `name`, `version` (obrigatórios), `description`, `category` |
 | `runtime` | sim | `id` (ex.: `python`) e `version` |
 | `entrypoint` | sim | como inicia: `type` e o que o tipo pede (abaixo) |
@@ -91,6 +112,9 @@ direto:                                # só para o modo direto
 | `requisitos` | não | `programas`: os programas que a máquina precisa ter, pela chave (`dominio-folha`) ou com versão e obrigatoriedade (`{id: excel, versao: '>=16', obrigatorio: false}`); `acessos`: endereços que a automação precisa alcançar (`https://host` ou `host:porta`), conferidos no diagnóstico |
 | `segredos` | não (1.2 cobra quando o código usa) | os segredos que o código lê: `chave`, `campos`, `obrigatorio` (padrão true), `descricao`. O Portal mostra o que falta ligar antes de instalar |
 | `testes` | não (1.2 cobra no modo agente) | `prontidao`: lista de `chave`, `nome`, `funcao` (`modulo:funcao`), `obrigatorio` (padrão true), `tempo_limite_s` (padrão 120), `usa_a_tela`, `descricao`. Veja `prontidao.md` |
+| `ambiente` | sim no 1.3 (pode ser `[]`) | toda variável de ambiente que o código lê (abaixo). O Portal mostra os nomes na configuração e a pessoa só escolhe de onde vem cada valor; o Agent põe no processo. Na máquina não existe `.env` |
+| `persistencia` | sim no 1.3 (pode ser `{tipo: nenhuma}`) | o que fica entre uma execução e outra (abaixo). Os dados nunca vão no pacote nem passam pelo Portal |
+| `manutencao` | 1.3 cobra com `arquivos` ou `banco_local` | as rotinas dos dados, cada uma `modulo:funcao` (abaixo); o Agent roda só estas, pela `portal-automacoes manutencao` |
 | `publicacao` | não | `incluir` e `excluir`: padrões no formato do `.gitignore`, aplicados depois dele e do `.deployignore`. `incluir` nunca vence a regra de segurança (`.env`, chaves, certificados) |
 | `direto` | não | modo direto: `comando` (outro jeito de iniciar) e `cadastro` (comando que lista os itens da máquina) |
 | `resources`, `capabilities`, `exclusive_resources`, `schemas` | não | o que a máquina precisa ter e o que a automação ocupa sozinha |
@@ -114,6 +138,34 @@ Cada campo: `chave` (minúsculas, números e `_`) e `rotulo` (obrigatórios), `t
 `padrao`, `ajuda`, `opcoes` (para `lista`, de 1 a 100), `estrutura` (para `json`) e `afeta_trabalho`. Tipos: `texto`, `texto_longo`, `numero`, `inteiro`,
 `sim_nao`, `data`, `mes_ano`, `lista`, `email`, `pasta`, `json`.
 
+### `ambiente` (1.3)
+
+Cada variável: `nome` (obrigatório, maiúsculas como o código lê), `descricao`, `tipo` (`texto`, `inteiro`, `numero`,
+`sim_nao`, `email`, `url`, `caminho`, `lista`, `json`; sem ele, texto), `obrigatorio` (padrão true: sem valor, a
+máquina não fica pronta), `sensivel` (sem ele, o Portal decide pelo nome; sensível nunca tem `padrao`), `padrao`,
+`validacao` (`expressao`, `minimo`, `maximo`, `tamanho_maximo`, `opcoes`), `escopo` (`geral`, padrão, ou `maquina`:
+cada máquina com o seu valor) e `segredo` (`{chave, campo}`: o valor vem de um campo de um segredo de `segredos:`).
+As variáveis que o Agent e o SDK já entregam (`PORTAL_*`) e as do Windows (`PATH`, `TEMP`...) não se declaram.
+
+### `persistencia` (1.3)
+
+`tipo` (obrigatório): `nenhuma`, `arquivos` (só arquivos na pasta de dados), `banco_local` (um banco que só a máquina
+principal usa, ex.: SQLite na pasta de dados), `banco_compartilhado` (servidor de banco na principal, outras máquinas
+pela rede) ou `banco_externo` (servidor que nenhum Agent administra). Com banco, `tecnologia` (`sqlite`,
+`postgresql`, `mysql`, `mariadb`, `sqlserver`, `arquivos`, `outro`); com `arquivos` e `banco_local`, `arquivos` (os
+arquivos e pastas dos dados, relativos à pasta de dados). Mais: `conjunto` (o nome lógico; sem ele, a chave da
+automação), `versoes` (do banco, como no pip), `estrutura` (a versão da estrutura dos dados que esta versão espera:
+maior que a dos dados, o Portal pede a migração; menor, a versão não roda sobre eles), `conexao` (`variaveis` de
+`ambiente` e o `segredo` da conexão, nunca o valor), `ferramentas` (programas da manutenção, ex.: `pg_dump`) e
+`capacidades` (`backup`, `restauracao`, `migracao`, `replicacao`, `uso_simultaneo`).
+
+### `manutencao` (1.3)
+
+`inicializar`, `backup`, `restaurar`, `migrar`, `validar`, `verificar_estrutura`, `diagnosticar` e `replicar`, cada
+uma `modulo:funcao` que recebe o contexto `m`. As prontas para SQLite e arquivos ficam em
+`portal_automacoes.dados.padrao` (veja `sdk.md`, seção 9). Com `persistencia` `arquivos` ou `banco_local`, `validar`,
+`backup` e `restaurar` são obrigatórias.
+
 ## Regras que o contrato confere
 
 - `id` no formato de chave; `version` semver completo (`1.0.0`, não `1.0`).
@@ -122,7 +174,12 @@ Cada campo: `chave` (minúsculas, números e `_`) e `rotulo` (obrigatórios), `t
 - `lista` com `opcoes`; programas de `requisitos` sem repetir; versão de programa como no pip (`>=16`, `>=10,<11`).
 - `testes.prontidao[].funcao` no formato `modulo:funcao`; caminhos de `publicacao` relativos, sem `..`.
 - Até 60 etapas, 60 parâmetros, 32 argumentos.
+- 1.3: `ambiente` e `persistencia` presentes; nome de variável em maiúsculas; variável sensível sem `padrao`;
+  `persistencia` com banco pede `tecnologia`, com `arquivos`/`banco_local` pede `arquivos`; rotinas no formato
+  `modulo:funcao`.
 
 O validador do SDK confere também o que o contrato não alcança: se o módulo existe, se as etapas do código estão
 declaradas, se as funções de prontidão existem e conferem algo, se os segredos e a configuração que o código lê
-estão declarados, `.python-version`, dependências, SDK, segredos escritos no código e caminhos (veja `codigos.md`).
+estão declarados, `.python-version`, dependências, SDK, segredos escritos no código e caminhos; no 1.3, se toda
+variável lida está em `ambiente`, se o banco que o código abre está em `persistencia` e se as rotinas de
+`manutencao` existem (veja `codigos.md`).

@@ -77,6 +77,11 @@ class MontarFila:
         self.restante_rodando = restante_rodando  # (execution_id, job_id, desde, agora) -> (segundos|None, motivo|None)
         self.nomes_etapas = nomes_etapas          # automation_version_id -> {chave da etapa: nome}
 
+    def _sem_os_dados(self, automation_id: int | None) -> frozenset[str]:
+        """As máquinas que os dados da automação tiram da vez (bloqueadas ou antiga principal; ADR-071)."""
+        ler = getattr(self.reader, "maquinas_sem_os_dados", None)
+        return ler(automation_id) if ler is not None else frozenset()
+
     def execute(self, agora: datetime) -> tuple[list[JobNaFila], list[Maquina], dict[str, Any], list[Any]]:
         lidas = self.reader.maquinas(agora)
         restantes = {r["job_id"]: self.restante_rodando(r["execution_id"], r["job_id"], r["desde"], agora)
@@ -94,7 +99,8 @@ class MontarFila:
                 id=tarefa.id, pool=tarefa.pool or "background", prioridade=int(tarefa.priority or 0),
                 lote=tarefa.enqueue_batch_id or tarefa.execution_id, enfileirado_em=tarefa.enqueued_at or tarefa.created_at,
                 estimativa_s=soma.segundos if soma.completa else None,
-                maquinas_compativeis=_compativeis(lidas, automation_id), posicao_manual=tarefa.manual_position,
+                maquinas_compativeis=_compativeis(lidas, automation_id) - self._sem_os_dados(automation_id),
+                posicao_manual=tarefa.manual_position,
                 maquina_obrigatoria=tarefa.required_machine_id, motivos_estimativa=motivos))
             detalhes[tarefa.id] = {"tarefa": tarefa, "itens": linha["itens"], "automation_id": automation_id,
                                    "estimativa": soma}

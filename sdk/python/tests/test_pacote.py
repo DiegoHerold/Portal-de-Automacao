@@ -362,7 +362,7 @@ def test_descricao_da_automacao_entra_no_pacote_com_hash_e_troca_a_do_projeto(tm
     assert gerado == json.dumps(json.loads(gerado), sort_keys=True, ensure_ascii=False,
                                 separators=(",", ":")).encode("utf-8")
     lido = json.loads(gerado)
-    assert lido["configuracao"][0]["chave"] == "pasta_de_trabalho" and lido["schema_version"] == "1.2"
+    assert lido["configuracao"][0]["chave"] == "pasta_de_trabalho" and lido["schema_version"] == "1.3"
     assert lido["validade"] == "2026-12-31" and "máquina".encode() in gerado  # UTF-8, sem \u
     with zipfile.ZipFile(um.caminho) as zf:
         assert zf.read(pacote.DESCRICAO_DA_AUTOMACAO) == gerado

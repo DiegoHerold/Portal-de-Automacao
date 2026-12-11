@@ -1,0 +1,432 @@
+"""Dados das automações (ADR-071), no PostgreSQL de teste, pela API real e pelo gateway real do Agent.
+
+O Agent é simulado só nas respostas (``agent.dados.andamento``): cada pedido que o Portal manda é conferido contra
+``contracts/dados/v1`` e cada andamento passa pelo roteador do gateway, como na conexão de verdade. Os mecanismos do
+Agent (rotinas, transferência entre Agents, bloqueio) têm os testes deles em ``agent/tests``.
+
+Cenários: o conjunto nasce da declaração com uma principal; inicializar (adotar) e validar; cópia para a segunda máquina
+com identidade própria; transferência da principal com espera dos testes de prontidão e troca; falha no meio com
+recuperação (a origem continua principal e desbloqueada); bloqueios da execução (sem principal validada, principal
+desconectada, estrutura incompatível, migração pendente, transferência em andamento); uma operação exclusiva por vez; e
+nenhum conteúdo de dados no Portal.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from sqlalchemy import text
+
+from modules.shared.infrastructure.contracts import validate_document
+from tests.db.test_agent_cadastro import _limite_de_agents_folgado  # noqa: F401 - fixture autouse
+from tests.db.test_agent_execucao import _rotear
+from tests.db.test_distribuicao import (  # noqa: F401 - _cenario_limpo é fixture autouse
+    API,
+    ESTADO_DESEJADO,
+    _agora,
+    _andamento,
+    _cenario_limpo,
+    _criar,
+    _inventario,
+    _maquina,
+    _revisao,
+    _ultimo_estado_desejado,
+    _versao,
+)
+
+PEDIDO = "dados/v1/pedido.schema.json"
+ANDAMENTO = "dados/v1/andamento.schema.json"
+SHA = "a" * 64
+IMPRESSAO = "b" * 64
+
+
+def _persistencia(sessao, versao, *, estrutura: int = 2, tipo: str = "banco_local") -> None:
+    sessao.execute(text(
+        "UPDATE automation_versions SET manifest = manifest || CAST(:m AS jsonb) WHERE id = :v"),
+        {"v": versao.version_id, "m": json.dumps({
+            "schema_version": "1.3", "ambiente": [],
+            "persistencia": {"tipo": tipo, "tecnologia": "sqlite", "estrutura": estrutura,
+                             "arquivos": ["dados/empresas.db", "dados/progresso.db"],
+                             "capacidades": {"backup": True, "restauracao": True, "migracao": True}},
+            "manutencao": {r: f"portal_automacoes.dados.padrao:{r}"
+                           for r in ("inicializar", "backup", "restaurar", "migrar", "validar")}})})
+    sessao.commit()
+
+
+def _cenario(cliente, sessao, *, estrutura: int = 2) -> tuple[Any, list[Any]]:
+    versao = _versao(sessao)
+    _persistencia(sessao, versao, estrutura=estrutura)
+    maquinas = [_maquina(cliente, sessao)[0] for _ in range(2)]
+    for ag in maquinas:
+        _inventario(sessao, ag)
+    _criar(cliente, versao, [ag.machine_id for ag in maquinas])
+    return versao, maquinas
+
+
+def _dados(cliente, versao) -> dict[str, Any]:
+    resposta = cliente.get(f"{API}/automations/{versao.automation_id}/dados")
+    assert resposta.status_code == 200, resposta.text
+    return resposta.json()
+
+
+def _pedidos(sessao, ag) -> list[dict[str, Any]]:
+    sessao.expire_all()
+    linhas = sessao.execute(text("SELECT payload FROM agent_commands WHERE agent_id = :a AND message_type = "
+                                 "'agent.dados.pedido' ORDER BY command_sequence"), {"a": ag.agent_id}).scalars().all()
+    for payload in linhas:
+        assert validate_document(PEDIDO, payload) is None, payload
+    return list(linhas)
+
+
+def _ultimo_pedido(sessao, ag) -> dict[str, Any]:
+    pedidos = _pedidos(sessao, ag)
+    assert pedidos, "nenhum pedido para o Agent"
+    return pedidos[-1]
+
+
+def _responder(sessao, ag, pedido: dict[str, Any], estado: str = "concluido", *, codigo: str | None = None,
+               **resultado: Any) -> None:
+    payload: dict[str, Any] = {"operacao_id": pedido["operacao_id"], "passo": pedido["passo"], "acao": pedido["acao"],
+                               "chave": pedido["chave"], "conjunto_id": pedido["conjunto"]["id"], "estado": estado,
+                               "etapa": "fim", "em": _agora()}
+    if codigo:
+        payload["codigo"] = codigo
+        payload["detalhe"] = "falhou no teste"
+    if resultado:
+        payload["resultado"] = resultado
+    assert validate_document(ANDAMENTO, payload) is None, payload
+    _rotear(sessao, ag, "agent.dados.andamento", payload)
+
+
+def _arquivo(arquivo_id: str, identidade: str | None = None) -> dict[str, Any]:
+    return {"id": arquivo_id, "tamanho": 4096, "sha256": SHA, "estrutura": 2, "identidade": identidade}
+
+
+def _por_id(maquinas: list[Any], dados: dict[str, Any]) -> tuple[Any, Any]:
+    principal_id = dados["conjunto"]["principal"]
+    principal = next(ag for ag in maquinas if ag.machine_id == principal_id)
+    outra = next(ag for ag in maquinas if ag.machine_id != principal_id)
+    return principal, outra
+
+
+def _operacao(sessao, operacao_id: str) -> dict[str, Any]:
+    sessao.expire_all()
+    return dict(sessao.execute(text("SELECT estado, codigo, erro, token, passos FROM operacoes_de_dados WHERE id = :i"),
+                               {"i": operacao_id}).mappings().one())
+
+
+def _iniciar(cliente, versao, corpo: dict[str, Any], status: int = 201) -> dict[str, Any]:
+    resposta = cliente.post(f"{API}/automations/{versao.automation_id}/dados/operacoes", json=corpo)
+    assert resposta.status_code == status, resposta.text
+    return resposta.json()
+
+
+def _inicializar_e_validar(cliente, sessao, versao, principal) -> str:
+    operacao = _iniciar(cliente, versao, {"tipo": "inicializar"})
+    pedido = _ultimo_pedido(sessao, principal)
+    assert pedido["acao"] == "inicializar" and pedido["operacao_id"] == operacao["id"]
+    identidade = pedido["conjunto"]["identidade"]
+    _responder(sessao, principal, pedido, identidade=identidade, estrutura=2, dados_presentes=True)
+    pedido = _ultimo_pedido(sessao, principal)
+    assert pedido["acao"] == "validar"
+    _responder(sessao, principal, pedido, identidade=identidade, estrutura=2, dados_presentes=True)
+    assert _operacao(sessao, operacao["id"])["estado"] == "concluida"
+    return identidade
+
+
+def _executar(cliente, versao) -> Any:
+    return cliente.post(f"{API}/fila/execucoes", json={"automation_version_id": versao.version_id, "itens": []})
+
+
+def test_conjunto_nasce_com_principal_e_vai_no_estado_desejado(cliente, sessao) -> None:
+    versao, maquinas = _cenario(cliente, sessao)
+    dados = _dados(cliente, versao)
+    assert dados["declaracao"]["tipo"] == "banco_local" and dados["conjunto"]["tecnologia"] == "sqlite"
+    principal, outra = _por_id(maquinas, dados)
+    papeis = {m["id"]: m["papel"] for m in dados["maquinas"]}
+    assert papeis == {principal.machine_id: "principal", outra.machine_id: "copia"}
+    assert dados["conjunto"]["compatibilidade"] == "desconhecida"  # ainda não validou
+    assert any("ainda não validou" in p for p in dados["pendencias"])
+
+    # O estado desejado de cada máquina leva o item dados (no contrato) e o recurso.
+    for ag in maquinas:
+        sessao.execute(text("UPDATE estados_desejados SET revisao = revisao WHERE machine_id = :m"), {"m": ag.machine_id})
+    from modules.catalog.infrastructure.configuracoes import atualizar_estado_desejado
+
+    atualizar_estado_desejado(sessao, {ag.machine_id for ag in maquinas})
+    for ag in maquinas:
+        documento = _ultimo_estado_desejado(sessao, ag.agent_id)
+        assert validate_document(ESTADO_DESEJADO, documento) is None
+        assert "dados" in documento["recursos"]
+        item = next(i for i in documento["automations"] if i["key"] == versao.chave)["dados"]
+        esperado = "principal" if ag is principal else "copia"
+        assert item["papel"] == esperado and item["bloqueio"] is None
+        if ag is principal:
+            assert item["identidade"] == dados["conjunto"]["identidade"]
+        else:
+            assert item["identidade"] != dados["conjunto"]["identidade"]  # a cópia nunca é o conjunto oficial
+
+    # Sem a principal validada, a execução é recusada antes de enfileirar, com o motivo.
+    recusado = _executar(cliente, versao)
+    assert recusado.status_code == 422 and "Dados" in recusado.text
+
+
+def test_inicializar_validar_e_executar_com_os_dados_certos(cliente, sessao) -> None:
+    versao, maquinas = _cenario(cliente, sessao)
+    principal, _ = _por_id(maquinas, _dados(cliente, versao))
+    identidade = _inicializar_e_validar(cliente, sessao, versao, principal)
+    dados = _dados(cliente, versao)
+    assert dados["conjunto"]["estrutura"] == 2 and dados["conjunto"]["compatibilidade"] == "ok"
+    linha = next(m for m in dados["maquinas"] if m["id"] == principal.machine_id)
+    assert linha["validacao"] == "ok" and linha["identidade_lida"] == identidade
+    aceito = _executar(cliente, versao)
+    assert aceito.status_code in (200, 201), aceito.text
+
+    # Principal desconectada (e nenhuma outra com os dados): bloqueia dizendo qual.
+    sessao.execute(text("UPDATE agents SET connectivity_status = 'offline' WHERE id = :a"), {"a": principal.agent_id})
+    sessao.commit()
+    bloqueado = _executar(cliente, versao)
+    assert bloqueado.status_code == 422 and "desconectada" in bloqueado.text
+    sessao.execute(text("UPDATE agents SET connectivity_status = 'online' WHERE id = :a"), {"a": principal.agent_id})
+    sessao.commit()
+
+    # Validação que lê outra identidade: a máquina deixa de ter os dados certos.
+    _iniciar(cliente, versao, {"tipo": "validar"})
+    pedido = _ultimo_pedido(sessao, principal)
+    _responder(sessao, principal, pedido, "falhou", codigo="DADOS_IDENTIDADE_DIFERENTE",
+               identidade="00000000-0000-4000-8000-000000000000", estrutura=2, dados_presentes=True)
+    bloqueado = _executar(cliente, versao)
+    assert bloqueado.status_code == 422 and "DADOS_IDENTIDADE_DIFERENTE" in bloqueado.text
+
+
+def test_copia_para_a_segunda_maquina_tem_identidade_propria(cliente, sessao) -> None:
+    versao, maquinas = _cenario(cliente, sessao)
+    principal, destino = _por_id(maquinas, _dados(cliente, versao))
+    oficial = _inicializar_e_validar(cliente, sessao, versao, principal)
+
+    operacao = _iniciar(cliente, versao, {"tipo": "copiar", "destino_id": destino.machine_id})
+    exportar = _ultimo_pedido(sessao, principal)
+    assert exportar["acao"] == "exportar"
+    token = exportar["argumentos"]["transferencia"]["token"]
+    assert len(token) == 43
+    ouvindo = {"enderecos": ["10.0.0.5", "maq-principal"], "porta": 47650, "impressao": IMPRESSAO}
+
+    # Andamento de outra máquina para este passo não vale.
+    _responder(sessao, destino, exportar, arquivo=_arquivo("exp1", oficial), ouvindo=ouvindo)
+    assert not _pedidos(sessao, destino)
+
+    _responder(sessao, principal, exportar, arquivo=_arquivo("exp1", oficial), ouvindo=ouvindo)
+    receber = _ultimo_pedido(sessao, destino)
+    assert receber["acao"] == "receber"
+    transferencia = receber["argumentos"]["transferencia"]
+    assert transferencia["token"] == token and transferencia["impressao"] == IMPRESSAO
+    assert transferencia["sha256"] == SHA and transferencia["porta"] == 47650
+    _responder(sessao, destino, receber, arquivo=_arquivo("rec1"), retomado_de=0)
+
+    restaurar = _ultimo_pedido(sessao, destino)
+    assert restaurar["acao"] == "restaurar" and restaurar["argumentos"]["origem"]["tipo"] == "transferencia"
+    nova = restaurar["argumentos"]["nova_identidade"]
+    assert nova != oficial and restaurar["conjunto"]["identidade"] == nova
+    _responder(sessao, destino, restaurar, identidade=nova, estrutura=2, dados_presentes=True)
+    validar = _ultimo_pedido(sessao, destino)
+    assert validar["acao"] == "validar" and validar["conjunto"]["identidade"] == nova
+    _responder(sessao, destino, validar, identidade=nova, estrutura=2, dados_presentes=True)
+    for ag in (principal, destino):
+        descartar = _ultimo_pedido(sessao, ag)
+        assert descartar["acao"] == "descartar"
+        _responder(sessao, ag, descartar)
+    final = _operacao(sessao, operacao["id"])
+    assert final["estado"] == "concluida" and final["token"] is None  # a autorização some no fim
+
+    dados = _dados(cliente, versao)
+    linha = next(m for m in dados["maquinas"] if m["id"] == destino.machine_id)
+    assert linha["papel"] == "copia" and linha["identidade"] == nova and linha["validacao"] == "ok"
+    assert dados["conjunto"]["identidade"] == oficial and dados["conjunto"]["principal"] == principal.machine_id
+
+
+def _transferir_ate_o_restaurar(cliente, sessao, versao, principal, destino, oficial) -> dict[str, Any]:
+    operacao = _iniciar(cliente, versao, {"tipo": "transferir_principal", "destino_id": destino.machine_id})
+    bloquear = _ultimo_pedido(sessao, principal)
+    assert bloquear["acao"] == "bloquear" and bloquear["argumentos"]["motivo"] == "transferencia"
+    _responder(sessao, principal, bloquear, bloqueio="transferencia")
+    # Em transferência: as execuções esperam.
+    assert _executar(cliente, versao).status_code == 422
+    exportar = _ultimo_pedido(sessao, principal)
+    _responder(sessao, principal, exportar, arquivo=_arquivo("exp2", oficial),
+               ouvindo={"enderecos": ["10.0.0.5"], "porta": 47650, "impressao": IMPRESSAO})
+    return operacao
+
+
+def test_transferir_a_principal_espera_a_prontidao_e_protege_a_origem(cliente, sessao) -> None:
+    versao, maquinas = _cenario(cliente, sessao)
+    origem, destino = _por_id(maquinas, _dados(cliente, versao))
+    oficial = _inicializar_e_validar(cliente, sessao, versao, origem)
+    operacao = _transferir_ate_o_restaurar(cliente, sessao, versao, origem, destino, oficial)
+
+    receber = _ultimo_pedido(sessao, destino)
+    _responder(sessao, destino, receber, arquivo=_arquivo("rec2"), retomado_de=1024)
+    restaurar = _ultimo_pedido(sessao, destino)
+    assert restaurar["acao"] == "restaurar" and "nova_identidade" not in restaurar["argumentos"]
+    assert restaurar["conjunto"]["identidade"] == oficial  # o destino recebe o conjunto oficial
+    _responder(sessao, destino, restaurar, identidade=oficial, estrutura=2, dados_presentes=True)
+    validar = _ultimo_pedido(sessao, destino)
+    _responder(sessao, destino, validar, identidade=oficial, estrutura=2, dados_presentes=True)
+
+    # Agora o Portal espera os testes de prontidão do destino, que já recebeu o conjunto oficial, bloqueado.
+    passos = {p["chave"]: p["estado"] for p in _operacao(sessao, operacao["id"])["passos"]}
+    assert passos["prontidao"] == "em_andamento" and passos["trocar"] == "pendente"
+    documento = _ultimo_estado_desejado(sessao, destino.agent_id)
+    item = next(i for i in documento["automations"] if i["key"] == versao.chave)["dados"]
+    assert item["identidade"] == oficial and item["bloqueio"] == "transferencia"
+
+    _andamento(sessao, destino, _revisao(sessao, destino.machine_id),
+               [{"key": versao.chave, "version": "1.0.0", "state": "ok"}])
+    passos = {p["chave"]: p["estado"] for p in _operacao(sessao, operacao["id"])["passos"]}
+    assert passos["prontidao"] == "concluido" and passos["trocar"] == "concluido"
+    proteger = _ultimo_pedido(sessao, origem)
+    assert proteger["acao"] == "bloquear" and proteger["argumentos"]["motivo"] == "transferido"
+    _responder(sessao, origem, proteger, bloqueio="transferido")
+    for ag in (origem, destino):
+        descartar = _ultimo_pedido(sessao, ag)
+        assert descartar["acao"] == "descartar"
+        _responder(sessao, ag, descartar)
+    assert _operacao(sessao, operacao["id"])["estado"] == "concluida"
+
+    dados = _dados(cliente, versao)
+    papeis = {m["id"]: (m["papel"], m["bloqueio"]) for m in dados["maquinas"]}
+    assert papeis[destino.machine_id] == ("principal", None)
+    assert papeis[origem.machine_id] == ("antiga_principal", "transferido")  # nada apagado, protegida
+    assert dados["conjunto"]["principal"] == destino.machine_id and dados["conjunto"]["identidade"] == oficial
+    documento = _ultimo_estado_desejado(sessao, origem.agent_id)
+    item = next(i for i in documento["automations"] if i["key"] == versao.chave)["dados"]
+    assert item["papel"] == "antiga_principal" and item["bloqueio"] == "transferido"
+    auditoria = sessao.execute(text("SELECT count(*) FROM audit_events WHERE action = 'dados.transferir_principal' "
+                                    "AND resource_id = :c"), {"c": dados["conjunto"]["id"]}).scalar_one()
+    assert auditoria == 1
+
+    # A Fila não oferece mais à antiga principal (o Agent dela recusaria com DADOS_BLOQUEADOS e o job voltaria a ela).
+    from modules.dispatch.infrastructure.repositories.sqlalchemy_queue_view import SqlAlchemyQueueReader
+
+    assert SqlAlchemyQueueReader(sessao).maquinas_sem_os_dados(versao.automation_id) == frozenset({origem.machine_id})
+
+
+def test_transferencia_interrompida_recupera_e_a_origem_continua_principal(cliente, sessao) -> None:
+    versao, maquinas = _cenario(cliente, sessao)
+    origem, destino = _por_id(maquinas, _dados(cliente, versao))
+    oficial = _inicializar_e_validar(cliente, sessao, versao, origem)
+    operacao = _transferir_ate_o_restaurar(cliente, sessao, versao, origem, destino, oficial)
+
+    receber = _ultimo_pedido(sessao, destino)
+    _responder(sessao, destino, receber, "falhou", codigo="DADOS_TRANSFERENCIA_FALHOU")
+    # Recuperação: desbloquear a origem, descartar no destino e na origem.
+    desbloquear = _ultimo_pedido(sessao, origem)
+    assert desbloquear["acao"] == "desbloquear"
+    _responder(sessao, origem, desbloquear, bloqueio=None)
+    descartar = _ultimo_pedido(sessao, destino)
+    assert descartar["acao"] == "descartar"
+    _responder(sessao, destino, descartar)
+    descartar = _ultimo_pedido(sessao, origem)
+    assert descartar["acao"] == "descartar"
+    _responder(sessao, origem, descartar)
+
+    final = _operacao(sessao, operacao["id"])
+    assert final["estado"] == "recuperada" and final["codigo"] == "DADOS_TRANSFERENCIA_FALHOU"
+    assert final["token"] is None
+    dados = _dados(cliente, versao)
+    papeis = {m["id"]: (m["papel"], m["bloqueio"]) for m in dados["maquinas"]}
+    assert papeis[origem.machine_id] == ("principal", None)
+    assert papeis[destino.machine_id][0] == "copia"
+    assert _executar(cliente, versao).status_code in (200, 201)  # volta a executar na principal
+
+
+def test_estrutura_migracao_exclusiva_e_incompativel(cliente, sessao) -> None:
+    versao, maquinas = _cenario(cliente, sessao, estrutura=2)
+    principal, destino = _por_id(maquinas, _dados(cliente, versao))
+    _inicializar_e_validar(cliente, sessao, versao, principal)
+
+    # Versão nova espera a estrutura 3: execução bloqueada até migrar.
+    _persistencia(sessao, versao, estrutura=3)
+    bloqueado = _executar(cliente, versao)
+    assert bloqueado.status_code == 422 and "migração" in bloqueado.text
+    assert any("rode a migração" in p for p in _dados(cliente, versao)["pendencias"])
+
+    operacao = _iniciar(cliente, versao, {"tipo": "migrar"})
+    # Uma operação que mexe nos dados por vez.
+    outra = cliente.post(f"{API}/automations/{versao.automation_id}/dados/operacoes",
+                         json={"tipo": "copiar", "destino_id": destino.machine_id})
+    assert outra.status_code == 409 and "em andamento" in outra.text
+    bloquear = _ultimo_pedido(sessao, principal)
+    assert bloquear["argumentos"]["motivo"] == "migracao"
+    _responder(sessao, principal, bloquear, bloqueio="migracao")
+    migrar = _ultimo_pedido(sessao, principal)
+    assert migrar["acao"] == "migrar" and migrar["argumentos"]["estrutura_alvo"] == 3
+    _responder(sessao, principal, migrar, estrutura=3, protecao=_arquivo("prot1"))
+    validar = _ultimo_pedido(sessao, principal)
+    _responder(sessao, principal, validar, identidade=validar["conjunto"]["identidade"], estrutura=3,
+               dados_presentes=True)
+    desbloquear = _ultimo_pedido(sessao, principal)
+    _responder(sessao, principal, desbloquear, bloqueio=None)
+    assert _operacao(sessao, operacao["id"])["estado"] == "concluida"
+    dados = _dados(cliente, versao)
+    assert dados["conjunto"]["estrutura"] == 3 and dados["conjunto"]["compatibilidade"] == "ok"
+    assert [b["tipo"] for b in dados["backups"]] == ["protecao"]  # a proteção antes de migrar ficou registrada
+    assert _executar(cliente, versao).status_code in (200, 201)
+
+    # A versão antiga (estrutura 2) não roda mais sobre os dados na 3.
+    _persistencia(sessao, versao, estrutura=2)
+    bloqueado = _executar(cliente, versao)
+    assert bloqueado.status_code == 422 and "voltar a versão não volta a estrutura" in bloqueado.text
+
+
+def test_backup_e_teste_de_restauracao_registram_so_o_administrativo(cliente, sessao) -> None:
+    versao, maquinas = _cenario(cliente, sessao)
+    principal, _ = _por_id(maquinas, _dados(cliente, versao))
+    _inicializar_e_validar(cliente, sessao, versao, principal)
+    operacao = _iniciar(cliente, versao, {"tipo": "backup", "testar": True})
+    backup = _ultimo_pedido(sessao, principal)
+    assert backup["acao"] == "backup"
+    _responder(sessao, principal, backup, arquivo={**_arquivo("bkp-1"), "local": "C:\\ProgramData\\x\\bkp-1.zip"})
+    testar = _ultimo_pedido(sessao, principal)
+    assert testar["acao"] == "testar_backup" and testar["argumentos"]["origem"] == {
+        "tipo": "backup", "id": "bkp-1", "sha256": SHA}
+    _responder(sessao, principal, testar, verificacoes=[{"nome": "restaurou numa pasta à parte", "ok": True}])
+    assert _operacao(sessao, operacao["id"])["estado"] == "concluida"
+    registro = _dados(cliente, versao)["backups"][0]
+    assert registro["validacao"] == "ok" and registro["sha256"] == SHA and registro["tamanho"] == 4096
+    assert registro["local"].endswith("bkp-1.zip")
+
+    # Restaurar sobre dados que existem exige substituir, e o Portal faz a proteção antes.
+    sem = cliente.post(f"{API}/automations/{versao.automation_id}/dados/operacoes",
+                       json={"tipo": "restaurar", "backup_id": registro["id"]})
+    assert sem.status_code == 422 and "substituir" in sem.text
+    com = _iniciar(cliente, versao, {"tipo": "restaurar", "backup_id": registro["id"], "substituir": True})
+    protecao = _ultimo_pedido(sessao, principal)
+    assert protecao["acao"] == "backup" and com["passos"][0]["chave"] == "protecao"
+
+    # Importar um dump: só o caminho na máquina (ou na rede) vai ao Agent, nunca o arquivo ao Portal.
+    invalido = cliente.post(f"{API}/automations/{versao.automation_id}/dados/operacoes",
+                            json={"tipo": "importar", "caminho": "../../etc/passwd", "substituir": True})
+    assert invalido.status_code == 409 or invalido.status_code == 422
+
+    # Nenhuma coluna das tabelas de dados guarda conteúdo binário.
+    binarias = sessao.execute(text(
+        "SELECT table_name, column_name FROM information_schema.columns WHERE table_name IN "
+        "('conjuntos_de_dados', 'maquinas_do_conjunto', 'operacoes_de_dados', 'backups_de_dados') "
+        "AND data_type IN ('bytea', 'oid')")).all()
+    assert binarias == []
+
+
+def test_papel_e_pessoa_sem_permissao(cliente, sessao) -> None:
+    versao, maquinas = _cenario(cliente, sessao)
+    principal, outra = _por_id(maquinas, _dados(cliente, versao))
+    base = f"{API}/automations/{versao.automation_id}/dados/maquinas"
+    # Banco local: outra máquina não usa o banco da principal pela rede.
+    recusado = cliente.put(f"{base}/{outra.machine_id}", json={"papel": "usa_principal"})
+    assert recusado.status_code == 422 and "própria máquina" in recusado.text
+    # Já há principal: trocar só por transferência.
+    recusado = cliente.put(f"{base}/{outra.machine_id}", json={"papel": "principal"})
+    assert recusado.status_code == 409
+    sem_persistencia = _versao(sessao)
+    resposta = cliente.get(f"{API}/automations/{sem_persistencia.automation_id}/dados")
+    assert resposta.status_code == 200 and resposta.json()["conjunto"] is None

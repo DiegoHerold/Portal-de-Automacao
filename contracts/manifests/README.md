@@ -1,12 +1,13 @@
 # Manifesto da automação (`automation.yaml`)
 
-Contrato 1.2: [`automation-manifest.schema.json`](automation-manifest.schema.json). Aceita os manifestos 1.0 e 1.1.
+Contrato 1.3: [`automation-manifest.schema.json`](automation-manifest.schema.json). Aceita os manifestos 1.0, 1.1 e 1.2.
 
 | Versão | O que trouxe |
 |---|---|
 | 1.0 | identidade, runtime, entrada, execução, parâmetros, itens, etapas |
 | 1.1 (09/12/2026) | `sdk.minimo`, `requisitos.programas`, `configuracao` |
 | 1.2 (09/12/2026) | programas com versão e obrigatoriedade, `requisitos.acessos`, `segredos`, `testes.prontidao` e `publicacao` (regras do pacote). Declarar `'1.2'` liga as regras mais exigentes do validador (teste de prontidão e segredos declarados viram erro) |
+| 1.3 (11/12/2026) | `ambiente` (toda variável de ambiente que o código lê: tipo, obrigatoriedade, sensível, padrão, validação, escopo e de que segredo vem), `persistencia` (o que fica entre execuções: tipo, tecnologia, versão da estrutura, arquivos, conexão, capacidades) e `manutencao` (as rotinas dos dados, `modulo:funcao`; as prontas do SDK em `portal_automacoes.dados.padrao`). `ambiente` e `persistencia` são obrigatórios no 1.3 (mesmo vazios); o validador cobra variável lida e não declarada, banco aberto sem `persistencia` e `arquivos`/`banco_local` sem `validar`, `backup` e `restaurar` (ADR-071; dados em `contracts/dados/v1`) |
 
 Mudança no contrato é sempre compatível com o que já foi publicado: campo novo é opcional e regra nova mais exigente
 vale só para quem declara a versão nova.

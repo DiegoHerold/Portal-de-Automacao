@@ -86,7 +86,8 @@ public sealed class TestesDeProntidao
 
     /// <param name="pastaDeDados">A pasta de dados persistente da automação (a mesma da execução; Agent 0.5.0).</param>
     public async Task<RodadaDaProntidao> RodarAsync(string chave, string versao, string python, string pastaDoPacote, string arquivoDaConfiguracao,
-        DescricaoDaVersao descricao, CancellationToken cancelamento, string? pastaDeDados = null, ValoresDoAmbiente? variaveis = null)
+        DescricaoDaVersao descricao, CancellationToken cancelamento, string? pastaDeDados = null, ValoresDoAmbiente? variaveis = null,
+        IReadOnlyDictionary<string, string>? ambienteDosDados = null)
     {
         if (_lancador?.Conta is not { } conta)
         {
@@ -115,6 +116,12 @@ public sealed class TestesDeProntidao
         {
             PastaDaConta.Garantir(pastaDeDados, conta.Sid);
             ambiente[Execucao.Tentativa.VariavelDaPastaDeDados] = pastaDeDados;
+        }
+
+        // Agent 0.5.0 (contracts/dados/v1): a identidade e a estrutura dos dados, como na execução.
+        foreach ((string nome, string valor) in ambienteDosDados ?? new Dictionary<string, string>())
+        {
+            ambiente[nome] = valor;
         }
 
         TimeSpan tempo = TempoDaRodada(descricao);

@@ -81,6 +81,6 @@ def test_exemplo_do_guia_segue_o_contrato(tmp_path: Path) -> None:
     exemplo = re.search(r"```yaml\n(.*?)```", guia, re.DOTALL)
     assert exemplo, "o guia precisa de um exemplo completo em ```yaml"
     (tmp_path / "automation.yaml").write_text(exemplo.group(1), encoding="utf-8")
-    assert yaml.safe_load(exemplo.group(1))["schema_version"] == "1.2"
+    assert yaml.safe_load(exemplo.group(1))["schema_version"] == "1.3"
     projeto = ler(tmp_path)
     assert [a.mensagem for a in contrato(projeto, ler_codigo(projeto))] == []

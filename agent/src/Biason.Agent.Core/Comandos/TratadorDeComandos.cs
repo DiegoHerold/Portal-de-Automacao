@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Biason.Agent.Comum;
+using Biason.Agent.Core.Dados;
 using Biason.Agent.Core.Execucao;
 using Biason.Agent.Core.Fila;
 using Biason.Agent.Core.Versoes;
@@ -47,6 +48,7 @@ public sealed class TratadorDeComandos
     private readonly Atualizador? _atualizador;
     private readonly GerenteDeExecucoes? _execucoes;
     private readonly Action? _pedirInventario;
+    private readonly DadosDasAutomacoes? _dados;
 
     /// <param name="pedirInventario">
     /// Fase 3: o <c>agent.capabilities.request</c> também pede o inventário (<c>agent.profile.updated</c>), que o núcleo
@@ -58,7 +60,8 @@ public sealed class TratadorDeComandos
         Func<JsonObject> capacidades,
         Atualizador? atualizador = null,
         GerenteDeExecucoes? execucoes = null,
-        Action? pedirInventario = null)
+        Action? pedirInventario = null,
+        DadosDasAutomacoes? dados = null)
     {
         _fila = fila;
         _agoraNoPortal = agoraNoPortal;
@@ -66,6 +69,7 @@ public sealed class TratadorDeComandos
         _atualizador = atualizador;
         _execucoes = execucoes;
         _pedirInventario = pedirInventario;
+        _dados = dados;
     }
 
     public ResultadoDoComando Tratar(JsonObject envelope)
@@ -155,6 +159,20 @@ public sealed class TratadorDeComandos
             return _atualizador is not null && _atualizador.Receber(payload) is null
                 ? Recusado("INVALID", "estado desejado fora do formato")
                 : Recebido();
+        }
+
+        if (tipo == "agent.dados.pedido")
+        {
+            // Agent 0.5.0 (contracts/dados/v1): confirmado aqui; o passo roda fora do tratamento do comando e conta o
+            // andamento (agent.dados.andamento) pela fila de saída.
+            if (_dados is null)
+            {
+                return Recusado("UNKNOWN_ACTION", "esta versão do Agent ainda não faz isso");
+            }
+
+            return _dados.Receber(payload)
+                ? Recebido()
+                : Recusado("INVALID", "pedido de dados sem operacao_id, passo, acao, chave ou conjunto no formato");
         }
 
         if (tipo == "agent.capabilities.request")

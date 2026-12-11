@@ -369,8 +369,14 @@ def testes(projeto: Projeto, _: LeituraDoCodigo) -> Iterable[Achado]:
 
 
 def _contrato_12(projeto: Projeto) -> bool:
-    """Quem declara schema_version 1.2 assume as regras mais exigentes (as automações 1.0 e 1.1 seguem com aviso)."""
-    return str((projeto.manifesto or {}).get("schema_version")) == "1.2"
+    """Quem declara schema_version 1.2 (ou mais nova) assume as regras mais exigentes (as automações 1.0 e 1.1 seguem
+    com aviso)."""
+    return projeto.versao_do_contrato >= (1, 2)
+
+
+def _contrato_13(projeto: Projeto) -> bool:
+    """1.3: ambiente e persistencia declarados; o que o código lê de variável e abre de banco precisa estar lá."""
+    return projeto.versao_do_contrato >= (1, 3)
 
 
 def prontidao(projeto: Projeto, _: LeituraDoCodigo) -> Iterable[Achado]:
@@ -479,6 +485,120 @@ def configuracao_declarada(projeto: Projeto, codigo: LeituraDoCodigo) -> Iterabl
                          "não está em configuracao: do automation.yaml (ao rodar, dá KeyError)",
                          projeto.relativo(chamada.arquivo), chamada.linha,
                          sugestao=f"declare em configuracao: - chave: {chamada.primeiro_texto} (rotulo, tipo, padrão)")
+
+
+def ambiente_declarado(projeto: Projeto, codigo: LeituraDoCodigo) -> Iterable[Achado]:
+    """1.3: toda variável de ambiente que o código lê está em ``ambiente`` (é por ali que o Portal mostra o que
+    configurar e o Agent entrega ao processo). Antes do 1.3, só compara quem já declara ``ambiente`` (aviso)."""
+    manifesto = projeto.manifesto
+    if manifesto is None:
+        return
+    declaradas = manifesto.get("ambiente")
+    if not _contrato_13(projeto) and not isinstance(declaradas, list):
+        return
+    from ..requisitos import analisar_lido
+
+    gravidade = ERRO if _contrato_13(projeto) else AVISO
+    nomes_declarados: set[str] = set()
+    for variavel in analisar_lido(projeto, codigo).variaveis:
+        if variavel.declarada:
+            nomes_declarados.add(variavel.nome)
+            if not variavel.no_codigo:
+                yield Achado("VARIAVEL_SEM_USO", AVISO, f"a variável {variavel.nome} está em ambiente: e o código não a lê "
+                             "pelo nome escrito", MANIFESTO, _linha_da_variavel(projeto, variavel.nome),
+                             sugestao="apague a declaração ou leia a variável no código")
+        elif variavel.no_codigo and variavel.na_execucao is not False:
+            origem = next(o for o in variavel.origens if o.tipo == "codigo")
+            yield Achado("VARIAVEL_NAO_DECLARADA", gravidade, f"o código lê a variável de ambiente {variavel.nome}, que não "
+                         "está em ambiente: do automation.yaml (o Portal não a mostra na configuração e o Agent não a "
+                         "entrega)", origem.arquivo, origem.linha,
+                         sugestao=f"declare em ambiente: - nome: {variavel.nome} (descricao, tipo, obrigatorio; se vem de "
+                                  "um segredo, segredo: {chave, campo})")
+    segredos = {str(s.get("chave")) for s in manifesto.get("segredos") or [] if isinstance(s, dict)}
+    for indice, variavel in enumerate(declaradas if isinstance(declaradas, list) else []):
+        segredo = variavel.get("segredo") if isinstance(variavel, dict) else None
+        if isinstance(segredo, dict) and segredo.get("chave") and str(segredo["chave"]) not in segredos:
+            yield Achado("VARIAVEL_SEGREDO_NAO_DECLARADO", ERRO, f"a variável {variavel.get('nome')} vem do segredo "
+                         f"{segredo['chave']!r}, que não está em segredos: do automation.yaml", MANIFESTO,
+                         projeto.linha("ambiente", indice, "segredo"),
+                         sugestao=f"declare em segredos: - chave: {segredo['chave']} (campos: [{segredo.get('campo')}])")
+    persistencia = manifesto.get("persistencia")
+    conexao = persistencia.get("conexao") if isinstance(persistencia, dict) else None
+    if isinstance(conexao, dict):
+        for nome in conexao.get("variaveis") or []:
+            if isinstance(nome, str) and nome not in nomes_declarados:
+                yield Achado("VARIAVEL_NAO_DECLARADA", gravidade, f"persistencia.conexao usa a variável {nome}, que não "
+                             "está em ambiente:", MANIFESTO, projeto.linha("persistencia", "conexao", "variaveis"),
+                             sugestao=f"declare em ambiente: - nome: {nome}")
+        if isinstance(conexao.get("segredo"), str) and conexao["segredo"] not in segredos:
+            yield Achado("SEGREDO_NAO_DECLARADO", ERRO, f"persistencia.conexao usa o segredo {conexao['segredo']!r}, que "
+                         "não está em segredos: do automation.yaml", MANIFESTO,
+                         projeto.linha("persistencia", "conexao", "segredo"),
+                         sugestao=f"declare em segredos: - chave: {conexao['segredo']}")
+
+
+def _linha_da_variavel(projeto: Projeto, nome: str) -> int | None:
+    for indice, variavel in enumerate((projeto.manifesto or {}).get("ambiente") or []):
+        if isinstance(variavel, dict) and variavel.get("nome") == nome:
+            return projeto.linha("ambiente", indice)
+    return None
+
+
+ACOES_DE_MANUTENCAO_OBRIGATORIAS = ("validar", "backup", "restaurar")
+
+
+def persistencia(projeto: Projeto, codigo: LeituraDoCodigo) -> Iterable[Achado]:
+    """O que fica entre execuções está declarado (1.3), com as rotinas para o Portal proteger, copiar e transferir."""
+    manifesto = projeto.manifesto
+    if manifesto is None:
+        return
+    from ..requisitos import persistencia_no_codigo
+
+    bloco = manifesto.get("persistencia") if isinstance(manifesto.get("persistencia"), dict) else None
+    tipo = (bloco or {}).get("tipo") or "nenhuma"
+    detectada = persistencia_no_codigo(projeto, codigo)
+    if detectada and tipo == "nenhuma":
+        primeira = detectada[0]
+        yield Achado("PERSISTENCIA_NAO_DECLARADA", ERRO if _contrato_13(projeto) else AVISO,
+                     f"o código abre banco ({primeira['tecnologia']}) e o automation.yaml não declara persistencia: o "
+                     "Portal não sabe que há dados a proteger, copiar ou transferir", primeira["arquivo"], primeira["linha"],
+                     sugestao="declare persistencia: {tipo: banco_local, tecnologia: sqlite, estrutura: 1, arquivos: "
+                              "[dados/x.db]} e as rotinas em manutencao: (as prontas: portal_automacoes.dados.padrao)")
+    rotinas = manifesto.get("manutencao") if isinstance(manifesto.get("manutencao"), dict) else {}
+    if tipo in ("arquivos", "banco_local"):
+        faltam = [acao for acao in ACOES_DE_MANUTENCAO_OBRIGATORIAS if not rotinas.get(acao)]
+        if faltam:
+            yield Achado("MANUTENCAO_INCOMPLETA", ERRO if _contrato_13(projeto) else AVISO,
+                         f"persistencia {tipo} sem as rotinas {', '.join(faltam)} em manutencao: o Portal não consegue "
+                         "fazer backup, restaurar nem conferir os dados", MANIFESTO,
+                         projeto.linha("manutencao") or projeto.linha("persistencia"),
+                         sugestao="aponte para as prontas, ex.: backup: portal_automacoes.dados.padrao:backup")
+    for acao, funcao in rotinas.items():
+        if not isinstance(funcao, str) or ":" not in funcao:
+            continue  # o contrato já reclamou
+        modulo, _, nome = funcao.partition(":")
+        problema = _rotina_ausente(projeto, modulo, nome)
+        if problema:
+            yield Achado("MANUTENCAO_NAO_ENCONTRADA", ERRO, f"manutencao.{acao}: {problema}", MANIFESTO,
+                         projeto.linha("manutencao", acao),
+                         sugestao=f"crie def {nome}(m) em {modulo} ou corrija manutencao.{acao}")
+
+
+def _rotina_ausente(projeto: Projeto, modulo: str, nome: str) -> str | None:
+    """O motivo, se ``modulo:nome`` não existe. Módulo do próprio SDK (``portal_automacoes.``) é procurado no SDK
+    instalado; o resto, no projeto, pela árvore sintática (nada do projeto é executado)."""
+    if modulo.split(".")[0] == "portal_automacoes" and _achar_modulo(projeto.pasta, modulo) is None:
+        import importlib
+
+        try:
+            existe = callable(getattr(importlib.import_module(modulo), nome, None))
+        except ImportError:
+            return f"o módulo {modulo} não existe no SDK {VERSAO_SDK}"
+        return None if existe else f"{modulo} não define {nome} no SDK {VERSAO_SDK}"
+    achado = _achar_modulo(projeto.pasta, modulo)
+    if achado is None:
+        return f"o módulo {modulo} não existe no projeto"
+    return None if _define(achado[0], nome) else f"{modulo} não define {nome}"
 
 
 def requisitos(projeto: Projeto, _: LeituraDoCodigo) -> Iterable[Achado]:
@@ -624,8 +744,12 @@ def segredos(projeto: Projeto, codigo: LeituraDoCodigo) -> Iterable[Achado]:
                          f"parece um segredo escrito no arquivo ({_mascarar(valor)})", projeto.relativo(arquivo), numero,
                          sugestao="guarde no cofre do Portal e leia com a.segredo('chave'); troque a senha se ela já foi "
                                   "para o Git")
+    # 1.3: a variável declarada em ambiente com segredo: {chave, campo} vem do cofre (o Agent entrega o campo).
+    do_cofre = {str(v.get("nome")) for v in (projeto.manifesto or {}).get("ambiente") or []
+                if isinstance(v, dict) and isinstance(v.get("segredo"), dict)}
     for arquivo, linha, nome in codigo.ambiente:
-        if _VARIAVEL_SENSIVEL.search(nome) and not nome.startswith("PORTAL_") and codigo_da_automacao(arquivo, projeto):
+        if (_VARIAVEL_SENSIVEL.search(nome) and not nome.startswith("PORTAL_") and nome not in do_cofre
+                and codigo_da_automacao(arquivo, projeto)):
             yield Achado("CREDENCIAL_EM_VARIAVEL", AVISO, f"a credencial vem da variável de ambiente {nome}: fica fora do "
                          "cofre e precisa ser configurada em cada máquina", projeto.relativo(arquivo), linha,
                          sugestao="guarde no cofre do Portal e leia com a.segredo('chave')")
@@ -673,4 +797,5 @@ def limitar(achados: list[Achado]) -> list[Achado]:
 REGRAS: list[Callable[[Projeto, LeituraDoCodigo], Iterable[Achado]]] = [
     manifesto, contrato, entrada, python, sdk, comunicacao, etapas, itens_e_parada, tempo_limite, testes, prontidao,
     dependencias, maquina_instala, compila, segredos, segredos_declarados, configuracao_declarada, requisitos, caminhos_e_enderecos,
+    ambiente_declarado, persistencia,
 ]

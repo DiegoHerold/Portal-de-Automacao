@@ -95,7 +95,7 @@ def test_toda_referencia_resolve() -> None:
 TIPOS_OBRIGATORIOS = {
     AGENT_TO_PORTAL: {
         "agent.connect", "agent.heartbeat", "agent.profile.updated", "agent.capacity.updated", "agent.capabilities.updated",
-        "agent.diagnostic.result", "agent.update.progress", "agent.sync_state", "agent.desired_state.status", "agent.implantacao.relatorio", "agent.command.ack",
+        "agent.diagnostic.result", "agent.update.progress", "agent.sync_state", "agent.desired_state.status", "agent.implantacao.relatorio", "agent.dados.andamento", "agent.command.ack",
         "execution.accepted", "execution.rejected", "execution.lease.renew", "execution.started", "execution.event.batch",
         "execution.completed", "execution.failed", "execution.cancelled", "execution.timed_out",
         "artifact.created", "artifact.uploaded", "artifact.failed",
@@ -103,7 +103,7 @@ TIPOS_OBRIGATORIOS = {
     PORTAL_TO_AGENT: {
         "agent.connected", "portal.ack", "portal.error", "portal.disconnect", "agent.configuration.update",
         "agent.diagnostic.request", "agent.capabilities.request", "agent.update.request", "agent.action.request",
-        "agent.desired_state", "execution.offer", "execution.commit", "execution.cancel",
+        "agent.desired_state", "execution.offer", "execution.commit", "execution.cancel", "agent.dados.pedido",
     },
 }
 TIPOS_REMOVIDOS = {

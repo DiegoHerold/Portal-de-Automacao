@@ -313,6 +313,12 @@ def pedir_execucao_da_automacao(db: Session, automation_id: int, corpo: dict[str
         falta = conferir_para_executar(db, versao, maquina if isinstance(maquina, str) else None)
         if falta:
             raise HTTPException(status_code=422, detail=falta)
+        # ADR-071: dados indisponíveis (sem principal, principal desconectada, estrutura incompatível, transferência).
+        from modules.storage.dados.repositorio import conferir_dados_para_executar
+
+        bloqueio = conferir_dados_para_executar(db, versao)
+        if bloqueio:
+            raise HTTPException(status_code=422, detail=bloqueio)
     itens = [{"chave": r.chave, "rotulo": r.rotulo, "grupo": r.grupo_chave or r.chave, "atributos": dict(r.atributos or {}),
               "configuracao": configuracao_de_trabalho(spec, dict(r.atributos or {}))} for r in escolhidos]
     fila = build_fila(db)

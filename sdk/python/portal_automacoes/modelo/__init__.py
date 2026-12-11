@@ -2,7 +2,7 @@
 
     portal-automacoes nova minha_automacao --nome "Minha automação" --item Empresa --modo tela
 
-O projeto sai com o ``automation.yaml`` (contrato 1.2), o código no lote padrão do SDK, um teste de prontidão, o ``pyproject.toml`` com o SDK,
+O projeto sai com o ``automation.yaml`` (contrato 1.3), o código no lote padrão do SDK, um teste de prontidão, o ``pyproject.toml`` com o SDK,
 o ``.python-version``, testes que rodam sem o Portal, um job de exemplo e a documentação das etapas. Ele passa no
 ``portal-automacoes validar`` e no ``portal-automacoes testar --rodar`` como sai daqui: é o ponto de partida, e a
 automação de verdade troca o miolo de ``processar``.

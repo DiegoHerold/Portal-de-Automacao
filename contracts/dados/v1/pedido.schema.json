@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/dados/v1/pedido.schema.json",
+  "title": "Pedido de uma operação nos dados de uma automação",
+  "description": "agent.dados.pedido (Portal -> Agent, classe comando). Um passo de uma operação que o Portal coordena (backup, restauração, cópia, transferência da máquina principal, migração...). O Agent roda só a rotina declarada em manutencao do automation.yaml da versão instalada, pelo SDK, na conta que executa. O conteúdo dos dados nunca passa pelo Portal. Resposta: agent.command.ack received e depois agent.dados.andamento. Guia: contracts/dados/v1/README.md.",
+  "type": "object",
+  "required": ["operacao_id", "passo", "acao", "chave", "versao", "conjunto"],
+  "additionalProperties": false,
+  "properties": {
+    "operacao_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "passo": {
+      "description": "O id deste passo (único na operação). Pedido repetido com o mesmo passo recebe o mesmo andamento, sem rodar de novo.",
+      "$ref": "../../protocol/v1/common.schema.json#/$defs/id"
+    },
+    "acao": {
+      "description": "validar: confere identidade, estrutura e acesso. inicializar: cria os dados vazios com a identidade, ou adota os dados que já estão lá sem identidade. backup: gera um backup consistente na área protegida da máquina (ou no local autorizado). testar_backup: restaura um backup numa pasta à parte e valida. restaurar: põe um backup, um arquivo recebido ou um dump informado no lugar dos dados. migrar: leva a estrutura até estrutura_alvo, com backup de proteção antes. exportar: gera o backup e abre a porta temporária para outro Agent buscar. receber: busca o arquivo de outro Agent. bloquear e desbloquear: suspende e libera novas gravações (execuções) desta automação nesta máquina. diagnosticar: confere a conexão com o banco. descartar: apaga os arquivos temporários da operação.",
+      "enum": ["validar", "inicializar", "backup", "testar_backup", "restaurar", "migrar", "exportar", "receber", "bloquear", "desbloquear", "diagnosticar", "descartar"]
+    },
+    "chave": { "$ref": "../../protocol/v1/common.schema.json#/$defs/automation_key" },
+    "versao": {
+      "description": "A versão instalada cujas rotinas de manutenção rodam (a que a máquina tem disponível).",
+      "$ref": "../../protocol/v1/common.schema.json#/$defs/semver"
+    },
+    "conjunto": { "$ref": "#/$defs/conjunto" },
+    "argumentos": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "origem": {
+          "description": "restaurar e testar_backup: de onde vêm os dados. backup: um backup desta máquina (id). transferencia: o arquivo recebido de outro Agent nesta operação. caminho: um dump que já está nesta máquina ou numa pasta de rede autorizada (nunca enviado ao Portal).",
+          "type": "object",
+          "required": ["tipo"],
+          "additionalProperties": false,
+          "properties": {
+            "tipo": { "enum": ["backup", "transferencia", "caminho"] },
+            "id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+            "caminho": { "type": "string", "minLength": 3, "maxLength": 400 },
+            "sha256": { "$ref": "../../protocol/v1/common.schema.json#/$defs/sha256" }
+          }
+        },
+        "substituir": {
+          "description": "restaurar sobre dados que já existem: só com true (o Portal faz um passo backup de proteção antes). Sem ele, false: havendo dados, o Agent recusa (DADOS_JA_EXISTEM).",
+          "type": "boolean"
+        },
+        "nova_identidade": {
+          "description": "restaurar como cópia independente: os dados restaurados passam a ter esta identidade (nunca a do conjunto oficial).",
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "estrutura_alvo": { "type": "integer", "minimum": 0, "maximum": 100000 },
+        "motivo": { "$ref": "../../protocol/v1/common.schema.json#/$defs/short_text" },
+        "local": {
+          "description": "backup: uma pasta de rede ou de outra unidade autorizada pelo Portal. Sem ele, a área protegida do Agent nesta máquina.",
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 400
+        },
+        "aguardar_execucoes_s": {
+          "description": "bloquear: quanto esperar a execução em andamento desta automação terminar. Sem ele, 0 (havendo execução, DADOS_EXECUCAO_EM_ANDAMENTO).",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3600
+        },
+        "transferencia": { "$ref": "#/$defs/transferencia" }
+      }
+    }
+  },
+  "$defs": {
+    "conjunto": {
+      "type": "object",
+      "required": ["id", "identidade", "tipo"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+        "identidade": {
+          "description": "A identidade dos dados que esta máquina deve ter (o Agent confere dentro dos dados, não pela conexão).",
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "tipo": { "enum": ["arquivos", "banco_local", "banco_compartilhado", "banco_externo"] },
+        "tecnologia": { "enum": ["sqlite", "postgresql", "mysql", "mariadb", "sqlserver", "arquivos", "outro"] },
+        "estrutura": { "type": ["integer", "null"], "minimum": 0, "maximum": 100000 }
+      }
+    },
+    "transferencia": {
+      "description": "exportar: token e validade (o Agent abre a porta e conta endereço, porta e impressão no andamento). receber: tudo o que o outro Agent contou, mais o mesmo token. O token só circula pelo canal autenticado com o Portal e nunca é mandado na conexão entre os Agents (vai a prova HMAC).",
+      "type": "object",
+      "required": ["token", "validade"],
+      "additionalProperties": false,
+      "properties": {
+        "token": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$" },
+        "validade": { "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time" },
+        "enderecos": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": { "type": "string", "minLength": 2, "maxLength": 255 }
+        },
+        "porta": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "impressao": {
+          "description": "SHA-256 (hex) do certificado temporário do Agent que envia; quem recebe só aceita esse.",
+          "$ref": "../../protocol/v1/common.schema.json#/$defs/sha256"
+        },
+        "tamanho": { "type": "integer", "minimum": 0 },
+        "sha256": { "$ref": "../../protocol/v1/common.schema.json#/$defs/sha256" }
+      }
+    }
+  }
+}

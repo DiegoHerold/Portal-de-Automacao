@@ -136,7 +136,7 @@ def horario_no_contrato(horario: Mapping[str, Any] | None) -> dict[str, Any] | N
 
 # Fase 4: o que este Portal entende além do contrato básico (o Agent só usa o que é novo quando o recurso vem).
 # Agent 0.5.0: 'ambiente' (o Portal entrega as variáveis de ambiente pela rota do preparo).
-RECURSOS = ("inventario", "implantacao", "ambiente")
+RECURSOS = ("inventario", "implantacao", "ambiente", "dados")
 
 
 def documento_do_estado_desejado(*, machine_id: str, tipo: str, anel: str, versao: str, minimo: str,

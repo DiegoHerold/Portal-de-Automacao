@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using Biason.Agent.Comum;
 using Biason.Agent.Core.Comandos;
 using Biason.Agent.Core.Conexao;
+using Biason.Agent.Core.Dados;
 using Biason.Agent.Core.Execucao;
 using Biason.Agent.Core.Fila;
 using Biason.Agent.Core.Identidade;
@@ -64,6 +65,7 @@ public sealed class Nucleo
     private readonly SemaphoreSlim _pedidoDeInventario = new(0);
     private readonly GerenteDeExecucoes? _gerente;
     private readonly ServidorDaJanela? _janela;
+    private readonly DadosDasAutomacoes _dados;
     private SaidaDoNucleo? _saida;
     private TimeSpan _diferencaDoRelogio = TimeSpan.Zero;
     private CancellationTokenSource? _encerrar;
@@ -89,9 +91,19 @@ public sealed class Nucleo
             new ConfiguracoesDasAutomacoes(config.PastaDeDados, registro),
             new VersoesDisponiveis(config.PastaDoEstado, registro),
             new TestesDeProntidao(lancador, config.PastaDeDados, registro, relogio));
-        var preparo = new PreparoAntecipado(pacotes, python, registro, relogio, conferencia, implantacao) { Preparou = PedirInventario };
+        // Agent 0.5.0 (contracts/dados/v1): os dados das automações (passos do Portal, bloqueios, transferência entre Agents).
+        _dados = new DadosDasAutomacoes(config, new RegistroDosDados(config.PastaDoEstado, registro, relogio),
+            new RotinasDeManutencao(lancador, config.PastaDeDados, registro, relogio), new VersoesInstaladas(pacotes, python, () => _saida),
+            registro, relogio);
+        var preparo = new PreparoAntecipado(pacotes, python, registro, relogio, conferencia, implantacao) { Preparou = PedirInventario, Dados = _dados };
         _recursos = new RecursosDoPortal(config.PastaDoEstado);
-        _atualizador = new Atualizador(config, registro, relogio, Versao, preparo, _recursos) { RevisaoNova = PedirInventario };
+        _atualizador = new Atualizador(config, registro, relogio, Versao, preparo, _recursos)
+        {
+            RevisaoNova = PedirInventario,
+            EstadoDesejadoNovo = _dados.AplicarEstadoDesejado,
+        };
+        _dados.Desejado = _atualizador.Desejado;
+        _dados.Mudou = _atualizador.Acordar;
         preparo.Atualizando = () => _atualizador.Atualizando;
         if (lancador is not null)
         {
@@ -104,7 +116,13 @@ public sealed class Nucleo
                     .FirstOrDefault(a => P.Texto(a, "kind") == "A"
                                          && P.Texto(a, "key") == P.Texto(oferta["automation"], "key")
                                          && P.Texto(a, "version") == P.Texto(oferta["automation"], "version"))),
+                ConferirDados = oferta => _dados.ConferirOferta(oferta, _atualizador.Desejado()),
+                AmbienteDosDados = oferta => P.Texto(oferta["automation"], "key") is { } chave
+                    ? DadosDasAutomacoes.AmbienteDosDados(DadosDasAutomacoes.ItemDoDesejado(_atualizador.Desejado(), chave,
+                        P.Texto(oferta["automation"], "version"))?["dados"])
+                    : null,
             };
+            _dados.Executando = _gerente.Executa;
             _atualizador.MaquinaOcupada = () => _gerente.Executando;
             preparo.MaquinaOcupada = () => _gerente.Executando;
         }
@@ -150,6 +168,7 @@ public sealed class Nucleo
                 _janela.Leitura = leitura;
             }
             _gerente?.Ligar(_saida);
+            _dados.Ligar(_saida);
             MostrarIdentidade(identidade);
 
             while (!parar.IsCancellationRequested)
@@ -198,6 +217,7 @@ public sealed class Nucleo
         }
         finally
         {
+            await _dados.PararAsync(); // fecha as portas de transferência antes de a fila fechar
             identidade?.Dispose();
             await Silenciar(vivo);
             _registro.Info("nucleo.parado", "núcleo parado");
@@ -379,7 +399,7 @@ public sealed class Nucleo
         {
             using var fim = CancellationTokenSource.CreateLinkedTokenSource(parar);
             var contexto = new ContextoDaConexao(conexao, agentId, fila, fim.Token) { Token = sessao.Token };
-            var tratador = new TratadorDeComandos(fila, AgoraNoPortal, () => Capacidades(identidade), _atualizador, _gerente, PedirInventario);
+            var tratador = new TratadorDeComandos(fila, AgoraNoPortal, () => Capacidades(identidade), _atualizador, _gerente, PedirInventario, _dados);
             _saida?.Conectar(contexto.Avisar, () => contexto.Token);
             Task leitura = LerAsync(contexto, tratador);
 

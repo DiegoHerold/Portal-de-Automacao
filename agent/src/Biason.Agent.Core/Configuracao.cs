@@ -71,6 +71,13 @@ public sealed partial record Configuracao
     /// <summary>O nome do pipe da janela (Fase 5b: o Rodar das pastas locais; outro só nos testes).</summary>
     public string PipeDaJanela { get; init; } = "PortalBiason.Janela";
 
+    /// <summary>
+    /// Agent 0.5.0 (<c>contracts/dados/v1</c>, ADR-072): a porta TCP em que o Agent abre, só durante uma transferência
+    /// autorizada pelo Portal, o envio dos dados para outro Agent (a regra do firewall do instalador é para ela). 0: porta
+    /// livre qualquer, só na volta da máquina (os testes).
+    /// </summary>
+    public int PortaDeTransferencia { get; init; } = Dados.ProtocoloDaTransferencia.PortaPadrao;
+
     public string PastaDoEstado => Path.Combine(PastaDeDados, "estado");
 
     public string PastaDoStatus => Path.Combine(PastaDeDados, "status");
@@ -177,6 +184,9 @@ public sealed partial record Configuracao
                 .ToList(),
             PipeDaSessao = valores.GetValueOrDefault("--pipe-da-sessao") ?? "PortalBiason.Sessao",
             PipeDaJanela = valores.GetValueOrDefault("--pipe-da-janela") ?? "PortalBiason.Janela",
+            PortaDeTransferencia = valores.GetValueOrDefault("--porta-de-transferencia") is { } porta
+                ? int.Parse(porta, CultureInfo.InvariantCulture) is var n && n is >= 0 and <= 65535 ? n : throw new ArgumentException("--porta-de-transferencia fora de 0 a 65535")
+                : Dados.ProtocoloDaTransferencia.PortaPadrao,
         };
     }
 

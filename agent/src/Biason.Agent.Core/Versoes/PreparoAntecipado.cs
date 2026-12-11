@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Biason.Agent.Comum;
+using Biason.Agent.Core.Dados;
 using Biason.Agent.Core.Execucao;
 using Biason.Agent.Core.Implantacao;
 using Biason.Agent.Core.Portal;
@@ -88,6 +89,19 @@ public sealed class PreparoAntecipado
 
     public PecasDaImplantacao Pecas => _pecas;
 
+    /// <summary>
+    /// Agent 0.5.0 (<c>contracts/dados/v1</c>): a conferência dos dados da automação na etapa <c>configuracao</c>, antes dos
+    /// testes. Sem ela (testes antigos), o item <c>dados</c> do estado desejado não é conferido.
+    /// </summary>
+    public DadosDasAutomacoes? Dados { get; set; }
+
+    /// <summary>
+    /// A marca que decide se os testes valem: a da configuração, a do ambiente (Agent 0.5.0) e a dos dados (conjunto,
+    /// identidade, estrutura, papel e tipo): mudou qualquer uma, a versão passa de novo pela configuração e pelos testes.
+    /// </summary>
+    public static string MarcaDoItem(string marcaDaConfiguracao, JsonNode? item) =>
+        DadosDasAutomacoes.Marca(AmbienteDaAutomacao.Marca(marcaDaConfiguracao, item), item);
+
     public IEnumerable<JsonObject> Itens(long revisao)
     {
         lock (_trava)
@@ -174,7 +188,7 @@ public sealed class PreparoAntecipado
             .FirstOrDefault(a => P.Texto(a, "kind") == "A" && P.Texto(a, "key") == chave && P.Texto(a, "version") == versao);
         VersaoRegistrada? registrada = _pecas.Versoes.Ler(chave, versao);
         bool outraConfiguracao = registrada is { ComTestes: true } && item is not null
-            && AmbienteDaAutomacao.Marca(ConfiguracoesDasAutomacoes.Marca(ConfiguracoesDasAutomacoes.Valores(item, registrada.Campos)), item)
+            && MarcaDoItem(ConfiguracoesDasAutomacoes.Marca(ConfiguracoesDasAutomacoes.Valores(item, registrada.Campos)), item)
                != registrada.Marca;
         if (comImplantacao)
         {
@@ -348,8 +362,8 @@ public sealed class PreparoAntecipado
             DescricaoDaVersao? descricao = DescricaoDaVersao.Ler(pacote.Pasta);
             JsonObject valores = ConfiguracoesDasAutomacoes.Valores(item, descricao?.Chaves);
             (string arquivo, string marcaDaConfiguracao, bool mudou) = _pecas.Configuracoes.Gravar(chave, valores);
-            // Agent 0.5.0: a marca leva também a do ambiente (valor trocado no Portal: os testes rodam de novo).
-            string marca = AmbienteDaAutomacao.Marca(marcaDaConfiguracao, item);
+            // Agent 0.5.0: a marca leva também a do ambiente (valor trocado no Portal: os testes rodam de novo) e a dos dados.
+            string marca = MarcaDoItem(marcaDaConfiguracao, item);
             VersaoRegistrada? registrada = _pecas.Versoes.Ler(chave, versao);
             IReadOnlyList<CampoDaConfiguracao> faltando = descricao?.Faltando(valores) ?? [];
             IReadOnlyList<string> segredosFaltando = AmbienteDaAutomacao.SegredosFaltando(item);
@@ -382,6 +396,22 @@ public sealed class PreparoAntecipado
 
                 Relatar(volta, relatorio, forcar: true);
                 return false;
+            }
+
+            // ------------------------------------------------------------ dados (Agent 0.5.0, contracts/dados/v1)
+            if (item["dados"] is JsonObject && Dados is not null)
+            {
+                ConferenciaDosDados dados = await Dados.ConferirNaImplantacaoAsync(chave, versao, item, descricao, executavelPython, pacote.Pasta,
+                    volta.Portal, volta.Token() ?? sessao, cancelamento);
+                if (!volta.Vigente())
+                {
+                    return null;
+                }
+
+                if (dados.Situacao != "ok")
+                {
+                    return ParouNosDados(volta, id, relatorio, dados, registrada, marca, descricao, executavelPython is not null);
+                }
             }
 
             if (mudou)
@@ -481,7 +511,7 @@ public sealed class PreparoAntecipado
                     Mudar(volta, id, "testando", Etapas.Testes);
                     Relatar(volta, relatorio, forcar: true);
                     rodada = await _pecas.Testes.RodarAsync(chave, versao, executavelPython!, pacote.Pasta, arquivo, descricao!, cancelamento,
-                        _pacotes.PastaDeDadosDa(chave), variaveis);
+                        _pacotes.PastaDeDadosDa(chave), variaveis, DadosDasAutomacoes.AmbienteDosDados(item["dados"]));
                 }
                 finally
                 {
@@ -597,6 +627,59 @@ public sealed class PreparoAntecipado
             _registro.Aviso("preparo.falhou", $"a versão não ficou pronta na etapa {andamento.Etapa}: {ex.Message}",
                 new { chave, versao, codigo, tipo = ex.GetType().Name, etapa = andamento.Etapa, detalhe = ex.Message, rodada = relatorio.Rodada });
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Os dados da automação não deixaram seguir para os testes (Agent 0.5.0). Sem dados, com outra identidade ou outra
+    /// estrutura: <c>aguardando_configuracao</c> com o motivo, e a versão fica registrada assim (a oferta é recusada). Bloqueio
+    /// ou principal fora: o mesmo estado, mas o registro não muda (passa sozinho; a oferta é recusada pelos dados). Esperar
+    /// (sem host de sessão, sem as variáveis): a etapa espera. Rotina que falhou: <c>falhou</c> com o código.
+    /// </summary>
+    private bool ParouNosDados(Volta volta, (string Tipo, string Chave, string Versao) id, RelatorioDaImplantacao relatorio, ConferenciaDosDados dados,
+        VersaoRegistrada? registrada, string marca, DescricaoDaVersao? descricao, bool comPython)
+    {
+        (string chave, string versao) = (id.Chave, id.Versao);
+        switch (dados.Situacao)
+        {
+            case "esperar":
+                relatorio.Aguardar(Etapas.Configuracao, dados.Detalhe);
+                Mudar(volta, id, "preparando", Etapas.Configuracao);
+                Relatar(volta, relatorio, forcar: true);
+                return false;
+
+            case "aguardando":
+                relatorio.Aguardar(Etapas.Configuracao, dados.Detalhe);
+                relatorio.Terminar(RelatorioDaImplantacao.AguardandoConfiguracao);
+                if (!dados.Passageiro && (registrada?.Situacao != VersaoRegistrada.AguardandoConfiguracao || registrada.Marca != marca))
+                {
+                    _pecas.Versoes.Gravar(new VersaoRegistrada(chave, versao, VersaoRegistrada.AguardandoConfiguracao, marca, descricao?.Chaves,
+                        descricao?.TemProntidao == true && comPython, volta.Revisao, _relogio.GetUtcNow(), null, dados.Detalhe));
+                }
+
+                if (Marcar(id, "aguardando_configuracao", motivos: [new MotivoDeNaoAtender(dados.Motivo!, RelatorioDaImplantacao.Cortar(dados.Detalhe, 300))],
+                        etapa: Etapas.Configuracao))
+                {
+                    _registro.Aviso("implantacao.dados_pendentes", $"os dados da automação não estão prontos nesta máquina; a versão espera: {dados.Detalhe}",
+                        new { chave, versao, motivo = dados.Motivo, codigo = dados.Codigo });
+                    volta.Informar();
+                }
+
+                Relatar(volta, relatorio, forcar: true);
+                return false;
+
+            default:
+                relatorio.Falhar(Etapas.Configuracao, dados.Codigo, dados.Detalhe);
+                relatorio.Terminar(RelatorioDaImplantacao.Falhou);
+                if (Marcar(id, "falhou", dados.Codigo, etapa: Etapas.Configuracao))
+                {
+                    _registro.Aviso("implantacao.dados_falharam", $"a conferência dos dados falhou: {dados.Detalhe}",
+                        new { chave, versao, codigo = dados.Codigo });
+                    volta.Informar();
+                }
+
+                Relatar(volta, relatorio, forcar: true);
+                return false;
         }
     }
 

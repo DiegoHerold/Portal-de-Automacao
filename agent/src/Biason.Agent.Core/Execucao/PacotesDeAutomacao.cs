@@ -100,10 +100,10 @@ public sealed class PacotesDeAutomacao
     /// assinado, guardados entre execuções, versões e voltas de versão. A automação recebe o caminho em
     /// <c>PORTAL_PASTA_DE_DADOS</c> (o SDK dá em <c>a.pasta_de_dados()</c>).
     /// </summary>
-    public string PastaDosDadosDasAutomacoes => Path.Combine(_dados, "dados-das-automacoes");
+    public string PastaDosDadosDasAutomacoes => PastasDoServico.Pasta(_dados, "dados-das-automacoes");
 
     /// <summary>O que apareceu dentro de uma pasta conferida sem estar no manifesto: guardado aqui, nunca apagado.</summary>
-    public string PastaDaQuarentena => Path.Combine(_dados, "quarentena");
+    public string PastaDaQuarentena => PastasDoServico.Pasta(_dados, "quarentena");
 
     /// <summary>A pasta de dados persistente de uma automação (a chave já passou pelo contrato: só letras, números, ponto, hífen e sublinhado).</summary>
     public string PastaDeDadosDa(string chave)

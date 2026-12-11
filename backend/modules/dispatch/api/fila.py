@@ -89,6 +89,11 @@ def pedir_execucao(corpo: dict[str, Any] = Body(...), db: Session = Depends(get_
     falta = conferir_para_executar(db, versao, None)  # Agent 0.5.0: variáveis e segredos obrigatórios com valor
     if falta:
         raise HTTPException(status_code=422, detail=falta)
+    from modules.storage.dados.repositorio import conferir_dados_para_executar
+
+    bloqueio = conferir_dados_para_executar(db, versao)  # ADR-071: os dados da automação permitem executar
+    if bloqueio:
+        raise HTTPException(status_code=422, detail=bloqueio)
     try:
         resultado = fila.enfileirar.execute(
             automation_version_id=versao, itens=itens, parametros=corpo.get("parametros") or {},

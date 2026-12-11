@@ -1,0 +1,190 @@
+{
+  "descricao": "Variável sensível com valor padrão (o valor ficaria no manifesto).",
+  "schema": "manifests/automation-manifest.schema.json",
+  "documento": {
+    "schema_version": "1.3",
+    "automation": {
+      "id": "exemplo.notas_fiscais",
+      "name": "Notas fiscais",
+      "version": "1.3.0",
+      "description": "Baixa as notas de cada empresa e confere com o sistema."
+    },
+    "runtime": {
+      "id": "python",
+      "version": "3.12"
+    },
+    "entrypoint": {
+      "type": "python-module",
+      "module": "notas_fiscais"
+    },
+    "execution": {
+      "mode": "navegador",
+      "timeout_seconds": 7200,
+      "graceful_cancellation_seconds": 30,
+      "seguro_repetir": false
+    },
+    "sdk": {
+      "minimo": "0.13.0"
+    },
+    "requisitos": {
+      "programas": [
+        "dominio-folha",
+        {
+          "id": "excel",
+          "versao": ">=16,<17",
+          "obrigatorio": false
+        }
+      ],
+      "acessos": [
+        "https://www.nfe.fazenda.gov.br",
+        "db.intranet.biason.net:2638"
+      ]
+    },
+    "parametros": [
+      {
+        "chave": "competencia",
+        "rotulo": "Competência",
+        "tipo": "mes_ano",
+        "obrigatorio": true
+      },
+      {
+        "chave": "modo",
+        "rotulo": "O que fazer",
+        "tipo": "lista",
+        "opcoes": [
+          "completo",
+          "so_baixar"
+        ],
+        "padrao": "completo"
+      }
+    ],
+    "configuracao": [
+      {
+        "chave": "pasta_saida",
+        "rotulo": "Pasta de saída",
+        "tipo": "pasta",
+        "padrao": "C:/Notas"
+      }
+    ],
+    "itens": {
+      "nome": "Empresa",
+      "chave": "codigo",
+      "grupo": "matriz",
+      "atributos": {
+        "type": "object",
+        "properties": {
+          "codigo": {
+            "type": "string"
+          },
+          "matriz": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "etapas": [
+      {
+        "chave": "entrar",
+        "nome": "Entrar no site",
+        "por_item": false
+      },
+      {
+        "chave": "baixar",
+        "nome": "Baixar notas",
+        "por_tarefa": true
+      },
+      {
+        "chave": "conferir",
+        "nome": "Conferir"
+      }
+    ],
+    "segredos": [
+      {
+        "chave": "portal_nfe",
+        "campos": [
+          "usuario",
+          "senha"
+        ],
+        "descricao": "Login do portal de notas"
+      }
+    ],
+    "testes": {
+      "prontidao": [
+        {
+          "chave": "excel_abre",
+          "nome": "O Excel abre e fecha",
+          "funcao": "notas_fiscais.prontidao:excel_abre",
+          "tempo_limite_s": 60,
+          "usa_a_tela": true
+        },
+        {
+          "chave": "pasta_saida",
+          "nome": "Dá para gravar na pasta de saída",
+          "funcao": "notas_fiscais.prontidao:pasta_saida"
+        }
+      ]
+    },
+    "publicacao": {
+      "incluir": [
+        "modelos/*.xlsx"
+      ],
+      "excluir": [
+        "planilhas_de_teste/"
+      ]
+    },
+    "ambiente": [
+      {
+        "nome": "NOTAS_SENHA",
+        "sensivel": true,
+        "padrao": "x"
+      },
+      {
+        "nome": "NOTAS_ENDERECO",
+        "descricao": "Endereço do portal de notas",
+        "tipo": "url",
+        "padrao": "https://www.nfe.fazenda.gov.br",
+        "validacao": {
+          "expressao": "https://.+",
+          "tamanho_maximo": 200
+        }
+      },
+      {
+        "nome": "NOTAS_LOTE",
+        "descricao": "Quantas notas por página",
+        "tipo": "inteiro",
+        "obrigatorio": false,
+        "padrao": 50,
+        "validacao": {
+          "minimo": 1,
+          "maximo": 500
+        },
+        "escopo": "maquina"
+      }
+    ],
+    "persistencia": {
+      "tipo": "banco_local",
+      "tecnologia": "sqlite",
+      "estrutura": 2,
+      "arquivos": [
+        "base/notas.db",
+        "anexos/"
+      ],
+      "capacidades": {
+        "backup": true,
+        "restauracao": true,
+        "migracao": true
+      }
+    },
+    "manutencao": {
+      "validar": "portal_automacoes.dados.padrao:validar",
+      "inicializar": "portal_automacoes.dados.padrao:inicializar",
+      "backup": "portal_automacoes.dados.padrao:backup",
+      "restaurar": "portal_automacoes.dados.padrao:restaurar",
+      "migrar": "notas_fiscais.dados:migrar"
+    }
+  },
+  "erro_esperado": {
+    "codigo": "DOCUMENT_INVALID",
+    "caminho": "/ambiente/0"
+  }
+}

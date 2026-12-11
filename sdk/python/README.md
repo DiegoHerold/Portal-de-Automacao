@@ -22,9 +22,10 @@ portal-automacoes validar [pasta] [--corrigir] [--json]
 portal-automacoes testar [pasta] [--rodar] [--job tests/job_exemplo.json]
 portal-automacoes prontidao [pasta] [--json] [--so CHAVE] [--configuracao maquina.json]
 portal-automacoes pacote [pasta] [--saida pacote.zip] [--json] [--sem-validar]
+portal-automacoes manutencao <acao> [pasta] [--json] [--arquivo F] [--identidade U] [--nova-identidade U] [--estrutura-alvo N] [--substituir]
 ```
 
-- `nova` cria o projeto já no padrão: `automation.yaml` (contrato 1.2), o código no lote padrão, um teste de
+- `nova` cria o projeto já no padrão: `automation.yaml` (contrato 1.3), o código no lote padrão, um teste de
   prontidão, `pyproject.toml` com o SDK, `.python-version` com a versão exata (`--python 3.12.10`; com `3.12`, a
   deste Python quando é a mesma), testes que rodam sem o Portal, `tests/job_exemplo.json` e `docs/etapas.md`.
 - `validar` confere o projeto: o `automation.yaml` contra o contrato
@@ -48,6 +49,15 @@ portal-automacoes pacote [pasta] [--saida pacote.zip] [--json] [--sem-validar]
   entra, o que fica fora e por quê, os maiores arquivos, os sensíveis e as pendências), roda o `validar` e procura
   chaves em formato conhecido nos arquivos que entram. Com `--saida` e sem erro, monta o ZIP determinístico (mesmo conteúdo,
   mesmo SHA-256) com o manifesto de publicação ao lado. `--json` devolve o relatório inteiro. Sai com 1 se algo impede.
+- `manutencao` (0.13.0) roda uma rotina de manutenção dos dados (`manutencao` do `automation.yaml` 1.3): `validar`,
+  `inicializar`, `backup`, `restaurar`, `migrar`, `verificar_estrutura`, `diagnosticar`, `replicar` e `testar_backup`,
+  na pasta de `PORTAL_PASTA_DE_DADOS`. O Agent roda como `python -m portal_automacoes manutencao ... --json` e lê o
+  resultado `biason-manutencao/1`. As rotinas prontas para SQLite e arquivos ficam em `portal_automacoes.dados.padrao`
+  (backup consistente com o banco em uso, restauração conferida pelo SHA-256 e trocada de uma vez, identidade e
+  estrutura gravadas dentro dos dados, migração em passos com backup de proteção). Guia:
+  [`skills/portal-automacao/references/sdk.md`](../../skills/portal-automacao/references/sdk.md), seção 9; contrato:
+  [`contracts/dados/v1`](../../contracts/dados/v1/README.md). O validador (0.13.0) cobra no 1.3 toda variável de
+  ambiente lida em `ambiente`, banco aberto com `persistencia` declarada e as rotinas de manutenção existentes.
 
 A skill [`skills/portal-automacao`](../../skills/portal-automacao/SKILL.md) ensina a IA a seguir esse caminho
 (`skills\instalar.ps1` instala no Claude Code desta máquina).

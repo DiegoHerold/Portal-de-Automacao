@@ -58,6 +58,7 @@ from modules.orchestration.webhooks.api import router as webhooks_router
 from modules.orchestration.triggers.api.webhooks import router as webhook_module_router
 from modules.storage.api.routes import router as storage_module_router
 from modules.storage.api.arquivos_da_automacao import router as arquivos_da_automacao_router
+from modules.storage.dados.api import router as dados_da_automacao_router
 from modules.telemetry.api.acompanhar import router as acompanhar_router
 from modules.telemetry.api.painel import router as painel_router
 from modules.telemetry.api.janela import router as janela_router
@@ -200,6 +201,7 @@ def register_execution_routes(router: APIRouter) -> None:
     router.include_router(telemetry_times_router, tags=["telemetry"])
     router.include_router(storage_module_router, tags=["storage"])
     router.include_router(arquivos_da_automacao_router)
+    router.include_router(dados_da_automacao_router)
 
 
 def register_schedule_routes(router: APIRouter) -> None:

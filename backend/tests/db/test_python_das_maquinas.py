@@ -137,7 +137,12 @@ def test_preparar_assinar_descontinuar_e_quem_usa(cliente, sessao, chave_no_port
     assert "publicacao.runtime_assinado_no_portal" in tudo and SENHA_DA_CHAVE not in tudo and "senha errada" not in tudo
 
 
-def test_descartar_preparo_e_quem_so_ve(cliente, sessao, pasta_dos_runtimes) -> None:
+def test_descartar_preparo_e_quem_so_ve(cliente, sessao, pasta_dos_runtimes, monkeypatch) -> None:
+    from infrastructure.config import get_settings
+
+    # Sem a chave no Portal (vazia: o backend/.env deste PC pode apontar para a chave de verdade).
+    monkeypatch.setenv("PUBLICACAO_PASTA_DA_CHAVE", "")
+    get_settings.cache_clear()
     versao = "3.11.95"
     assert _preparar(cliente, versao, _arquivo_oficial(versao)).status_code == 201
     assert cliente.post(f"{API}/{versao}/descontinuar", json={}).json()["codigo"] == "SEM_ASSINATURA"

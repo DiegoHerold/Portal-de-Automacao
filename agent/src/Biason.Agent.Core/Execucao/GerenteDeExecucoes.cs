@@ -66,6 +66,15 @@ public sealed class GerenteDeExecucoes
     public Func<JsonObject, bool> PedeAmbiente { get; set; } = _ => false;
 
     /// <summary>
+    /// Agent 0.5.0 (<c>contracts/dados/v1</c>): os dados da automação da oferta estão bloqueados nesta máquina
+    /// (<c>DADOS_BLOQUEADOS</c>) ou não estão prontos (<c>DADOS_INDISPONIVEIS</c>)? <c>null</c>: podem ser usados.
+    /// </summary>
+    public Func<JsonObject, (string Codigo, string Motivo)?>? ConferirDados { get; set; }
+
+    /// <summary>Agent 0.5.0: <c>PORTAL_CONJUNTO_DE_DADOS</c> e <c>PORTAL_ESTRUTURA_DOS_DADOS</c> da automação da oferta.</summary>
+    public Func<JsonObject, IReadOnlyDictionary<string, string>?> AmbienteDosDados { get; set; } = _ => null;
+
+    /// <summary>
     /// Pastas de trabalho e prints cifrados de um núcleo anterior: nenhuma tentativa sobrevive a ele (o host de sessão
     /// derruba tudo quando o núcleo cai), e os prints sem a chave, que só existia na memória, são ilegíveis.
     /// </summary>
@@ -99,6 +108,9 @@ public sealed class GerenteDeExecucoes
     public void Ligar(ISaidaParaOPortal saida) => _saida = saida;
 
     public bool Executando => !_vagas.IsEmpty;
+
+    /// <summary>Há execução desta automação (aceita esperando o commit, ou rodando) nesta máquina.</summary>
+    public bool Executa(string chave) => _vagas.Values.Any(v => P.Texto(v.Oferta["automation"], "key") == chave);
 
     public bool PodeExecutar => _lancador.Conta is not null;
 
@@ -193,7 +205,7 @@ public sealed class GerenteDeExecucoes
             ISaidaParaOPortal saida = _saida ?? throw new InvalidOperationException("commit sem conexão");
             ILancador lancador = EhLocal(vaga.Oferta) && _janela is not null ? _janela : _lancador;
             var execucao = new Tentativa(vaga.Oferta, (JsonObject)commit.DeepClone(), lancador, _pacotes, _python, saida, _config, _registro, _relogio,
-                PedeAmbiente(vaga.Oferta));
+                PedeAmbiente(vaga.Oferta), EhLocal(vaga.Oferta) ? null : AmbienteDosDados(vaga.Oferta));
             vaga.Tentativa = execucao;
             _ = Task.Run(async () =>
             {
@@ -244,6 +256,12 @@ public sealed class GerenteDeExecucoes
         }
 
         bool local = EhLocal(oferta);
+        // Os dados antes da versão: o motivo mais preciso (bloqueio, dados fora) vai na recusa.
+        if (!local && ConferirDados?.Invoke(oferta) is { } dados)
+        {
+            return dados;
+        }
+
         if (!local && ConferirVersao?.Invoke(oferta) is { } pendente)
         {
             return pendente;

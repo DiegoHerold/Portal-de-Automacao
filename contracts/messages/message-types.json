@@ -9,6 +9,7 @@
   "agent.sync_state": { "direcao": "agent_to_portal", "classe": "evento", "schema": "messages/agent-to-portal/agent-sync-state.schema.json" },
   "agent.desired_state.status": { "direcao": "agent_to_portal", "classe": "evento", "schema": "messages/agent-to-portal/agent-desired-state-status.schema.json" },
   "agent.implantacao.relatorio": { "direcao": "agent_to_portal", "classe": "evento", "schema": "messages/agent-to-portal/agent-implantacao-relatorio.schema.json" },
+  "agent.dados.andamento": { "direcao": "agent_to_portal", "classe": "evento", "schema": "messages/agent-to-portal/agent-dados-andamento.schema.json" },
   "agent.command.ack": { "direcao": "agent_to_portal", "classe": "controle", "schema": "messages/agent-to-portal/agent-command-ack.schema.json" },
   "execution.accepted": { "direcao": "agent_to_portal", "classe": "evento", "schema": "messages/agent-to-portal/execution-accepted.schema.json" },
   "execution.rejected": { "direcao": "agent_to_portal", "classe": "evento", "schema": "messages/agent-to-portal/execution-rejected.schema.json" },
@@ -35,5 +36,6 @@
   "agent.desired_state": { "direcao": "portal_to_agent", "classe": "comando", "schema": "messages/portal-to-agent/agent-desired-state.schema.json", "validade_padrao_s": 86400 },
   "execution.offer": { "direcao": "portal_to_agent", "classe": "comando", "schema": "messages/portal-to-agent/execution-offer.schema.json", "validade_padrao_s": 60 },
   "execution.commit": { "direcao": "portal_to_agent", "classe": "comando", "schema": "messages/portal-to-agent/execution-commit.schema.json", "validade_padrao_s": 600 },
-  "execution.cancel": { "direcao": "portal_to_agent", "classe": "comando", "schema": "messages/portal-to-agent/execution-cancel.schema.json", "validade_padrao_s": 120 }
+  "execution.cancel": { "direcao": "portal_to_agent", "classe": "comando", "schema": "messages/portal-to-agent/execution-cancel.schema.json", "validade_padrao_s": 120 },
+  "agent.dados.pedido": { "direcao": "portal_to_agent", "classe": "comando", "schema": "messages/portal-to-agent/agent-dados-pedido.schema.json", "validade_padrao_s": 3600 }
 }

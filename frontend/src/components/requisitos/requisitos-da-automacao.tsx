@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, ChevronDown, KeyRound, Monitor, PackageOpen, ShieldCheck, Variable } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown, KeyRound, Monitor, PackageOpen, ShieldCheck, Variable, Waypoints } from "lucide-react";
 
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
+import type { Segredo } from "@/components/secrets/secrets-manager";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,7 +21,10 @@ import {
   frasesDoQueFalta,
   rotuloDoCampo,
   salvarRequisitos,
+  variavelDoCampo,
   type Decisoes,
+  type FonteDaVariavel,
+  type VariavelDoPlano,
   type RequisitosDaAutomacao,
   type SegredoDoPlano,
   type SituacaoDoSegredo,
@@ -32,6 +36,8 @@ import { cn } from "@/lib/utils";
  * mais nova usa, achados pelo Portal no pacote. A pessoa só preenche os valores; ficam no cofre (Segredos), ligados à
  * automação, e o Portal Biason de cada máquina pede na hora dos testes e da execução. Faltando valor obrigatório, o
  * Executar é recusado dizendo o quê, e a máquina fica "Aguardando configuração". Valor por máquina vale por cima do geral.
+ * Contrato 1.3 (ADR-071): em "De onde vem cada valor" a pessoa escolhe a fonte de cada variável declarada (digitar, um
+ * campo de um segredo que existe ou de um novo, o padrão); a de escopo "máquina" se preenche em Por máquina.
  */
 
 type Formulario = Record<string, Record<string, string>>;
@@ -84,6 +90,7 @@ export function RequisitosDaAutomacaoView({ id }: { id: string }) {
       ) : (
         <>
           <Situacao r={r} />
+          <FontesDasVariaveis id={id} r={r} podeEditar={podeEditar} trocar={trocar} />
           {emUso.map((s) => (
             <CartaoDoSegredo key={s.chave} id={id} r={r} s={s} podeEditar={podeEditar} trocar={trocar} />
           ))}
@@ -108,7 +115,11 @@ function Situacao({ r }: { r: RequisitosDaAutomacao }) {
   return (
     <p role="status" className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-base" data-testid="faltando">
       <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-warning" aria-hidden />
-      <span><b>Falta preencher:</b> {frasesDoQueFalta(r.faltando)}. Sem isso, o Executar é recusado e as máquinas ficam aguardando.</span>
+      <span>
+        <b>Falta preencher:</b>{" "}
+        {[frasesDoQueFalta(r.faltando), ...r.maquinas.filter((m) => m.faltando.length).map((m) => `em ${m.nome}, ${frasesDoQueFalta(m.faltando)}`)]
+          .filter(Boolean).join("; ")}. Sem isso, o Executar é recusado e as máquinas ficam aguardando.
+      </span>
     </p>
   );
 }
@@ -184,19 +195,33 @@ function CartaoDoSegredo({ id, r, s, podeEditar, trocar, maquina }: {
             const doGeral = maquina && geral?.com_valor.includes(c.nome);
             const obrigatorio = campoObrigatorio(r, s, c.nome);
             const idDoCampo = `req-${maquina?.id ?? "geral"}-${s.chave}-${c.nome}`;
+            const variavel = variavelDoCampo(r, s, c.nome);
+            const daMaquina = variavel?.escopo === "maquina";
+            if (daMaquina && !maquina) {
+              return (
+                <li key={c.nome} className="space-y-1.5" data-campo={c.nome}>
+                  <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-titulo">
+                    <span className="font-mono">{rotulo}</span><Badge tone="primary">um valor por máquina</Badge>
+                  </p>
+                  <p className="text-sm text-muted-foreground">Preencha em Por máquina, logo abaixo.</p>
+                </li>
+              );
+            }
             return (
               <li key={c.nome} className="space-y-1.5" data-campo={c.nome}>
                 <label htmlFor={idDoCampo} className="flex flex-wrap items-center gap-2 text-sm font-medium text-titulo">
                   <span className="font-mono">{rotulo}</span>
                   {obrigatorio ? <Badge tone="outline">obrigatório</Badge> : <Badge tone="neutral">opcional</Badge>}
-                  {temValor ? <Badge tone="success">com valor</Badge> : doGeral ? <Badge tone="neutral">usa o geral</Badge>
-                    : obrigatorio && !maquina ? <Badge tone="warning">falta</Badge> : null}
+                  {temValor ? <Badge tone="success">com valor</Badge> : doGeral && !daMaquina ? <Badge tone="neutral">usa o geral</Badge>
+                    : variavel?.padrao != null ? <Badge tone="neutral">usa o padrão</Badge>
+                    : obrigatorio && (!maquina || daMaquina) ? <Badge tone="warning">falta</Badge> : null}
                 </label>
                 {detalhe && <p className="text-sm text-muted-foreground">{detalhe}</p>}
                 {podeEditar ? (
                   <Input id={idDoCampo} type={c.oculto ? "password" : "text"} autoComplete="off" spellCheck={false}
                     value={form[c.nome] ?? ""} onChange={(e) => setForm((f) => ({ ...f, [c.nome]: e.target.value }))}
-                    placeholder={c.oculto ? (temValor ? "guardado (digite para trocar)" : "valor oculto") : maquina ? "vazio: usa o geral" : ""} />
+                    placeholder={c.oculto ? (temValor ? "guardado (digite para trocar)" : "valor oculto")
+                      : maquina && !daMaquina ? "vazio: usa o geral" : variavel?.padrao != null ? `vazio: ${variavel.padrao}` : dica(variavel)} />
                 ) : (
                   <p className="text-base text-foreground">
                     {c.oculto ? (temValor ? "guardado" : "sem valor") : (situacao.visiveis?.[c.nome] || (temValor ? "guardado" : "sem valor"))}
@@ -217,6 +242,136 @@ function CartaoDoSegredo({ id, r, s, podeEditar, trocar, maquina }: {
         )}
       </div>
     </section>
+  );
+}
+
+function dica(v: VariavelDoPlano | undefined): string {
+  if (!v) return "";
+  const opcoes = v.validacao?.opcoes;
+  if (opcoes?.length) return opcoes.join(" ou ");
+  return ({ inteiro: "número inteiro", numero: "número", sim_nao: "true ou false", email: "e-mail", url: "https://…",
+    caminho: "C:\\pasta", json: "{…}" } as Record<string, string>)[v.tipo ?? ""] ?? "";
+}
+
+// ---- De onde vem cada valor (contrato 1.3) ----
+
+const NOMES_DOS_TIPOS: Record<string, string> = {
+  texto: "texto", inteiro: "inteiro", numero: "número", sim_nao: "sim/não", email: "e-mail", url: "endereço",
+  caminho: "caminho", lista: "lista", json: "JSON",
+};
+
+function FontesDasVariaveis({ id, r, podeEditar, trocar }: {
+  id: string; r: RequisitosDaAutomacao; podeEditar: boolean; trocar: (novo: RequisitosDaAutomacao | undefined) => void;
+}) {
+  const declaradas = r.plano.variaveis.filter((v) => v.usar && v.declarada);
+  const cofre = useApi<{ segredos: Segredo[] }>(podeEditar && declaradas.length ? "/segredos" : null);
+  if (!declaradas.length) return null;
+  const segredos = (cofre.data?.segredos ?? []).filter((s) => !s.chave.startsWith("ambiente.") && !s.chave.includes(".maquina."));
+  return (
+    <section className="rounded-xl border border-border bg-card shadow-sm" data-testid="fontes">
+      <div className="border-b border-border p-5">
+        <h3 className="flex items-center gap-2 titulo-condensado text-xl">
+          <Waypoints className="h-5 w-5 text-muted-foreground" aria-hidden /> De onde vem cada valor
+        </h3>
+        <p className="text-sm text-muted-foreground">
+          Declaradas no automation.yaml. Escolha só a fonte: o valor fica no cofre do Portal e o Portal Biason de cada
+          máquina entrega na hora (nenhum arquivo .env nas máquinas).
+        </p>
+      </div>
+      <ul className="divide-y divide-border">
+        {declaradas.map((v) => (
+          <LinhaDaFonte key={v.nome} id={id} r={r} v={v} segredos={segredos} podeEditar={podeEditar} trocar={trocar} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function LinhaDaFonte({ id, r, v, segredos, podeEditar, trocar }: {
+  id: string; r: RequisitosDaAutomacao; v: VariavelDoPlano; segredos: Segredo[]; podeEditar: boolean;
+  trocar: (novo: RequisitosDaAutomacao | undefined) => void;
+}) {
+  const { token } = useAuth();
+  const { toast } = useToast();
+  const atual: FonteDaVariavel = v.fonte === "segredo" ? { tipo: "segredo", segredo: v.segredo, campo: v.campo }
+    : v.fonte === "padrao" ? { tipo: "padrao" } : { tipo: "valor" };
+  const [fonte, setFonte] = useState<FonteDaVariavel>(atual);
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const chaveAtual = JSON.stringify(atual);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { setFonte(atual); setErro(null); }, [chaveAtual]);
+  const mudou = JSON.stringify(fonte) !== chaveAtual;
+  const escolhido = fonte.tipo === "segredo" ? segredos.find((s) => s.chave === fonte.segredo) : undefined;
+  const fornecidaPelaAnalise = v.fonte === "segredo" && !r.decisoes.variaveis?.[v.nome]?.fonte;
+
+  async function aplicar() {
+    setSalvando(true);
+    setErro(null);
+    try {
+      const decisoes: Decisoes = { ...r.decisoes, variaveis: { ...(r.decisoes.variaveis ?? {}), [v.nome]: { usar: true, fonte } } };
+      trocar(await salvarRequisitos(token, id, { decisoes }));
+      toast({ title: "Fonte trocada", description: "As máquinas refazem os testes de prontidão, sem publicar de novo.", kind: "success" });
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível trocar.");
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  const rotuloAtual = v.escopo === "maquina" && v.fonte !== "padrao" ? "um valor por máquina"
+    : v.fonte === "padrao" ? `o padrão (${v.padrao})` : v.fonte === "segredo" ? `${v.segredo} · ${v.campo}` : "digitado abaixo";
+  return (
+    <li className="space-y-3 px-5 py-4" data-variavel={v.nome}>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-mono text-base font-semibold text-titulo">{v.nome}</span>
+        <Badge tone="neutral">{NOMES_DOS_TIPOS[v.tipo ?? "texto"] ?? v.tipo}</Badge>
+        {v.obrigatorio ? <Badge tone="outline">obrigatória</Badge> : <Badge tone="neutral">opcional</Badge>}
+        {v.sensivel && <Badge tone="neutral">sensível</Badge>}
+        <span className="ml-auto text-sm text-muted-foreground" data-testid="fonte-atual">{rotuloAtual}</span>
+      </div>
+      {v.descricao && <p className="text-sm text-muted-foreground">{v.descricao}</p>}
+      {podeEditar && !fornecidaPelaAnalise && (
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="flex flex-col gap-1 text-sm">
+            <span className="text-muted-foreground">Fonte</span>
+            <select aria-label={`Fonte de ${v.nome}`} value={fonte.tipo} disabled={salvando}
+              onChange={(e) => setFonte(e.target.value === "segredo" ? { tipo: "segredo", segredo: "", campo: "" }
+                : { tipo: e.target.value as "valor" | "padrao" })}
+              className="h-10 rounded-md border border-input bg-background px-3">
+              <option value="valor">{v.escopo === "maquina" ? "Digitar (um valor por máquina)" : "Digitar o valor"}</option>
+              {v.padrao != null && <option value="padrao">Usar o padrão ({v.padrao})</option>}
+              <option value="segredo">Campo de um segredo</option>
+            </select>
+          </label>
+          {fonte.tipo === "segredo" && (
+            <>
+              <label className="flex flex-col gap-1 text-sm">
+                <span className="text-muted-foreground">Segredo (escolha ou digite um novo)</span>
+                <Input list={`segredos-${v.nome}`} aria-label={`Segredo de ${v.nome}`} value={fonte.segredo} spellCheck={false}
+                  onChange={(e) => setFonte({ ...fonte, segredo: e.target.value.trim().toLowerCase() })} className="w-64" />
+                <datalist id={`segredos-${v.nome}`}>
+                  {segredos.map((s) => <option key={s.id} value={s.chave}>{s.nome}</option>)}
+                </datalist>
+              </label>
+              <label className="flex flex-col gap-1 text-sm">
+                <span className="text-muted-foreground">Campo</span>
+                <Input list={`campos-${v.nome}`} aria-label={`Campo de ${v.nome}`} value={fonte.campo} spellCheck={false}
+                  onChange={(e) => setFonte({ ...fonte, campo: e.target.value.trim().toLowerCase() })} className="w-44" />
+                <datalist id={`campos-${v.nome}`}>
+                  {(escolhido?.campos ?? []).map((c) => <option key={c.nome} value={c.nome} />)}
+                </datalist>
+              </label>
+              {fonte.segredo && !escolhido && <Badge tone="primary">segredo novo: preencha o valor no cartão dele</Badge>}
+            </>
+          )}
+          <Button size="sm" onClick={() => void aplicar()} disabled={!mudou || salvando || (fonte.tipo === "segredo" && (!fonte.segredo || !fonte.campo))}>
+            {salvando ? "Aplicando…" : "Aplicar"}
+          </Button>
+          {erro && <p role="alert" className="w-full text-sm text-destructive">{erro}</p>}
+        </div>
+      )}
+    </li>
   );
 }
 

@@ -17,7 +17,17 @@ export type VariavelDoPlano = {
   descricao: string | null;
   origem: "analise" | "pessoa";
   na_execucao: boolean | null;
+  /** Contrato 1.3 (ADR-071): o que o automation.yaml declara. */
+  tipo?: string;
+  padrao?: string | null;
+  validacao?: { expressao?: string; minimo?: number; maximo?: number; tamanho_maximo?: number; opcoes?: string[] } | null;
+  escopo?: "geral" | "maquina";
+  declarada?: boolean;
+  /** De onde vem o valor: digitado (segredo próprio), campo de um segredo do cofre ou o padrão declarado. */
+  fonte?: "valor" | "segredo" | "padrao";
 };
+
+export type FonteDaVariavel = { tipo: "valor" } | { tipo: "padrao" } | { tipo: "segredo"; segredo: string; campo: string };
 
 export type SegredoDoPlano = {
   chave: string;
@@ -43,10 +53,10 @@ export type SituacaoDoSegredo = {
   visiveis: Record<string, string>;
 };
 
-export type Faltando = { segredo: string; proprio: boolean; motivo: string; campos: string[]; variaveis: string[] };
+export type Faltando = { segredo: string; proprio: boolean; motivo: string; campos: string[]; variaveis: string[]; por_maquina?: boolean };
 
 export type Decisoes = {
-  variaveis?: Record<string, { usar: boolean }>;
+  variaveis?: Record<string, { usar: boolean; fonte?: FonteDaVariavel }>;
   segredos?: Record<string, { usar: boolean }>;
   extras?: { nome: string; sensivel?: boolean; descricao?: string | null }[];
 };
@@ -84,6 +94,11 @@ export function rotuloDoCampo(r: RequisitosDaAutomacao, segredo: SegredoDoPlano,
   if (segredo.proprio) return { titulo: variaveis[0]?.nome ?? campo, detalhe: variaveis[0]?.descricao ?? null };
   const nomes = variaveis.map((v) => v.nome).join(", ");
   return { titulo: campo, detalhe: nomes ? `vira ${nomes}` : null };
+}
+
+/** A variável (em uso) que um campo vira: para o tipo, o padrão e o escopo por máquina. */
+export function variavelDoCampo(r: RequisitosDaAutomacao, segredo: SegredoDoPlano, campo: string): VariavelDoPlano | undefined {
+  return r.plano.variaveis.find((v) => v.usar && v.segredo === segredo.chave && v.campo === campo);
 }
 
 /** O campo é obrigatório para executar (variável obrigatória dele, ou segredo obrigatório que não é o próprio). */

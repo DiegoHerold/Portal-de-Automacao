@@ -32,6 +32,8 @@ class RejectionCode(StrEnum):
     # Fase 4: a versão ainda não está disponível na máquina (implantação em andamento, reprovada ou configuração a
     # testar de novo). Como as outras: a oferta é recusada e o job volta para a fila; não é falha da automação.
     IMPLANTACAO_PENDENTE = "IMPLANTACAO_PENDENTE"
+    DADOS_BLOQUEADOS = "DADOS_BLOQUEADOS"
+    DADOS_INDISPONIVEIS = "DADOS_INDISPONIVEIS"
 
 
 @dataclass(frozen=True)

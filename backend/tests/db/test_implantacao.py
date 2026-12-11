@@ -66,7 +66,7 @@ def _com_configuracao(sessao, versao: Any, campos: list[dict[str, Any]] | None =
 def _item_do_estado(sessao, ag: Any, chave: str) -> dict[str, Any]:
     payload = _ultimo_estado_desejado(sessao, ag.agent_id)
     assert validate_document(ESTADO_DESEJADO, payload) is None
-    assert payload["recursos"] == ["inventario", "implantacao", "ambiente"]
+    assert payload["recursos"] == ["inventario", "implantacao", "ambiente", "dados"]
     return next(i for i in payload["automations"] if i["key"] == chave)
 
 

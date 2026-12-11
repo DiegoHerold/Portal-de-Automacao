@@ -2,20 +2,30 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://portal-automacoes.local/contracts/manifests/automation-manifest.schema.json",
   "title": "automation.yaml",
-  "description": "Manifesto de uma automação (contrato oficial, versão 1.2; aceita os da 1.0 e da 1.1). É o mesmo arquivo nos dois modos de conexão e o único manifesto do projeto. Quem confere: o validador do SDK (portal-automacoes validar), o Portal na importação e os testes. Guia: contracts/manifests/README.md.",
+  "description": "Manifesto de uma automação (contrato oficial, versão 1.3; aceita os da 1.0, 1.1 e 1.2). É o mesmo arquivo nos dois modos de conexão e o único manifesto do projeto. Quem confere: o validador do SDK (portal-automacoes validar), o Portal na importação e os testes. Guia: contracts/manifests/README.md.",
   "type": "object",
   "required": ["schema_version", "runtime", "entrypoint", "execution"],
   "anyOf": [
     { "required": ["automation"] },
     { "required": ["id", "name", "version"] }
   ],
+  "allOf": [
+    {
+      "description": "1.3: ambiente e persistencia são obrigatórios (vazios quando não se aplicam).",
+      "if": {
+              "properties": { "schema_version": { "anyOf": [{"const": "1.3"}, {"const": 1.3}] } },
+              "required": ["schema_version"]
+            },
+      "then": { "required": ["ambiente", "persistencia"] }
+    }
+  ],
   "additionalProperties": true,
   "properties": {
     "schema_version": {
-      "description": "Versão do formato. Novo projeto: \"1.2\". \"1\", \"1.0\", \"1.1\" e 1 continuam aceitos. Declarar 1.2 liga as regras mais exigentes do validador (testes de prontidão obrigatórios no modo agente, segredos declarados).",
+      "description": "Versão do formato. Novo projeto: \"1.3\". \"1\", \"1.0\", \"1.1\", \"1.2\" e 1 continuam aceitos. 1.2 liga as regras mais exigentes do validador (testes de prontidão obrigatórios no modo agente, segredos declarados); 1.3 exige também ambiente e persistencia declarados (mesmo vazios: ambiente: [] e persistencia: {tipo: nenhuma}).",
       "anyOf": [
-        { "type": "string", "enum": ["1", "1.0", "1.1", "1.2"] },
-        { "type": "number", "enum": [1, 1.1, 1.2] }
+        { "type": "string", "enum": ["1", "1.0", "1.1", "1.2", "1.3"] },
+        { "type": "number", "enum": [1, 1.1, 1.2, 1.3] }
       ]
     },
     "automation": { "$ref": "#/$defs/identidade" },
@@ -93,6 +103,12 @@
       "maxItems": 30,
       "items": { "$ref": "#/$defs/segredo" }
     },
+    "ambiente": {
+      "description": "1.3: as variáveis de ambiente que a automação lê, todas (lista vazia quando não lê nenhuma). O Portal mostra os nomes na configuração do ambiente e a pessoa só escolhe de onde vem cada valor (digitado, um segredo, o padrão ou um valor por máquina); o Agent põe no processo. Na máquina não existe .env; o .env.example só documenta.",
+      "type": "array",
+      "maxItems": 60,
+      "items": { "$ref": "#/$defs/variavel" }
+    },
     "testes": {
       "description": "1.2: os testes de prontidão, que o Agent roda na máquina de destino ao instalar (portal-automacoes prontidao). Conferem se a máquina está pronta (programa, pasta, acesso, configuração) sem fazer nenhuma operação real.",
       "type": "object",
@@ -105,6 +121,8 @@
         }
       }
     },
+    "persistencia": { "$ref": "#/$defs/persistencia" },
+    "manutencao": { "$ref": "#/$defs/manutencao" },
     "publicacao": {
       "description": "1.2: regras do pacote, além do .gitignore e do .deployignore. incluir põe de volta o que essas regras tirariam (nunca o que a regra de segurança tira, como .env e chaves); excluir tira mais. Padrões no formato do .gitignore, relativos à raiz do projeto.",
       "type": "object",
@@ -370,6 +388,209 @@
         "por_item": { "type": "boolean", "description": "true (padrão): roda uma vez por item. false: uma vez na execução." },
         "por_tarefa": { "type": "boolean", "description": "Conta tarefas (tarefas_previstas e tarefa_concluida)." }
       }
+    },
+    "variavel": {
+      "type": "object",
+      "required": ["nome"],
+      "additionalProperties": false,
+      "properties": {
+                      "nome": {
+                                "type": "string",
+                                "pattern": "^[A-Z][A-Z0-9_]{0,79}$",
+                                "description": "O nome da variável, como o código lê (os.environ / os.getenv)."
+                              },
+                      "descricao": { "type": "string", "maxLength": 300 },
+                      "tipo": {
+                                "enum": [
+                                          "texto",
+                                          "inteiro",
+                                          "numero",
+                                          "sim_nao",
+                                          "email",
+                                          "url",
+                                          "caminho",
+                                          "lista",
+                                          "json"
+                                        ],
+                                "description": "Sem ele, texto. O Portal confere o valor ao gravar."
+                              },
+                      "obrigatorio": {
+                                       "type": "boolean",
+                                       "description": "Sem ele, true: sem valor, a máquina não fica pronta."
+                                     },
+                      "sensivel": {
+                                    "type": "boolean",
+                                    "description": "Sem ele, o Portal decide pelo nome (SENHA, TOKEN, PASSWORD...). Sensível fica oculto no cofre, nunca tem padrão e sai mascarado nos registros."
+                                  },
+                      "padrao": {
+                                  "type": ["string", "number", "boolean"],
+                                  "description": "O valor quando ninguém informa outro. Proibido em variável sensível."
+                                },
+                      "validacao": {
+                                     "type": "object",
+                                     "additionalProperties": false,
+                                     "properties": {
+                                                     "expressao": {
+                                                                    "type": "string",
+                                                                    "maxLength": 200,
+                                                                    "description": "Expressão regular que o valor inteiro precisa cumprir (sem (? nem \\1)."
+                                                                  },
+                                                     "minimo": { "type": "number" },
+                                                     "maximo": { "type": "number" },
+                                                     "tamanho_maximo": {
+                                                                         "type": "integer",
+                                                                         "minimum": 1,
+                                                                         "maximum": 4000
+                                                                       },
+                                                     "opcoes": {
+                                                                 "type": "array",
+                                                                 "minItems": 1,
+                                                                 "maxItems": 100,
+                                                                 "items": { "type": "string" }
+                                                               }
+                                                   }
+                                   },
+                      "escopo": {
+                                  "enum": ["geral", "maquina"],
+                                  "description": "Sem ele, geral (um valor para todas as máquinas, com troca opcional numa máquina). maquina: cada máquina precisa do seu valor."
+                                },
+                      "segredo": {
+                                   "description": "A variável vem de um campo de um segredo declarado em segredos (ex.: DOMINIO_DB_PASSWORD de dominio.senha). O valor nunca é digitado de novo.",
+                                   "type": "object",
+                                   "required": ["chave", "campo"],
+                                   "additionalProperties": false,
+                                   "properties": {
+                                                   "chave": {
+                                                              "type": "string",
+                                                              "pattern": "^[a-z0-9][a-z0-9._-]{0,159}$"
+                                                            },
+                                                   "campo": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$" }
+                                                 }
+                                 }
+                    },
+      "if": { "properties": { "sensivel": { "const": true } }, "required": ["sensivel"] },
+      "then": { "not": { "required": ["padrao"] } }
+    },
+    "persistencia": {
+      "description": "1.3: onde a automação guarda o que precisa entre uma execução e outra. Os dados nunca vão no pacote: ficam na pasta de dados da máquina (PORTAL_PASTA_DE_DADOS), num banco da máquina ou num banco externo. O Portal registra quem é a máquina principal e coordena backup, cópia, transferência e migração; o conteúdo nunca passa pelo Portal.",
+      "type": "object",
+      "required": ["tipo"],
+      "additionalProperties": false,
+      "properties": {
+                      "tipo": {
+                                "enum": ["nenhuma", "arquivos", "banco_local", "banco_compartilhado", "banco_externo"],
+                                "description": "nenhuma: nada fica entre execuções. arquivos: só arquivos na pasta de dados. banco_local: um banco que só a máquina principal usa (ex.: SQLite na pasta de dados). banco_compartilhado: um servidor de banco na máquina principal que outras máquinas acessam pela rede. banco_externo: um servidor que nenhum Agent administra."
+                              },
+                      "conjunto": {
+                                    "type": "string",
+                                    "pattern": "^[a-z][a-z0-9_.-]{0,79}$",
+                                    "description": "O nome lógico do conjunto de dados (sem ele, a chave da automação). Duas automações com o mesmo conjunto usam os mesmos dados."
+                                  },
+                      "tecnologia": {
+                                      "enum": [
+                                                "sqlite",
+                                                "postgresql",
+                                                "mysql",
+                                                "mariadb",
+                                                "sqlserver",
+                                                "arquivos",
+                                                "outro"
+                                              ]
+                                    },
+                      "versoes": {
+                                   "type": "string",
+                                   "maxLength": 60,
+                                   "description": "As versões do banco que servem, como no pip (ex.: >=15,<18)."
+                                 },
+                      "estrutura": {
+                                     "type": "integer",
+                                     "minimum": 0,
+                                     "maximum": 100000,
+                                     "description": "A versão da estrutura dos dados que esta versão da automação espera. Maior que a dos dados: o Portal pede a migração. Menor: a versão não roda sobre esses dados."
+                                   },
+                      "arquivos": {
+                                    "type": "array",
+                                    "maxItems": 30,
+                                    "uniqueItems": true,
+                                    "items": { "$ref": "#/$defs/caminho_relativo" },
+                                    "description": "Os arquivos e pastas dos dados, relativos à pasta de dados (ex.: dados/empresas.db)."
+                                  },
+                      "conexao": {
+                                   "description": "Banco por rede: as variáveis de ambiente (declaradas em ambiente) e o segredo da conexão. Nunca o valor.",
+                                   "type": "object",
+                                   "additionalProperties": false,
+                                   "properties": {
+                                                   "variaveis": {
+                                                                  "type": "array",
+                                                                  "maxItems": 10,
+                                                                  "uniqueItems": true,
+                                                                  "items": {
+                                                                             "type": "string",
+                                                                             "pattern": "^[A-Z][A-Z0-9_]{0,79}$"
+                                                                           }
+                                                                },
+                                                   "segredo": {
+                                                                "type": "string",
+                                                                "pattern": "^[a-z0-9][a-z0-9._-]{0,159}$"
+                                                              }
+                                                 }
+                                 },
+                      "ferramentas": {
+                                       "type": "array",
+                                       "maxItems": 10,
+                                       "uniqueItems": true,
+                                       "items": { "$ref": "#/$defs/chave" },
+                                       "description": "Programas de que a manutenção precisa (ex.: pg_dump), pela chave do catálogo de componentes; entram nos requisitos da máquina."
+                                     },
+                      "capacidades": {
+                                       "type": "object",
+                                       "additionalProperties": false,
+                                       "properties": {
+                                                       "backup": { "type": "boolean" },
+                                                       "restauracao": { "type": "boolean" },
+                                                       "migracao": { "type": "boolean" },
+                                                       "replicacao": { "type": "boolean" },
+                                                       "uso_simultaneo": {
+                                                                           "type": "boolean",
+                                                                           "description": "Mais de uma máquina pode gravar ao mesmo tempo (só banco por rede)."
+                                                                         }
+                                                     }
+                                     }
+                    },
+      "allOf": [
+                 {
+                   "if": {
+                           "properties": {
+                                           "tipo": { "enum": ["banco_local", "banco_compartilhado", "banco_externo"] }
+                                         }
+                         },
+                   "then": { "required": ["tecnologia"] }
+                 },
+                 {
+                   "if": { "properties": { "tipo": { "enum": ["arquivos", "banco_local"] } } },
+                   "then": { "required": ["arquivos"] }
+                 }
+               ]
+    },
+    "rotina": {
+      "description": "modulo:funcao, a partir da raiz do projeto.",
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*:[A-Za-z_][A-Za-z0-9_]*$"
+    },
+    "manutencao": {
+      "description": "1.3: as rotinas de manutenção dos dados, no pacote assinado (modulo:funcao, como os testes de prontidão). O Agent roda só estas, pelo SDK (portal-automacoes manutencao), na conta que executa e com as mesmas variáveis da execução. Cada uma recebe o contexto (m) e devolve pelo m.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+                      "inicializar": { "$ref": "#/$defs/rotina" },
+                      "backup": { "$ref": "#/$defs/rotina" },
+                      "restaurar": { "$ref": "#/$defs/rotina" },
+                      "migrar": { "$ref": "#/$defs/rotina" },
+                      "validar": { "$ref": "#/$defs/rotina" },
+                      "verificar_estrutura": { "$ref": "#/$defs/rotina" },
+                      "diagnosticar": { "$ref": "#/$defs/rotina" },
+                      "replicar": { "$ref": "#/$defs/rotina" }
+                    }
     }
   }
 }

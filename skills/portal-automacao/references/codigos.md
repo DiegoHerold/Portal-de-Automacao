@@ -71,6 +71,20 @@ são aviso, para não quebrar o que já roda.
 | `SEGREDO_SEM_USO` | aviso | segredo declarado que o código não lê | apague a declaração ou use o segredo |
 | `CONFIGURACAO_NAO_DECLARADA` | erro | o código lê `a.config("x")` (ou `t.config`) e `x` não está em `configuracao:` (ao rodar, dá `KeyError`) | declare o campo em `configuracao:` |
 
+## Variáveis de ambiente e dados (contrato 1.3)
+
+Com `schema_version: '1.3'` os "erro (1.3)" impedem publicar. Antes do 1.3: as variáveis só são comparadas se o
+manifesto já tiver `ambiente:`, e o que diz "erro (1.3)" vira aviso.
+
+| Código | Gravidade | O que é | Como resolver |
+|---|---|---|---|
+| `VARIAVEL_NAO_DECLARADA` | erro (1.3), aviso | o código lê `os.environ["X"]`/`os.getenv("X")` (ou `persistencia.conexao` cita `X`) e `X` não está em `ambiente:` | declare em `ambiente:` (`nome`, `descricao`, `tipo`; `segredo: {chave, campo}` se vem do cofre) |
+| `VARIAVEL_SEM_USO` | aviso | variável declarada em `ambiente:` que o código não lê pelo nome escrito | apague a declaração ou leia a variável |
+| `VARIAVEL_SEGREDO_NAO_DECLARADO` | erro | `ambiente[].segredo.chave` não está em `segredos:` | declare o segredo (chave e campos) |
+| `PERSISTENCIA_NAO_DECLARADA` | erro (1.3), aviso | o código abre banco (`sqlite3`, `psycopg`, `pymysql`, `pyodbc`, `sqlalchemy`...) e `persistencia.tipo` é `nenhuma` | declare `persistencia:` (tipo, tecnologia, estrutura, arquivos) e as rotinas em `manutencao:` |
+| `MANUTENCAO_INCOMPLETA` | erro (1.3), aviso | `persistencia` `arquivos` ou `banco_local` sem `manutencao.validar`, `backup` e `restaurar` | aponte para as prontas (`portal_automacoes.dados.padrao:backup`...) ou escreva as suas |
+| `MANUTENCAO_NAO_ENCONTRADA` | erro | uma rotina de `manutencao:` aponta para módulo ou função que não existe (no projeto ou, para `portal_automacoes.`, no SDK) | crie `def nome(m):` no módulo ou corrija `modulo:funcao` |
+
 ## Segredos, caminhos e endereços
 
 | Código | Gravidade | O que é | Como resolver |

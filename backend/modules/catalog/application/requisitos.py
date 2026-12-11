@@ -20,6 +20,7 @@ from modules.catalog.domain.requisitos import (
     montar_plano,
     segredo_da_maquina,
     validar_decisoes,
+    validar_valor,
 )
 
 
@@ -78,8 +79,9 @@ class ServicoDeRequisitos:
         except RequisitosInvalidos as exc:
             raise RequisitosRecusados(str(exc)) from exc
 
-    def _situacoes(self, automation_id: int, plano: Plano, maquinas: list[str]) -> tuple[dict, dict[str, dict]]:
-        """(geral, {máquina: situações juntadas}) de cada segredo em uso."""
+    def _situacoes(self, automation_id: int, plano: Plano,
+                   maquinas: list[str]) -> tuple[dict, dict[str, dict], dict[str, dict]]:
+        """(geral, {máquina: situações juntadas}, {máquina: só o segredo da máquina}) de cada segredo em uso."""
         pedidos = plano.campos_por_segredo()
         todos = dict(pedidos)
         for machine_id in maquinas:
@@ -87,7 +89,8 @@ class ServicoDeRequisitos:
         situacoes = self.cofre.situacao(automation_id, todos) if todos else {}
         geral = {c: situacoes.get(c) or {} for c in pedidos}
         por_maquina = {m: {c: juntar(geral[c], situacoes.get(segredo_da_maquina(c, m))) for c in pedidos} for m in maquinas}
-        return geral, por_maquina
+        so_da_maquina = {m: {c: situacoes.get(segredo_da_maquina(c, m)) or {} for c in pedidos} for m in maquinas}
+        return geral, por_maquina, so_da_maquina
 
     def ver(self, automation_id: int) -> dict[str, Any]:
         _, nome = self._automacao(automation_id)
@@ -95,8 +98,9 @@ class ServicoDeRequisitos:
         requisitos = versao[2] if versao else None
         plano = self.plano(automation_id, requisitos)
         maquinas = self.repo.maquinas(automation_id)
-        geral, por_maquina = self._situacoes(automation_id, plano, sorted(maquinas))
+        geral, por_maquina, so_da_maquina = self._situacoes(automation_id, plano, sorted(maquinas))
         falta_geral = faltando(plano, geral)
+        falta_nas_maquinas = {m: faltando(plano, por_maquina[m], so_da_maquina[m]) for m in maquinas}
         return {
             "automacao": {"id": automation_id, "nome": nome},
             "versao": {"id": versao[0], "versao": versao[1]} if versao else None,
@@ -107,8 +111,8 @@ class ServicoDeRequisitos:
             "plano": plano.como_dict(),
             "segredos": {c: _sem_ids(s) for c, s in geral.items()},
             "faltando": falta_geral,
-            "pronto": not falta_geral,
-            "maquinas": [{"id": m, "nome": maquinas[m], "faltando": faltando(plano, por_maquina[m]),
+            "pronto": not falta_geral and not any(falta_nas_maquinas.values()),
+            "maquinas": [{"id": m, "nome": maquinas[m], "faltando": falta_nas_maquinas[m],
                           "proprios": {c: _sem_ids(s) for c, s in self.cofre.situacao(
                               automation_id, {segredo_da_maquina(c, m): [] for c in plano.campos_por_segredo()}).items()
                               if s.get("existe")}}
@@ -149,9 +153,19 @@ class ServicoDeRequisitos:
             if not isinstance(campos, dict) or not all(isinstance(v, str) for v in campos.values()):
                 raise RequisitosRecusados(f"{chave}: envie {{campo: valor}} em texto.")
             conhecidos = {c for c, _ in segredo.campos}
-            for campo in campos:
+            for campo, valor in campos.items():
                 if campo not in conhecidos or not CAMPO.match(campo):
                     raise RequisitosRecusados(f"{chave}: o campo {campo} não faz parte dos requisitos.")
+                if valor == "":
+                    continue
+                for variavel in plano.em_uso():
+                    if variavel.segredo != chave or variavel.campo != campo:
+                        continue
+                    if variavel.escopo == "maquina" and not machine_id:
+                        raise RequisitosRecusados(f"{variavel.nome} tem um valor para cada máquina: escolha a máquina.")
+                    motivo = validar_valor(variavel, valor)
+                    if motivo:
+                        raise RequisitosRecusados(motivo)
         # Todo segredo em uso fica ligado à automação (mesmo sem valor novo), para o Agent poder receber.
         for segredo in plano.segredos:
             if not segredo.usar:
@@ -180,11 +194,13 @@ class ServicoDeRequisitos:
         if not plano.campos_por_segredo():
             return []
         maquinas = [machine_id] if machine_id else sorted(self.repo.maquinas(automation_id))
-        geral, por_maquina = self._situacoes(automation_id, plano, maquinas)
+        geral, por_maquina, so_da_maquina = self._situacoes(automation_id, plano, maquinas)
         if machine_id:
-            return faltando(plano, por_maquina[machine_id])
-        listas = [faltando(plano, geral), *[faltando(plano, por_maquina[m]) for m in maquinas]]
-        return min(listas, key=len)
+            return faltando(plano, por_maquina[machine_id], so_da_maquina[machine_id])
+        listas = [faltando(plano, por_maquina[m], so_da_maquina[m]) for m in maquinas]
+        if not plano.da_maquina():
+            listas.insert(0, faltando(plano, geral))
+        return min(listas, key=len) if listas else faltando(plano, geral)
 
     def descrever(self, itens: list[dict[str, Any]]) -> str:
         return descrever_faltando(itens)
@@ -195,15 +211,16 @@ class ServicoDeRequisitos:
         segredo, geral ou da máquina)."""
         plano = self.plano(automation_id, requisitos)
         pedidos = plano.campos_por_segredo()
-        if not pedidos:
+        if not plano.em_uso():
             return None
         chaves = list(pedidos) + [segredo_da_maquina(c, machine_id) for c in pedidos]
-        situacoes = self.cofre.situacao(automation_id, {c: [] for c in chaves})
+        situacoes = self.cofre.situacao(automation_id, {c: [] for c in chaves}) if chaves else {}
         versoes = {c: (situacoes.get(c) or {}).get("versao") for c in chaves}
         item = plano.para_o_agent(versoes)
         if item is not None:
-            item["faltando"] = [f["segredo"] for f in faltando(plano, {c: juntar(situacoes.get(c), situacoes.get(
-                segredo_da_maquina(c, machine_id))) for c in pedidos})]
+            item["faltando"] = list(dict.fromkeys(f["segredo"] for f in faltando(
+                plano, {c: juntar(situacoes.get(c), situacoes.get(segredo_da_maquina(c, machine_id))) for c in pedidos},
+                {c: situacoes.get(segredo_da_maquina(c, machine_id)) or {} for c in pedidos})))
         return item
 
     def entregar(self, quem: Any, version_id: int, machine_id: str, motivo: str) -> dict[str, Any]:
@@ -218,21 +235,47 @@ class ServicoDeRequisitos:
                                         {segredo_da_maquina(c, machine_id): [] for c in plano.campos_por_segredo()})
         versoes: dict[str, int | None] = {}
         abertos: dict[str, dict[str, str]] = {}
+        abertos_da_maquina: dict[str, dict[str, str]] = {}
         for chave in plano.campos_por_segredo():
             valores: dict[str, str] = {}
             for fonte in (chave, segredo_da_maquina(chave, machine_id)):
                 situacao = situacoes.get(fonte) or {}
                 versoes[fonte] = situacao.get("versao")
                 if situacao.get("existe"):
-                    valores.update({k: v for k, v in self.cofre.entregar_ao_agent(quem, automation_id, fonte, motivo).items()
-                                    if v != ""})
+                    aberto = {k: v for k, v in self.cofre.entregar_ao_agent(quem, automation_id, fonte, motivo).items()
+                              if v != ""}
+                    if fonte != chave:
+                        abertos_da_maquina[fonte] = aberto
+                    valores.update(aberto)
             abertos[chave] = valores
         em_uso = plano.em_uso()
-        variaveis = {v.nome: abertos[v.segredo][v.campo] for v in em_uso if v.campo in abertos.get(v.segredo, {})}
-        resumo = [{"nome": v.nome, "segredo": v.segredo, "campo": v.campo, "obrigatorio": v.obrigatorio} for v in em_uso]
+        variaveis: dict[str, str] = {}
+        for v in em_uso:
+            if v.fonte == "padrao" and v.padrao is not None:
+                variaveis[v.nome] = v.padrao
+            elif v.escopo == "maquina":
+                # Valor por máquina: só o da máquina serve (o geral de outra máquina, não).
+                valor = self._da_maquina(quem, automation_id, v, machine_id, situacoes, motivo, abertos_da_maquina)
+                if valor is not None:
+                    variaveis[v.nome] = valor
+                elif v.padrao is not None:
+                    variaveis[v.nome] = v.padrao
+            elif v.campo in abertos.get(v.segredo, {}):
+                variaveis[v.nome] = abertos[v.segredo][v.campo]
+            elif v.padrao is not None:
+                variaveis[v.nome] = v.padrao
         sem_valor = sorted(v.nome for v in em_uso if v.obrigatorio and v.nome not in variaveis)
-        return {"marca": marca(resumo, versoes), "variaveis": variaveis, "faltando": sem_valor,
+        return {"marca": marca(plano.para_a_marca(), versoes), "variaveis": variaveis, "faltando": sem_valor,
                 "sensiveis": sorted(v.nome for v in em_uso if v.sensivel)}
+
+    def _da_maquina(self, quem: Any, automation_id: int, variavel: Any, machine_id: str,
+                    situacoes: dict[str, dict[str, Any]], motivo: str, cache: dict[str, dict[str, str]]) -> str | None:
+        fonte = segredo_da_maquina(variavel.segredo, machine_id)
+        if fonte not in cache:
+            cache[fonte] = (self.cofre.entregar_ao_agent(quem, automation_id, fonte, motivo)
+                            if (situacoes.get(fonte) or {}).get("existe") else {})
+        valor = cache[fonte].get(variavel.campo)
+        return valor if valor else None
 
 
 def _sem_ids(situacao: dict[str, Any]) -> dict[str, Any]:

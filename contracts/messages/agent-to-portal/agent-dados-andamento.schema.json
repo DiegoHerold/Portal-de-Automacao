@@ -1,0 +1,7 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/messages/agent-to-portal/agent-dados-andamento.schema.json",
+  "title": "agent.dados.andamento payload",
+  "description": "Dados das automações (Agent 0.5.0). Formato em dados/v1.",
+  "$ref": "../../dados/v1/andamento.schema.json"
+}

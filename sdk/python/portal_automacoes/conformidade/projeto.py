@@ -41,6 +41,12 @@ class Projeto:
         return bloco if isinstance(bloco, dict) else m
 
     @property
+    def versao_do_contrato(self) -> tuple[int, ...]:
+        """``schema_version`` como números (``'1.3'`` -> ``(1, 3)``; ``1`` -> ``(1, 0)``); sem ela, ``(1, 0)``."""
+        numeros = tuple(int(n) for n in re.findall(r"\d+", str((self.manifesto or {}).get("schema_version") or "1")))
+        return (numeros + (0,))[:2] if numeros else (1, 0)
+
+    @property
     def entrada(self) -> dict[str, Any]:
         e = (self.manifesto or {}).get("entrypoint")
         return e if isinstance(e, dict) else {}

@@ -139,6 +139,9 @@ def test_cada_exemplo_valido_recebe_portal_ack_e_a_recusa_devolve_o_job(portal_r
         assert tuple(_linha(sessao, "SELECT situacao, revisao FROM implantacoes_de_maquina WHERE machine_id = :m"
                                     " AND chave = 'relatorio-folha' AND versao = '1.0.0'", m=machine_id)) == ("reprovada", 42)
 
+        # Andamento nos dados (ADR-071) de uma operação que o Portal não conhece: recebido e ignorado, nada muda.
+        assert mandar("agent.dados.andamento")["result"]["estado"] == "concluido"
+
         # Acks de dois comandos deste Agent: feito e vencido.
         feito, seq_feito = _comando_guardado(sessao, ag)
         vencido, seq_vencido = _comando_guardado(sessao, ag)

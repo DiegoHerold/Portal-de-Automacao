@@ -1,0 +1,119 @@
+import { apiRequest } from "@/lib/api";
+
+/*
+ * Dados da automação (ADR-071): onde ficam os dados que a automação guarda entre execuções (banco, arquivos). O Portal
+ * só registra: qual máquina tem os dados oficiais (a principal), as cópias, as operações e os backups. Os dados, dumps e
+ * backups ficam nas máquinas, nunca no Portal; a transferência entre máquinas vai direto de um Agent ao outro.
+ * Rotas: GET /automations/{id}/dados; PUT …/dados/maquinas/{machine_id}; POST …/dados/operacoes;
+ * POST …/dados/operacoes/{op}/cancelar; PUT …/dados/backup-automatico.
+ */
+
+export type Papel = "principal" | "usa_principal" | "copia" | "antiga_principal";
+
+export type MaquinaDosDados = {
+  id: string;
+  nome: string;
+  papel: Papel;
+  conectada: boolean;
+  bloqueio: string | null;
+  identidade: string | null;
+  identidade_lida: string | null;
+  estrutura: number | null;
+  dados_presentes: boolean | null;
+  validacao: string | null;
+  validacao_codigo: string | null;
+  validacao_detalhe: string | null;
+  validado_em: string | null;
+  versao_instalada: string | null;
+  opcoes: Papel[];
+};
+
+export type PassoDaOperacao = {
+  chave: string; acao: string; titulo: string; onde: "origem" | "destino" | "portal"; recuperacao: boolean;
+  estado: string; detalhe: string | null; codigo: string | null;
+};
+
+export type OperacaoDeDados = {
+  id: string; tipo: string; estado: string; automatica: boolean; origem: string | null; destino: string | null;
+  versao: string | null; codigo: string | null; erro: string | null; criada_em: string; atualizada_em: string | null;
+  terminada_em: string | null; passos: PassoDaOperacao[];
+};
+
+export type BackupDosDados = {
+  id: string; tipo: string; maquina: string | null; maquina_nome: string | null; local: string | null; tamanho: number | null;
+  sha256: string | null; estrutura: number | null; identidade: string | null; validacao: string | null;
+  validado_em: string | null; criado_em: string; retencao_dias: number | null; tecnologia: string | null;
+};
+
+export type PoliticaDeBackup = { ativo: boolean; intervalo_horas: number; retencao_dias: number; testar: boolean; local?: string | null };
+
+export type DadosDaAutomacao = {
+  automacao: { id: number; nome: string };
+  versao: { id: number; versao: string } | null;
+  declaracao: {
+    tipo: string; conjunto: string; tecnologia: string | null; estrutura: number | null; arquivos: string[];
+    capacidades: Record<string, boolean>; rotinas: string[]; conexao: Record<string, unknown>;
+  } | null;
+  conjunto: {
+    id: string; chave: string; identidade: string; tipo: string; tecnologia: string | null; estrutura: number | null;
+    estrutura_da_versao: number | null; compatibilidade: "ok" | "migrar" | "incompativel" | "desconhecida";
+    principal: string | null; principal_disponivel: boolean; conexao: Record<string, unknown> | null;
+    politica_de_backup: PoliticaDeBackup | null; proximo_backup_em: string | null; replicacao: boolean;
+    operacoes_possiveis: string[];
+  } | null;
+  maquinas: MaquinaDosDados[];
+  operacoes: OperacaoDeDados[];
+  backups: BackupDosDados[];
+  pendencias: string[];
+  pode_mudar?: boolean;
+};
+
+export const caminhoDosDados = (id: number | string) => `/automations/${id}/dados`;
+
+export function definirPapel(token: string | null, id: number | string, machineId: string, papel: Papel) {
+  return apiRequest<DadosDaAutomacao>(`${caminhoDosDados(id)}/maquinas/${encodeURIComponent(machineId)}`,
+    { method: "PUT", token, body: JSON.stringify({ papel }) });
+}
+
+export type PedidoDeOperacao = {
+  tipo: string; maquina_id?: string; destino_id?: string; caminho?: string; backup_id?: string; substituir?: boolean;
+  estrutura_alvo?: number; local?: string;
+};
+
+export function iniciarOperacao(token: string | null, id: number | string, pedido: PedidoDeOperacao) {
+  return apiRequest<OperacaoDeDados>(`${caminhoDosDados(id)}/operacoes`, { method: "POST", token, body: JSON.stringify(pedido) });
+}
+
+export function cancelarOperacao(token: string | null, id: number | string, operacaoId: string) {
+  return apiRequest<DadosDaAutomacao>(`${caminhoDosDados(id)}/operacoes/${operacaoId}/cancelar`, { method: "POST", token });
+}
+
+export function salvarBackupAutomatico(token: string | null, id: number | string, politica: PoliticaDeBackup) {
+  return apiRequest<DadosDaAutomacao>(`${caminhoDosDados(id)}/backup-automatico`, { method: "PUT", token, body: JSON.stringify(politica) });
+}
+
+export const NOMES_DOS_PAPEIS: Record<Papel, string> = {
+  principal: "Principal",
+  usa_principal: "Usa o banco da principal",
+  copia: "Cópia independente",
+  antiga_principal: "Antiga principal",
+};
+
+export const NOMES_DAS_OPERACOES: Record<string, string> = {
+  validar: "Validar", inicializar: "Preparar os dados", backup: "Backup", testar_backup: "Testar backup",
+  restaurar: "Restaurar backup", importar: "Importar dump", copiar: "Copiar para outra máquina",
+  transferir_principal: "Transferir a principal", migrar: "Migrar a estrutura", diagnosticar: "Diagnosticar",
+};
+
+export const NOMES_DOS_ESTADOS: Record<string, string> = {
+  em_andamento: "em andamento", concluida: "concluída", falhou: "falhou", recuperando: "desfazendo",
+  recuperada: "desfeita", cancelada: "cancelada",
+};
+
+export function tamanho(bytes: number | null): string {
+  if (bytes == null) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+}

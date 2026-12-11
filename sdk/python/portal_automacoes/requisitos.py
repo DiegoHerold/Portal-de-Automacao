@@ -1,4 +1,5 @@
-"""O que uma automação precisa para rodar numa máquina, lido do projeto (0.12.0; Agent 0.5.0).
+"""O que uma automação precisa para rodar numa máquina, lido do projeto (0.12.0; Agent 0.5.0; 0.13.0: ambiente,
+persistência e manutenção do automation.yaml 1.3).
 
 O Portal roda esta análise ao importar uma automação (do GitHub ou de uma pasta) e mostra a tabela de requisitos antes de
 publicar; o validador usa a mesma leitura. Nada aqui executa o código: só lê o ``automation.yaml``, o código Python (pela
@@ -10,7 +11,9 @@ tem evidência não entra, e o que não dá para saber (se uma variável é obri
 
 Variáveis de ambiente: na máquina não existe ``.env``. O Portal guarda os valores no cofre (num segredo da automação,
 com os campos sensíveis ocultos) e o Agent entrega cada uma ao processo como variável de ambiente, na execução e nos
-testes de prontidão. Os nomes vêm daqui; a pessoa só informa os valores.
+testes de prontidão. Os nomes vêm daqui; a pessoa só informa os valores. No 1.3 o ``automation.yaml`` declara cada
+variável em ``ambiente`` (tipo, padrão, validação, escopo e de que segredo vem) e o que fica entre execuções em
+``persistencia``; a análise mostra o declarado ao lado do que o código faz, e a divergência quando não batem.
 """
 
 from __future__ import annotations
@@ -44,6 +47,12 @@ _CABECALHO_DE_SECAO = re.compile(r"^#\s*[-=*#]{2,}\s*(.*?)\s*[-=*#]*\s*$")
 _GRAVACOES = frozenset({"mkdir", "write_text", "write_bytes", "makedirs", "connect", "touch", "copy", "copy2", "copyfile",
                         "move", "rename", "replace", "to_excel", "to_csv", "save", "dump"})
 MAXIMO_DE_ORIGENS = 5
+# Import -> tecnologia: código que abre banco guarda dados entre execuções (persistencia no automation.yaml).
+BIBLIOTECAS_DE_BANCO = {
+    "sqlite3": "sqlite", "aiosqlite": "sqlite", "psycopg": "postgresql", "psycopg2": "postgresql",
+    "asyncpg": "postgresql", "pymysql": "mysql", "MySQLdb": "mysql", "mysql": "mysql", "mariadb": "mariadb",
+    "pyodbc": "odbc", "pymssql": "sqlserver", "sqlalchemy": "sqlalchemy",
+}
 
 
 @dataclass
@@ -63,12 +72,18 @@ class Variavel:
     obrigatorio: bool | None = None  # None: não dá para saber pelo projeto
     descricao: str | None = None
     origens: list[Origem] = field(default_factory=list)
-    # O código já preenche a variável a partir de um segredo do Portal (ex.: {"dominio": {"usuario": "DOMINIO_DB_USER"}}):
-    # basta o segredo; o valor não precisa ser informado de novo como variável.
+    # O código já preenche a variável a partir de um segredo do Portal (ex.: {"dominio": {"usuario": "DOMINIO_DB_USER"}}),
+    # ou a declaração diz (ambiente[].segredo, 1.3): basta o segredo; o valor não é informado de novo como variável.
     fornecida_por: dict[str, str] | None = None
     # Lida num módulo que a entrada (ou os testes de prontidão) alcança pelos imports. False: só em ferramentas de
     # desenvolvimento (CLI, gravação); None: não deu para seguir os imports.
     na_execucao: bool | None = None
+    # O que ambiente: do automation.yaml declara (1.3; 0.13.0). declarada=False: só o código ou o exemplo citam.
+    declarada: bool = False
+    tipo: str | None = None
+    padrao: Any = None
+    validacao: dict[str, Any] | None = None
+    escopo: str | None = None
 
     @property
     def no_codigo(self) -> bool:
@@ -77,7 +92,8 @@ class Variavel:
     def como_dict(self) -> dict[str, Any]:
         return {"nome": self.nome, "sensivel": self.sensivel, "obrigatorio": self.obrigatorio, "descricao": self.descricao,
                 "no_codigo": self.no_codigo, "fornecida_por": self.fornecida_por, "na_execucao": self.na_execucao,
-                "origens": [o.como_dict() for o in self.origens[:MAXIMO_DE_ORIGENS]]}
+                "declarada": self.declarada, "tipo": self.tipo, "padrao": self.padrao, "validacao": self.validacao,
+                "escopo": self.escopo, "origens": [o.como_dict() for o in self.origens[:MAXIMO_DE_ORIGENS]]}
 
 
 @dataclass
@@ -105,6 +121,9 @@ class Analise:
     python: dict[str, Any] = field(default_factory=dict)
     execucao: dict[str, Any] = field(default_factory=dict)
     divergencias: list[dict[str, Any]] = field(default_factory=list)
+    # 0.13.0: o bloco persistencia do automation.yaml (ou None) e o que o código abre de banco; as rotinas declaradas.
+    persistencia: dict[str, Any] = field(default_factory=lambda: {"declarada": None, "detectada": []})
+    manutencao: list[str] = field(default_factory=list)
 
     def como_dict(self) -> dict[str, Any]:
         return {
@@ -117,13 +136,19 @@ class Analise:
             "python": self.python,
             "execucao": self.execucao,
             "divergencias": self.divergencias,
+            "persistencia": self.persistencia,
+            "manutencao": self.manutencao,
         }
 
 
 def analisar(pasta: Path | str) -> Analise:
     """Lê o projeto em ``pasta`` (a do ``automation.yaml``) e devolve o que ele precisa na máquina."""
     projeto = ler(Path(pasta))
-    codigo = ler_codigo(projeto)
+    return analisar_lido(projeto, ler_codigo(projeto))
+
+
+def analisar_lido(projeto: Projeto, codigo: LeituraDoCodigo) -> Analise:
+    """O mesmo que ``analisar``, com o projeto já lido (o validador usa a mesma leitura)."""
     analise = Analise()
     manifesto = projeto.manifesto or {}
     _variaveis(projeto, codigo, manifesto, analise)
@@ -131,6 +156,7 @@ def analisar(pasta: Path | str) -> Analise:
     _configuracao(projeto, codigo, manifesto, analise)
     _maquina(projeto, codigo, manifesto, analise)
     _gravacao_no_codigo(projeto, analise)
+    _persistencia(projeto, codigo, manifesto, analise)
     return analise
 
 
@@ -163,9 +189,17 @@ def _variaveis(projeto: Projeto, codigo: LeituraDoCodigo, manifesto: dict[str, A
     for indice, declarada in enumerate(manifesto.get("ambiente") or []):
         if isinstance(declarada, dict) and isinstance(declarada.get("nome"), str):
             variavel = achar(declarada["nome"])
+            variavel.declarada = True
             variavel.obrigatorio = bool(declarada.get("obrigatorio", True))
             variavel.sensivel = bool(declarada.get("sensivel", variavel.sensivel))
             variavel.descricao = declarada.get("descricao") or variavel.descricao
+            variavel.tipo = declarada.get("tipo") or "texto"
+            variavel.padrao = declarada.get("padrao")
+            variavel.validacao = declarada.get("validacao") if isinstance(declarada.get("validacao"), dict) else None
+            variavel.escopo = declarada.get("escopo") or "geral"
+            segredo = declarada.get("segredo")
+            if isinstance(segredo, dict) and segredo.get("chave") and segredo.get("campo"):
+                variavel.fornecida_por = {"segredo": str(segredo["chave"]), "campo": str(segredo["campo"])}
             variavel.origens.append(Origem("automation.yaml", projeto.linha("ambiente", indice), "manifesto"))
 
     # 2. O que o código lê (os.environ["X"], os.environ.get("X"), os.getenv("X")).
@@ -220,9 +254,11 @@ def _variaveis(projeto: Projeto, codigo: LeituraDoCodigo, manifesto: dict[str, A
                 comentario = []
 
     # 4. Nomes de variável escritos no código como texto (ex.: usuario_env = "DOMINIO_DB_USER", lido depois com
-    # os.environ.get(self.usuario_env)): só os que o exemplo também lista, para não confundir com outros textos.
+    # os.environ.get(self.usuario_env)): só os que o exemplo também lista ou o ambiente: declara, para não confundir
+    # com outros textos.
     for arquivo, linha, texto in codigo.textos:
-        if (texto in exemplos and texto in achadas and codigo_da_automacao(arquivo, projeto)
+        if ((texto in exemplos or (texto in achadas and achadas[texto].declarada)) and texto in achadas
+                and codigo_da_automacao(arquivo, projeto)
                 and not any(o.tipo == "codigo" for o in achadas[texto].origens)):
             achadas[texto].origens.append(Origem(projeto.relativo(arquivo), linha, "codigo"))
             na_execucao[texto] = na_execucao.get(texto, False) or alcancados is None or arquivo.resolve() in alcancados
@@ -231,7 +267,7 @@ def _variaveis(projeto: Projeto, codigo: LeituraDoCodigo, manifesto: dict[str, A
     # que pede segredos. A variável vem do segredo; o segredo entra na lista (com os campos) em _segredos.
     for chave, campo, nome, arquivo, linha in _mapas_de_segredo(projeto):
         variavel = achar(nome)
-        variavel.fornecida_por = {"segredo": chave, "campo": campo}
+        variavel.fornecida_por = variavel.fornecida_por or {"segredo": chave, "campo": campo}
         if not any(o.tipo == "codigo" for o in variavel.origens):
             variavel.origens.append(Origem(arquivo, linha, "codigo"))
 
@@ -260,6 +296,60 @@ def _variaveis(projeto: Projeto, codigo: LeituraDoCodigo, manifesto: dict[str, A
                 "codigo": "VARIAVEL_SO_NO_EXEMPLO", "gravidade": "info", "nome": variavel.nome,
                 "mensagem": f"{variavel.nome} está no {variavel.origens[0].arquivo}, mas o código não a lê com o nome "
                             "escrito: confira se a automação usa"})
+        if _declara_ambiente(projeto) and variavel.no_codigo and not variavel.declarada and variavel.na_execucao is not False:
+            analise.divergencias.append({
+                "codigo": "VARIAVEL_NAO_DECLARADA", "gravidade": "erro" if contrato_13(projeto) else "aviso",
+                "nome": variavel.nome,
+                "mensagem": f"o código lê a variável {variavel.nome}, que não está em ambiente: do automation.yaml (o "
+                            "Portal não a mostra na configuração e o Agent não a entrega)"})
+        if variavel.declarada and not variavel.no_codigo:
+            analise.divergencias.append({
+                "codigo": "VARIAVEL_SEM_USO", "gravidade": "aviso", "nome": variavel.nome,
+                "mensagem": f"{variavel.nome} está declarada em ambiente: e o código não a lê pelo nome escrito"})
+
+
+def contrato_13(projeto: Projeto) -> bool:
+    return projeto.versao_do_contrato >= (1, 3)
+
+
+def _declara_ambiente(projeto: Projeto) -> bool:
+    """Só compara declaração e código quando o projeto declara ``ambiente`` (ou é 1.3, que exige a lista)."""
+    return contrato_13(projeto) or isinstance((projeto.manifesto or {}).get("ambiente"), list)
+
+
+# -- persistência ----------------------------------------------------------------------------------------------------------
+
+def persistencia_no_codigo(projeto: Projeto, codigo: LeituraDoCodigo) -> list[dict[str, Any]]:
+    """``[{tecnologia, arquivo, linha}]``: onde o código da automação importa uma biblioteca de banco (uma vez por
+    tecnologia e arquivo)."""
+    achadas: list[dict[str, Any]] = []
+    vistas: set[tuple[str, str]] = set()
+    for modulo, tecnologia in BIBLIOTECAS_DE_BANCO.items():
+        for arquivo, linha in sorted(codigo.importacoes.get(modulo, []), key=lambda o: (str(o[0]), o[1])):
+            if not codigo_da_automacao(arquivo, projeto) or modulo in codigo.modulos_locais:
+                continue
+            relativo = projeto.relativo(arquivo)
+            if (tecnologia, relativo) not in vistas:
+                vistas.add((tecnologia, relativo))
+                achadas.append({"tecnologia": tecnologia, "arquivo": relativo, "linha": linha})
+    return sorted(achadas, key=lambda a: (a["arquivo"], a["linha"]))
+
+
+def _persistencia(projeto: Projeto, codigo: LeituraDoCodigo, manifesto: dict[str, Any], analise: Analise) -> None:
+    declarada = manifesto.get("persistencia") if isinstance(manifesto.get("persistencia"), dict) else None
+    detectada = persistencia_no_codigo(projeto, codigo)
+    analise.persistencia = {"declarada": declarada, "detectada": detectada}
+    rotinas = manifesto.get("manutencao") if isinstance(manifesto.get("manutencao"), dict) else {}
+    analise.manutencao = [acao for acao, funcao in rotinas.items() if isinstance(funcao, str)]
+    tipo = (declarada or {}).get("tipo") or "nenhuma"
+    if detectada and tipo == "nenhuma":
+        primeira = detectada[0]
+        analise.divergencias.append({
+            "codigo": "PERSISTENCIA_NAO_DECLARADA", "gravidade": "erro" if contrato_13(projeto) else "aviso",
+            "nome": primeira["tecnologia"], "linha": primeira["linha"],
+            "mensagem": f"o código abre banco ({primeira['tecnologia']}, {primeira['arquivo']}:{primeira['linha']}) e o "
+                        "automation.yaml não declara persistencia: o Portal não sabe que há dados a proteger, copiar "
+                        "ou transferir"})
 
 
 def _mapas_de_segredo(projeto: Projeto) -> list[tuple[str, str, str, str, int]]:

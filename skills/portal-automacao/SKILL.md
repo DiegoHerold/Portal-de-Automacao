@@ -76,7 +76,7 @@ portal-automacoes validar
 portal-automacoes testar --rodar
 ```
 
-O projeto já sai no padrão e passando: `automation.yaml` 1.2, `<pacote>/principal.py` no lote padrão
+O projeto já sai no padrão e passando: `automation.yaml` 1.3, `<pacote>/principal.py` no lote padrão
 (`a.rodar_lote`), `<pacote>/prontidao.py` com um teste de prontidão, `pyproject.toml` com o SDK, `.python-version`,
 testes que rodam sem o Portal, `tests/job_exemplo.json` e `docs/etapas.md`. Troque no `automation.yaml` os
 parâmetros, o item, as etapas, a configuração da máquina, os segredos e os requisitos pelos do plano; no código, o
@@ -107,6 +107,9 @@ Seja honesto no status: etapa testada só na simulação fica como "não validad
 - O que muda de uma máquina para outra (pasta do programa, pasta de saída) vai em `configuracao:` e o código lê com
   `a.config("chave")`. Senha nunca: senha é `segredos:` + `a.segredo("chave")`.
 - Programas e endereços que a automação usa vão em `requisitos:` (`programas`, `acessos`).
+- Toda variável de ambiente que o código lê vai em `ambiente:` (1.3); a que vem do cofre, com `segredo: {chave,
+  campo}`. O que fica entre execuções (banco, arquivos) vai em `persistencia:`, sempre em `a.pasta_de_dados()`, com as
+  rotinas em `manutencao:` (as prontas do SDK servem para SQLite e arquivos; veja `references/sdk.md`, seção 9).
 - Para cada coisa que precisa estar na máquina e o padrão não confere sozinho (o programa abre, a pasta da rede
   responde, o certificado está instalado), um teste em `testes.prontidao` que confere com `t.conferir`. Sem operação
   real. Veja `references/prontidao.md`.

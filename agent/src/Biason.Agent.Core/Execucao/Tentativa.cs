@@ -67,6 +67,7 @@ public sealed class Tentativa
     private bool _perdida;
     private JsonObject? _pastaAssinada;
     private readonly bool _pedeAmbiente;
+    private readonly IReadOnlyDictionary<string, string>? _ambienteDosDados;
 
     public Tentativa(
         JsonObject oferta,
@@ -78,9 +79,11 @@ public sealed class Tentativa
         Configuracao config,
         Registro registro,
         TimeProvider relogio,
-        bool pedeAmbiente = false)
+        bool pedeAmbiente = false,
+        IReadOnlyDictionary<string, string>? ambienteDosDados = null)
     {
         _oferta = oferta;
+        _ambienteDosDados = ambienteDosDados;
         _pedeAmbiente = pedeAmbiente;
         _commit = commit;
         _lancador = lancador;
@@ -345,6 +348,12 @@ public sealed class Tentativa
         {
             PastaDaConta.Garantir(pastaDeDados, conta.Sid);
             ambiente[VariavelDaPastaDeDados] = pastaDeDados;
+        }
+
+        // Agent 0.5.0 (contracts/dados/v1): a identidade e a estrutura dos dados que esta máquina deve usar.
+        foreach ((string nome, string valor) in _ambienteDosDados ?? new Dictionary<string, string>())
+        {
+            ambiente[nome] = valor;
         }
 
         // Fase 4: a configuração desta automação nesta máquina (o SDK lê com a.config); a mesma que os testes de prontidão usaram.

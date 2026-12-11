@@ -1,0 +1,7 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/messages/portal-to-agent/agent-dados-pedido.schema.json",
+  "title": "agent.dados.pedido payload",
+  "description": "Dados das automações (Agent 0.5.0). Formato em dados/v1.",
+  "$ref": "../../dados/v1/pedido.schema.json"
+}

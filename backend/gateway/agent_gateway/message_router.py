@@ -295,6 +295,10 @@ def _handle_desired_state_status(db: Session, envelope: dict[str, Any]) -> dict[
     a.transaction.commit()
     avisar(estado.agents_avisar)
     andamento_na_distribuicao(db, agent_id, payload)
+    # Dados (ADR-071): a transferência da principal que esperava os testes de prontidão desta máquina anda.
+    from modules.storage.dados.repositorio import andamento_da_implantacao
+
+    andamento_da_implantacao(db, agent_id)
     return {"revision_applied": payload.get("revision_applied"), "pausou_versao": resultado.get("pausou", False)}
 
 
@@ -304,6 +308,14 @@ def _handle_implantacao_relatorio(db: Session, envelope: dict[str, Any]) -> dict
 
     agent_id, _, payload = _agent(envelope)
     return montar_implantacoes(db).receber(agent_id, payload)
+
+
+def _handle_dados_andamento(db: Session, envelope: dict[str, Any]) -> dict[str, Any]:
+    """Andamento de um passo nos dados de uma automação (ADR-071): o Storage guarda e manda o passo seguinte."""
+    from modules.storage.dados.repositorio import receber_andamento
+
+    agent_id, _, payload = _agent(envelope)
+    return receber_andamento(db, agent_id, payload)
 
 
 def _handle_sync_state(db: Session, envelope: dict[str, Any]) -> Any:
@@ -590,6 +602,7 @@ _HANDLERS: dict[str, Handler] = {
     "agent.sync_state": _handle_sync_state,
     "agent.desired_state.status": _handle_desired_state_status,
     "agent.implantacao.relatorio": _handle_implantacao_relatorio,
+    "agent.dados.andamento": _handle_dados_andamento,
     "agent.command.ack": _handle_command_ack,
     "execution.accepted": _handle_execution_accepted,
     "execution.rejected": _handle_execution_rejected,

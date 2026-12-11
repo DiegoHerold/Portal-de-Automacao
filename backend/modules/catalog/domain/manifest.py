@@ -14,7 +14,7 @@ from modules.fleet.domain.capability import CapabilityRequirement
 DEFAULT_MANIFEST_FILENAME = "automation.yaml"
 # 1.1 (09/12/2026): sdk.minimo, requisitos e configuracao. 1.2 (09/12/2026): programas com versão, acessos, segredos,
 # testes de prontidão e regras do pacote. O contrato é contracts/manifests/automation-manifest.schema.json.
-SUPPORTED_SCHEMA_VERSIONS = {"1", "1.0", "1.1", "1.2"}
+SUPPORTED_SCHEMA_VERSIONS = {"1", "1.0", "1.1", "1.2", "1.3"}
 CONTRATO_DO_MANIFESTO = "manifests/automation-manifest.schema.json"
 SUPPORTED_ENTRYPOINT_TYPES = {
     "python-function",

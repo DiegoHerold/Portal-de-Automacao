@@ -31,8 +31,23 @@ public sealed record DescricaoDaVersao(
 
     private const int TamanhoMaximo = 1024 * 1024;
 
-    /// <summary>A versão traz o SDK com os testes de prontidão: contrato 1.2 ou <c>testes.prontidao</c> declarado.</summary>
-    public bool TemProntidao => Contrato == "1.2" || DeclaraProntidao;
+    /// <summary>
+    /// A versão traz o SDK com os testes de prontidão: contrato 1.2 (ou o 1.3, que tem as mesmas regras e mais) ou
+    /// <c>testes.prontidao</c> declarado.
+    /// </summary>
+    public bool TemProntidao => Contrato is "1.2" or "1.3" || DeclaraProntidao;
+
+    /// <summary>
+    /// Agent 0.5.0 (<c>contracts/dados/v1</c>): as rotinas de manutenção dos dados declaradas em <c>manutencao</c>
+    /// (<c>validar</c>, <c>backup</c>... → <c>modulo:funcao</c>). Só estas rodam.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Rotinas { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary><c>persistencia.tipo</c> (<c>nenhuma</c>, <c>arquivos</c>, <c>banco_local</c>...); <c>null</c> se a versão não declara.</summary>
+    public string? Persistencia { get; init; }
+
+    /// <summary><c>persistencia.estrutura</c>: a versão da estrutura dos dados que esta versão da automação espera.</summary>
+    public int? EstruturaDosDados { get; init; }
 
     /// <summary>O tempo que os testes podem levar, pelo que a versão declara (o tempo limite da rodada sai daqui).</summary>
     public int SegundosDosTestes => SegundosDoPadrao + TemposDosTestes.Sum();
@@ -85,7 +100,24 @@ public sealed record DescricaoDaVersao(
         var tempos = (prontidao ?? new JsonArray()).OfType<JsonObject>()
             .Select(teste => teste["tempo_limite_s"] is JsonValue valor && valor.TryGetValue(out int segundos) && segundos > 0 ? Math.Min(segundos, 3600) : SegundosPorTeste)
             .ToList();
-        return new DescricaoDaVersao(campos, VersaoDoContrato(descricao["schema_version"]), prontidao is not null, tempos);
+        var rotinas = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach ((string nome, JsonNode? rotina) in descricao["manutencao"] as JsonObject ?? [])
+        {
+            if (rotina is JsonValue valor && valor.TryGetValue(out string? alvo) && alvo.Length is > 0 and <= 300 && nome.Length <= 40)
+            {
+                rotinas[nome] = alvo;
+            }
+        }
+
+        JsonObject? persistencia = descricao["persistencia"] as JsonObject;
+        return new DescricaoDaVersao(campos, VersaoDoContrato(descricao["schema_version"]), prontidao is not null, tempos)
+        {
+            Rotinas = rotinas,
+            Persistencia = P.Texto(persistencia, "tipo"),
+            EstruturaDosDados = persistencia?["estrutura"] is JsonValue e && e.TryGetValue(out int estrutura) && estrutura is >= 0 and <= 100_000
+                ? estrutura
+                : null,
+        };
     }
 
     /// <summary>Valor de verdade: nem ausente, nem nulo, nem texto vazio (falso e zero valem).</summary>

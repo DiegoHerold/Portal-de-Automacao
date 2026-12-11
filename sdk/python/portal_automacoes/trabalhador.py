@@ -286,6 +286,10 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--configuracao", type=Path, help="JSON com a configuração da máquina (padrão: PORTAL_CONFIGURACAO_ARQUIVO)")
     s.add_argument("--evidencias", type=Path, help="pasta onde guardar as evidências (padrão: uma pasta temporária)")
 
+    from .manutencao import adicionar_comando as manutencao
+
+    manutencao(sub)
+
     s = sub.add_parser("pacote", help="mostra o que vai para as máquinas (e por que o resto fica fora) e, com --saida, "
                                       "monta o pacote; sai com 1 se algo impede publicar")
     s.add_argument("pasta", nargs="?", type=Path, default=Path("."), help="pasta da automação (padrão: a atual)")
@@ -298,6 +302,10 @@ def main(argv: list[str] | None = None) -> int:
         from .pacote import main as pacote
 
         return pacote(str(a.pasta), saida=str(a.saida) if a.saida else None, em_json=a.json, validar=not a.sem_validar)
+    if a.comando_cli == "manutencao":
+        from .manutencao import executar_comando
+
+        return executar_comando(a)
     if a.comando_cli == "prontidao":
         from .prontidao import main as prontidao
 

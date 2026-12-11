@@ -92,7 +92,8 @@ def _meu_sid() -> str:
 class Maquina:
     """Núcleo e host de sessão rodando, aprovados e prontos para executar."""
 
-    def __init__(self, nucleo_exe: Path, sessao_exe: Path, portal: Any, gestor: Any, pasta: Path, raiz: Path) -> None:
+    def __init__(self, nucleo_exe: Path, sessao_exe: Path, portal: Any, gestor: Any, pasta: Path, raiz: Path,
+                 *extras: str) -> None:
         self.sid = _meu_sid()
         self.pipe = f"PortalBiason.Sessao.Teste.{os.urandom(4).hex()}"
         self.pipe_da_janela = f"PortalBiason.Janela.Teste.{os.urandom(4).hex()}"
@@ -102,9 +103,11 @@ class Maquina:
         import tempfile
 
         self.dados = Path(tempfile.mkdtemp(prefix="pb"))
-        self.nucleo = Nucleo(nucleo_exe, portal, self.dados, self.nome, ip_de_maquina(), "--identidade", "software",
-                             "--raiz", str(raiz), "--contas-que-executam", self.sid, "--pipe-da-sessao", self.pipe,
-                             "--pipe-da-janela", self.pipe_da_janela)
+        # Guardado para subir o núcleo de novo com a mesma identidade (``reiniciar``).
+        self._nucleo = (nucleo_exe, portal, self.dados, self.nome, ip_de_maquina(), "--identidade", "software",
+                        "--raiz", str(raiz), "--contas-que-executam", self.sid, "--pipe-da-sessao", self.pipe,
+                        "--pipe-da-janela", self.pipe_da_janela, *extras)
+        self.nucleo = Nucleo(*self._nucleo)
         status = self.nucleo.esperar("pendente")
         _aprovar(gestor, self.nucleo, status)
         self.nucleo.esperar("conectado")
@@ -115,6 +118,10 @@ class Maquina:
                                       "--pasta-permitida", os.path.join(os.environ["SystemRoot"], "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
                                       "--logs", str(self.logs_do_host)],
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def reiniciar(self) -> None:
+        """Sobe o núcleo de novo na mesma pasta (mesma identidade, outra instância), com o host de sessão que já roda."""
+        self.nucleo = Nucleo(*self._nucleo)
 
     def fechar(self) -> None:
         if self.host.poll() is None:

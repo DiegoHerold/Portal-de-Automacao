@@ -79,6 +79,12 @@ public sealed record ConfiguracaoDoVigia
             argumentos.AddRange(["--identidade", "software"]);
         }
 
+        // A porta da transferência de dados entre Agents (ADR-072): só se alguém trocou a padrão (47650) no registro.
+        if (chave?.GetValue("PortaDeTransferencia") is int porta && porta is > 0 and <= 65535)
+        {
+            argumentos.AddRange(["--porta-de-transferencia", porta.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+        }
+
         // As automações rodam na conta de quem instalou (ADR-037); sem ela, a máquina só não executa.
         if (SidDaContaQueExecuta(chave?.GetValue("ContaQueExecuta") as string, Path.Combine(dados, "estado", "conta-que-executa.sid")) is { } sid)
         {

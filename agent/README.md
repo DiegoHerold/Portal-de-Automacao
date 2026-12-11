@@ -44,7 +44,8 @@ A versão do produto e as regras de compilação (nullable, avisos como erro) fi
 | `C:\ProgramData\Portal Biason\{automacoes,runtimes}\` | Pacotes, venvs e o Python (Fase 5). O serviço altera; os usuários leem e executam. |
 | `C:\ProgramData\Portal Biason\configuracoes\<chave>\configuracao.json` | A configuração da automação nesta máquina (Fase 4), preservada entre versões. O serviço altera; os usuários leem. Na máquina que chegou à 0.4.0 só pela atualização automática (sem o instalador criar a pasta), fica em `automacoes\.configuracoes\<chave>\`, com a mesma permissão. |
 | `C:\ProgramData\Portal Biason\{execucoes,cifrados}\` | A pasta de cada execução (só o serviço e a conta que executa) e os prints cifrados até o envio (só o serviço). |
-| `HKLM\SOFTWARE\Portal Biason` | `PortalUrl`, `ContaQueExecuta` e, se instalado assim, `Identidade=software` |
+| `C:\ProgramData\Portal Biason\{backups,transferencias}\` | Agent 0.5.0, dados das automações: `backups\<chave>\<id>.backup` (com a descrição `.json` ao lado) e `transferencias\<operação>\` (o arquivo exportado ou recebido, apagado no `descartar`). Cada pasta só o serviço e a conta que executa. Ver "Dados das automações". |
+| `HKLM\SOFTWARE\Portal Biason` | `PortalUrl`, `ContaQueExecuta`, `PortaDeTransferencia` (DWORD, opcional; padrão 47650) e, se instalado assim, `Identidade=software` |
 | `HKLM\...\CurrentVersion\Run` | "Portal Biason": o ícone; "Portal Biason Sessao": o host de sessão (`sessao\PortalBiason.Sessao.exe`). Sobem para quem entrar no Windows |
 | Log do Windows "Aplicativo", origem "Portal Biason" | partida, cadastro pendente com o código, conectado, revogado, quarentena, quedas do núcleo |
 
@@ -155,6 +156,56 @@ básico. O que a máquina faz é o mesmo nos dois casos.
 - **Log:** `implantacao.configuracao`, `implantacao.configuracoes_reserva`, `implantacao.testes`,
   `implantacao.testes_nao_rodaram`, `implantacao.reprovada`, `implantacao.aguardando_configuracao` e
   `implantacao.registro_ilegivel`; só as chaves da configuração, nunca os valores.
+
+## Dados das automações
+
+Agent 0.5.0 (`contracts/dados/v1`, ADR-071 e ADR-072; `Core\Dados\`). O Portal coordena as operações nos dados
+persistentes de cada automação (backup, restauração, cópia, troca da máquina principal, migração) por passos
+`agent.dados.pedido`; o Agent responde o ack `received`, roda o passo fora do tratamento do comando e conta as etapas e o
+fim em `agent.dados.andamento` pela fila de saída. O conteúdo dos dados nunca passa pelo Portal nem vai ao log.
+
+- **Um passo por vez em cada automação**; o mesmo `passo` pedido de novo recebe o mesmo andamento final, sem rodar de
+  novo. Os passos ficam em `estado\dados.json` (só o serviço; 500 passos, 30 dias); o passo que ficou no meio quando o
+  núcleo parou vira `falhou` (`DADOS_ROTINA_FALHOU`) na próxima partida.
+- **Rotinas do SDK** (`RotinasDeManutencao.cs`): só as que a versão declara em `manutencao` do `automation.yaml`, como os
+  testes de prontidão: `python -I -B -X utf8 -c <partida> <resultado.json> manutencao <ação> <pasta> --json [opções]`
+  no venv da versão instalada, pelo host de sessão, na conta que executa, sem janela, com `PORTAL_PASTA_DE_DADOS`,
+  `PORTAL_CONJUNTO_DE_DADOS`, `PORTAL_ESTRUTURA_DOS_DADOS` e as variáveis de ambiente da automação (pedidas ao Portal
+  como para os testes). Vale só código 0 com `ok: true` no resultado `biason-manutencao/1`.
+- **Restaurar, inicializar e migrar** sobre dados que existem: restaurar e inicializar só com `substituir`; antes, um
+  backup de proteção em `backups\<chave>\`. Enquanto gravam, as ofertas da automação são recusadas com
+  `DADOS_BLOQUEADOS`. A pasta `dados-das-automacoes\<chave>\` nunca é apagada pelo Agent.
+- **Bloqueio** (`bloquear`/`desbloquear`, ou `dados.bloqueio` no estado desejado): fica em `estado\dados.json` e
+  sobrevive à partida. Com ele, a oferta é recusada com `DADOS_BLOQUEADOS`; papel `usa_principal` com a principal fora,
+  ou a última conferência dos dados reprovada, com `DADOS_INDISPONIVEIS` (recusa não é falha; o job volta à fila).
+- **Implantação:** na etapa `configuracao`, com o item `dados` no estado desejado, o Agent roda `validar` (se a versão
+  declara) com a identidade esperada. Sem dados, outra identidade ou outra estrutura: `aguardando_configuracao` com
+  `dados:sem_dados`, `dados:identidade` ou `dados:estrutura`; bloqueio ou principal fora: aguarda sem marcar a versão
+  (`dados:bloqueado`, `dados:principal_indisponivel`). A marca do registro inclui o conjunto, a identidade, a
+  estrutura, o papel e o tipo: mudou, refaz `configuracao`, `testes` e `registro` (sem refazer o venv).
+- **Transferência entre Agents** (`biason-transferencia/1`, `ProtocoloDaTransferencia.cs`, `RemetenteDaTransferencia.cs`,
+  `DestinatarioDaTransferencia.cs`): no `exportar`, a rotina de backup grava em `transferencias\<operação>\`, o
+  serviço mede o SHA-256 e abre a porta **47650/TCP** (TLS 1.2/1.3, certificado ECDSA P-256 gerado para a operação,
+  uma conexão por vez) até a validade, o fim ou o `descartar`; o andamento conta endereços, porta e a impressão
+  SHA-256 do certificado. No `receber`, o outro Agent só aceita esse certificado, responde ao desafio com a prova
+  `hex(HMAC-SHA256(chave = os 32 bytes do token base64url, desafio ‖ UTF-8(operacao_id) ‖ UTF-8(impressão em hex
+  minúsculo)))` (o token nunca vai na conexão), grava em `.parcial`, retoma de onde parou se a conexão cair (algumas
+  vezes, com espera crescente, dentro da validade) e confere o SHA-256 inteiro (`DADOS_INTEGRIDADE`, apagando o
+  parcial). Antes confere o espaço livre (o dobro; `DADOS_SEM_ESPACO`).
+- **Porta:** `--porta-de-transferencia <n>` no núcleo, ou o DWORD `PortaDeTransferencia` em `HKLM\SOFTWARE\Portal Biason`
+  (o vigia repassa). 0 só nos testes (volta da máquina, porta livre).
+- **Firewall (MSI 0.5.1):** duas regras de entrada, só a porta 47650/TCP, escopo `LocalSubnet`, perfis domínio e
+  particular (`WixToolset.Firewall.wixext` 5.0.2). A regra não depende do caminho do núcleo (as versões que chegam
+  sozinhas ficam em `ProgramData\Portal Biason\versoes`). Porta trocada por `PortaDeTransferencia` precisa de regra
+  nova feita pela TI. Nenhuma outra regra é mexida. Sem a regra (MSI anterior), o `receber` da outra máquina falha com
+  `DADOS_TRANSFERENCIA_FALHOU`.
+- **Pastas:** o MSI 0.5.1 cria `dados-das-automacoes`, `quarentena`, `backups` e `transferencias` com escrita só do
+  serviço. No MSI 0.5.0 a raiz do `ProgramData\Portal Biason` é só de leitura para o serviço: sem a pasta de topo, o
+  núcleo usa `estado\pastas\<nome>` (`PastasDoServico.cs`) e continua nela depois (os dados não "somem" quando um MSI
+  novo cria a de topo).
+- **Log:** `dados.pedido`, `dados.passo_concluido`, `dados.passo_falhou`, `dados.passo_interrompido`,
+  `dados.rotina_falhou`, `dados.bloqueado`, `dados.transferencia_aberta`, `dados.transferencia_queda`,
+  `dados.transferencia_integridade`; nunca o token, valores de variáveis nem conteúdo.
 
 ## Janela e pastas locais
 

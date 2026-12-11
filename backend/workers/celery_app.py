@@ -37,6 +37,7 @@ from workers.tasks import notificacoes_tasks  # noqa: E402,F401
 from workers.tasks import correio_tasks  # noqa: E402,F401
 from workers.tasks import pendencias_tasks  # noqa: E402,F401
 from workers.tasks import versoes_do_agent_tasks  # noqa: E402,F401
+from workers.tasks import dados_tasks  # noqa: E402,F401
 
 celery_app.conf.beat_schedule = {
     "sync-schedules-every-minute": {
@@ -103,6 +104,11 @@ celery_app.conf.beat_schedule = {
         "schedule": 15.0,
     },
     # Fase 4 do Agent: versões do Portal Biason pelos anéis (piloto, promoção em 24 h, estado desejado)
+    # Dados das automações (ADR-071): backups automáticos que venceram (o arquivo fica na máquina, nunca no Portal)
+    "backups-dos-dados-every-5-minutes": {
+        "task": "workers.tasks.dados_tasks.backups_automaticos",
+        "schedule": 300.0,
+    },
     "distribuir-versoes-do-agent-every-5-minutes": {
         "task": "workers.tasks.versoes_do_agent_tasks.distribuir",
         "schedule": 300.0,

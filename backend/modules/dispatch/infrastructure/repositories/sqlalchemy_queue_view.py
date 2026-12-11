@@ -1,6 +1,6 @@
 """Leitura do estado da fila e das máquinas, e a trava de tela do modo direto.
 
-Só leitura das tabelas de outros contextos (Orchestration, Fleet, Telemetry, Catalog);
+Só leitura das tabelas de outros contextos (Orchestration, Fleet, Telemetry, Catalog, Storage);
 escrita só na trava (``resource_locks``, que é do Dispatch).
 """
 
@@ -150,6 +150,20 @@ class SqlAlchemyQueueReader:
 
         return self.db.scalar(select(CatalogAutomationVersionRecord.automation_id)
                               .where(CatalogAutomationVersionRecord.id == automation_version_id))
+
+    def maquinas_sem_os_dados(self, automation_id: int | None) -> frozenset[str]:
+        """Máquinas que não executam esta automação pelos dados (ADR-071): bloqueadas (transferência, migração,
+        manutenção) ou a antiga principal. O Agent recusaria a oferta (``DADOS_BLOQUEADOS``) e o job voltaria a ela."""
+        if automation_id is None:
+            return frozenset()
+        from modules.storage.dados.modelos import ConjuntoDeDadosRecord, MaquinaDoConjuntoRecord
+
+        linhas = self.db.scalars(
+            select(MaquinaDoConjuntoRecord.machine_id)
+            .join(ConjuntoDeDadosRecord, ConjuntoDeDadosRecord.id == MaquinaDoConjuntoRecord.conjunto_id)
+            .where(ConjuntoDeDadosRecord.automation_id == automation_id,
+                   or_(MaquinaDoConjuntoRecord.bloqueio.is_not(None), MaquinaDoConjuntoRecord.papel == "antiga_principal")))
+        return frozenset(linhas)
 
     def savepoint(self) -> Any:
         return self.db.begin_nested()

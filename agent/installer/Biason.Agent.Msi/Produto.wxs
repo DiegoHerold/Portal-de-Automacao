@@ -26,7 +26,8 @@
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util"
-     xmlns:netfx="http://wixtoolset.org/schemas/v4/wxs/netfx">
+     xmlns:netfx="http://wixtoolset.org/schemas/v4/wxs/netfx"
+     xmlns:fw="http://wixtoolset.org/schemas/v4/wxs/firewall">
 
   <!-- sc showsid PortalBiason (fixo: vem do nome do serviço). -->
   <?define SidDoServico = "S-1-5-80-3129694435-1493378452-2990256762-587556904-2656322019" ?>
@@ -125,6 +126,10 @@
         <Directory Id="DadosConfiguracoes" Name="configuracoes" />
         <Directory Id="DadosExecucoes" Name="execucoes" />
         <Directory Id="DadosCifrados" Name="cifrados" />
+        <Directory Id="DadosDasAutomacoes" Name="dados-das-automacoes" />
+        <Directory Id="DadosQuarentena" Name="quarentena" />
+        <Directory Id="DadosBackups" Name="backups" />
+        <Directory Id="DadosTransferencias" Name="transferencias" />
       </Directory>
     </StandardDirectory>
 
@@ -159,6 +164,7 @@
       <ComponentRef Id="Registro" />
       <ComponentRef Id="RegistroIdentidade" />
       <ComponentRef Id="OrigemNoWindows" />
+      <ComponentRef Id="RegraDaTransferencia" />
       <ComponentRef Id="AtalhoNoIniciar" />
     </Feature>
 
@@ -259,6 +265,20 @@
       <RegistryValue Root="HKLM" Key="SOFTWARE\Portal Biason" Name="Identidade" Type="string" Value="software" KeyPath="yes" />
     </Component>
 
+    <!--
+      A transferência de dados entre Agents (ADR-072): o Agent de origem abre a porta 47650 (TCP, TLS com certificado de
+      uma operação só) apenas enquanto dura uma transferência autorizada pelo Portal. A regra vale só para a rede local
+      (LocalSubnet) e os perfis de domínio e privado, e não depende do caminho do núcleo (as versões novas chegam em
+      ProgramData\Portal Biason\versoes). Nenhuma outra regra do firewall é mexida.
+    -->
+    <Component Id="RegraDaTransferencia" Directory="INSTALLFOLDER" Guid="3F7A1C52-9E4B-4D86-B2A0-6C8E5D1F7A93">
+      <fw:FirewallException Id="TransferenciaDominio" Name="Portal Biason - transferência de dados (domínio)"
+                            Port="47650" Protocol="tcp" Scope="localSubnet" Profile="domain" IgnoreFailure="no" />
+      <fw:FirewallException Id="TransferenciaPrivada" Name="Portal Biason - transferência de dados (privada)"
+                            Port="47650" Protocol="tcp" Scope="localSubnet" Profile="private" IgnoreFailure="no" />
+      <RegistryValue Root="HKLM" Key="SOFTWARE\Portal Biason" Name="RegraDaTransferencia" Type="integer" Value="47650" KeyPath="yes" />
+    </Component>
+
     <Component Id="OrigemNoWindows" Directory="INSTALLFOLDER">
       <util:EventSource Log="Application"
                         Name="Portal Biason"
@@ -268,6 +288,28 @@
 
     <!-- As pastas de dados, com dono SYSTEM e permissão explícita (quem pré-criar a pasta não fica com acesso). -->
     <ComponentGroup Id="PastasDeDados">
+      <!-- Os dados das automações, a quarentena, os backups e as transferências (Agent 0.5.0, ADR-071): só o serviço;
+           o núcleo dá a cada pasta de dados a conta que executa. Sem elas (MSI antigo), o núcleo usa estado\pastas. -->
+      <Component Id="PastaDadosDasAutomacoes" Directory="DadosDasAutomacoes" Guid="E8591F2B-1676-475F-8054-3F534921CD53">
+        <CreateFolder>
+          <PermissionEx Sddl="$(SoDoServico)" />
+        </CreateFolder>
+      </Component>
+      <Component Id="PastaQuarentena" Directory="DadosQuarentena" Guid="C0ED5DE6-D245-4C04-BDEB-C9F8EBAEF147">
+        <CreateFolder>
+          <PermissionEx Sddl="$(SoDoServico)" />
+        </CreateFolder>
+      </Component>
+      <Component Id="PastaBackups" Directory="DadosBackups" Guid="06D24868-F6F0-481C-850C-0D858881F414">
+        <CreateFolder>
+          <PermissionEx Sddl="$(SoDoServico)" />
+        </CreateFolder>
+      </Component>
+      <Component Id="PastaTransferencias" Directory="DadosTransferencias" Guid="D2146B18-F264-4F99-9AAC-6A616228B87F">
+        <CreateFolder>
+          <PermissionEx Sddl="$(SoDoServico)" />
+        </CreateFolder>
+      </Component>
       <Component Id="PastaDados" Directory="DADOS" Guid="7C2E9A41-3B6D-4F18-A5E0-2D8B4C71F936">
         <CreateFolder>
           <PermissionEx Sddl="O:SYG:SYD:PAI(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;$(SidDoServico))" />

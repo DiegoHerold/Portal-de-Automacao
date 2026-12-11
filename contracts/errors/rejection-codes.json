@@ -22,7 +22,9 @@
     "PACKAGE_PREPARATION_FAILED",
     "PROTOCOL_INCOMPATIBLE",
     "LOCAL_NOT_CONFIRMED",
-    "IMPLANTACAO_PENDENTE"
+    "IMPLANTACAO_PENDENTE",
+    "DADOS_BLOQUEADOS",
+    "DADOS_INDISPONIVEIS"
   ],
   "x-descricao": {
     "INSUFFICIENT_MEMORY": "Memória livre abaixo do que a automação pede.",
@@ -42,6 +44,8 @@
     "PACKAGE_PREPARATION_FAILED": "Falhou ao preparar o pacote (download, assinatura, hash ou venv).",
     "PROTOCOL_INCOMPATIBLE": "A oferta usa algo que esta versão do Agent não entende.",
     "LOCAL_NOT_CONFIRMED": "Pasta local (Fase 5b): ninguém confirmou o Rodar na janela desta máquina; o Portal não manda rodar código sem assinatura.",
-    "IMPLANTACAO_PENDENTE": "Fase 4: a versão ainda não está disponível nesta máquina (implantação em andamento, reprovada nos testes de prontidão, ou a configuração mudou e precisa ser testada de novo). Só com o recurso implantacao."
+    "IMPLANTACAO_PENDENTE": "Fase 4: a versão ainda não está disponível nesta máquina (implantação em andamento, reprovada nos testes de prontidão, ou a configuração mudou e precisa ser testada de novo). Só com o recurso implantacao.",
+    "DADOS_BLOQUEADOS": "Dados da automação (dados/v1): as gravações estão suspensas nesta máquina (transferência, migração ou máquina que deixou de ser a principal).",
+    "DADOS_INDISPONIVEIS": "Dados da automação (dados/v1): a máquina ainda não tem os dados certos (sem dados, identidade ou estrutura diferente) ou depende da principal, que não está disponível."
   }
 }

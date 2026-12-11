@@ -88,6 +88,12 @@ public sealed class Atualizador
     /// <summary>Chegou uma revisão nova do estado desejado (Fase 3: o núcleo manda o inventário de novo).</summary>
     public Action? RevisaoNova { get; set; }
 
+    /// <summary>
+    /// Agent 0.5.0 (<c>contracts/dados/v1</c>): chegou uma revisão nova do estado desejado (os bloqueios dos dados que ela
+    /// traz valem por cima do registro local).
+    /// </summary>
+    public Action<JsonObject>? EstadoDesejadoNovo { get; set; }
+
     /// <summary>A versão que está sendo preparada (para o status público).</summary>
     public string? VersaoEmPreparo { get; private set; }
 
@@ -135,6 +141,7 @@ public sealed class Atualizador
             ArquivoAtomico.GravarTexto(ArquivoDoDesejado, payload.ToJsonString());
         }
 
+        EstadoDesejadoNovo?.Invoke(payload);
         _mudou.Release();
         RevisaoNova?.Invoke();
         return true;

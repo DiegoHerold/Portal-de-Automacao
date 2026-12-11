@@ -1,0 +1,240 @@
+import { mkdirSync } from "node:fs";
+
+import { expect, test, type Page, type Request } from "@playwright/test";
+
+import { API_DE_TESTE } from "../playwright.config";
+
+/*
+ * Contrato 1.3 (ADR-071), 11/12/2026: em Requisitos, a fonte de cada variável declarada (digitada, campo de um segredo
+ * que existe, o padrão, valor por máquina); e a aba Dados (principal, cópia, transferir a principal, operações com os
+ * passos, backups e backup automático). A API é simulada aqui.
+ */
+
+const TELAS = "test-results/telas/dados-e-ambiente";
+mkdirSync(TELAS, { recursive: true });
+
+type Pedido = { metodo: string; caminho: string; corpo: unknown };
+type Resposta = { status: number; corpo: unknown };
+type Rota = (r: Request, caminho: string, corpo: unknown) => Resposta | undefined;
+
+const em = (segundos: number) => new Date(Date.now() + segundos * 1000).toISOString();
+const resposta = (corpo: unknown, status = 200): Resposta => ({ status, corpo });
+
+async function preparar(page: Page, rotas: Rota, eu: Record<string, unknown> = { role: "admin", rbac_permissions: [] }) {
+  const erros: string[] = [];
+  const pedidos: Pedido[] = [];
+  page.on("console", (m) => m.type() === "error" && !/status of (4\d\d|503)/.test(m.text()) && erros.push(m.text()));
+  page.on("pageerror", (e) => erros.push(String(e)));
+  await page.addInitScript(() => {
+    try {
+      window.localStorage.setItem("portal_token", "token-de-teste");
+      window.localStorage.setItem("portal_theme", "light");
+    } catch { /* about:blank */ }
+  });
+  await page.routeWebSocket(/api\.teste\.invalid/, (ws) => ws.close());
+  await page.route(`${API_DE_TESTE}/**`, async (route) => {
+    const r = route.request();
+    const caminho = new URL(r.url()).pathname.replace("/api/v1", "");
+    let corpo: unknown = null;
+    try { corpo = r.postData() ? JSON.parse(r.postData()!) : null; } catch { corpo = r.postData(); }
+    pedidos.push({ metodo: r.method(), caminho, corpo });
+    const json = (b: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(b) });
+    const daRota = rotas(r, caminho, corpo);
+    if (daRota !== undefined) return json(daRota.corpo, daRota.status);
+    if (caminho === "/auth/me") return json({ id: 1, email: "ti@teste.invalid", name: "TI Biason", permissions: [], ...eu });
+    if (caminho.endsWith("/avisos")) return route.fulfill({ status: 200, contentType: "text/event-stream", body: "event: pronto\ndata: {}\n\n" });
+    if (caminho === "/painel") return json({ gerado_em: em(0), central: false, maquinas: [], aguardando: { fila: [], perdidos: [] },
+      fila: { esperando: 0, perdidos: 0, termina_em: null, sem_previsao: 0 }, execucoes: [] });
+    if (caminho === "/fila") return json({ gerado_em: em(0), jobs: [], perdidos: [], maquinas: [] });
+    if (caminho === "/historico") return json({ cursor: null, execucoes: [] });
+    if (caminho === "/notificacoes") return json({ avisos: [], nao_lidas: 0 });
+    if (caminho === "/auth/opcoes") return json({ microsoft: false });
+    return json([]);
+  });
+  return { erros, pedidos };
+}
+
+async function abrir(page: Page, rota: string) {
+  await page.goto(rota);
+  await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
+}
+
+const AUTOMACAO_7 = { id: 7, name: "Integração Contábil", slug: "integracao-contabil", status: "active", description: null };
+const PUBLICACAO = { configurada: false, raiz_criada: true, declaracao_valida: true, declaracao_codigo: null, pode_publicar: true, versoes: {} };
+const PROPRIO = "ambiente.integracao-contabil";
+
+const declarada = (nome: string, campo: string, extra: Record<string, unknown> = {}) => ({
+  nome, segredo: PROPRIO, campo, sensivel: false, obrigatorio: true, usar: true, descricao: null, origem: "analise",
+  na_execucao: true, tipo: "texto", padrao: null, validacao: null, escopo: "geral", declarada: true, fonte: "valor", ...extra });
+
+function requisitos13(fontes: Record<string, { tipo: string; segredo?: string; campo?: string }>) {
+  const v = (nome: string, campo: string, extra: Record<string, unknown> = {}) => {
+    const f = fontes[nome];
+    if (f?.tipo === "segredo") return declarada(nome, f.campo!, { ...extra, segredo: f.segredo, fonte: "segredo" });
+    return declarada(nome, campo, { ...extra, fonte: f?.tipo ?? "valor" });
+  };
+  const variaveis = [
+    v("AMBIENTE", "ambiente", { padrao: "teste", validacao: { opcoes: ["teste", "producao"] }, descricao: "teste ou producao" }),
+    v("LIMITE_DE_EMPRESAS", "limite_de_empresas", { tipo: "inteiro", validacao: { minimo: 1, maximo: 500 } }),
+    v("PASTA_DOMINIO", "pasta_dominio", { tipo: "caminho", escopo: "maquina" }),
+    v("SMTP_HOST", "smtp_host"),
+  ];
+  const proprias = variaveis.filter((x) => x.segredo === PROPRIO && x.fonte !== "padrao");
+  const segredos = [{ chave: PROPRIO, nome: "Ambiente de integracao-contabil", proprio: true, usar: true, obrigatorio: true, declarado: false,
+    campos: proprias.map((x) => ({ nome: x.campo, oculto: false })) }];
+  if (fontes.SMTP_HOST?.tipo === "segredo") {
+    segredos.push({ chave: "smtp", nome: "Smtp", proprio: false, usar: true, obrigatorio: true, declarado: false, campos: [{ nome: "host", oculto: false }] });
+  }
+  return {
+    automacao: { id: 7, nome: "Integração Contábil" }, versao: { id: 32, versao: "0.4.0" }, analisada: true, erro_da_analise: null,
+    python: null, execucao: null, programas: [], acessos: [],
+    plano: { formato: "biason-variaveis/1", variaveis, segredos, divergencias: [] },
+    segredos: { [PROPRIO]: { existe: true, ligado: true, ativo: true, vencido: false, com_valor: ["limite_de_empresas"], visiveis: { limite_de_empresas: "40" } },
+      smtp: { existe: true, ligado: true, ativo: true, vencido: false, com_valor: ["host"], visiveis: { host: "smtp.biason.invalid" } } },
+    faltando: [],
+    pronto: false,
+    maquinas: [{ id: "mch_65", nome: "MAQ65", faltando: [{ segredo: PROPRIO, proprio: true, motivo: "falta o valor desta máquina",
+      campos: ["pasta_dominio"], variaveis: ["PASTA_DOMINIO"], por_maquina: true }], proprios: {} }],
+    decisoes: { variaveis: Object.fromEntries(Object.entries(fontes).map(([k, f]) => [k, { usar: true, fonte: f }])) },
+  };
+}
+
+test("Requisitos 1.3: a pessoa escolhe a fonte de cada variável (padrão, segredo que existe, por máquina)", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1300 });
+  let fontes: Record<string, { tipo: string; segredo?: string; campo?: string }> = {};
+  const { erros, pedidos } = await preparar(page, (r, caminho, corpo) => {
+    if (caminho === "/automations/7") return resposta(AUTOMACAO_7);
+    if (caminho === "/publicacao/automacoes/7") return resposta(PUBLICACAO);
+    if (caminho === "/segredos") return resposta({ segredos: [{ id: "s1", chave: "smtp", nome: "SMTP da Biason", descricao: null, situacao: "active",
+      campos: [{ nome: "host", oculto: false, valor: "smtp.biason.invalid" }, { nome: "senha", oculto: true, valor: null }], versao: 1,
+      versao_criada_em: null, expira_em: null, vencido: false, atualizado_em: null, automacoes: [], ultimo_uso: null }] });
+    if (caminho === "/automations/7/requisitos" && r.method() === "PUT") {
+      const c = corpo as { decisoes?: { variaveis?: Record<string, { fonte?: { tipo: string; segredo?: string; campo?: string } }> } };
+      fontes = Object.fromEntries(Object.entries(c.decisoes?.variaveis ?? {}).map(([k, d]) => [k, d.fonte ?? { tipo: "valor" }]));
+      return resposta(requisitos13(fontes));
+    }
+    if (caminho === "/automations/7/requisitos") return resposta(requisitos13(fontes));
+    return undefined;
+  });
+  await abrir(page, "/automations/7#requisitos");
+  const fontesDaTela = page.getByTestId("fontes");
+  await expect(fontesDaTela).toContainText("De onde vem cada valor");
+  await expect(fontesDaTela.locator("[data-variavel='LIMITE_DE_EMPRESAS']")).toContainText("inteiro");
+  await expect(fontesDaTela.locator("[data-variavel='PASTA_DOMINIO'] [data-testid='fonte-atual']")).toHaveText("um valor por máquina");
+
+  // AMBIENTE pelo padrão declarado.
+  await fontesDaTela.getByLabel("Fonte de AMBIENTE").selectOption("padrao");
+  await fontesDaTela.locator("[data-variavel='AMBIENTE']").getByRole("button", { name: "Aplicar" }).click();
+  await expect(fontesDaTela.locator("[data-variavel='AMBIENTE'] [data-testid='fonte-atual']")).toHaveText("o padrão (teste)");
+  expect(pedidos.filter((p) => p.metodo === "PUT").at(-1)?.corpo).toEqual({ decisoes: { variaveis: { AMBIENTE: { usar: true, fonte: { tipo: "padrao" } } } } });
+
+  // SMTP_HOST de um campo do segredo que já existe (escolhido na lista do cofre).
+  await fontesDaTela.getByLabel("Fonte de SMTP_HOST").selectOption("segredo");
+  await fontesDaTela.getByLabel("Segredo de SMTP_HOST").fill("smtp");
+  await fontesDaTela.getByLabel("Campo de SMTP_HOST").fill("host");
+  await fontesDaTela.locator("[data-variavel='SMTP_HOST']").getByRole("button", { name: "Aplicar" }).click();
+  await expect(fontesDaTela.locator("[data-variavel='SMTP_HOST'] [data-testid='fonte-atual']")).toHaveText("smtp · host");
+  expect(pedidos.filter((p) => p.metodo === "PUT").at(-1)?.corpo).toEqual({ decisoes: { variaveis: {
+    AMBIENTE: { usar: true, fonte: { tipo: "padrao" } }, SMTP_HOST: { usar: true, fonte: { tipo: "segredo", segredo: "smtp", campo: "host" } } } } });
+
+  // No cartão geral, a variável de máquina não tem campo; a máquina diz o que falta.
+  const proprio = page.locator(`[data-testid='segredo'][data-chave='${PROPRIO}']`);
+  await expect(proprio.locator("[data-campo='pasta_dominio']")).toContainText("um valor por máquina");
+  await expect(proprio.locator("[data-campo='pasta_dominio'] input")).toHaveCount(0);
+  await expect(proprio.locator("[data-campo='limite_de_empresas'] input")).toHaveValue("40");
+  await expect(page.locator("[data-testid='requisitos-por-maquina'] [data-maquina='MAQ65']")).toContainText("PASTA_DOMINIO");
+  await expect(page.getByTestId("faltando")).toContainText("em MAQ65, PASTA_DOMINIO");
+  await page.screenshot({ path: `${TELAS}/requisitos-fontes-1440.png`, fullPage: true, animations: "disabled" });
+  expect(erros).toEqual([]);
+});
+
+function dados(etapa: "copia" | "transferindo") {
+  const maquinas = [
+    { id: "mch_65", nome: "MAQ65", papel: "principal", conectada: true, bloqueio: etapa === "transferindo" ? "transferencia" : null,
+      identidade: "942bc495-0000-4000-8000-000000000001", identidade_lida: "942bc495-0000-4000-8000-000000000001", estrutura: 1,
+      dados_presentes: true, validacao: "ok", validacao_codigo: null, validacao_detalhe: null, validado_em: em(-600), versao_instalada: "0.4.0", opcoes: [] },
+    { id: "mch_10", nome: "MAQ10", papel: "copia", conectada: true, bloqueio: null, identidade: "c21b85a5-0000-4000-8000-000000000002",
+      identidade_lida: null, estrutura: null, dados_presentes: false, validacao: null, validacao_codigo: null, validacao_detalhe: null,
+      validado_em: null, versao_instalada: "0.4.0", opcoes: ["copia"] },
+  ];
+  const operacoes = etapa === "transferindo" ? [{ id: "op1", tipo: "transferir_principal", estado: "em_andamento", automatica: false,
+    origem: "mch_65", destino: "mch_10", versao: "0.4.0", codigo: null, erro: null, criada_em: em(-30), atualizada_em: em(-5), terminada_em: null,
+    passos: [
+      { chave: "bloquear", acao: "bloquear", titulo: "Bloquear a principal", onde: "origem", recuperacao: false, estado: "concluido", detalhe: null, codigo: null },
+      { chave: "exportar", acao: "exportar", titulo: "Backup e abrir a transferência", onde: "origem", recuperacao: false, estado: "concluido", detalhe: "48 KB", codigo: null },
+      { chave: "receber", acao: "receber", titulo: "Receber na MAQ10", onde: "destino", recuperacao: false, estado: "em_andamento", detalhe: "recebendo", codigo: null },
+      { chave: "trocar_principal", acao: "trocar_principal", titulo: "Trocar a principal", onde: "portal", recuperacao: false, estado: "pendente", detalhe: null, codigo: null },
+    ] }] : [];
+  return {
+    automacao: { id: 7, nome: "Integração Contábil" }, versao: { id: 32, versao: "0.4.0" },
+    declaracao: { tipo: "banco_local", conjunto: "folha", tecnologia: "sqlite", estrutura: 1, arquivos: ["dados/empresas.db", "dados/progresso.db"],
+      capacidades: { backup: true, restauracao: true, migracao: true }, rotinas: ["backup", "inicializar", "migrar", "restaurar", "validar"], conexao: {} },
+    conjunto: { id: "cj1", chave: "folha", identidade: "942bc495-0000-4000-8000-000000000001", tipo: "banco_local", tecnologia: "sqlite",
+      estrutura: 1, estrutura_da_versao: 1, compatibilidade: "ok", principal: "mch_65", principal_disponivel: true, conexao: null,
+      politica_de_backup: null, proximo_backup_em: null, replicacao: false,
+      operacoes_possiveis: ["validar", "inicializar", "backup", "testar_backup", "restaurar", "importar", "copiar", "transferir_principal", "migrar"] },
+    maquinas, operacoes,
+    backups: [{ id: "b1", tipo: "manual", maquina: "mch_65", maquina_nome: "MAQ65", local: null, tamanho: 49152, sha256: "ab".repeat(32),
+      estrutura: 1, identidade: "942bc495-0000-4000-8000-000000000001", validacao: "ok", validado_em: em(-500), criado_em: em(-600),
+      retencao_dias: 30, tecnologia: "sqlite" }],
+    pendencias: etapa === "transferindo" ? ["Transferência da principal em andamento: as execuções esperam."] : [],
+    pode_mudar: true,
+  };
+}
+
+test("Dados: a principal e a cópia, transferir a principal com os passos, backups e backup automático", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1300 });
+  let etapa: "copia" | "transferindo" = "copia";
+  const { erros, pedidos } = await preparar(page, (r, caminho) => {
+    if (caminho === "/automations/7") return resposta(AUTOMACAO_7);
+    if (caminho === "/automations/7/dados/operacoes" && r.method() === "POST") {
+      etapa = "transferindo";
+      return resposta(dados(etapa).operacoes[0], 201);
+    }
+    if (caminho === "/automations/7/dados/backup-automatico") return resposta(dados(etapa));
+    if (caminho === "/automations/7/dados") return resposta(dados(etapa));
+    return undefined;
+  });
+  await abrir(page, "/automations/7#dados");
+  const tela = page.getByTestId("dados");
+  await expect(tela).toHaveAttribute("data-pode-mudar", "sim");
+  await expect(tela.getByTestId("dados-prontos")).toBeVisible();
+  await expect(tela.getByTestId("dados-resumo")).toContainText("folha");
+  await expect(tela.getByTestId("dados-resumo")).toContainText("compatível");
+  await expect(tela.locator("[data-maquina='MAQ65'] [data-testid='papel']")).toHaveText("Principal");
+  await expect(tela.locator("[data-maquina='MAQ10'] [data-testid='papel']")).toHaveText("Cópia independente");
+  await expect(tela.getByTestId("backups")).toContainText("restauração testada");
+  await page.screenshot({ path: `${TELAS}/dados-1440.png`, fullPage: true, animations: "disabled" });
+
+  await tela.locator("[data-maquina='MAQ10']").getByRole("button", { name: "Transferir a principal para cá" }).click();
+  await expect(page.getByRole("dialog")).toContainText("A origem fica intacta");
+  await page.getByTestId("confirmar-operacao").click();
+  expect(pedidos.filter((p) => p.metodo === "POST").at(-1)).toMatchObject({ caminho: "/automations/7/dados/operacoes",
+    corpo: { tipo: "transferir_principal", destino_id: "mch_10" } });
+  const operacao = tela.locator("[data-operacao='transferir_principal']");
+  await expect(operacao).toHaveAttribute("data-estado", "em_andamento");
+  await expect(operacao).toContainText("Receber na MAQ10");
+  await expect(tela.getByTestId("dados-pendencias")).toContainText("Transferência da principal em andamento");
+  await expect(tela.locator("[data-maquina='MAQ65']")).toContainText("em transferência");
+  await expect(tela.locator("[data-maquina='MAQ10']").getByRole("button", { name: "Transferir a principal para cá" })).toHaveCount(0);
+
+  const auto = tela.getByTestId("backup-automatico");
+  await auto.getByLabel("Backup automático").check();
+  await auto.getByRole("button", { name: "Salvar" }).click();
+  expect(pedidos.filter((p) => p.metodo === "PUT").at(-1)).toMatchObject({ caminho: "/automations/7/dados/backup-automatico",
+    corpo: { ativo: true, intervalo_horas: 24, retencao_dias: 30, testar: true } });
+  await page.screenshot({ path: `${TELAS}/dados-transferindo-1440.png`, fullPage: true, animations: "disabled" });
+  expect(erros).toEqual([]);
+});
+
+test("Dados: automação sem persistência não tem nada a cuidar", async ({ page }) => {
+  const { erros } = await preparar(page, (_r, caminho) => {
+    if (caminho === "/automations/7") return resposta(AUTOMACAO_7);
+    if (caminho === "/automations/7/dados") return resposta({ automacao: { id: 7, nome: "Integração Contábil" }, versao: { id: 30, versao: "0.3.4" },
+      declaracao: null, conjunto: null, maquinas: [], operacoes: [], backups: [], pendencias: [], pode_mudar: false });
+    return undefined;
+  }, { role: "viewer", rbac_permissions: ["automacoes.ver"] });
+  await abrir(page, "/automations/7#dados");
+  await expect(page.getByTestId("dados")).toContainText("Esta automação não guarda dados entre execuções");
+  expect(erros).toEqual([]);
+});

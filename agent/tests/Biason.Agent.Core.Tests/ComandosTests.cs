@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Biason.Agent.Comum;
 using Biason.Agent.Core.Comandos;
+using Biason.Agent.Core.Dados;
 using Biason.Agent.Core.Fila;
 
 namespace Biason.Agent.Core.Tests;
@@ -14,12 +15,28 @@ public sealed class ComandosTests : IDisposable
     private readonly PastaTemporaria _pasta = new();
     private readonly RelogioDeTeste _relogio = new(Agora);
     private readonly FilaLocal _fila;
+    private readonly Registro _registro;
+    private readonly DadosDasAutomacoes _dados;
     private readonly TratadorDeComandos _tratador;
 
     public ComandosTests()
     {
         _fila = new FilaLocal(_pasta.Caminho, _relogio);
-        _tratador = new TratadorDeComandos(_fila, () => _relogio.GetUtcNow(), () => Presenca.Capacidades(_relogio.GetUtcNow(), "0.1.0", noTpm: true));
+        _registro = new Registro(Path.Combine(_pasta.Caminho, "logs"), "teste", TimeProvider.System, noConsole: false, noWindows: false);
+        var config = new Configuracao
+        {
+            Portal = new Uri("https://portal.teste.invalid"),
+            ArquivoDaCa = "ca.pem",
+            PastaDeDados = _pasta.Caminho,
+            NomeDaMaquina = "MAQ-TESTE",
+            Hostname = "maq-teste",
+            PortaDeTransferencia = 0,
+        };
+        // Agent 0.5.0: os pedidos dos dados recebem o ack aqui e rodam fora (sem versão instalada: o passo é recusado depois).
+        _dados = new DadosDasAutomacoes(config, new RegistroDosDados(config.PastaDoEstado, _registro, TimeProvider.System),
+            new RotinasDeManutencao(null, _pasta.Caminho, _registro, TimeProvider.System), new SemVersoes(), _registro, TimeProvider.System);
+        _tratador = new TratadorDeComandos(_fila, () => _relogio.GetUtcNow(), () => Presenca.Capacidades(_relogio.GetUtcNow(), "0.1.0", noTpm: true),
+            dados: _dados);
     }
 
     public static TheoryData<string> ExemplosDeComando()
@@ -123,7 +140,15 @@ public sealed class ComandosTests : IDisposable
 
     public void Dispose()
     {
+        _dados.PararAsync().GetAwaiter().GetResult();
         _fila.Dispose();
+        _registro.Dispose();
         _pasta.Dispose();
+    }
+
+    private sealed class SemVersoes : IVersoesParaManutencao
+    {
+        public Task<VersaoParaManutencao?> LocalizarAsync(string chave, string versao, CancellationToken cancelamento) =>
+            Task.FromResult<VersaoParaManutencao?>(null);
     }
 }

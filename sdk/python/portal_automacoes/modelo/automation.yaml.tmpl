@@ -1,6 +1,6 @@
-# Manifesto da automação (contrato 1.2): o Portal e o Agent leem só este arquivo, nos dois modos.
+# Manifesto da automação (contrato 1.3): o Portal e o Agent leem só este arquivo, nos dois modos.
 # Guia de cada campo: contracts/manifests/README.md no repositório do Portal. Confira com: portal-automacoes validar
-schema_version: '1.2'
+schema_version: '1.3'
 automation:
   id: $id
   name: $nome
@@ -55,6 +55,23 @@ configuracao:
 # segredos:
 # - chave: sistema_x
 #   campos: [usuario, senha]
+# Variáveis de ambiente que o código lê (os.environ / os.getenv), todas; vazia quando não lê nenhuma. Na máquina não
+# existe .env: o Portal mostra os nomes e o Agent entrega os valores. Exemplo:
+# ambiente:
+# - nome: SISTEMA_X_URL
+#   descricao: Endereço do sistema X
+#   tipo: url
+ambiente: []
+# O que fica entre uma execução e outra (na pasta de dados, a.pasta_de_dados()). Com banco ou arquivos, declare e aponte
+# as rotinas de manutenção (as prontas do SDK servem para SQLite e arquivos). Exemplo:
+# persistencia: {tipo: banco_local, tecnologia: sqlite, estrutura: 1, arquivos: [base/registros.db]}
+# manutencao:
+#   validar: portal_automacoes.dados.padrao:validar
+#   inicializar: portal_automacoes.dados.padrao:inicializar
+#   backup: portal_automacoes.dados.padrao:backup
+#   restaurar: portal_automacoes.dados.padrao:restaurar
+persistencia:
+  tipo: nenhuma
 # O que a máquina precisa ter: programas pela chave do catálogo do Portal e endereços que a automação usa. Exemplo:
 # requisitos:
 #   programas: [excel]

@@ -127,6 +127,22 @@
               }
             }
           },
+          "dados": {
+            "description": "Agent 0.5.0 (dados/v1): o conjunto de dados desta automação nesta máquina. O Agent valida a identidade e a estrutura de dentro dos dados antes dos testes de prontidão e recusa ofertas com bloqueio. Só sai quando a automação declara persistencia diferente de nenhuma.",
+            "type": "object",
+            "required": ["conjunto", "identidade", "papel", "tipo", "bloqueio", "principal_disponivel"],
+            "additionalProperties": false,
+            "properties": {
+              "conjunto": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+              "identidade": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+              "papel": { "enum": ["principal", "usa_principal", "copia", "antiga_principal"] },
+              "estrutura": { "type": ["integer", "null"], "minimum": 0, "maximum": 100000 },
+              "tipo": { "enum": ["arquivos", "banco_local", "banco_compartilhado", "banco_externo"] },
+              "tecnologia": { "enum": ["sqlite", "postgresql", "mysql", "mariadb", "sqlserver", "arquivos", "outro"] },
+              "bloqueio": { "enum": [null, "transferencia", "migracao", "transferido", "manutencao"] },
+              "principal_disponivel": { "type": "boolean" }
+            }
+          },
           "ambiente": {
             "description": "Agent 0.5.0: as variáveis de ambiente que o Agent põe no processo da automação (testes de prontidão e execuções) e de qual campo de qual segredo vem cada uma. Nunca os valores: o Agent pede ao Portal (POST /api/v1/agent-gateway/preparos/{chave}/{versao}/ambiente) na hora de testar e de executar, e não grava em disco. 'marca' muda com o plano e com a versão de cada segredo: o Agent refaz os testes. 'faltando': segredos obrigatórios ainda sem valor no Portal (o Agent fica aguardando a configuração).",
             "type": "object",
@@ -228,7 +244,7 @@
       "maximum": 16
     },
     "recursos": {
-      "description": "Fase 4: o que este Portal entende além do contrato básico. 'inventario': aceita agent.profile.updated.inventario. 'implantacao': aceita as etapas (etapa, testando, aguardando_configuracao) no andamento e agent.implantacao.relatorio. Sem o recurso, o Agent conta só o que o contrato básico aceita (Portal antigo).",
+      "description": "Fase 4: o que este Portal entende além do contrato básico. 'inventario': aceita agent.profile.updated.inventario. 'implantacao': aceita as etapas (etapa, testando, aguardando_configuracao) no andamento e agent.implantacao.relatorio. 'dados' (ADR-071): manda o item dados das automações e agent.dados.pedido, e aceita agent.dados.andamento. Sem o recurso, o Agent conta só o que o contrato básico aceita (Portal antigo).",
       "type": "array",
       "maxItems": 10,
       "uniqueItems": true,
@@ -236,7 +252,8 @@
         "enum": [
           "inventario",
           "implantacao",
-          "ambiente"
+          "ambiente",
+          "dados"
         ]
       }
     }

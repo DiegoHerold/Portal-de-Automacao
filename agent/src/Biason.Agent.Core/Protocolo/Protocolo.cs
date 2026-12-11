@@ -43,6 +43,7 @@ public static class Protocolo
         "execution.offer",
         "execution.commit",
         "execution.cancel",
+        "agent.dados.pedido",
     };
 
     /// <summary>As mensagens do Portal da classe <c>controle</c>.</summary>

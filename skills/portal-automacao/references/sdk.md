@@ -14,6 +14,7 @@ modo vem do ambiente, nunca do código.
 6. Arquivos, configuração, segredos e e-mail
 7. Laço próprio (sem o lote padrão)
 8. Testar sem o Portal
+9. Dados entre execuções e rotinas de manutenção
 
 ## 1. Conectar
 
@@ -139,3 +140,63 @@ Testes de prontidão (a máquina de destino tem o que a automação precisa) sã
 
 Outros: `job_atual()` (parâmetros e itens fora da `Automacao`), `parte_do_trabalho(job_atual())` (quando o Portal
 divide o trabalho entre máquinas).
+
+## 9. Dados entre execuções e rotinas de manutenção
+
+O que a automação guarda entre uma execução e outra (banco SQLite, cadastros, progresso) fica em
+`a.pasta_de_dados()`, nunca na pasta do código (o pacote é assinado). No `automation.yaml` 1.3, declare em
+`persistencia` (veja `manifesto.md`) e aponte as rotinas em `manutencao`. O Portal coordena backup, cópia para outra
+máquina, transferência da máquina principal e migração; o conteúdo nunca passa por ele. O Agent roda as rotinas com:
+
+```powershell
+portal-automacoes manutencao <acao> [pasta] --json [--arquivo F] [--identidade U] [--nova-identidade U] [--estrutura-alvo N] [--substituir]
+```
+
+`<acao>`: `validar`, `inicializar`, `backup`, `restaurar`, `migrar`, `verificar_estrutura`, `diagnosticar`,
+`replicar` (as declaradas) e `testar_backup` (restaura numa pasta temporária com a sua `restaurar` e roda a sua
+`validar` lá; os dados reais não são tocados). A pasta de dados vem de `PORTAL_PASTA_DE_DADOS` (sem ela, falha).
+Saída `biason-manutencao/1`: `{formato, acao, ok, codigo?, mensagem, identidade, estrutura, dados_presentes,
+arquivo?: {caminho, tamanho, sha256}, verificacoes: [{nome, ok, detalhe}]}`; sai com 0 só quando `ok`.
+
+**Rotinas prontas** (`portal_automacoes.dados.padrao`), para SQLite e arquivos, a partir de `persistencia.arquivos`:
+
+| Rotina | O que faz |
+|---|---|
+| `validar` | lê de dentro dos dados a identidade e a estrutura (tabela `portal_conjunto_de_dados` em cada banco, `PRAGMA user_version`, `portal-conjunto.json` dos arquivos) e roda o `integrity_check` em cada banco; não grava nada |
+| `inicializar` | cria os bancos (só com a marca) e as pastas e grava a identidade; dados que já existem sem identidade são **adotados** (só a marca é gravada); com `--substituir`, começa vazio |
+| `backup` | zip `biason-backup/1`: cada banco pela API de backup do SQLite (consistente com a automação gravando) e conferido, os arquivos como estão e o `conjunto.json` com o SHA-256 de cada um |
+| `restaurar` | de um backup (confere cada SHA-256 antes de trocar), de uma pasta com os arquivos no mesmo lugar relativo ou de um banco `.db` solto (conjunto de um banco só); copia, confere com `integrity_check`, grava a identidade (a `--nova-identidade` numa cópia independente) e troca de uma vez. A origem nunca muda |
+| `migrar` | sem passos: só serve quando nada muda; migração de verdade é da automação (abaixo) |
+
+**Regras que valem para qualquer rotina:** sem a rotina declarada, `DADOS_ROTINA_AUSENTE`; exceção,
+`DADOS_ROTINA_FALHOU` (a mensagem não leva valor de variável nem segredo); `validar` sem dados, `DADOS_SEM_DADOS`, com
+outra identidade, `DADOS_IDENTIDADE_DIFERENTE`, com estrutura maior que a de `persistencia.estrutura`,
+`DADOS_ESTRUTURA_INCOMPATIVEL`, menor, `DADOS_MIGRACAO_PENDENTE`; `inicializar` e `restaurar` com dados presentes e sem
+`--substituir`, `DADOS_JA_EXISTEM` (`inicializar` adota dados sem identidade e não faz nada com a mesma identidade);
+`migrar` faz antes um backup de proteção com a sua `backup` em `.protecao` dentro da pasta de dados (mostrado como
+`arquivo` no resultado).
+
+**Rotina própria** recebe o contexto `m`: `m.pasta_de_dados`, `m.arquivo`, `m.identidade` (a esperada),
+`m.nova_identidade`, `m.estrutura_esperada` (de `persistencia.estrutura`), `m.estrutura_alvo`, `m.substituir`,
+`m.persistencia`, `m.conferir(nome, ok, detalhe)`, `m.informar(identidade=..., estrutura=..., dados_presentes=...)`,
+`m.falhar(codigo, mensagem)`, `m.log(texto)`, `m.conjunto()` e `m.identidade_para_gravar()`. Migração com passos:
+
+```python
+from portal_automacoes.dados import padrao
+
+
+def inicializar(m):
+    padrao.inicializar(m)                 # o banco com a marca (ou adota o que já existe)
+
+
+def _estrutura_2(conexao):
+    conexao.execute("ALTER TABLE empresas ADD COLUMN ativa INTEGER NOT NULL DEFAULT 1")
+
+
+def migrar(m):
+    m.aplicar_migracoes({2: _estrutura_2})   # cada passo numa transação; a estrutura sobe junto
+```
+
+`m.aplicar_migracoes` recusa sem o backup de proteção (só roda pela `portal-automacoes manutencao migrar`). Num passo,
+use `conexao.execute` (nunca `executescript`, que confirma a transação no meio). Com vários bancos, o passo pode
+receber `(conexao, caminho_relativo)`.

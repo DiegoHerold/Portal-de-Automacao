@@ -101,3 +101,18 @@ ambiente da aba Requisitos e de qual campo de qual segredo vem cada uma, nunca o
 - Falhas: o Portal não entregou os valores (`ENVIRONMENT_VALUES_UNAVAILABLE`) ou ainda falta valor
   (`ENVIRONMENT_VALUES_MISSING`). Nos testes, a versão fica aguardando. Na execução, a tentativa falha ao lançar com o
   código.
+
+## Dados (Agent 0.5.0)
+
+O Portal que manda `"dados"` em `recursos` pode pôr em cada automação o item `dados`
+(`{conjunto, identidade, papel, estrutura, tipo, tecnologia?, bloqueio, principal_disponivel}`; guia em
+`contracts/dados/v1/README.md`, "Estado desejado").
+
+- Na etapa `configuracao`, depois de gravar a configuração e antes dos `testes`, o Agent roda a rotina `validar` da
+  versão (se declarada) com a identidade esperada. Sem os dados certos, a versão fica `aguardando_configuracao` com
+  `dados:sem_dados`, `dados:identidade` ou `dados:estrutura`. Com `bloqueio` ou a principal fora (`usa_principal`), a
+  etapa aguarda (`dados:bloqueado`, `dados:principal_indisponivel`) sem gravar a versão como pendente no registro.
+- A marca do registro junta a da configuração, a do ambiente e a dos dados (conjunto, identidade, estrutura, papel e
+  tipo): mudou, refaz `configuracao`, `testes` e `registro`. Bloqueio e principal não entram na marca.
+- `bloqueio` vale por cima do registro local do Agent quando a revisão chega (com valor, bloqueia; `null`, libera).
+- Os testes e as execuções recebem `PORTAL_CONJUNTO_DE_DADOS` (a identidade) e `PORTAL_ESTRUTURA_DOS_DADOS`.

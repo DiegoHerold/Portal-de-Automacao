@@ -353,19 +353,26 @@ def _opcoes_do_python() -> list[str]:
     return opcoes
 
 
-def executar_um(funcao: str, pasta: Path, saida: Path, evidencias: Path, configuracao: Path | None) -> None:
-    """Dentro do processo do teste: importa a função, roda e grava o resultado em ``saida``."""
+def carregar_funcao(pasta: Path, funcao: str) -> Any:
+    """A função de ``modulo:funcao``, procurada na pasta do projeto (raiz, ``application`` e ``src``), como o Agent
+    acha o código. Módulo do próprio SDK (``portal_automacoes.``) vem do SDK instalado (0.13.0: as rotinas prontas de
+    ``portal_automacoes.dados``)."""
     for base in reversed(BASES_DO_CODIGO):
         raiz = pasta / base if base else pasta
         if raiz.is_dir() and str(raiz) not in sys.path:
             sys.path.insert(0, str(raiz))
+    modulo, _, nome = funcao.partition(":")
+    return getattr(importlib.import_module(modulo), nome)
+
+
+def executar_um(funcao: str, pasta: Path, saida: Path, evidencias: Path, configuracao: Path | None) -> None:
+    """Dentro do processo do teste: importa a função, roda e grava o resultado em ``saida``."""
     manifesto = ler_manifesto(pasta) or {}
     resultado: dict[str, Any] = {"situacao": REPROVADO}
     t = None
     try:
         t = Verificador(pasta, manifesto, Configuracao(manifesto, arquivo=configuracao), evidencias)
-        modulo, _, nome = funcao.partition(":")
-        chamavel = getattr(importlib.import_module(modulo), nome)
+        chamavel = carregar_funcao(pasta, funcao)
         chamavel(t)
         falhas = [c for c in t.conferencias if not c["ok"]]
         if not t.conferencias:

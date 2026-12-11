@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portal-automacoes.local/contracts/dados/v1/andamento.schema.json",
+  "title": "Andamento de um passo de operação nos dados",
+  "description": "agent.dados.andamento (Agent -> Portal, classe evento). O Agent conta cada mudança de etapa e o fim do passo pedido em agent.dados.pedido. Nunca leva conteúdo dos dados, valor de variável nem segredo. Guia: contracts/dados/v1/README.md.",
+  "type": "object",
+  "required": ["operacao_id", "passo", "acao", "chave", "conjunto_id", "estado", "em"],
+  "additionalProperties": false,
+  "properties": {
+    "operacao_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "passo": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "acao": { "$ref": "pedido.schema.json#/properties/acao" },
+    "chave": { "$ref": "../../protocol/v1/common.schema.json#/$defs/automation_key" },
+    "conjunto_id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+    "estado": {
+      "description": "em_andamento: etapa nova ou progresso. concluido: o passo terminou bem. falhou: tentou e deu errado (codigo). recusado: nem começou (codigo), por exemplo dados já existentes sem substituir.",
+      "enum": ["em_andamento", "concluido", "falhou", "recusado"]
+    },
+    "etapa": {
+      "description": "A etapa atual do passo.",
+      "enum": ["preparando", "aguardando_execucoes", "bloqueando", "protegendo", "exportando", "aguardando_destino", "enviando", "recebendo", "conferindo", "restaurando", "migrando", "validando", "limpando", "fim"]
+    },
+    "bytes": { "type": "integer", "minimum": 0 },
+    "total": { "type": "integer", "minimum": 0 },
+    "detalhe": { "$ref": "../../protocol/v1/common.schema.json#/$defs/short_text" },
+    "codigo": {
+      "description": "Em falhou e recusado. DADOS_ROTINA_AUSENTE, DADOS_ROTINA_FALHOU, DADOS_VERSAO_NAO_INSTALADA, DADOS_SEM_HOST, DADOS_JA_EXISTEM, DADOS_SEM_DADOS, DADOS_IDENTIDADE_DIFERENTE, DADOS_ESTRUTURA_INCOMPATIVEL (dados mais novos que a versão), DADOS_MIGRACAO_PENDENTE (dados mais antigos: falta migrar), DADOS_BLOQUEADOS, DADOS_EXECUCAO_EM_ANDAMENTO, DADOS_SEM_ESPACO, DADOS_INTEGRIDADE, DADOS_TRANSFERENCIA_FALHOU, DADOS_TRANSFERENCIA_VENCIDA, DADOS_ORIGEM_INACESSIVEL, DADOS_PEDIDO_INVALIDO.",
+      "$ref": "../../protocol/v1/common.schema.json#/$defs/error_code"
+    },
+    "resultado": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "identidade": {
+          "description": "A identidade lida dentro dos dados (null: sem dados).",
+          "type": ["string", "null"],
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "estrutura": { "type": ["integer", "null"], "minimum": 0, "maximum": 100000 },
+        "dados_presentes": { "type": "boolean" },
+        "arquivo": {
+          "description": "backup, exportar, receber e a proteção antes de restaurar ou migrar: o arquivo gerado. local é o caminho na máquina (ou na pasta autorizada), só para referência no registro administrativo.",
+          "type": "object",
+          "required": ["id", "tamanho", "sha256"],
+          "additionalProperties": false,
+          "properties": {
+            "id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
+            "tamanho": { "type": "integer", "minimum": 0 },
+            "sha256": { "$ref": "../../protocol/v1/common.schema.json#/$defs/sha256" },
+            "local": { "type": "string", "maxLength": 400 },
+            "estrutura": { "type": ["integer", "null"] },
+            "identidade": { "type": ["string", "null"] }
+          }
+        },
+        "protecao": {
+          "description": "O backup de proteção feito antes de substituir ou migrar.",
+          "$ref": "#/properties/resultado/properties/arquivo"
+        },
+        "ouvindo": {
+          "description": "exportar: onde o outro Agent busca o arquivo.",
+          "type": "object",
+          "required": ["enderecos", "porta", "impressao"],
+          "additionalProperties": false,
+          "properties": {
+            "enderecos": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "type": "string", "maxLength": 255 } },
+            "porta": { "type": "integer", "minimum": 1, "maximum": 65535 },
+            "impressao": { "$ref": "../../protocol/v1/common.schema.json#/$defs/sha256" }
+          }
+        },
+        "retomado_de": {
+          "description": "receber: o byte de onde a transferência continuou (0 na primeira).",
+          "type": "integer",
+          "minimum": 0
+        },
+        "bloqueio": { "enum": [null, "transferencia", "migracao", "transferido", "manutencao"] },
+        "verificacoes": {
+          "type": "array",
+          "maxItems": 40,
+          "items": {
+            "type": "object",
+            "required": ["nome", "ok"],
+            "additionalProperties": false,
+            "properties": {
+              "nome": { "type": "string", "maxLength": 120 },
+              "ok": { "type": "boolean" },
+              "detalhe": { "$ref": "../../protocol/v1/common.schema.json#/$defs/short_text" }
+            }
+          }
+        }
+      }
+    },
+    "em": { "$ref": "../../protocol/v1/common.schema.json#/$defs/date_time" }
+  }
+}
