@@ -19,3 +19,5 @@ croniter==3.0.3
 jsonschema==4.23.0
 msal==1.39.0
 cryptography==50.0.2
+# As imagens dos passos (Telemetria): miniatura, média e cheia. Sem ela, o Portal recebe o print e a tela fica sem imagem.
+pillow==11.3.0

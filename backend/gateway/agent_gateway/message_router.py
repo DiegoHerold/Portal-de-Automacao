@@ -564,6 +564,10 @@ def _registrar_imagem_do_passo(db: Session, artifact: Any) -> None:
                                            conteudo=conteudo, origem="agente")
     except ImagemInvalida as exc:
         logger.warning("imagem do passo %s recusada: %s", achado["imagem_id"], exc.motivo)
+    except ImportError:
+        # Sem a Pillow (requirements/base.txt), nenhuma imagem vira passo: a tela mostra "Imagem indisponível".
+        logger.error("imagem do passo %s não registrada: falta a biblioteca Pillow no Portal (pip install -r "
+                     "requirements/prod.txt)", achado["imagem_id"])
 
 
 def _handle_artifact_failed(db: Session, envelope: dict[str, Any]) -> dict[str, Any]:
