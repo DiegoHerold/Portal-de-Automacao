@@ -487,3 +487,33 @@ def test_linha_de_comando_ponta_a_ponta(tmp_path: Path) -> None:
     banco_com_empresas(dados / "base" / "empresas.db")  # a automação rodou e criou a tabela que o passo 2 muda
     codigo, migrar = cli("migrar", str(pasta), "--estrutura-alvo", "2")
     assert codigo == 0 and migrar["estrutura"] == 2 and Path(migrar["arquivo"]["caminho"]).is_file()
+
+
+def test_importar_um_zip_comum_com_os_bancos_pelo_nome_ou_pelo_caminho(tmp_path: Path) -> None:
+    """0.13.1: a tela do Portal empacota os bancos escolhidos ou arrastados num .zip comum (sem o índice do backup). Vale
+    pelo caminho declarado ou só pelo nome; o banco que não veio fica como está; zip sem nenhum declarado é recusado."""
+    pasta = projeto(tmp_path / "projeto", arquivos="[base/empresas.db, base/notas.db]")
+    dados = tmp_path / "dados"
+    banco_com_empresas(tmp_path / "soltos" / "empresas.db", quantas=3)
+    banco_com_empresas(tmp_path / "soltos" / "notas.db", quantas=5)
+    so_um = tmp_path / "so-um.zip"
+    with zipfile.ZipFile(so_um, "w") as zipado:
+        zipado.write(tmp_path / "soltos" / "empresas.db", "empresas.db")  # só o nome
+    feito = chamar(pasta, dados, "restaurar", arquivo=so_um, identidade=OFICIAL)
+    assert feito["ok"], json.dumps(feito, ensure_ascii=False)
+    assert contar(dados / "base" / "empresas.db") == 3
+    assert dados_sqlite.ler_marca(dados / "base" / "notas.db")[0] == OFICIAL  # não veio: nasceu vazio, com a identidade
+
+    os_dois = tmp_path / "envio.dump"  # o nome com que o Agent grava o que veio do Portal
+    with zipfile.ZipFile(os_dois, "w") as zipado:
+        zipado.write(tmp_path / "soltos" / "empresas.db", "base/empresas.db")
+        zipado.write(tmp_path / "soltos" / "notas.db", "base/notas.db")
+    outra = chamar(pasta, tmp_path / "dados2", "restaurar", arquivo=os_dois, identidade=OFICIAL)
+    assert outra["ok"], outra
+    assert contar(tmp_path / "dados2" / "base" / "notas.db") == 5
+
+    nada = tmp_path / "nada.zip"
+    with zipfile.ZipFile(nada, "w") as zipado:
+        zipado.writestr("leia-me.txt", "nada aqui")
+    recusa = chamar(pasta, tmp_path / "dados3", "restaurar", arquivo=nada, identidade=OFICIAL)
+    assert recusa["codigo"] == "DADOS_PEDIDO_INVALIDO" and "base/empresas.db" in recusa["mensagem"]

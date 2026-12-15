@@ -168,6 +168,8 @@ def restaurar(m: Any) -> None:
 
     - um backup ``biason-backup/1`` (cada arquivo conferido pelo SHA-256 antes de trocar qualquer coisa);
     - uma pasta com os arquivos de ``persistencia.arquivos`` no mesmo lugar relativo (importação);
+    - um ``.zip`` comum (sem o índice do backup) com um ou mais desses arquivos, no caminho declarado ou só com o nome
+      (0.13.1: o que a tela do Portal monta quando a pessoa escolhe ou arrasta os bancos); o que não veio fica como está;
     - um banco ``.db``/``.sqlite`` solto, quando o conjunto tem exatamente um banco SQLite (importação).
 
     A origem nunca é alterada: tudo é copiado para uma pasta de trabalho, conferido (``integrity_check`` em cada
@@ -184,13 +186,17 @@ def restaurar(m: Any) -> None:
         if origem.is_dir():
             partes = _copiar_da_pasta(m, conjunto, origem, preparada)
             marca = conjunto.usa_marca
-        elif zipfile.is_zipfile(origem):
+        elif zipfile.is_zipfile(origem) and _e_backup(origem):
             indice = _backup.extrair(origem, conjunto, preparada)
             partes, marca = list(conjunto.partes), True
+        elif zipfile.is_zipfile(origem):
+            partes = _copiar_do_zip(m, conjunto, origem, preparada)
+            marca = conjunto.usa_marca
         elif e_sqlite(origem):
             if len(conjunto.bancos) != 1:
                 m.falhar("DADOS_PEDIDO_INVALIDO", "um banco solto só se importa quando o conjunto tem um banco só; "
-                                                  "para vários, use uma pasta com os arquivos no mesmo lugar relativo")
+                                                  "para vários, envie um .zip com os bancos (a tela do Portal monta) "
+                                                  "ou use uma pasta com os arquivos no mesmo lugar relativo")
             _backup.copiar_banco_cru(origem, conjunto.bancos[0].em(preparada))
             partes, marca = [conjunto.bancos[0]], conjunto.usa_marca
         else:
@@ -218,6 +224,56 @@ def migrar(m: Any) -> None:
 
 
 # -- apoio -----------------------------------------------------------------------------------------------------------
+
+def _e_backup(origem: Path) -> bool:
+    with zipfile.ZipFile(origem) as zipado:
+        return _backup.INDICE in zipado.namelist()
+
+
+def _copiar_do_zip(m: Any, conjunto: Conjunto, origem: Path, preparada: Path) -> list[Any]:
+    """Um ``.zip`` comum (0.13.1): cada arquivo declarado que estiver nele, pelo caminho (``dados/empresas.db``) ou só
+    pelo nome (``empresas.db``, quando o nome não se repete nas partes). Só sai do zip o que foi declarado, para a
+    pasta de trabalho; banco precisa ser SQLite. Nenhum declarado no zip: recusa sem trocar nada."""
+    nomes_das_partes: dict[str, list[Any]] = {}
+    for parte in conjunto.partes:
+        nomes_das_partes.setdefault(parte.caminho.rsplit("/", 1)[-1].lower(), []).append(parte)
+    partes: list[Any] = []
+    faltantes: list[Any] = []
+    with zipfile.ZipFile(origem) as zipado:
+        membros = [i for i in zipado.infolist() if not i.is_dir()]
+        por_caminho = {i.filename.replace("\\", "/").lstrip("/"): i for i in membros}
+        for parte in conjunto.partes:
+            info = por_caminho.get(parte.caminho)
+            if info is None:
+                nome = parte.caminho.rsplit("/", 1)[-1].lower()
+                candidatos = [i for i in membros if i.filename.replace("\\", "/").rsplit("/", 1)[-1].lower() == nome]
+                if len(candidatos) == 1 and len(nomes_das_partes.get(nome, [])) == 1:
+                    info = candidatos[0]
+            if info is None:
+                if parte.sqlite:
+                    # Banco que não veio: o desta máquina segue igual (copiado para a troca); sem ele, nasce vazio. Os
+                    # dois recebem a mesma identidade dos importados (as partes do conjunto têm uma identidade só).
+                    faltantes.append(parte)
+                continue  # arquivo comum que não veio: o atual fica
+            alvo = parte.em(preparada)
+            alvo.parent.mkdir(parents=True, exist_ok=True)
+            with zipado.open(info) as lido, open(alvo, "wb") as gravado:
+                shutil.copyfileobj(lido, gravado, 1024 * 1024)
+            if parte.sqlite and not e_sqlite(alvo):
+                m.falhar("DADOS_INTEGRIDADE", f"{info.filename} no zip não é um banco SQLite ({parte.caminho})")
+            partes.append(parte)
+    if not partes:
+        esperados = ", ".join(p.caminho for p in conjunto.partes)
+        m.falhar("DADOS_PEDIDO_INVALIDO", f"o zip não tem nenhum dos arquivos desta automação (esperados: {esperados})")
+    for parte in faltantes:
+        atual, alvo = parte.em(conjunto.pasta), parte.em(preparada)
+        if atual.is_file() and e_sqlite(atual):
+            _backup.copiar_banco_cru(atual, alvo)
+        else:
+            sqlite.marcar(alvo, None, None)  # cria o banco vazio (só a tabela da marca)
+        partes.append(parte)
+    return partes
+
 
 def _copiar_da_pasta(m: Any, conjunto: Conjunto, origem: Path, preparada: Path) -> list[Any]:
     partes = []

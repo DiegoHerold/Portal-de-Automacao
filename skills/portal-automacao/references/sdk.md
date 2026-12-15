@@ -200,3 +200,5 @@ def migrar(m):
 `m.aplicar_migracoes` recusa sem o backup de proteção (só roda pela `portal-automacoes manutencao migrar`). Num passo,
 use `conexao.execute` (nunca `executescript`, que confirma a transação no meio). Com vários bancos, o passo pode
 receber `(conexao, caminho_relativo)`.
+
+- Dados (0.13.1): o `restaurar` padrão aceita também um `.zip` comum com os bancos de `persistencia.arquivos` (pelo caminho ou só pelo nome); o banco que não vier fica o da máquina, ou nasce vazio. É o que a etapa Dados do Portal monta quando a pessoa escolhe ou arrasta os bancos.

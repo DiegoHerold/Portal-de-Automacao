@@ -337,8 +337,8 @@ test("Assistente de publicação: importar o .env com prévia, acrescentar vari�
   await page.getByTestId("proxima-etapa").click();
   await expect(page).toHaveURL(/etapa=dados$/);
   await page.getByTestId("prep-maquina").selectOption("mch_65");
-  await page.getByTestId("prep-importar").check();
-  await expect(page.getByTestId("soltar-dump")).toBeVisible();  // o padrão é escolher ou arrastar o arquivo
+  await expect(page.getByTestId("soltar-dump")).toBeVisible();  // o foco é importar: escolher ou arrastar os bancos
+  await expect(page.getByTestId("bancos-declarados")).toContainText("dados/empresas.db");
   await page.getByTestId("dump-caminho").click();
   await page.getByTestId("prep-caminho").fill("C:\\Dumps\\folha.db");
   await expect(page.getByTestId("dump")).toContainText("arquivo SQLite");
@@ -382,6 +382,7 @@ test("Assinar e instalar: o dump escolhido sobe em partes; sem chave, o admin in
   let assinada = false;
   const conteudo = Buffer.alloc(9 * 1024 * 1024 + 7, 3);  // duas partes de até 8 MB
   const partes: string[] = [];
+  let tamanhoDoEnvio = 0;
   const maquinaPronta = { id: 1, maquina_id: "mch_65", nome: "MAQ65", online: true, classe_na_previa: "compativel", estado: "pronta",
     etapa: "disponivel", progresso: 100, motivos: [], erro_codigo: null, erro: null, historico: [{ estado: "pronta", em: em(-30), detalhe: null }],
     atualizado_em: em(-30), iniciado_em: em(-300), terminado_em: em(-30) };
@@ -393,19 +394,21 @@ test("Assinar e instalar: o dump escolhido sobe em partes; sem chave, o admin in
     if (caminho === "/automations/7/requisitos") return resposta(req);
     if (caminho === "/automations/7/dados" && r.method() === "GET") return resposta(dd);
     if (caminho === "/automations/7/dados/envios" && r.method() === "POST") {
-      return resposta({ id: "den_1", nome: "folha.db", tamanho: conteudo.length, recebido: 0, sha256: null, concluido: false, expira_em: em(86400) }, 201);
+      const pedido = corpo as { nome: string; tamanho: number };
+      tamanhoDoEnvio = pedido.tamanho;
+      return resposta({ id: "den_1", nome: pedido.nome, tamanho: pedido.tamanho, recebido: 0, sha256: null, concluido: false, expira_em: em(86400) }, 201);
     }
     if (caminho === "/automations/7/dados/envios/den_1" && r.method() === "PUT") {
       const inicio = Number(new URL(r.url()).searchParams.get("inicio"));
       partes.push(String(inicio));
-      const recebido = Math.min(conteudo.length, inicio + 8 * 1024 * 1024);
-      return resposta({ recebido, tamanho: conteudo.length });
+      const recebido = Math.min(tamanhoDoEnvio, inicio + 8 * 1024 * 1024);
+      return resposta({ recebido, tamanho: tamanhoDoEnvio });
     }
     if (caminho === "/automations/7/dados/envios/den_1/concluir") {
-      return resposta({ id: "den_1", nome: "folha.db", tamanho: conteudo.length, recebido: conteudo.length, sha256: "c".repeat(64), concluido: true, expira_em: em(86400) });
+      return resposta({ id: "den_1", nome: "dados.zip", tamanho: tamanhoDoEnvio, recebido: tamanhoDoEnvio, sha256: "c".repeat(64), concluido: true, expira_em: em(86400) });
     }
     if (caminho === "/automations/7/dados/preparacao" && r.method() === "PUT") {
-      dd = { ...dd, preparacao: { maquina_id: "mch_65", maquina_nome: "MAQ65", tipo: "importar", envio_id: "den_1", envio_nome: "folha.db",
+      dd = { ...dd, preparacao: { maquina_id: "mch_65", maquina_nome: "MAQ65", tipo: "importar", envio_id: "den_1", envio_nome: "dados.zip",
         envio_tamanho: conteudo.length, escolhida_em: em(0) } };
       return resposta(dd);
     }
@@ -433,15 +436,23 @@ test("Assinar e instalar: o dump escolhido sobe em partes; sem chave, o admin in
   // Dados: escolher o arquivo; sobe em duas partes, o Portal confere e a escolha leva o envio (não um caminho).
   await abrir(page, "/automations/publicar?automacao=7&publicada=32&etapa=dados");
   await page.getByTestId("prep-maquina").selectOption("mch_65");
-  await page.getByTestId("prep-importar").check();
-  await page.getByTestId("arquivo-do-dump").setInputFiles({ name: "folha.db", mimeType: "application/octet-stream", buffer: conteudo });
-  await expect(page.getByTestId("progresso-do-dump")).toContainText("Enviado e conferido");
+  // Os dois bancos de uma vez (e um arquivo que não é desta automação, que fica de fora).
+  await page.getByTestId("arquivo-do-dump").setInputFiles([
+    { name: "empresas.db", mimeType: "application/octet-stream", buffer: conteudo },
+    { name: "progresso.db", mimeType: "application/octet-stream", buffer: Buffer.from("SQLite format 3\u0000") },
+    { name: "leia-me.txt", mimeType: "text/plain", buffer: Buffer.from("x") }]);
+  await expect(page.locator("[data-caminho='dados/empresas.db']")).toHaveAttribute("data-escolhido", "sim");
+  await expect(page.locator("[data-caminho='dados/progresso.db']")).toHaveAttribute("data-escolhido", "sim");
+  await expect(page.getByTestId("arquivos-fora")).toContainText("leia-me.txt");
+  await page.screenshot({ path: `${TELAS}/assistente-dados-importar-1440.png`, fullPage: true, animations: "disabled" });
+  await expect(page.getByTestId("prep-enviar")).toContainText("Enviar e salvar (2 arquivos)");
+  await page.getByTestId("prep-enviar").click();  // empacota num .zip, sobe em partes e salva a escolha
+  await expect(page.getByTestId("dump-enviado")).toBeVisible();
   expect(partes).toEqual(["0", String(8 * 1024 * 1024)]);
-  await page.screenshot({ path: `${TELAS}/assistente-dados-dump-enviado-1440.png`, fullPage: true, animations: "disabled" });
-  await page.getByTestId("prep-salvar").click();
+  expect((pedidos.find((p) => p.caminho === "/automations/7/dados/envios")?.corpo as { nome: string }).nome).toBe("dados.zip");
   expect(pedidos.find((p) => p.caminho === "/automations/7/dados/preparacao")?.corpo)
     .toEqual({ maquina_id: "mch_65", tipo: "importar", envio_id: "den_1" });
-  await expect(page.getByTestId("dump-enviado")).toContainText("folha.db");
+  await expect(page.getByTestId("dump-enviado")).toContainText("dados.zip");
 
   // Assinar e instalar: sem chave no Portal, o admin instala ali mesmo; depois, o botão de assinar.
   await page.getByTestId("proxima-etapa-topo").click();
