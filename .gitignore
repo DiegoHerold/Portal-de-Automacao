@@ -28,4 +28,4 @@ frontend/.next-e2e-*/
 .playwright-cli/
 
 # Arquivos locais do backend/.env (certificado HTTPS, instalador do Agent)
-/local/
+local/
