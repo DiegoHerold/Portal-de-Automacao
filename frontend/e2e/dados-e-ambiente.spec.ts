@@ -378,6 +378,7 @@ test("Assinar e instalar: o dump escolhido sobe em partes; sem chave, o admin in
   let dd: Record<string, unknown> = { ...semDados, conjunto: { ...semDados.conjunto, principal: null }, maquinas: [], backups: [],
     pendencias: [], operacoes: [], candidatas: [{ id: "mch_65", nome: "MAQ65", conectada: true }], preparacao: null };
   let chaveInstalada = false;
+  let declarada = false;
   let assinada = false;
   const conteudo = Buffer.alloc(9 * 1024 * 1024 + 7, 3);  // duas partes de até 8 MB
   const partes: string[] = [];
@@ -409,9 +410,14 @@ test("Assinar e instalar: o dump escolhido sobe em partes; sem chave, o admin in
       return resposta(dd);
     }
     if (caminho === "/publicacao/automacoes/7") {
-      return resposta({ ...PUBLICACAO, assinar_no_portal: chaveInstalada, impedimento_no_portal: chaveInstalada ? null : "sem_configuracao",
+      return resposta({ ...PUBLICACAO, declaracao_valida: declarada, declaracao_codigo: declarada ? null : "SEM_DECLARACAO",
+        assinar_no_portal: chaveInstalada, impedimento_no_portal: chaveInstalada ? null : "sem_configuracao",
         versoes: { 32: { estado: assinada ? "assinada" : "aguardando", pode_assinar: !assinada, assinada_em: assinada ? em(-400) : null,
           key_id: null, hash_do_manifesto: null } } });
+    }
+    if (caminho === "/publicacao/declaracao") {
+      declarada = true;
+      return resposta({ situacao: "recebida", sequencia: 2, valida_ate: em(86400 * 300) }, 201);
     }
     if (caminho === "/publicacao/chave-do-portal") {
       chaveInstalada = true;
@@ -441,6 +447,11 @@ test("Assinar e instalar: o dump escolhido sobe em partes; sem chave, o admin in
   await page.getByTestId("proxima-etapa-topo").click();
   await expect(page).toHaveURL(/etapa=implantacao$/);
   await expect(page.getByTestId("antes-dados")).toHaveAttribute("data-ok", "sim");
+  // Servidor novo, sem declaração de chaves: primeiro a declaração, ali mesmo; depois a chave.
+  await expect(page.getByTestId("enviar-declaracao")).toContainText("SEM_DECLARACAO");
+  await page.getByTestId("declaracao-arquivo").setInputFiles({ name: "declaracao-de-chaves-seq2.json", mimeType: "application/json",
+    buffer: Buffer.from('{"declaracao": {}}') });
+  await page.getByTestId("enviar-declaracao-confirmar").click();
   await expect(page.getByTestId("instalar-chave")).toBeVisible();
   await page.getByTestId("chave-arquivo").setInputFiles({ name: "chave-conteudo-privada.pem", mimeType: "application/x-pem-file",
     buffer: Buffer.from("-----BEGIN ENCRYPTED PRIVATE KEY-----\nabc\n-----END ENCRYPTED PRIVATE KEY-----\n") });

@@ -258,7 +258,13 @@ class Settings(BaseSettings):
         """Onde fica a chave de conteúdo que assina no Portal: a do .env, senão a pasta padrão (que a tela pode
         preencher em Publicação e implantação › Instalar a chave)."""
         if self.publicacao_pasta_da_chave.strip():
-            return Path(self.publicacao_pasta_da_chave).expanduser()
+            pasta = Path(self.publicacao_pasta_da_chave).expanduser()
+            if pasta.is_absolute():
+                return pasta
+            # Relativa (ex.: local/chave-do-portal): a partir da raiz do repositório, onde fica local/; senão, da pasta
+            # de onde a API roda (backend/), como antes.
+            raiz = Path(__file__).resolve().parents[2] / pasta
+            return raiz if raiz.exists() or not pasta.exists() else pasta
         return self.pasta_de_dados / "chave-do-portal"
 
     @property

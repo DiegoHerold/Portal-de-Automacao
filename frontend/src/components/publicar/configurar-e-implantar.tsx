@@ -21,7 +21,7 @@ import { apiRequest } from "@/lib/api";
 import { caminhoDosDados, NOMES_DAS_OPERACOES, type DadosDaAutomacao } from "@/lib/dados";
 import { caminhoDaDistribuicao, caminhoDasDistribuicoes, type Distribuicao, type DistribuicaoResumo } from "@/lib/distribuicao";
 import { podeGerenciar } from "@/lib/permissions";
-import type { PublicacaoDaAutomacao } from "@/lib/publicacao";
+import { enviarDeclaracao, type PublicacaoDaAutomacao } from "@/lib/publicacao";
 import { caminhoDosRequisitos, frasesDoQueFalta, type RequisitosDaAutomacao } from "@/lib/requisitos";
 import { cn, formatDate } from "@/lib/utils";
 
@@ -210,6 +210,47 @@ function AntesDeInstalar({ r, d, etapas, ir }: { r: RequisitosDaAutomacao; d: Da
   );
 }
 
+/** Admin: sem declaração de chaves válida (servidor novo), envia o arquivo da declaração assinada pela raiz aqui mesmo. */
+function EnviarDeclaracao({ codigo, onEnviada }: { codigo: string | null; onEnviada: () => void }) {
+  const { token } = useAuth();
+  const [arquivo, setArquivo] = useState<File | null>(null);
+  const [indo, setIndo] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+
+  async function enviar() {
+    if (!arquivo || !token) return;
+    setIndo(true);
+    setErro(null);
+    try {
+      await enviarDeclaracao(token, arquivo);
+      onEnviada();
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não deu para enviar a declaração.");
+    } finally {
+      setIndo(false);
+    }
+  }
+
+  return (
+    <div className="space-y-3 rounded-lg border border-warning/40 bg-warning/5 p-4" data-testid="enviar-declaracao">
+      <p className="text-base">
+        Este Portal ainda não tem a declaração de chaves{codigo ? ` (${codigo})` : ""}: é ela que diz quais chaves podem assinar. Escolha o
+        arquivo da declaração (por exemplo, <code className="font-mono">declaracao-de-chaves-seq2.json</code>, assinado pela raiz); depois vem a chave.
+      </p>
+      <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+        <Field>
+          <Label htmlFor="declaracao-arquivo">Arquivo da declaração</Label>
+          <Input id="declaracao-arquivo" type="file" accept=".json" onChange={(e) => setArquivo(e.target.files?.[0] ?? null)} data-testid="declaracao-arquivo" />
+        </Field>
+        <Button onClick={() => void enviar()} disabled={!arquivo || indo} data-testid="enviar-declaracao-confirmar">
+          {indo ? <Spinner className="h-4 w-4" /> : <KeyRound className="h-4 w-4" />} Enviar a declaração
+        </Button>
+      </div>
+      {erro && <p role="alert" className="text-sm text-destructive">{erro}</p>}
+    </div>
+  );
+}
+
 /** Admin: põe no Portal a chave de conteúdo que assina (o arquivo cifrado e a senha dele), sem sair da etapa. */
 function InstalarChave({ onInstalada }: { onInstalada: () => void }) {
   const { token } = useAuth();
@@ -322,6 +363,8 @@ function Implantacao({ automacaoId, versaoId, versao, nome, r, d, etapas, ir }: 
               </Button>
               <span className="text-sm text-muted-foreground">Pede a senha da chave de conteúdo; vale só para esta assinatura.</span>
             </div>
+          ) : admin && dados.raiz_criada && !dados.declaracao_valida ? (
+            <EnviarDeclaracao codigo={dados.declaracao_codigo ?? null} onEnviada={() => void publicacao.refetch()} />
           ) : semChave && admin ? (
             <InstalarChave onInstalada={() => void publicacao.refetch()} />
           ) : (
