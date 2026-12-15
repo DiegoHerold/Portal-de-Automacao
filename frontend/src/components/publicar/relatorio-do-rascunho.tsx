@@ -89,7 +89,14 @@ function Resumo({ rascunho, relatorio: r }: { rascunho: Rascunho; relatorio: Rel
       {r.versao_existente?.mesmo_conteudo && (
         <p className="flex gap-2 rounded-lg border border-info/30 bg-info/5 p-3 text-sm" data-testid="mesma-versao">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-info" />
-          Esta versão já está publicada com exatamente este conteúdo. Publicar só aponta para ela; nada muda nas máquinas.
+          Esta versão já está no catálogo com exatamente este conteúdo. Publicar continua dela, com o que já foi configurado; nada muda nas máquinas.
+        </p>
+      )}
+      {r.versao_existente?.substituivel && (
+        <p className="flex gap-2 rounded-lg border border-info/30 bg-info/5 p-3 text-sm" data-testid="substitui-versao">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-info" />
+          A versão {r.automacao.version} já está no catálogo com outro conteúdo, mas ainda não foi assinada nem enviada. Publicar põe
+          este conteúdo no lugar dela, sem mudar o número; ENV, segredos, dados e configuração continuam.
         </p>
       )}
     </div>

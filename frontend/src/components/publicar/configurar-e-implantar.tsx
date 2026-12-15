@@ -34,11 +34,13 @@ const NOMES: Record<Etapa, string> = { env: "ENV e segredos", dados: "Dados", re
 const RELER_MS = 5000;
 type ModoDeAssinar = "portal" | "cofre" | "pc";
 
-export function ConfigurarEImplantar({ automacaoId, versaoId, antes, etapa, onEtapa, onOutra }: {
+export function ConfigurarEImplantar({ automacaoId, versaoId, antes, etapa, onEtapa, onOutra, onVersao }: {
   automacaoId: number; versaoId: number;
   /** Os passos de antes da publicação (Repositório e Análise, ou os da pasta), já feitos. */
   antes: string[];
   etapa: Etapa | null; onEtapa: (etapa: Etapa) => void; onOutra: () => void;
+  /** Seguir o assistente por outra versão (a que está em configuração agora). */
+  onVersao?: (versaoId: number) => void;
 }) {
   const id = String(automacaoId);
   const req = useApi<RequisitosDaAutomacao>(caminhoDosRequisitos(id));
@@ -61,14 +63,24 @@ export function ConfigurarEImplantar({ automacaoId, versaoId, antes, etapa, onEt
   };
 
   if (r.versao?.id !== versaoId) {
-    // A versão publicada não é a mais nova da automação (ou ainda não aparece): os requisitos seriam de outra versão.
+    // A versão em configuração (a mais nova publicada ou aguardando assinatura) é outra: esta foi substituída, bloqueada
+    // ou ficou para trás. O assistente segue pela que vale agora, sem beco sem saída.
     return (
-      <div className="space-y-3" data-testid="configurar-outra-versao">
-        <p role="alert" className="text-base">
-          A versão publicada agora não é a mais nova desta automação ({r.versao ? `a mais nova é a v${r.versao.versao}` : "nenhuma versão publicada aparece"}).
-          Abra a automação para configurar a versão certa.
+      <div className="space-y-4 rounded-xl border border-border bg-card p-5" data-testid="configurar-outra-versao">
+        <p role="status" className="text-base">
+          {r.versao
+            ? <>Esta versão não é mais a que vai às máquinas: a versão em configuração agora é a <b>{r.versao.versao}</b>.</>
+            : <>Esta versão foi bloqueada ou substituída e a automação não tem outra para configurar. Publique de novo pelo GitHub ou pela pasta.</>}
         </p>
-        <Button asChild variant="outline"><Link href={`/automations/${automacaoId}#requisitos`}>Abrir a automação</Link></Button>
+        <div className="flex flex-wrap gap-2">
+          {r.versao && onVersao && (
+            <Button onClick={() => onVersao(r.versao!.id)} data-testid="seguir-com-a-versao">
+              Seguir com a versão {r.versao.versao} <ArrowRight className="h-4 w-4" />
+            </Button>
+          )}
+          {!r.versao && <Button onClick={onOutra} data-testid="publicar-de-novo">Publicar de novo</Button>}
+          <Button asChild variant="outline"><Link href={`/automations/${automacaoId}#requisitos`}>Abrir a automação</Link></Button>
+        </div>
       </div>
     );
   }

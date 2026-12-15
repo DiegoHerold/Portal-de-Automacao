@@ -34,14 +34,13 @@ class SqlAlchemyConfiguracoes:
         return self.db.get(CatalogAutomationRecord, automation_id) is not None
 
     def versao_mais_nova(self, automation_id: int) -> tuple[int, str, dict[str, Any]] | None:
-        """A versão publicada mais nova: ``(id, versao, manifesto)``."""
-        linha = self.db.execute(
-            select(CatalogAutomationVersionRecord.id, CatalogAutomationVersionRecord.version,
-                   CatalogAutomationVersionRecord.manifest)
-            .where(CatalogAutomationVersionRecord.automation_id == automation_id,
-                   CatalogAutomationVersionRecord.status == "published")
-            .order_by(CatalogAutomationVersionRecord.published_at.desc().nulls_last(),
-                      CatalogAutomationVersionRecord.id.desc()).limit(1)).first()
+        """A versão em configuração (publicada ou aguardando assinatura; ``versao_em_configuracao``):
+        ``(id, versao, manifesto)``."""
+        from modules.catalog.infrastructure import versao_em_configuracao
+
+        linha = self.db.execute(versao_em_configuracao.consultar(
+            CatalogAutomationVersionRecord.id, CatalogAutomationVersionRecord.version,
+            CatalogAutomationVersionRecord.manifest, automation_id=automation_id)).first()
         if linha is None:
             return None
         return linha.id, linha.version, dict(linha.manifest) if isinstance(linha.manifest, dict) else {}

@@ -115,12 +115,13 @@ export function PublicarRascunho({ rascunho, alvo, onPublicado, onPrepararDeNovo
         </Field>
       )}
       <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-        <li>A versão entra no catálogo e não muda mais; ainda não vai às máquinas.</li>
+        <li>A versão entra no catálogo e ainda não vai às máquinas. Até ser assinada, publicar de novo com o mesmo número troca o conteúdo.</li>
         <li>Em seguida: variáveis e segredos, dados, revisão e, por fim, assinar e enviar às máquinas.</li>
       </ul>
       {erro && <p role="alert" className="text-sm text-destructive">{erro}</p>}
       <Button size="lg" className="w-full" onClick={() => void publicar()} disabled={!pode} data-testid="publicar-versao">
-        {publicando ? <Spinner className="h-4 w-4" /> : <Send className="h-4 w-4" />} Publicar versão {versao}
+        {publicando ? <Spinner className="h-4 w-4" /> : <Send className="h-4 w-4" />}{" "}
+        {r?.versao_existente?.substituivel ? `Publicar no lugar da versão ${versao}` : r?.versao_existente?.mesmo_conteudo ? `Continuar com a versão ${versao}` : `Publicar versão ${versao}`}
       </Button>
     </div>
   );

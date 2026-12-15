@@ -214,19 +214,53 @@ def test_publica_do_github_o_commit_exato_e_nao_duplica(cliente, github, sessao,
     # O mesmo commit de novo: o mesmo conteúdo, nada a publicar (e nenhuma versão nova).
     de_novo = cliente.post(f"{RASCUNHOS}/github", json={"conexao_id": conexao["id"], "dono": "biason",
                                                          "repositorio": "robo", "referencia": "v1.0.0", "tipo": "tag"})
-    assert de_novo.json()["relatorio"]["versao_existente"] == {"id": versao, "mesmo_conteudo": True}
+    existente = de_novo.json()["relatorio"]["versao_existente"]
+    assert (existente["id"], existente["mesmo_conteudo"], existente["substituivel"]) == (versao, True, False)
     repetida = cliente.post(f"{RASCUNHOS}/{de_novo.json()['id']}/publicar", json={})
     assert repetida.json() == {"automation_version_id": versao, "automation_id": publicada.json()["automation_id"], "ja_existia": True}
 
-    # Mesma versão, outro conteúdo: uma versão publicada não muda.
+    # A versão entrou no catálogo esperando assinatura (sem runtime no catálogo, nem a primeira vira "published"): é
+    # ela que Requisitos mostra, e não "nenhuma versão publicada" (15/12/2026).
+    automacao = publicada.json()["automation_id"]
+    assert sessao.execute(text("SELECT status FROM automation_versions WHERE id = :v"), {"v": versao}).scalar_one() == "ready"
+    requisitos = cliente.get(f"/api/v1/automations/{automacao}/requisitos")
+    assert requisitos.status_code == 200, requisitos.text
+    assert requisitos.json()["versao"] == {"id": versao, "versao": "1.0.0"}
+
+    # Mesma versão, outro conteúdo, e nada usou a versão ainda (sem assinatura, envio nem execução): o conteúdo novo
+    # toma o lugar dela, sem pedir para subir o número; a anterior fica no histórico, bloqueada.
     github.tarball = _tarball(_projeto(tmp_path / "robo2", chave, extra="X = 2\n"))
     mudou = cliente.post(f"{RASCUNHOS}/github", json={"conexao_id": conexao["id"], "dono": "biason",
-                                                       "repositorio": "robo", "referencia": "main", "tipo": "ramo"})
-    assert mudou.json()["situacao"] == "com_pendencias"
-    assert mudou.json()["relatorio"]["pendencias"][0]["codigo"] == "VERSAO_JA_PUBLICADA"
-    assert cliente.post(f"{RASCUNHOS}/{mudou.json()['id']}/publicar", json={}).status_code == 409
+                                                       "repositorio": "robo", "referencia": "main", "tipo": "ramo"}).json()
+    assert mudou["situacao"] == "pronto", mudou["relatorio"]["pendencias"]
+    assert mudou["relatorio"]["versao_existente"]["substituivel"] is True
+    aviso = next(p for p in mudou["relatorio"]["pendencias"] if p["codigo"] == "VERSAO_SERA_SUBSTITUIDA")
+    assert aviso["gravidade"] == "aviso" and "ainda não foi assinada" in aviso["mensagem"]
+    trocada = cliente.post(f"{RASCUNHOS}/{mudou['id']}/publicar", json={})
+    assert trocada.status_code == 200, trocada.text
+    nova = trocada.json()["automation_version_id"]
+    assert nova != versao and trocada.json()["ja_existia"] is False
+    sessao.expire_all()
+    versoes = dict(sessao.execute(text("SELECT v.version, v.status FROM automation_versions v"
+                                       " JOIN automations a ON a.id = v.automation_id WHERE a.key = :k"), {"k": chave}).all())
+    assert versoes == {"1.0.0": "ready", f"1.0.0+substituida.{versao}": "blocked"}
+    assert cliente.get(f"/api/v1/automations/{automacao}/requisitos").json()["versao"]["id"] == nova
+    assert sessao.execute(text("SELECT count(*) FROM audit_events WHERE action = 'automation_version.replaced'"
+                               " AND resource_id = :v"), {"v": str(versao)}).scalar_one() == 1
+
+    # Usada (aqui, depreciada), a versão não muda mais: erro, com o próximo número sugerido.
+    sessao.execute(text("UPDATE automation_versions SET status = 'deprecated' WHERE id = :v"), {"v": nova})
+    sessao.commit()
+    github.tarball = _tarball(_projeto(tmp_path / "robo3", chave, extra="X = 3\n"))
+    presa = cliente.post(f"{RASCUNHOS}/github", json={"conexao_id": conexao["id"], "dono": "biason",
+                                                       "repositorio": "robo", "referencia": "main", "tipo": "ramo"}).json()
+    assert presa["situacao"] == "com_pendencias"
+    erro = presa["relatorio"]["pendencias"][0]
+    assert erro["codigo"] == "VERSAO_JA_PUBLICADA" and "foi bloqueada ou depreciada" in erro["mensagem"]
+    assert erro["sugestao"] == "mude o version no automation.yaml para 1.0.1"
+    assert cliente.post(f"{RASCUNHOS}/{presa['id']}/publicar", json={}).status_code == 409
     assert sessao.execute(text("SELECT count(*) FROM automation_versions v JOIN automations a ON a.id = v.automation_id"
-                               " WHERE a.key = :k"), {"k": chave}).scalar_one() == 1
+                               " WHERE a.key = :k"), {"k": chave}).scalar_one() == 2
 
 
 class _IndiceSimulado:
@@ -823,3 +857,11 @@ def test_janela_lista_mostra_e_assina_a_versao_publicada(cliente, github, sessao
     # Outra vez o mesmo envelope: o pedido já foi usado.
     assert cliente.post(f"/api/v1/janela/{ag.agent_id}/versoes/{versao}/assinatura",
                         json={"envelope": envelope}).status_code == 422
+
+    # Assinada, a versão não muda mais: o mesmo número com outro conteúdo é erro, com o próximo número sugerido.
+    github.tarball = _tarball(_projeto(tmp_path / "robo-outro", chave, extra="X = 2\n"))
+    outra = cliente.post(f"{RASCUNHOS}/github", json={"conexao_id": conexao["id"], "dono": "biason",
+                                                       "repositorio": "robo", "referencia": "main", "tipo": "ramo"}).json()
+    erro = outra["relatorio"]["pendencias"][0]
+    assert outra["situacao"] == "com_pendencias" and erro["codigo"] == "VERSAO_JA_PUBLICADA"
+    assert "já foi assinada" in erro["mensagem"] and erro["sugestao"].endswith("para 1.0.1")

@@ -44,7 +44,7 @@ from typing import Any, Callable
 
 import httpx
 import yaml
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from infrastructure.config import get_settings
@@ -86,6 +86,23 @@ PARTE_MAXIMA = 16 * 1024 * 1024
 SEM_RESPOSTA_DO_GITHUB = "Sem resposta do GitHub: confira a internet do servidor do Portal."
 # Como abrir os endereços do índice de pacotes (o ``urlopen`` por padrão); os testes trocam por um índice simulado.
 ABRIR_INDICE: Callable[..., Any] | None = None
+
+
+# O que prende uma versão (``_uso_da_versao``), no meio da frase "a versão X ...".
+_USOS = {
+    "assinada": "foi assinada",
+    "enviada": "foi enviada a máquinas",
+    "executada": "rodou",
+    "agendada": "está num agendamento",
+    "bloqueada": "foi bloqueada ou depreciada",
+}
+_NUMEROS = re.compile(r"^(\d+)\.(\d+)\.(\d+)")
+
+
+def proxima_versao(versao: str | None) -> str | None:
+    """A sugestão de número quando a versão já não muda: o último número + 1 (``0.4.0`` → ``0.4.1``)."""
+    m = _NUMEROS.match(versao or "")
+    return f"{m.group(1)}.{m.group(2)}.{int(m.group(3)) + 1}" if m else None
 
 
 class RascunhoInvalido(ValueError):
@@ -399,6 +416,8 @@ class Rascunhos:
         else:
             staged["upload"] = {"original_filename": registro.nome_da_pasta, "source_sha256": registro.envio_sha256}
         self._trazer_de_volta(registro.chave, actor)
+        if existente and not existente.get("mesmo_conteudo") and existente.get("substituivel"):
+            self._substituir_versao(int(existente["id"]), actor)
         adapters = build_catalog_adapters(self.db)
         versao = ConfirmStagedAutomationImport(adapters.catalog, adapters.stored_objects, adapters.audit,
                                                adapters.outbox, adapters.transaction).execute(staged, actor, category_id)
@@ -535,11 +554,26 @@ class Rascunhos:
         if anterior:  # pasta: o que ficou fora foi decidido antes do envio, com a lista inteira
             for campo in ("excluidos", "motivos", "sensiveis"):
                 relatorio[campo] = anterior.get(campo, relatorio[campo])
-        relatorio["versao_existente"] = self._versao_existente(registro)
-        if relatorio["versao_existente"] and not relatorio["versao_existente"]["mesmo_conteudo"]:
+        relatorio["versao_existente"] = existente = self._versao_existente(registro)
+        if existente and not existente["mesmo_conteudo"] and existente["substituivel"]:
+            # Entrou no catálogo e nada usou ainda (sem assinatura, envio, preparo, agenda ou execução): o conteúdo
+            # novo toma o lugar dela ao publicar, sem pedir para subir o número (15/12/2026).
+            troca = pacote.Achado("VERSAO_SERA_SUBSTITUIDA", "aviso", f"a versão {registro.versao} já está no catálogo "
+                                  "com outro conteúdo, mas ainda não foi assinada, enviada nem executada",
+                                  sugestao="publique para pôr este conteúdo no lugar dela").como_dict()
+            troca["impacto"] = (f"a {registro.versao} anterior fica no histórico como bloqueada; ENV, segredos, dados e "
+                                "configuração continuam")
+            primeiro_aviso = next((i for i, p in enumerate(relatorio["pendencias"]) if p["gravidade"] != "erro"),
+                                  len(relatorio["pendencias"]))
+            relatorio["pendencias"].insert(primeiro_aviso, troca)
+            relatorio["avisos"] += 1
+        elif existente and not existente["mesmo_conteudo"]:
+            proxima = proxima_versao(registro.versao)
             achado = pacote.Achado("VERSAO_JA_PUBLICADA", "erro", f"a versão {registro.versao} de {registro.chave} já "
-                                   "existe com outro conteúdo, e uma versão publicada não muda", "automation.yaml",
-                                   sugestao="aumente o version no automation.yaml (ex.: 1.0.1)")
+                                   f"{_USOS[existente['usada']]} com outro conteúdo, e uma versão usada não muda",
+                                   "automation.yaml",
+                                   sugestao=f"mude o version no automation.yaml para {proxima}" if proxima
+                                   else "aumente o version no automation.yaml (ex.: 1.0.1)")
             relatorio["pendencias"].insert(0, achado.como_dict())
             relatorio["erros"] += 1
             relatorio["ok"] = False
@@ -621,7 +655,7 @@ class Rascunhos:
         from modules.catalog.infrastructure.orm.models import CatalogAutomationRecord as Automation
         from modules.catalog.infrastructure.orm.models import CatalogAutomationVersionRecord as AutomationVersion
 
-        linha = self.db.execute(select(AutomationVersion.id, AutomationPackageRecord.conteudo_sha256,
+        linha = self.db.execute(select(AutomationVersion.id, AutomationVersion.status, AutomationPackageRecord.conteudo_sha256,
                                        AutomationPackageRecord.sha256)
                                 .join(Automation, Automation.id == AutomationVersion.automation_id)
                                 .outerjoin(AutomationPackageRecord,
@@ -632,7 +666,53 @@ class Rascunhos:
             return None
         mesmo = bool(registro.conteudo_sha256) and (linha.conteudo_sha256 == registro.conteudo_sha256
                                                     or linha.sha256 == registro.pacote_sha256)
-        return {"id": linha.id, "mesmo_conteudo": mesmo}
+        usada = None if mesmo else self._uso_da_versao(linha.id, linha.status)
+        return {"id": linha.id, "mesmo_conteudo": mesmo, "situacao": linha.status, "usada": usada,
+                "substituivel": not mesmo and usada is None}
+
+    def _uso_da_versao(self, version_id: int, situacao: str | None) -> str | None:
+        """O primeiro uso que prende a versão (``None``: nada a usou e ela pode ser substituída). Assinada, enviada a
+        uma máquina, preparada, agendada ou executada não muda mais; bloqueada ou depreciada também fica como está."""
+        if situacao in ("blocked", "deprecated"):
+            return "bloqueada"
+        consultas = (
+            ("assinada", "select 1 from catalogo_publicacoes where automation_version_id = :v limit 1"),
+            ("enviada", "select 1 from distribuicoes where automation_version_id = :v limit 1"),
+            ("enviada", "select 1 from preparos_de_automacao where automation_version_id = :v limit 1"),
+            ("executada", "select 1 from task_executions where automation_version_id = :v limit 1"),
+            ("agendada", "select 1 from schedules where automation_version_id = :v limit 1"),
+        )
+        for uso, sql in consultas:
+            if self.db.execute(text(sql), {"v": version_id}).first() is not None:
+                return uso
+        return None
+
+    def _substituir_versao(self, version_id: int, actor: Any) -> None:
+        """Tira do caminho a versão que nada usou (conferido de novo aqui, na transação de quem publica): o número
+        fica livre para o conteúdo novo e ela continua no histórico, bloqueada, como ``<versão>+substituida.<id>``."""
+        from uuid import uuid4
+
+        from modules.catalog.infrastructure.orm.models import CatalogAutomationVersionRecord as AutomationVersion
+        from modules.governance.domain.audit import AuditEvent
+        from modules.catalog.infrastructure.adapters import build_catalog_adapters
+
+        linha = self.db.get(AutomationVersion, version_id, with_for_update=True)
+        if linha is None:
+            return
+        uso = self._uso_da_versao(linha.id, linha.status)
+        if uso is not None:
+            raise RascunhoInvalido(f"A versão {linha.version} {_USOS[uso]} enquanto você conferia: ela não muda mais. "
+                                   f"Mude o version no automation.yaml e prepare de novo.", 409)
+        antes = {"versao": linha.version, "situacao": linha.status}
+        agora = datetime.now(UTC)
+        linha.version = f"{linha.version}+substituida.{linha.id}"[:50]
+        linha.status = "blocked"
+        linha.blocked_at = agora
+        self.db.flush()
+        build_catalog_adapters(self.db).audit.append(AuditEvent(
+            id=str(uuid4()), actor_type=actor.actor_type, actor_id=actor.actor_id or actor.actor_email,
+            action="automation_version.replaced", resource_type="automation_version", resource_id=str(linha.id),
+            before=antes, after={"versao": linha.version, "situacao": linha.status}))
 
     def _automacao_existente(self, chave: str | None) -> dict[str, Any] | None:
         if not chave:

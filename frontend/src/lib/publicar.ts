@@ -57,7 +57,9 @@ export type Relatorio = {
   sensiveis: ArquivoExcluido[];
   pendencias: Pendencia[];
   pacote: { sha256: string; tamanho: number; arquivos: number; conteudo_sha256: string } | null;
-  versao_existente: { id: number; mesmo_conteudo: boolean } | null;
+  /** A versão de mesmo número no catálogo. ``substituivel``: nada a usou ainda (sem assinatura, envio nem execução) e
+   * publicar põe este conteúdo no lugar dela; ``usada``: o que a prende (aí é erro: suba o número). */
+  versao_existente: { id: number; mesmo_conteudo: boolean; substituivel?: boolean; usada?: string | null; situacao?: string } | null;
   automacao_existente: AutomacaoExistente | null;
   /** Só em automação Python com requirements.txt, depois que o Portal buscou as wheels. */
   dependencias?: Dependencia[] | null;

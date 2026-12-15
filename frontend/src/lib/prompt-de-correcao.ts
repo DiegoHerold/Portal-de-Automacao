@@ -99,9 +99,10 @@ export function promptDeCorrecao(rascunho: Rascunho): string | null {
     `- Rode \`portal-automacoes validar\` ${ondeRodar} até não sobrar nenhum erro.`,
     "- Se o automation.yaml declara testes de prontidão (testes.prontidao), rode `portal-automacoes prontidao`.",
   ];
-  if (relatorio.versao_existente && versao) {
+  // Só quando a versão de mesmo número já não muda (assinada, enviada, executada): a que nada usou é substituída.
+  if (relatorio.versao_existente && !relatorio.versao_existente.mesmo_conteudo && !relatorio.versao_existente.substituivel && versao) {
     const proxima = proximaVersao(versao);
-    antesDeTerminar.push(`- A versão ${versao} já está no catálogo: aumente o version do automation.yaml${proxima ? ` (por exemplo, para ${proxima})` : ""}.`);
+    antesDeTerminar.push(`- A versão ${versao} já foi assinada, enviada ou executada e não muda mais: aumente o version do automation.yaml${proxima ? ` (por exemplo, para ${proxima})` : ""}.`);
   }
 
   const paraFechar = github

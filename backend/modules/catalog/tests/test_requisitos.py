@@ -211,6 +211,9 @@ class RepoDeRequisitos:
     def versao(self, version_id: int) -> Any:
         return (7, "0.4.0", self.requisitos) if version_id == 31 else None
 
+    def versao_anterior(self, automation_id: int) -> Any:
+        return None  # uma versão só: nada a comparar
+
     def decisoes(self, automation_id: int) -> dict[str, Any]:
         return dict(self.decisoes_)
 

@@ -48,11 +48,12 @@ class SqlAlchemyDados:
         return chave_da_automacao(registro.key, versao[2] if versao else None, registro.slug), registro.name
 
     def versao_mais_nova(self, automation_id: int) -> tuple[int, str, dict[str, Any]] | None:
+        """A versão em configuração da automação (publicada ou aguardando assinatura), como no Catalog."""
+        from modules.catalog.infrastructure import versao_em_configuracao
         from modules.catalog.infrastructure.orm.models import CatalogAutomationVersionRecord as V
 
-        linha = self.db.execute(
-            select(V.id, V.version, V.manifest).where(V.automation_id == automation_id, V.status == "published")
-            .order_by(V.published_at.desc().nulls_last(), V.id.desc()).limit(1)).first()
+        linha = self.db.execute(versao_em_configuracao.consultar(V.id, V.version, V.manifest,
+                                                                 automation_id=automation_id)).first()
         return (linha.id, linha.version, dict(linha.manifest or {})) if linha is not None else None
 
     def versao(self, version_id: int) -> tuple[int, str, dict[str, Any]] | None:

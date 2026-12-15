@@ -509,11 +509,9 @@ test("Publicar do GitHub: várias automações no repositório, escolher duas, t
     return undefined;
   });
 
-  // Vindo do Técnico: a conexão, o repositório e o ramo da automação já vêm escolhidos.
+  // Vindo do Técnico: a conexão, o repositório e o ramo da automação já vêm escolhidos, e a busca roda sozinha.
   await abrir(page, "/automations/publicar?automacao=7");
   const assistente = page.getByTestId("origem-github");
-  await expect(assistente.getByLabel("Ramo")).toHaveValue("dev");
-  await page.getByTestId("procurar-automacoes").click();
 
   // Três automation.yaml: a desta automação vem marcada; a com erro não se escolhe.
   const achadas = assistente.getByTestId("automacao-achada");
@@ -538,6 +536,8 @@ test("Publicar do GitHub: várias automações no repositório, escolher duas, t
   await expect(page.getByText("Conferindo 1 de 2: Robô do ponto…", { exact: false })).toBeVisible();
   await expect(page.getByText("Conferindo 2 de 2: Robô da folha…", { exact: false })).toBeVisible();
   await expect(page).toHaveURL(/\?automacao=7&rascunho=rpb_a&lote=rpb_a,rpb_b$/);
+  expect(pedidos.find((p) => p.caminho === "/publicacao/rascunhos/github/automacoes")?.corpo).toEqual(
+    { conexao_id: 3, dono: "biason", repositorio: "robos", referencia: "dev", tipo: "ramo" });
   const referencia = { conexao_id: 3, dono: "biason", repositorio: "robos", referencia: "dev", tipo: "ramo", commit: COMMIT };
   expect(pedidos.filter((p) => p.caminho === "/publicacao/rascunhos/github").map((p) => p.corpo)).toEqual([
     { ...referencia, caminho: "" }, { ...referencia, caminho: "folha" }]);
@@ -903,5 +903,51 @@ test("Descartar pede confirmação e diz o que acontece; Técnico leva a Publica
 
   await abrir(page, "/automations/7#tecnico");
   await expect(page.getByTestId("publicar-nova-versao")).toHaveAttribute("href", "/automations/publicar?automacao=7");
+  expect(erros).toEqual([]);
+});
+
+test("Publicar do GitHub: versão de mesmo número que nada usou é substituída; versão que ficou para trás não trava o assistente", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const trocar = rascunho({ id: "rpb_t", situacao: "pronto", caminho: "", repositorio: "biason/robos", referencia: "dev", chave: "biason.robo-ponto",
+    versao: "2.1.0", relatorio: { ...RELATORIO_GITHUB, ok: true, erros: 0, avisos: 1,
+      automacao: { id: "biason.robo-ponto", name: "Robô do ponto", version: "2.1.0" },
+      pendencias: [{ codigo: "VERSAO_SERA_SUBSTITUIDA", gravidade: "aviso", arquivo: null, linha: null, corrigivel: false,
+        mensagem: "a versão 2.1.0 já está no catálogo com outro conteúdo, mas ainda não foi assinada, enviada nem executada",
+        sugestao: "publique para pôr este conteúdo no lugar dela",
+        impacto: "a 2.1.0 anterior fica no histórico como bloqueada; ENV, segredos, dados e configuração continuam" }],
+      pacote: { sha256: SHA_DO_PACOTE, tamanho: 2400, arquivos: 3, conteudo_sha256: SHA_DO_PACOTE },
+      versao_existente: { id: 70, mesmo_conteudo: false, substituivel: true, usada: null, situacao: "ready" },
+      automacao_existente: { id: 7, nome: "Robô do ponto", arquivada: false } } });
+  let publicou = false;
+  const { erros } = await preparar(page, (r, caminho) => {
+    if (caminho === "/publicacao/rascunhos/rpb_t" && r.method() === "GET") return resposta(trocar);
+    if (caminho === "/publicacao/rascunhos/rpb_t/publicar") {
+      publicou = true;
+      return resposta({ automation_version_id: 81, automation_id: 7, ja_existia: false });
+    }
+    // Depois de publicar, a versão em configuração é a 81 (a que entrou esperando assinatura).
+    const configuracao = configuracaoVazia(caminho, 7, publicou ? 81 : 82, publicou ? "2.1.0" : "2.2.0");
+    if (configuracao) return configuracao;
+    if (caminho === "/publicacao/automacoes/7") return resposta(publicacaoDaAutomacao(81, "aguardando"));
+    return undefined;
+  });
+
+  // Análise: diz que o conteúdo novo toma o lugar da versão que ninguém usou, sem pedir número novo.
+  await abrir(page, "/automations/publicar?rascunho=rpb_t");
+  await expect(page.getByTestId("substitui-versao")).toContainText("ainda não foi assinada nem enviada");
+  await expect(page.getByTestId("publicar-versao")).toHaveText(/Publicar no lugar da versão 2\.1\.0/);
+  await expect(page.getByTestId("texto-do-prompt")).not.toContainText("aumente o version");
+  await page.getByTestId("publicar-versao").click();
+  await expect(page).toHaveURL(/\?automacao=7&publicada=81$/);
+  await expect(page.getByTestId("publicado")).toContainText("Versão 2.1.0 publicada no catálogo");
+
+  // Um endereço antigo (a versão 80 ficou para trás): em vez de parar, oferece seguir com a versão em configuração.
+  publicou = false;
+  await abrir(page, "/automations/publicar?automacao=7&publicada=80&etapa=env");
+  const outra = page.getByTestId("configurar-outra-versao");
+  await expect(outra).toContainText("a versão em configuração agora é a 2.2.0");
+  await page.getByTestId("seguir-com-a-versao").click();
+  await expect(page).toHaveURL(/\?automacao=7&publicada=82&etapa=env$/);
+  await expect(page.getByTestId("configurar")).toHaveAttribute("data-etapa", "env");
   expect(erros).toEqual([]);
 });

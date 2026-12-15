@@ -12,6 +12,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from modules.catalog.infrastructure import versao_em_configuracao
 from modules.catalog.infrastructure.orm.models import (
     CatalogAutomationRecord,
     CatalogAutomationVersionRecord,
@@ -30,24 +31,17 @@ class SqlAlchemyRequisitos:
         return (registro.key or registro.slug), registro.name
 
     def versao_mais_nova(self, automation_id: int) -> tuple[int, str, dict[str, Any] | None] | None:
-        linha = self.db.execute(
-            select(CatalogAutomationVersionRecord.id, CatalogAutomationVersionRecord.version,
-                   CatalogAutomationVersionRecord.requisitos)
-            .where(CatalogAutomationVersionRecord.automation_id == automation_id,
-                   CatalogAutomationVersionRecord.status == "published")
-            .order_by(CatalogAutomationVersionRecord.published_at.desc().nulls_last(),
-                      CatalogAutomationVersionRecord.id.desc()).limit(1)).first()
+        """A versão em configuração (``versao_em_configuracao``): publicada ou aguardando assinatura."""
+        linha = self.db.execute(versao_em_configuracao.consultar(
+            CatalogAutomationVersionRecord.id, CatalogAutomationVersionRecord.version,
+            CatalogAutomationVersionRecord.requisitos, automation_id=automation_id)).first()
         return (linha.id, linha.version, linha.requisitos) if linha is not None else None
 
     def versao_anterior(self, automation_id: int) -> tuple[int, str, dict[str, Any] | None] | None:
-        """A versão publicada antes da mais nova (para mostrar só o que a nova pede de diferente)."""
-        linhas = self.db.execute(
-            select(CatalogAutomationVersionRecord.id, CatalogAutomationVersionRecord.version,
-                   CatalogAutomationVersionRecord.requisitos)
-            .where(CatalogAutomationVersionRecord.automation_id == automation_id,
-                   CatalogAutomationVersionRecord.status == "published")
-            .order_by(CatalogAutomationVersionRecord.published_at.desc().nulls_last(),
-                      CatalogAutomationVersionRecord.id.desc()).limit(2)).all()
+        """A versão de antes da que está em configuração (para mostrar só o que a nova pede de diferente)."""
+        linhas = self.db.execute(versao_em_configuracao.consultar(
+            CatalogAutomationVersionRecord.id, CatalogAutomationVersionRecord.version,
+            CatalogAutomationVersionRecord.requisitos, automation_id=automation_id, limite=2)).all()
         return (linhas[1].id, linhas[1].version, linhas[1].requisitos) if len(linhas) > 1 else None
 
     def versao(self, version_id: int) -> tuple[int, str, dict[str, Any] | None] | None:

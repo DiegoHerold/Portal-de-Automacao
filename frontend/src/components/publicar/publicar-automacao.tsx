@@ -276,6 +276,7 @@ export function PublicarAutomacao() {
       <ConfigurarEImplantar automacaoId={Number(automacaoId)} versaoId={Number(publicadaNoEndereco)}
         antes={deOrigem === "pasta" ? PASSOS_DA_PASTA : PASSOS_DO_GITHUB} etapa={etapaNoEndereco}
         onEtapa={(nova) => irParaEtapa(Number(automacaoId), Number(publicadaNoEndereco), nova)}
+        onVersao={(outra) => irParaEtapa(Number(automacaoId), outra, etapaNoEndereco)}
         onOutra={() => router.replace(pathname, { scroll: false })} />
     );
   } else if (!podeGerenciar(user, "automacoes")) {
@@ -325,7 +326,8 @@ export function PublicarAutomacao() {
         {lote.length > 1 && <TrocaDeRascunho lote={lote} atual={rascunho.id} onTrocar={trocarPara} />}
         {resultado && idDaAutomacao != null ? (
           <ConfigurarEImplantar key={rascunho.id} automacaoId={idDaAutomacao} versaoId={resultado.automation_version_id}
-            antes={antes} etapa={etapa} onEtapa={setEtapa} onOutra={() => voltarAOrigem()} />
+            antes={antes} etapa={etapa} onEtapa={setEtapa} onOutra={() => voltarAOrigem()}
+            onVersao={(outra) => irParaEtapa(idDaAutomacao, outra, etapa, rascunho.origem === "pasta" ? "pasta" : "github")} />
         ) : resultado ? (
           <p className="text-base" data-testid="publicado">
             Versão publicada no catálogo. Abra a automação para configurar as variáveis, os dados e enviar às máquinas.

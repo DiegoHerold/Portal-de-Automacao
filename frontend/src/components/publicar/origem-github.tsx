@@ -128,15 +128,17 @@ export function OrigemGithub({ inicial, onPasso, onPreparados }: {
       setRepos(lista);
       if (!sozinho.current.repositorio) {
         sozinho.current.repositorio = true;
-        const alvo = lista.find((r) => r.full_name === inicial?.repositorio) ?? (lista.length === 1 ? lista[0] : undefined);
-        if (alvo) void escolherRepositorio(alvo, c);
+        const daAutomacao = lista.find((r) => r.full_name === inicial?.repositorio);
+        const alvo = daAutomacao ?? (lista.length === 1 ? lista[0] : undefined);
+        // Vindo de uma automação (Nova versão), repositório e ramo já são os dela: procura direto.
+        if (alvo) void escolherRepositorio(alvo, c, Boolean(daAutomacao));
       }
     } catch (err) {
       if (minha === geracao.current) setErroRepos(mensagem(err, "Não deu para listar os repositórios."));
     }
   }
 
-  async function escolherRepositorio(r: GithubRepository, c: GithubIntegration | null = conexao) {
+  async function escolherRepositorio(r: GithubRepository, c: GithubIntegration | null = conexao, procurarSozinho = false) {
     if (!token || !c) return;
     const minha = ++geracao.current;
     setRepo(r);
@@ -153,7 +155,9 @@ export function OrigemGithub({ inicial, onPasso, onPreparados }: {
       if (minha !== geracao.current) return;
       setRamos(lista);
       const daAutomacao = r.full_name === inicial?.repositorio ? inicial?.referencia : null;
-      setRamo([daAutomacao, r.default_branch].find((x) => x && lista.includes(x)) ?? lista[0] ?? "");
+      const escolhido = [daAutomacao, r.default_branch].find((x) => x && lista.includes(x)) ?? lista[0] ?? "";
+      setRamo(escolhido);
+      if (procurarSozinho && escolhido) void procurarEm(c, r, escolhido, "ramo");
     } catch (err) {
       if (minha === geracao.current) setErroRamos(mensagem(err, "Não deu para listar os ramos."));
     }
@@ -193,9 +197,14 @@ export function OrigemGithub({ inicial, onPasso, onPreparados }: {
   const podeProcurar = Boolean(conexao && repo && referencia) && !commitInvalido;
 
   async function procurar() {
-    if (!token || !conexao || !repo || !podeProcurar) return;
+    if (!conexao || !repo || !podeProcurar) return;
+    await procurarEm(conexao, repo, referencia, tipo);
+  }
+
+  async function procurarEm(c: GithubIntegration, r: GithubRepository, ref: string, t: TipoDeReferencia) {
+    if (!token) return;
     const minha = ++geracao.current;
-    const pedido: ReferenciaDoGithub = { conexao_id: conexao.id, dono: repo.owner, repositorio: repo.name, referencia, tipo };
+    const pedido: ReferenciaDoGithub = { conexao_id: c.id, dono: r.owner, repositorio: r.name, referencia: ref, tipo: t };
     setProcurada(pedido);
     setAchadas(null);
     setErroProcura(null);

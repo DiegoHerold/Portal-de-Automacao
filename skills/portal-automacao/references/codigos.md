@@ -149,8 +149,10 @@ wheel de cada uma para Windows 64 bits no PyPI, confere o hash e o que cada uma 
 | `INDICE_INDISPONIVEL` | erro | o Portal não alcançou o PyPI, ou um arquivo chegou com hash diferente do publicado | prepare de novo; se repetir, confira a internet do servidor do Portal |
 
 O Portal acrescenta, ao preparar a publicação: `EXTENSAO_RECUSADA` (erro: `.exe`, `.bat`, `.ps1`, `.js` e outros
-que o tipo de entrada não usa), `VERSAO_JA_PUBLICADA` (erro: a mesma versão com outro conteúdo; mude
-`automation.version`), `RUNTIME_NAO_PUBLICADO` (aviso: publique o Python em Runtimes antes de assinar),
+que o tipo de entrada não usa), `VERSAO_JA_PUBLICADA` (erro: a mesma versão com outro conteúdo, e ela já foi assinada,
+enviada ou executada; mude `automation.version` para o número sugerido), `VERSAO_SERA_SUBSTITUIDA` (aviso: a mesma
+versão com outro conteúdo, mas nada a usou ainda; publicar põe o conteúdo novo no lugar dela, sem subir o número),
+`RUNTIME_NAO_PUBLICADO` (aviso: publique o Python em Runtimes antes de assinar),
 `AUTOMACAO_APAGADA` (aviso: o `id` é de uma automação apagada do catálogo; publicar traz ela de volta com esta versão,
 e o histórico continua; se é outra automação, mude o `id`) e
 `PORTAL_<código>` (erro do validador de ZIP do Portal) e `INDICE_INVALIDO` (erro: o endereço do índice de

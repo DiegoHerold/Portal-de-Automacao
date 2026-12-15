@@ -28,7 +28,7 @@ function rascunho(campos: Partial<Rascunho>): Rascunho {
 }
 
 test("o texto inteiro: contexto, os erros primeiro, como corrigir, conferir, subir a versão e mandar ao mesmo ramo", () => {
-  const texto = promptDeCorrecao(rascunho({ relatorio: relatorio({ versao_existente: { id: 40, mesmo_conteudo: false } }) }));
+  const texto = promptDeCorrecao(rascunho({ relatorio: relatorio({ versao_existente: { id: 40, mesmo_conteudo: false, substituivel: false, usada: "assinada" } }) }));
   expect(texto).toBe([
     'Corrija a automação "Robô da folha" para publicá-la no Portal de Automações da Biason.',
     "",
@@ -60,7 +60,7 @@ test("o texto inteiro: contexto, os erros primeiro, como corrigir, conferir, sub
     "Antes de terminar",
     "- Rode `portal-automacoes validar` na raiz do repositório até não sobrar nenhum erro.",
     "- Se o automation.yaml declara testes de prontidão (testes.prontidao), rode `portal-automacoes prontidao`.",
-    "- A versão 1.2.0 já está no catálogo: aumente o version do automation.yaml (por exemplo, para 1.2.1).",
+    "- A versão 1.2.0 já foi assinada, enviada ou executada e não muda mais: aumente o version do automation.yaml (por exemplo, para 1.2.1).",
     "",
     "Para fechar",
     "- Faça o commit e o push no mesmo ramo (main).",
