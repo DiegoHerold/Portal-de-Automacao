@@ -236,6 +236,7 @@ function EnviarDeclaracao({ codigo, onEnviada }: { codigo: string | null; onEnvi
       <p className="text-base">
         Este Portal ainda não tem a declaração de chaves{codigo ? ` (${codigo})` : ""}: é ela que diz quais chaves podem assinar. Escolha o
         arquivo da declaração (por exemplo, <code className="font-mono">declaracao-de-chaves-seq2.json</code>, assinado pela raiz); depois vem a chave.
+        Deixado na pasta <code className="font-mono">local/</code> do Portal no servidor, ele é recebido sozinho.
       </p>
       <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
         <Field>

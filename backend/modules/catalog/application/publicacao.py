@@ -202,8 +202,10 @@ class PublicacaoAssinada:
                  publicar: Callable[[int, int, int], Any] | None = None,
                  transacao: Any = None, agora: Callable[[], datetime] | None = None,
                  conferir_python: Callable[[str], bool] | None = None, chave_do_portal: ChaveParaAssinar | None = None,
-                 tentativas: TentativasDaSenha | None = None) -> None:
+                 tentativas: TentativasDaSenha | None = None,
+                 declaracoes_locais: Callable[[], list[bytes]] | None = None) -> None:
         self.repo = repo
+        self._declaracoes_locais = declaracoes_locais
         self.auditoria = auditoria
         self.config = config
         self.cofre = cofre
@@ -241,6 +243,20 @@ class PublicacaoAssinada:
     def _estado(self, versao: VersaoParaAssinar, assinada: bool) -> str:
         return dominio.estado_da_assinatura(externa=versao.externa, tem_pacote=versao.pacote is not None,
                                             assinada=assinada, exigida=versao.exigida)
+
+    def importar_declaracao_local(self) -> bool:
+        """15/12/2026: sem declaração válida, procura o arquivo na pasta local do Portal (``declaracao*.json`` em
+        ``local/`` ou na pasta da chave) e recebe como se a tela tivesse enviado; a cadeia é conferida igual. Devolve se
+        passou a ter declaração válida (o chamador faz o commit)."""
+        if self._declaracoes_locais is None or self._raiz() is None or self._declaracao()[0] is not None:
+            return False
+        for conteudo in self._declaracoes_locais():
+            try:
+                self.receber_declaracao(conteudo, None, None, "arquivo local do Portal")  # type: ignore[arg-type]
+            except PublicacaoRecusadaNoPortal:
+                continue
+            self._declaracao_lida = None
+        return self._declaracao()[0] is not None
 
     def estado_das_versoes(self, automation_id: int) -> dict[str, Any]:
         """O que a tela de versões mostra: o estado de cada versão e se dá para assinar agora."""

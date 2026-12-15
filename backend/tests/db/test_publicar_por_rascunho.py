@@ -909,3 +909,29 @@ def test_instalar_a_chave_do_portal_pela_tela_confere_senha_e_declaracao(cliente
                                     " ORDER BY occurred_at DESC LIMIT 1")).scalar_one()
     assert auditoria == {"key_id": key_id(CONTEUDO)}  # nada da senha
     shutil.rmtree(pasta, ignore_errors=True)
+
+
+def test_declaracao_deixada_na_pasta_local_e_recebida_sem_pedir(cliente, sessao, administrador, monkeypatch) -> None:
+    """15/12/2026: sem declaração de chaves válida, o Portal acha ``declaracao*.json`` na pasta da chave (ou em local/)
+    e recebe sozinho quando a tela consulta a assinatura, conferindo a cadeia igual ao envio pela tela."""
+    from tests.db.confianca_de_teste import declaracao, maior_sequencia, texto
+    from tests.db.semente import automacao as semente_automacao
+
+    monkeypatch.setenv("PUBLICACAO_PROCURAR_DECLARACAO_LOCAL", "true")
+    get_settings.cache_clear()
+    sequencia = maior_sequencia(sessao) + 1
+    sessao.execute(text("DELETE FROM catalogo_declaracoes_de_chaves"))
+    sessao.commit()
+    pasta = get_settings().pasta_da_chave_do_portal
+    pasta.mkdir(parents=True, exist_ok=True)
+    (pasta / "declaracao-de-chaves-teste.json").write_bytes(texto(declaracao(sequencia)))
+    try:
+        automation_id = semente_automacao(sessao)[0]
+        estado = cliente.get(f"/api/v1/publicacao/automacoes/{automation_id}")
+        assert estado.status_code == 200, estado.text
+        assert estado.json()["declaracao_valida"] is True
+        sessao.expire_all()
+        assert sessao.execute(text("SELECT max(sequencia) FROM catalogo_declaracoes_de_chaves")).scalar_one() == sequencia
+    finally:
+        shutil.rmtree(pasta, ignore_errors=True)
+        get_settings.cache_clear()

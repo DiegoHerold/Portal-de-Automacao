@@ -61,7 +61,28 @@ def montar_publicacao(db: Session, *, com_cofre: bool = False) -> PublicacaoAssi
         cofre=montar_cofre(settings) if com_cofre and settings.publicacao_ativa else None,
         ler_pacote=_ler_pacote(settings), conferir_publicavel=publicar_versao.conferir, publicar=publicar,
         transacao=adapters.transaction, conferir_python=lambda versao: montar_runtimes(db).conferir("python", versao).valido,
-        chave_do_portal=montar_chave_do_portal(str(settings.pasta_da_chave_do_portal)))
+        chave_do_portal=montar_chave_do_portal(str(settings.pasta_da_chave_do_portal)),
+        declaracoes_locais=lambda: _declaracoes_locais(settings))
+
+
+def _declaracoes_locais(settings: Any) -> list[bytes]:
+    """Os ``declaracao*.json`` da pasta da chave e de ``local/`` (e das pastas logo abaixo dela), na raiz do repositório:
+    é onde quem configura o servidor deixa o arquivo; o Portal recebe sozinho, sem pedir na tela."""
+    if not settings.publicacao_procurar_declaracao_local:
+        return []
+    raiz_local = Path(__file__).resolve().parents[5] / "local"
+    pastas = [Path(settings.pasta_da_chave_do_portal), raiz_local]
+    if raiz_local.is_dir():
+        pastas += sorted(p for p in raiz_local.iterdir() if p.is_dir())
+    vistos: list[bytes] = []
+    for pasta in pastas:
+        try:
+            for arquivo in sorted(pasta.glob("declaracao*.json")):
+                if arquivo.is_file() and arquivo.stat().st_size <= 64 * 1024:
+                    vistos.append(arquivo.read_bytes())
+        except OSError:
+            continue
+    return vistos
 
 
 def conferencia_da_publicacao(db: Session) -> Callable[[int], str | None]:

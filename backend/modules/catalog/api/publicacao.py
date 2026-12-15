@@ -186,7 +186,10 @@ def _fragmento(**partes: Any) -> str:
 @router.get("/publicacao/automacoes/{automation_id}")
 def estado_das_versoes(automation_id: int, db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> JSONResponse:
     ensure_automation_action(db, user, automation_id, "can_view")
-    estado = publicacao(db).estado_das_versoes(automation_id)
+    servico = publicacao(db)
+    if servico.importar_declaracao_local():  # a declaração deixada em local/: recebida sem pedir na tela
+        db.commit()
+    estado = servico.estado_das_versoes(automation_id)
     estado["pode_publicar"] = _pode_publicar(db, user, automation_id)
     return _json(estado)
 

@@ -41,6 +41,7 @@ os.environ["PORTAL_GATEWAY_SAIDA_ESTRITA"] = "1"
 # A chave que assina no Portal e os dumps enviados (15/12/2026) também ficam na pasta dos testes, nunca na real.
 os.environ["PORTAL_DATA_DIR"] = os.path.join(_PASTA, "_portal")
 os.environ["PUBLICACAO_PASTA_DA_CHAVE"] = ""
+os.environ["PUBLICACAO_PROCURAR_DECLARACAO_LOCAL"] = "false"  # nunca a pasta local/ de verdade
 
 
 def pytest_configure(config) -> None:  # noqa: ARG001

@@ -132,6 +132,8 @@ class Settings(BaseSettings):
     # de LOCAL_STORAGE_PATH (onde os scripts põem ``packages``). Sem PUBLICACAO_PASTA_DA_CHAVE, a chave que assina fica
     # em ``<pasta de dados>/chave-do-portal``; os dumps enviados pela tela, cifrados, em ``<pasta de dados>/dados-enviados``.
     portal_data_dir: str = ""
+    # Sem declaração de chaves, o Portal procura ``declaracao*.json`` na pasta da chave e em ``local/`` (15/12/2026).
+    publicacao_procurar_declaracao_local: bool = True
     # ADR-075: o dump que a pessoa escolhe ou arrasta na etapa Dados sobe cifrado, o Agent baixa e o Portal apaga depois
     # do restaurar (ou nesta validade, sem uso).
     dados_envio_max_mb: int = 4096
