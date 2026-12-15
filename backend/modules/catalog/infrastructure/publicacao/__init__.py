@@ -61,7 +61,7 @@ def montar_publicacao(db: Session, *, com_cofre: bool = False) -> PublicacaoAssi
         cofre=montar_cofre(settings) if com_cofre and settings.publicacao_ativa else None,
         ler_pacote=_ler_pacote(settings), conferir_publicavel=publicar_versao.conferir, publicar=publicar,
         transacao=adapters.transaction, conferir_python=lambda versao: montar_runtimes(db).conferir("python", versao).valido,
-        chave_do_portal=montar_chave_do_portal(settings.publicacao_pasta_da_chave))
+        chave_do_portal=montar_chave_do_portal(str(settings.pasta_da_chave_do_portal)))
 
 
 def conferencia_da_publicacao(db: Session) -> Callable[[int], str | None]:

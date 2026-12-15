@@ -10,7 +10,9 @@ namespace Biason.Agent.Core.Dados;
 public sealed record ConjuntoDoPedido(string Id, string Identidade, string Tipo, string? Tecnologia, int? Estrutura);
 
 /// <summary>De onde vêm os dados de <c>restaurar</c> e <c>testar_backup</c>.</summary>
-public sealed record OrigemDoPedido(string Tipo, string? Id, string? Caminho, string? Sha256);
+/// <param name="Tamanho"><c>envio</c> (ADR-075): os bytes do arquivo (limite do download e conferência do espaço livre).</param>
+/// <param name="Nome"><c>envio</c>: o nome do arquivo que a pessoa escolheu (só para mensagens; nunca vai ao registro).</param>
+public sealed record OrigemDoPedido(string Tipo, string? Id, string? Caminho, string? Sha256, long? Tamanho = null, string? Nome = null);
 
 /// <summary>O que o Portal autorizou para a transferência (<c>$defs/transferencia</c>). O token nunca vai ao registro.</summary>
 public sealed record TransferenciaDoPedido(
@@ -81,7 +83,7 @@ public sealed partial record PedidoDeDados(
         "origem", "substituir", "nova_identidade", "estrutura_alvo", "motivo", "local", "aguardar_execucoes_s", "transferencia",
     };
 
-    private static readonly HashSet<string> CamposDaOrigem = new(StringComparer.Ordinal) { "tipo", "id", "caminho", "sha256" };
+    private static readonly HashSet<string> CamposDaOrigem = new(StringComparer.Ordinal) { "tipo", "id", "caminho", "sha256", "tamanho", "nome" };
 
     private static readonly HashSet<string> CamposDaTransferencia = new(StringComparer.Ordinal)
     {
@@ -166,17 +168,28 @@ public sealed partial record PedidoDeDados(
         OrigemDoPedido? origem = null;
         if (argumentos.ContainsKey("origem"))
         {
+            long tamanhoDaOrigem = 0;
             if (argumentos["origem"] is not JsonObject o || o.Select(p => p.Key).Any(c => !CamposDaOrigem.Contains(c))
-                || P.Texto(o, "tipo") is not ("backup" or "transferencia" or "caminho")
+                || P.Texto(o, "tipo") is not ("backup" or "transferencia" or "caminho" or "envio")
                 || (o.ContainsKey("id") && !IdValido(P.Texto(o, "id")))
                 || (o.ContainsKey("caminho") && P.Texto(o, "caminho") is not { Length: >= 3 and <= 400 })
-                || (o.ContainsKey("sha256") && !Sha256Valido(P.Texto(o, "sha256"))))
+                || (o.ContainsKey("sha256") && !Sha256Valido(P.Texto(o, "sha256")))
+                || (o.ContainsKey("tamanho") && (!Inteiro(o["tamanho"], out tamanhoDaOrigem) || tamanhoDaOrigem < 1))
+                || (o.ContainsKey("nome") && P.Texto(o, "nome") is not { Length: >= 1 and <= 200 }))
             {
                 motivo = "origem fora do formato";
                 return null;
             }
 
-            origem = new OrigemDoPedido(P.Texto(o, "tipo")!, P.Texto(o, "id"), P.Texto(o, "caminho"), P.Texto(o, "sha256"));
+            // envio (ADR-075): o Agent baixa do Portal e confere; sem id, sha256 e tamanho não há o que baixar nem conferir.
+            if (P.Texto(o, "tipo") == "envio" && (!o.ContainsKey("id") || !o.ContainsKey("sha256") || !o.ContainsKey("tamanho")))
+            {
+                motivo = "origem envio sem id, sha256 ou tamanho";
+                return null;
+            }
+
+            origem = new OrigemDoPedido(P.Texto(o, "tipo")!, P.Texto(o, "id"), P.Texto(o, "caminho"), P.Texto(o, "sha256"),
+                o.ContainsKey("tamanho") ? tamanhoDaOrigem : null, P.Texto(o, "nome"));
         }
 
         if (!Booleano(argumentos, "substituir", out bool substituir)

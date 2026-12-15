@@ -8,6 +8,8 @@ senha vem da tela a cada publicação e só abre a chave na memória: nunca é g
 
 from __future__ import annotations
 
+import os
+from collections.abc import Callable
 from pathlib import Path
 
 from cryptography.exceptions import UnsupportedAlgorithm
@@ -36,6 +38,52 @@ class ChaveDoPortal:
             return arquivo.read_bytes()
         except OSError as exc:
             raise ChaveIndisponivel(f"{nome} ilegível: {exc.strerror or exc}") from None
+
+    def existe(self) -> bool:
+        """Alguma chave foi posta na pasta. Nenhum dos dois arquivos: o Portal ainda não tem chave ("sem_configuracao",
+        a tela oferece instalar). Só um, ou ilegível: "chave_indisponivel", para o administrador conferir a pasta."""
+        try:
+            return (self.pasta / NOME_DA_PRIVADA).is_file() or (self.pasta / NOME_DA_PUBLICA).is_file()
+        except OSError:
+            return False
+
+    def instalar(self, conteudo: bytes, senha: str, aceitar: Callable[[str], str | None]) -> str:
+        """Põe na pasta a chave privada cifrada que veio da tela (15/12/2026), conferindo antes: tem de ser cifrada, a
+        senha tem de abrir, tem de ser ECDSA P-256 e ``aceitar(key_id)`` não pode recusar (a declaração vigente precisa
+        listá-la como chave de conteúdo). Grava a privada como veio (cifrada) e a pública derivada dela. A senha só abre
+        a chave na memória para conferir: nunca é guardada nem registrada. Devolve o ``key_id``."""
+        if not conteudo or len(conteudo) > LIMITE_DO_ARQUIVO:
+            raise ChaveIndisponivel("o arquivo não parece uma chave (vazio ou grande demais)")
+        if b"ENCRYPTED PRIVATE KEY" not in conteudo:
+            raise ChaveIndisponivel(f"o arquivo não é uma chave privada cifrada ({NOME_DA_PRIVADA}): o Portal só "
+                                    "usa chave com senha")
+        if not senha or len(senha) > SENHA_MAXIMA:
+            raise SenhaRecusada()
+        try:
+            chave = serialization.load_pem_private_key(conteudo, password=senha.encode("utf-8"))
+        except (ValueError, TypeError, UnsupportedAlgorithm):
+            raise SenhaRecusada() from None
+        if not isinstance(chave, ec.EllipticCurvePrivateKey) or not isinstance(chave.curve, ec.SECP256R1):
+            raise ChaveIndisponivel("o arquivo não tem uma chave ECDSA P-256")
+        publica = chave.public_key().public_bytes(serialization.Encoding.PEM,
+                                                  serialization.PublicFormat.SubjectPublicKeyInfo)
+        key_id = confianca.key_id(chave.public_key())
+        recusa = aceitar(key_id)
+        if recusa:
+            raise ChaveIndisponivel(recusa)
+        try:
+            self.pasta.mkdir(parents=True, exist_ok=True)
+            for nome, dados in ((NOME_DA_PRIVADA, conteudo), (NOME_DA_PUBLICA, publica)):
+                temporario = self.pasta / f".{nome}.novo"
+                temporario.write_bytes(dados)
+                if os.name != "nt":
+                    os.chmod(temporario, 0o600)
+                os.replace(temporario, self.pasta / nome)
+            if os.name != "nt":
+                os.chmod(self.pasta, 0o700)
+        except OSError as exc:
+            raise ChaveIndisponivel(f"não deu para gravar na pasta da chave: {exc.strerror or exc}") from None
+        return key_id
 
     def key_id(self) -> str:
         """Confere que a privada está cifrada e identifica a pública, sem abrir a chave."""

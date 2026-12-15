@@ -182,7 +182,7 @@ def _p(chave: str, acao: str, onde: str, recuperacao: bool = False, **argumentos
 
 def planejar(tipo: str, *, ha_dados_no_destino: bool = False, substituir: bool = False, caminho: str | None = None,
              backup_id: str | None = None, estrutura_alvo: int | None = None, nova_identidade_da_copia: str | None = None,
-             local: str | None = None, testar: bool = False) -> list[Passo]:
+             local: str | None = None, testar: bool = False, envio: dict[str, Any] | None = None) -> list[Passo]:
     """Os passos de uma operação. ``origem``: a máquina principal (ou a única envolvida); ``destino``: a outra."""
     if tipo == "validar":
         return [_p("validar", "validar", "origem")]
@@ -198,7 +198,9 @@ def planejar(tipo: str, *, ha_dados_no_destino: bool = False, substituir: bool =
     if tipo == "testar_backup":
         return [_p("testar_backup", "testar_backup", "origem", origem={"tipo": "backup", "id": backup_id})]
     if tipo in ("restaurar", "importar"):
-        origem = {"tipo": "caminho", "caminho": caminho} if tipo == "importar" else {"tipo": "backup", "id": backup_id}
+        # importar: o dump na máquina (caminho) ou o que a pessoa enviou pela tela (envio, ADR-075).
+        origem = (envio if envio else {"tipo": "caminho", "caminho": caminho}) if tipo == "importar" \
+            else {"tipo": "backup", "id": backup_id}
         passos = []
         if ha_dados_no_destino:
             if not substituir:

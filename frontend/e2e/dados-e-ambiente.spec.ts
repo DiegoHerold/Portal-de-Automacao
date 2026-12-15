@@ -292,7 +292,9 @@ test("Assistente de publicação: importar o .env com prévia, acrescentar vari�
 
   await abrir(page, "/automations/publicar?automacao=7&publicada=32&etapa=env");
   const passos = page.getByTestId("passos");
-  for (const nome of ["Repositório", "Análise", "ENV e segredos", "Dados", "Revisão", "Publicação e implantação"]) await expect(passos).toContainText(nome);
+  for (const nome of ["Repositório", "Análise", "ENV e segredos", "Dados", "Assinar e instalar"]) await expect(passos).toContainText(nome);
+  await expect(passos).not.toContainText("Revisão");
+  await expect(page.getByTestId("proxima-etapa-topo")).toContainText("Dados");  // o botão também no alto
   await expect(page.getByTestId("novidades")).toContainText("só isto é novo: LIMITE_DE_EMPRESAS (nova)");
 
   // .env arrastado/escolhido: os campos se preenchem aqui no navegador (o arquivo não sobe); as novas aparecem para incluir.
@@ -336,6 +338,8 @@ test("Assistente de publicação: importar o .env com prévia, acrescentar vari�
   await expect(page).toHaveURL(/etapa=dados$/);
   await page.getByTestId("prep-maquina").selectOption("mch_65");
   await page.getByTestId("prep-importar").check();
+  await expect(page.getByTestId("soltar-dump")).toBeVisible();  // o padrão é escolher ou arrastar o arquivo
+  await page.getByTestId("dump-caminho").click();
   await page.getByTestId("prep-caminho").fill("C:\\Dumps\\folha.db");
   await expect(page.getByTestId("dump")).toContainText("arquivo SQLite");
   await expect(page.getByTestId("dump")).toContainText("combina com sqlite");
@@ -350,20 +354,110 @@ test("Assistente de publicação: importar o .env com prévia, acrescentar vari�
   await expect(andamento).toContainText("conferindo");
   await page.screenshot({ path: `${TELAS}/assistente-dados-andamento-1440.png`, fullPage: true, animations: "disabled" });
 
-  // Voltar ao ENV: o que foi configurado continua (está no Portal). Revisão; recarregar abre o mesmo passo.
+  // Voltar ao ENV: o que foi configurado continua (está no Portal). Assinar e instalar; recarregar abre o mesmo passo.
   await page.getByTestId("etapa-anterior").click();
   await page.getByTestId("mais-opcoes").locator("summary").click();
   await expect(page.getByTestId("acrescentada")).toHaveCount(2);
   await page.getByTestId("proxima-etapa").click();
   await expect(page).toHaveURL(/etapa=dados$/);
-  await expect(page.getByTestId("proxima-etapa")).toContainText("Revisão");
-  await page.getByTestId("proxima-etapa").click();
-  await expect(page).toHaveURL(/etapa=revisao$/);
-  await expect(page.getByTestId("revisao-dados")).toContainText("Importar dump em MAQ65: em andamento");
-  await expect(page.getByTestId("revisao-env")).toContainText("Novo nesta versão: LIMITE_DE_EMPRESAS");
-  await expect(page.getByTestId("revisao-assinatura")).toHaveAttribute("data-ok", "nao");
+  await expect(page.getByTestId("proxima-etapa")).toContainText("Assinar e instalar");
+  await page.getByTestId("proxima-etapa-topo").click();
+  await expect(page).toHaveURL(/etapa=implantacao$/);
+  await expect(page.getByTestId("antes-dados")).toContainText("Importar dump em MAQ65: em andamento");
+  await expect(page.getByTestId("passo-assinar")).toHaveAttribute("data-feito", "nao");
   await page.reload();
-  await expect(page.getByTestId("revisao")).toBeVisible();
-  await page.screenshot({ path: `${TELAS}/assistente-revisao-1440.png`, fullPage: true, animations: "disabled" });
+  await expect(page.getByTestId("configurar")).toHaveAttribute("data-etapa", "implantacao");
+  await page.screenshot({ path: `${TELAS}/assistente-implantacao-1440.png`, fullPage: true, animations: "disabled" });
+  expect(erros).toEqual([]);
+});
+
+test("Assinar e instalar: o dump escolhido sobe em partes; sem chave, o admin instala na etapa; a distribuição retomada chega a Pronta para executar", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const req = requisitos13({});
+  const semDados = dados("copia");
+  let dd: Record<string, unknown> = { ...semDados, conjunto: { ...semDados.conjunto, principal: null }, maquinas: [], backups: [],
+    pendencias: [], operacoes: [], candidatas: [{ id: "mch_65", nome: "MAQ65", conectada: true }], preparacao: null };
+  let chaveInstalada = false;
+  let assinada = false;
+  const conteudo = Buffer.alloc(9 * 1024 * 1024 + 7, 3);  // duas partes de até 8 MB
+  const partes: string[] = [];
+  const maquinaPronta = { id: 1, maquina_id: "mch_65", nome: "MAQ65", online: true, classe_na_previa: "compativel", estado: "pronta",
+    etapa: "disponivel", progresso: 100, motivos: [], erro_codigo: null, erro: null, historico: [{ estado: "pronta", em: em(-30), detalhe: null }],
+    atualizado_em: em(-30), iniciado_em: em(-300), terminado_em: em(-30) };
+  const distribuicao = { id: "dst_9", versao: { id: 32, automation_id: 7, automacao: "Integração Contábil", chave: "dominio.ic", versao: "0.4.0" },
+    criada_por: "TI Biason", criada_em: em(-300), situacao: "concluida", contagem: { pronta: 1 }, limite_simultaneas: 10, maquinas: [maquinaPronta] };
+  const { erros, pedidos } = await preparar(page, (r, caminho, corpo) => {
+    if (caminho === "/automations/7") return resposta(AUTOMACAO_7);
+    if (caminho === "/segredos") return resposta({ segredos: [] });
+    if (caminho === "/automations/7/requisitos") return resposta(req);
+    if (caminho === "/automations/7/dados" && r.method() === "GET") return resposta(dd);
+    if (caminho === "/automations/7/dados/envios" && r.method() === "POST") {
+      return resposta({ id: "den_1", nome: "folha.db", tamanho: conteudo.length, recebido: 0, sha256: null, concluido: false, expira_em: em(86400) }, 201);
+    }
+    if (caminho === "/automations/7/dados/envios/den_1" && r.method() === "PUT") {
+      const inicio = Number(new URL(r.url()).searchParams.get("inicio"));
+      partes.push(String(inicio));
+      const recebido = Math.min(conteudo.length, inicio + 8 * 1024 * 1024);
+      return resposta({ recebido, tamanho: conteudo.length });
+    }
+    if (caminho === "/automations/7/dados/envios/den_1/concluir") {
+      return resposta({ id: "den_1", nome: "folha.db", tamanho: conteudo.length, recebido: conteudo.length, sha256: "c".repeat(64), concluido: true, expira_em: em(86400) });
+    }
+    if (caminho === "/automations/7/dados/preparacao" && r.method() === "PUT") {
+      dd = { ...dd, preparacao: { maquina_id: "mch_65", maquina_nome: "MAQ65", tipo: "importar", envio_id: "den_1", envio_nome: "folha.db",
+        envio_tamanho: conteudo.length, escolhida_em: em(0) } };
+      return resposta(dd);
+    }
+    if (caminho === "/publicacao/automacoes/7") {
+      return resposta({ ...PUBLICACAO, assinar_no_portal: chaveInstalada, impedimento_no_portal: chaveInstalada ? null : "sem_configuracao",
+        versoes: { 32: { estado: assinada ? "assinada" : "aguardando", pode_assinar: !assinada, assinada_em: assinada ? em(-400) : null,
+          key_id: null, hash_do_manifesto: null } } });
+    }
+    if (caminho === "/publicacao/chave-do-portal") {
+      chaveInstalada = true;
+      return resposta({ key_id: "5cc8fd3f7f702680", assinar_no_portal: true }, 201);
+    }
+    if (caminho === "/distribuicoes" && r.method() === "GET") return resposta([{ ...distribuicao, maquinas: undefined, limite_simultaneas: undefined }]);
+    if (caminho === "/distribuicoes/dst_9") return resposta(distribuicao);
+    if (caminho === "/automations/7/formulario") return resposta({ origem: "manifesto", versao: 0, pode_editar: true, item: null, entrada: [], tipos: [], colunas: [] });
+    if (caminho === "/automations/7/itens/destinos") return resposta([{ id: "mch_65", nome: "MAQ65" }]);
+    return undefined;
+  });
+
+  // Dados: escolher o arquivo; sobe em duas partes, o Portal confere e a escolha leva o envio (não um caminho).
+  await abrir(page, "/automations/publicar?automacao=7&publicada=32&etapa=dados");
+  await page.getByTestId("prep-maquina").selectOption("mch_65");
+  await page.getByTestId("prep-importar").check();
+  await page.getByTestId("arquivo-do-dump").setInputFiles({ name: "folha.db", mimeType: "application/octet-stream", buffer: conteudo });
+  await expect(page.getByTestId("progresso-do-dump")).toContainText("Enviado e conferido");
+  expect(partes).toEqual(["0", String(8 * 1024 * 1024)]);
+  await page.screenshot({ path: `${TELAS}/assistente-dados-dump-enviado-1440.png`, fullPage: true, animations: "disabled" });
+  await page.getByTestId("prep-salvar").click();
+  expect(pedidos.find((p) => p.caminho === "/automations/7/dados/preparacao")?.corpo)
+    .toEqual({ maquina_id: "mch_65", tipo: "importar", envio_id: "den_1" });
+  await expect(page.getByTestId("dump-enviado")).toContainText("folha.db");
+
+  // Assinar e instalar: sem chave no Portal, o admin instala ali mesmo; depois, o botão de assinar.
+  await page.getByTestId("proxima-etapa-topo").click();
+  await expect(page).toHaveURL(/etapa=implantacao$/);
+  await expect(page.getByTestId("antes-dados")).toHaveAttribute("data-ok", "sim");
+  await expect(page.getByTestId("instalar-chave")).toBeVisible();
+  await page.getByTestId("chave-arquivo").setInputFiles({ name: "chave-conteudo-privada.pem", mimeType: "application/x-pem-file",
+    buffer: Buffer.from("-----BEGIN ENCRYPTED PRIVATE KEY-----\nabc\n-----END ENCRYPTED PRIVATE KEY-----\n") });
+  await page.getByTestId("chave-senha").fill("senha-da-chave");
+  await page.getByTestId("instalar-chave-confirmar").click();
+  await expect(page.getByTestId("assinar-aqui")).toContainText("Assinar a v");
+  expect((pedidos.find((p) => p.caminho === "/publicacao/chave-do-portal")?.corpo as { senha: string }).senha).toBe("senha-da-chave");
+  await expect(page.getByTestId("motivo-de-enviar")).toContainText("depois da assinatura");
+
+  // Já assinada e enviada (recarregou): retoma a distribuição desta versão e mostra Pronta para executar.
+  assinada = true;
+  await page.reload();
+  await expect(page.getByTestId("assinada")).toBeVisible();
+  await expect(page.getByTestId("passo-enviar")).toHaveAttribute("data-feito", "sim");
+  await expect(page.getByTestId("pronta")).toContainText("Pronta em MAQ65");
+  await page.screenshot({ path: `${TELAS}/assistente-pronta-1440.png`, fullPage: true, animations: "disabled" });
+  await page.getByTestId("executar-agora").click();
+  await expect(page.getByRole("dialog")).toBeVisible();
   expect(erros).toEqual([]);
 });

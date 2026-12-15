@@ -26,3 +26,6 @@ frontend/.next-e2e-*/
 
 # Saídas de ferramentas (logs e resultados locais)
 .playwright-cli/
+
+# Arquivos locais do backend/.env (certificado HTTPS, instalador do Agent)
+/local/

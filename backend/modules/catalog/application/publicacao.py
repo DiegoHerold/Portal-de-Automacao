@@ -271,7 +271,7 @@ class PublicacaoAssinada:
         return declaracao is not None and bool(declaracao.chaves_do_papel("conteudo"))
 
     def _impedimento_no_portal(self) -> str | None:
-        if self._chave_do_portal is None:
+        if self._chave_do_portal is None or not self._chave_do_portal.existe():
             return "sem_configuracao"
         if self._raiz() is None:
             return "sem_raiz"
@@ -285,6 +285,36 @@ class PublicacaoAssinada:
         if key_id not in {c.key_id for c in declaracao.chaves_do_papel("conteudo")}:
             return "chave_fora_da_declaracao"
         return None
+
+    def instalar_chave_do_portal(self, conteudo: bytes, senha: str, user_id: int, ip: str | None = None,
+                                 user_agent: str | None = None) -> dict[str, Any]:
+        """A chave de conteúdo que assina no Portal, instalada pela tela (15/12/2026): a privada cifrada e a senha dela.
+        Só aceita a chave que a declaração vigente lista como de conteúdo. A senha nunca é guardada."""
+        if self._chave_do_portal is None:
+            raise PublicacaoRecusadaNoPortal("Este Portal não tem pasta para a chave de assinatura.", 409)
+        if self._raiz() is None:
+            raise PublicacaoRecusadaNoPortal(dominio.TEXTOS[dominio.RAIZ_NAO_CRIADA], 409, Recusa.RAIZ_INVALIDA.value)
+        declaracao, codigo, _ = self._declaracao()
+        if declaracao is None:
+            raise PublicacaoRecusadaNoPortal(f"{dominio.TEXTOS[dominio.DECLARACAO_INVALIDA]} ({codigo})", 409, codigo)
+        declaradas = {c.key_id for c in declaracao.chaves_do_papel("conteudo")}
+
+        def aceitar(key_id: str) -> str | None:
+            if key_id in declaradas:
+                return None
+            return (f"esta chave ({key_id}) não está na declaração vigente como chave de conteúdo; use a chave de "
+                    "conteúdo declarada ou atualize a declaração em Configurações › Publicação")
+
+        try:
+            key_id = self._chave_do_portal.instalar(conteudo, senha, aceitar)
+        except SenhaDaChaveRecusada:
+            self._auditar("publicacao.chave_recusada", user_id, None, ip, user_agent, {"motivo": "senha"})
+            raise PublicacaoRecusadaNoPortal("A senha não abre esta chave.", 422, "SENHA_RECUSADA") from None
+        except ChaveDoPortalIndisponivel as exc:
+            self._auditar("publicacao.chave_recusada", user_id, None, ip, user_agent, {"motivo": str(exc)[:300]})
+            raise PublicacaoRecusadaNoPortal(f"Chave recusada: {exc}.", 422, "CHAVE_RECUSADA") from None
+        self._auditar("publicacao.chave_instalada", user_id, None, ip, user_agent, {"key_id": key_id})
+        return {"key_id": key_id, "assinar_no_portal": self.pronta_no_portal()}
 
     def pronta_no_portal(self) -> bool:
         """Agent 0.5.0 (ADR-066): o Portal tem a chave de conteúdo cifrada e a declaração vigente a aceita."""
@@ -728,7 +758,7 @@ class PublicacaoAssinada:
                                alvo: dict[str, Any]) -> Any:
         """A chave de conteúdo do Portal aberta na memória, ou a recusa (sem chave, bloqueio, fora da declaração,
         senha errada). Senha errada conta para o limite e vai para a auditoria com o alvo, nunca com a senha."""
-        if self._chave_do_portal is None:
+        if self._chave_do_portal is None or not self._chave_do_portal.existe():
             raise PublicacaoRecusadaNoPortal("Este Portal não tem chave para assinar (PUBLICACAO_PASTA_DA_CHAVE).", 404,
                                              "SEM_CHAVE_NO_PORTAL")
         if self._tentativas.bloqueada(user_id):

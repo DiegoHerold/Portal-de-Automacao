@@ -318,7 +318,7 @@ test("Publicar do GitHub: uma automação no repositório vai direto ao relatór
 
   // Conexão: uma só ativa (a desativada não conta), então segue sozinho. Nove repositórios: a lista ganha a busca.
   const passos = page.getByTestId("passos");
-  await expect(passos.locator("li")).toHaveText([/Repositório · Projeto/, /Análise/, /ENV e segredos/, /Dados/, /Revisão/, /Publicação e implantação/]);
+  await expect(passos.locator("li")).toHaveText([/Repositório · Projeto/, /Análise/, /ENV e segredos/, /Dados/, /Assinar e instalar/]);
   await expect(passos.locator("[aria-current=step]")).toContainText("Repositório");
   const assistente = page.getByTestId("origem-github");
   await expect(assistente.getByTestId("repositorio")).toHaveCount(9);
@@ -426,23 +426,19 @@ test("Publicar do GitHub: uma automação no repositório vai direto ao relatór
   await page.screenshot({ path: `${TELAS}/pronto-para-publicar-1920.png`, fullPage: true, animations: "disabled" });
   await page.getByTestId("publicar-versao").click();
 
-  // Depois de publicar, o assistente segue pelo endereço da versão (sem variáveis nem dados: Revisão e Publicação).
+  // Depois de publicar, o assistente segue pelo endereço da versão (sem dados: ENV e segredos e Assinar e instalar).
   await expect(page).toHaveURL(/\?automacao=9&publicada=55$/);
   await expect(page.getByTestId("publicado")).toContainText("Versão 1.2.0 publicada no catálogo.");
-  await expect(passos.locator("li")).toHaveText([/Repositório/, /Análise/, /ENV e segredos/, /Revisão/, /Publicação e implantação/]);
+  await expect(passos.locator("li")).toHaveText([/Repositório/, /Análise/, /ENV e segredos/, /Assinar e instalar/]);
   await expect(page.getByTestId("formulario-do-ambiente")).toBeVisible();
-  await page.getByTestId("proxima-etapa").click();
-  await expect(page.getByTestId("revisao-assinatura")).toBeVisible();
-  await expect(page.getByTestId("assinar-aqui")).toHaveCount(0);
   await expect(page.getByTestId("abrir-automacao")).toHaveAttribute("href", "/automations/9#tecnico");
   expect(pedidos.find((p) => p.caminho === "/publicacao/rascunhos/rpb_g2/publicar")?.corpo).toEqual({ category_id: 2 });
-  await page.getByTestId("proxima-etapa").click();
+  await page.getByTestId("proxima-etapa-topo").click();
   await expect(page).toHaveURL(/etapa=implantacao$/);
   // A etapa explica o bloqueio e libera a assinatura no Portal quando a chave é declarada.
   const implantacao = page.getByTestId("configurar");
   await expect(implantacao.getByTestId("sem-chave-no-portal")).toContainText("A chave de conteúdo do servidor precisa constar na declaração vigente");
   await expect(implantacao.getByTestId("abrir-assinatura-no-pc")).toBeVisible();
-  await expect(implantacao.getByTestId("esperando-assinatura")).toBeVisible();
   await expect(implantacao.getByTestId("motivo-de-enviar")).toHaveText("Fica liberado depois da assinatura.");
   await page.screenshot({ path: `${TELAS}/publicado-esperando-assinatura-1920.png`, animations: "disabled" });
   chaveDeclarada = true;

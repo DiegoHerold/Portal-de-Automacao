@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text.Json.Nodes;
@@ -5,23 +6,27 @@ using Biason.Agent.Comum;
 using Biason.Agent.Core.Dados;
 using Biason.Agent.Core.Execucao;
 using Biason.Agent.Core.Implantacao;
+using Biason.Agent.Core.Portal;
 
 namespace Biason.Agent.Core.Tests;
 
 /// <summary>
 /// Agent 0.5.0 (<c>contracts/dados/v1</c>, ADR-071 e ADR-072): o pedido dos dados (contrato, um fim por passo), o bloqueio
 /// que recusa as ofertas e sobrevive à partida, a principal fora, o passo que ficou no meio, as rotinas do SDK por um
-/// lançador de teste e uma cópia entre dois Agents pela volta da máquina.
+/// lançador de teste, uma cópia entre dois Agents pela volta da máquina e o dump enviado pelo Portal (origem envio,
+/// ADR-075) por um Portal de mentira.
 /// </summary>
 public sealed class DadosTests : IDisposable
 {
     private const string Chave = "portal-nfse.baixar-notas";
     private const string Versao = "1.4.0";
     private const string Identidade = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b";
+    private const string SessaoDoAgent = "ast_sessao_de_teste";
 
     private readonly PastaTemporaria _pasta = new();
     private readonly Registro _registro;
     private readonly string _eu;
+    private readonly List<IDisposable> _descartar = [];
 
     public DadosTests()
     {
@@ -32,6 +37,11 @@ public sealed class DadosTests : IDisposable
 
     public void Dispose()
     {
+        foreach (IDisposable descartavel in _descartar)
+        {
+            descartavel.Dispose();
+        }
+
         _registro.Dispose();
         _pasta.Dispose();
     }
@@ -323,6 +333,182 @@ public sealed class DadosTests : IDisposable
         await destino.Dados.PararAsync();
     }
 
+    // ------------------------------------------------------------------ o dump enviado pelo Portal (origem envio, ADR-075)
+
+    [Fact]
+    public void Origem_envio_completa_e_aceita_com_tamanho_e_nome()
+    {
+        byte[] conteudo = RandomNumberGenerator.GetBytes(1000);
+        JsonObject pedido = Pedido("restaurar", "pas_1", new JsonObject { ["origem"] = OrigemDoEnvio(conteudo) });
+        ValidadorDeSchema.Conferir("agent.dados.pedido", pedido);
+
+        PedidoDeDados? lido = PedidoDeDados.Ler(pedido, out _);
+        Assert.NotNull(lido);
+        Assert.Null(lido.ConferirArgumentos());
+        Assert.Equal(new OrigemDoPedido("envio", "env_1", null, Sha256(conteudo), 1000, "empresas.db"), lido.Origem);
+
+        // O nome é opcional; com mais de 200 caracteres, o schema e o Agent recusam.
+        JsonObject origem = pedido["argumentos"]!["origem"]!.AsObject();
+        origem.Remove("nome");
+        ValidadorDeSchema.Conferir("agent.dados.pedido", pedido);
+        Assert.Null(PedidoDeDados.Ler(pedido, out _)?.Origem?.Nome);
+        origem["nome"] = new string('n', 201);
+        Assert.NotEmpty(ValidadorDeSchema.ErrosDoPayload("agent.dados.pedido", pedido));
+        Assert.Null(PedidoDeDados.Ler(pedido, out _));
+    }
+
+    [Theory]
+    [InlineData("id")]
+    [InlineData("sha256")]
+    [InlineData("tamanho")]
+    public async Task Origem_envio_sem_id_sha256_ou_tamanho_e_recusada(string campo)
+    {
+        JsonObject origem = OrigemDoEnvio(RandomNumberGenerator.GetBytes(10));
+        origem.Remove(campo);
+        JsonObject pedido = Pedido("restaurar", "pas_1", new JsonObject { ["origem"] = origem });
+        Assert.NotEmpty(ValidadorDeSchema.ErrosDoPayload("agent.dados.pedido", pedido)); // o schema recusa também
+        Assert.Null(PedidoDeDados.Ler(pedido, out string motivo));
+        Assert.Equal("origem envio sem id, sha256 ou tamanho", motivo);
+
+        Agent a = NovoAgent("a");
+        Assert.True(a.Dados.Receber(pedido));
+        await a.Dados.Andamentos();
+        Assert.Equal(("recusado", CodigosDosDados.PedidoInvalido), Fim(a));
+        Assert.Empty(a.Lancador.Pedidos);
+    }
+
+    [Theory]
+    [InlineData("tamanho", "0")]
+    [InlineData("tamanho", "1.5")]
+    [InlineData("tamanho", "\"10\"")]
+    [InlineData("sha256", "\"abc\"")]
+    [InlineData("nome", "\"\"")]
+    [InlineData("tipo", "\"upload\"")]
+    public void Origem_envio_fora_do_formato_e_recusada_como_no_schema(string campo, string valor)
+    {
+        JsonObject origem = OrigemDoEnvio(RandomNumberGenerator.GetBytes(10));
+        origem[campo] = JsonNode.Parse(valor);
+        JsonObject pedido = Pedido("restaurar", "pas_1", new JsonObject { ["origem"] = origem });
+        Assert.NotEmpty(ValidadorDeSchema.ErrosDoPayload("agent.dados.pedido", pedido));
+        Assert.Null(PedidoDeDados.Ler(pedido, out string motivo));
+        Assert.Equal("origem fora do formato", motivo);
+    }
+
+    [Fact]
+    public async Task Restaurar_de_envio_baixa_do_portal_com_a_sessao_confere_e_apaga_no_fim()
+    {
+        byte[] conteudo = RandomNumberGenerator.GetBytes(300_000);
+        var portal = new PortalDoEnvio(HttpStatusCode.OK, conteudo);
+        Agent a = NovoAgent("a", portal: portal);
+        string? arquivoNoRestaurar = null;
+        string? shaNoRestaurar = null;
+        a.Lancador.Responder = p =>
+        {
+            if (p.Argumentos[8] == "restaurar")
+            {
+                arquivoNoRestaurar = p.Argumentos[p.Argumentos.ToList().IndexOf("--arquivo") + 1];
+                shaNoRestaurar = Sha256(File.ReadAllBytes(arquivoNoRestaurar));
+            }
+
+            return (Resultado(p, ok: true, dados: a.Lancador.Dados), 0);
+        };
+
+        JsonObject pedido = Pedido("restaurar", "pas_1", new JsonObject { ["origem"] = OrigemDoEnvio(conteudo) }, operacao: "op_envio");
+        ValidadorDeSchema.Conferir("agent.dados.pedido", pedido);
+        Assert.True(a.Dados.Receber(pedido));
+        await a.Dados.Andamentos();
+
+        JsonObject fim = a.Andamentos[^1];
+        Assert.True(Texto(fim, "estado") == "concluido", fim.ToJsonString());
+        Assert.Equal(["preparando", "recebendo", "conferindo", "validando", "restaurando", "fim"], a.Andamentos.Select(x => Texto(x, "etapa")));
+        Assert.Contains(a.Andamentos, x => Texto(x, "etapa") == "recebendo" && x["total"]!.GetValue<long>() == conteudo.Length);
+        (string rota, string? autorizacao) = Assert.Single(portal.Pedidos);
+        Assert.Equal("/api/v1/agent-gateway/dados/operacoes/op_envio/envio", rota);
+        Assert.Equal($"Bearer {SessaoDoAgent}", autorizacao);
+
+        // A rotina restaurou o arquivo baixado e conferido; no fim do passo ele (e a pasta da operação) saiu.
+        string pasta = a.Dados.PastaDaTransferencia("op_envio");
+        Assert.Equal(Path.Combine(pasta, DadosDasAutomacoes.ArquivoEnviado), arquivoNoRestaurar);
+        Assert.Equal(Sha256(conteudo), shaNoRestaurar);
+        Assert.False(Directory.Exists(pasta));
+        Assert.DoesNotContain(SessaoDoAgent, string.Concat(a.Andamentos.Select(x => x.ToJsonString())), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Envio_que_nao_confere_falha_com_integridade_e_nao_restaura()
+    {
+        byte[] conteudo = RandomNumberGenerator.GetBytes(50_000);
+        JsonObject pedido = Pedido("restaurar", "pas_1", new JsonObject { ["origem"] = OrigemDoEnvio(conteudo) }, operacao: "op_envio");
+
+        // O mesmo tamanho com outro SHA-256, e um arquivo mais curto.
+        Agent outro = NovoAgent("a", portal: new PortalDoEnvio(HttpStatusCode.OK, RandomNumberGenerator.GetBytes(conteudo.Length)));
+        Agent curto = NovoAgent("b", portal: new PortalDoEnvio(HttpStatusCode.OK, conteudo[..40_000]));
+        foreach (Agent a in new[] { outro, curto })
+        {
+            Assert.True(a.Dados.Receber(pedido));
+            await a.Dados.Andamentos();
+            Assert.Equal(("falhou", CodigosDosDados.Integridade), Fim(a));
+            Assert.Empty(a.Lancador.Pedidos); // nem a conferência nem o restaurar rodaram
+            Assert.False(Directory.Exists(a.Dados.PastaDaTransferencia("op_envio")));
+        }
+    }
+
+    [Fact]
+    public async Task Envio_que_o_portal_nao_tem_mais_e_recusado_com_origem_inacessivel()
+    {
+        var portal = new PortalDoEnvio(HttpStatusCode.NotFound, []);
+        Agent a = NovoAgent("a", portal: portal);
+        Assert.True(a.Dados.Receber(Pedido("restaurar", "pas_1", new JsonObject { ["origem"] = OrigemDoEnvio(RandomNumberGenerator.GetBytes(1000)) },
+            operacao: "op_envio")));
+        await a.Dados.Andamentos();
+
+        Assert.Equal(("recusado", CodigosDosDados.OrigemInacessivel), Fim(a));
+        Assert.Contains("envie o dump de novo na etapa Dados", Texto(a.Andamentos[^1], "detalhe"));
+        Assert.Single(portal.Pedidos);
+        Assert.Empty(a.Lancador.Pedidos);
+        Assert.False(Directory.Exists(a.Dados.PastaDaTransferencia("op_envio")));
+    }
+
+    [Fact]
+    public async Task Envio_sem_sessao_sem_portal_ou_sem_espaco_nao_restaura()
+    {
+        byte[] conteudo = RandomNumberGenerator.GetBytes(1000);
+        JsonObject pedido = Pedido("restaurar", "pas_1", new JsonObject { ["origem"] = OrigemDoEnvio(conteudo) }, operacao: "op_envio");
+
+        // Sem sessão com o Portal: recusado, sem baixar.
+        Agent semSessao = NovoAgent("a");
+        Assert.True(semSessao.Dados.Receber(pedido));
+        await semSessao.Dados.Andamentos();
+        Assert.Equal(("recusado", CodigosDosDados.OrigemInacessivel), Fim(semSessao));
+
+        // O Portal não respondeu: falhou, e dá para pedir o passo de novo (a cópia do Portal continua lá).
+        Agent semPortal = NovoAgent("b", portal: new PortalDoEnvio(HttpStatusCode.OK, conteudo) { Cair = true });
+        Assert.True(semPortal.Dados.Receber(pedido));
+        await semPortal.Dados.Andamentos();
+        Assert.Equal(("falhou", CodigosDosDados.OrigemInacessivel), Fim(semPortal));
+        Assert.Contains("peça o passo de novo", Texto(semPortal.Andamentos[^1], "detalhe"));
+
+        // Mais bytes que o tamanho do pedido: o download para no limite e nada é restaurado.
+        Agent aMais = NovoAgent("c", portal: new PortalDoEnvio(HttpStatusCode.OK, [.. conteudo, 0]));
+        Assert.True(aMais.Dados.Receber(pedido));
+        await aMais.Dados.Andamentos();
+        Assert.Equal(("falhou", CodigosDosDados.OrigemInacessivel), Fim(aMais));
+
+        // Sem espaço (o dobro do arquivo, a regra do receber): recusado antes de pedir ao Portal.
+        var portal = new PortalDoEnvio(HttpStatusCode.OK, conteudo);
+        Agent semEspaco = NovoAgent("d", portal: portal, espacoLivre: _ => 1500);
+        Assert.True(semEspaco.Dados.Receber(pedido));
+        await semEspaco.Dados.Andamentos();
+        Assert.Equal(("recusado", CodigosDosDados.SemEspaco), Fim(semEspaco));
+        Assert.Empty(portal.Pedidos);
+
+        foreach (Agent a in new[] { semSessao, semPortal, aMais, semEspaco })
+        {
+            Assert.Empty(a.Lancador.Pedidos);
+            Assert.False(Directory.Exists(a.Dados.PastaDaTransferencia("op_envio")));
+        }
+    }
+
     // ------------------------------------------------------------------ as rotinas do SDK
 
     [Fact]
@@ -390,7 +576,9 @@ public sealed class DadosTests : IDisposable
 
     private sealed record Agent(string Pasta, string Pacote, DadosDasAutomacoes Dados, LancadorDeManutencao Lancador, List<JsonObject> Andamentos);
 
-    private Agent NovoAgent(string nome, string[]? rotinas = null)
+    /// <param name="portal">Com ele, o Agent liga a uma saída com sessão e HTTPS por esse Portal de mentira (origem envio).</param>
+    /// <param name="espacoLivre">Os bytes livres no disco (o padrão mede o disco de verdade).</param>
+    private Agent NovoAgent(string nome, string[]? rotinas = null, HttpMessageHandler? portal = null, Func<string, long>? espacoLivre = null)
     {
         string pasta = Path.Combine(_pasta.Caminho, nome);
         string pacote = Path.Combine(pasta, "automacoes", Chave, Versao, "pacote");
@@ -414,9 +602,10 @@ public sealed class DadosTests : IDisposable
         };
         var versao = new VersaoParaManutencao(pacote, Path.Combine(pasta, "python.exe"), descricao);
         var dados = new DadosDasAutomacoes(config, new RegistroDosDados(config.PastaDoEstado, _registro, TimeProvider.System),
-            new RotinasDeManutencao(lancador, pasta, _registro, TimeProvider.System), new VersoesFixas(versao), _registro, TimeProvider.System);
+            new RotinasDeManutencao(lancador, pasta, _registro, TimeProvider.System), new VersoesFixas(versao), _registro, TimeProvider.System,
+            espacoLivre is null ? null : new DestinatarioDaTransferencia(_registro, TimeProvider.System, espacoLivre));
         var andamentos = new List<JsonObject>();
-        dados.Ligar((tipo, payload) =>
+        void Enfileirar(string tipo, JsonObject payload)
         {
             Assert.Equal(DadosDasAutomacoes.TipoDoAndamento, tipo);
             ValidadorDeSchema.Conferir(tipo, payload);
@@ -424,7 +613,19 @@ public sealed class DadosTests : IDisposable
             {
                 andamentos.Add((JsonObject)payload.DeepClone());
             }
-        }, () => DateTimeOffset.UtcNow);
+        }
+
+        if (portal is null)
+        {
+            dados.Ligar(Enfileirar, () => DateTimeOffset.UtcNow);
+        }
+        else
+        {
+            var https = new PortalHttps(new Uri("https://portal.teste"), portal);
+            _descartar.Add(https);
+            dados.Ligar(new SaidaDeTeste(https, SessaoDoAgent, Enfileirar));
+        }
+
         return new Agent(pasta, pacote, dados, lancador, andamentos);
     }
 
@@ -512,6 +713,21 @@ public sealed class DadosTests : IDisposable
     private static string? Codigo((string Tipo, JsonObject Payload)? resposta) => resposta?.Payload["rejection_code"]?.GetValue<string>();
 
     private static string? Texto(JsonNode? no, string campo) => no?[campo]?.GetValue<string>();
+
+    /// <summary>O estado e o código do último andamento.</summary>
+    private static (string?, string?) Fim(Agent agent) => (Texto(agent.Andamentos[^1], "estado"), Texto(agent.Andamentos[^1], "codigo"));
+
+    private static string Sha256(byte[] conteudo) => Convert.ToHexStringLower(SHA256.HashData(conteudo));
+
+    /// <summary>A origem <c>envio</c> de um dump com este conteúdo, como o Portal manda.</summary>
+    private static JsonObject OrigemDoEnvio(byte[] conteudo) => new()
+    {
+        ["tipo"] = "envio",
+        ["id"] = "env_1",
+        ["sha256"] = Sha256(conteudo),
+        ["tamanho"] = conteudo.Length,
+        ["nome"] = "empresas.db",
+    };
 
     /// <summary>A saída <c>biason-manutencao/1</c> que o SDK grava no arquivo de resultado.</summary>
     private static string Resultado(PedidoDeLancamento pedido, bool ok, string? codigo = null, string? acao = null, JsonObject? dados = null,
@@ -602,5 +818,51 @@ public sealed class DadosTests : IDisposable
         public Task<Termino> Terminou { get; } = Task.FromResult(termino);
 
         public Task PararAsync() => Task.CompletedTask;
+    }
+
+    /// <summary>A saída do núcleo com sessão e as rotas HTTPS por um Portal de mentira; a fila é a do teste.</summary>
+    private sealed class SaidaDeTeste(PortalHttps https, string? sessao, Action<string, JsonObject> enfileirar) : ISaidaParaOPortal
+    {
+        public PortalHttps Https => https;
+
+        public string? Sessao => sessao;
+
+        public string Enfileirar(string tipo, JsonObject payload)
+        {
+            enfileirar(tipo, payload);
+            return "msg_" + Guid.NewGuid().ToString("N");
+        }
+
+        public Task<JsonObject> EsperarAckAsync(string messageId, TimeSpan prazo, CancellationToken cancelamento) =>
+            Task.FromException<JsonObject>(new NotSupportedException("os dados não esperam ack"));
+
+        public DateTimeOffset AgoraNoPortal() => DateTimeOffset.UtcNow;
+    }
+
+    /// <summary>
+    /// O Portal de mentira da rota do envio (ADR-075): responde com o status e os bytes dados e guarda a rota e a
+    /// autorização de cada pedido.
+    /// </summary>
+    private sealed class PortalDoEnvio(HttpStatusCode status, byte[] conteudo) : HttpMessageHandler
+    {
+        public List<(string Rota, string? Autorizacao)> Pedidos { get; } = [];
+
+        /// <summary>Sem resposta (rede): o Agent vê <see cref="PortalInalcancavel"/>.</summary>
+        public bool Cair { get; init; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage pedido, CancellationToken cancelamento)
+        {
+            lock (Pedidos)
+            {
+                Pedidos.Add((pedido.RequestUri!.AbsolutePath, pedido.Headers.Authorization?.ToString()));
+            }
+
+            if (Cair)
+            {
+                throw new HttpRequestException("sem rota até o Portal");
+            }
+
+            return Task.FromResult(new HttpResponseMessage(status) { Content = new ByteArrayContent(conteudo) });
+        }
     }
 }

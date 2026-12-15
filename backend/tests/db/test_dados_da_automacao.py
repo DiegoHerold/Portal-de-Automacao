@@ -520,3 +520,86 @@ def test_preparacao_recusada_pelo_que_ja_existe_fica_com_o_motivo(cliente, sessa
     assert cliente.put(f"{base}/preparacao", json={"maquina_id": principal.machine_id, "tipo": "importar",
                                                    "caminho": "C:\\dumps\\x.db"}).status_code == 200
     assert cliente.delete(f"{base}/preparacao").json()["preparacao"] is None
+
+
+def test_dump_enviado_pela_tela_vai_cifrado_ao_agent_e_some_depois_do_restaurar(cliente, sessao) -> None:
+    """ADR-075: a pessoa escolhe ou arrasta o dump na etapa Dados. Ele sobe em partes (retoma de onde parou), fica
+    cifrado no Portal, vira a origem ``envio`` do restaurar, só o Agent da máquina da operação baixa (o conteúdo
+    decifrado, igual ao enviado) e o Portal apaga o arquivo quando a operação termina. Vencido sem uso, a limpeza apaga."""
+    import hashlib
+    from datetime import UTC, datetime, timedelta
+    from pathlib import Path
+
+    from infrastructure.config import get_settings
+    from modules.storage.dados.envios import montar_envios
+
+    versao = _versao(sessao)
+    _persistencia(sessao, versao)
+    ag, token = _maquina(cliente, sessao)
+    outro, token_do_outro = _maquina(cliente, sessao)
+    for maquina in (ag, outro):
+        _inventario(sessao, maquina)
+    base = f"{API}/automations/{versao.automation_id}/dados"
+    conteudo = b"SQLite format 3\x00" + bytes(range(256)) * 300
+    meio = 40_000
+
+    def parte(envio_id: str, inicio: int, dados: bytes) -> Any:
+        return cliente.put(f"{base}/envios/{envio_id}?inicio={inicio}", content=dados,
+                           headers={"Content-Type": "application/octet-stream"})
+
+    criado = cliente.post(f"{base}/envios", json={"nome": "C:\\dumps\\folha.db", "tamanho": len(conteudo)})
+    assert criado.status_code == 201, criado.text
+    envio_id = criado.json()["id"]
+    assert criado.json()["nome"] == "folha.db" and criado.json()["recebido"] == 0
+    assert parte(envio_id, 0, conteudo[:meio]).json()["recebido"] == meio
+    fora = parte(envio_id, 0, conteudo[:10])
+    assert fora.status_code == 409 and fora.json()["recebido"] == meio  # a tela retoma dali
+    incompleto = cliente.put(f"{base}/preparacao", json={"maquina_id": ag.machine_id, "tipo": "importar",
+                                                         "envio_id": envio_id})
+    assert incompleto.status_code == 409 and "100%" in incompleto.text
+    assert parte(envio_id, meio, conteudo[meio:]).json()["recebido"] == len(conteudo)
+    concluido = cliente.post(f"{base}/envios/{envio_id}/concluir")
+    assert concluido.status_code == 200, concluido.text
+    assert concluido.json()["sha256"] == hashlib.sha256(conteudo).hexdigest() and concluido.json()["concluido"]
+    guardado = Path(get_settings().pasta_dos_envios_de_dados) / f"{envio_id}.bin"
+    bruto = guardado.read_bytes()
+    assert b"SQLite format 3" not in bruto and bytes(range(256)) not in bruto  # cifrado no disco
+
+    escolha = cliente.put(f"{base}/preparacao", json={"maquina_id": ag.machine_id, "tipo": "importar",
+                                                      "envio_id": envio_id})
+    assert escolha.status_code == 200, escolha.text
+    assert escolha.json()["preparacao"]["envio_nome"] == "folha.db"
+    _criar(cliente, versao, [ag.machine_id])
+    _andamento(sessao, ag, _revisao(sessao, ag.machine_id),
+               [{"key": versao.chave, "version": "1.0.0", "state": "aguardando_configuracao", "etapa": "configuracao",
+                 "motivos": [{"requisito": "dados:sem_dados", "detalhe": "a pasta de dados está vazia"}]}])
+    restaurar = _ultimo_pedido(sessao, ag)  # conferido contra contracts/dados/v1
+    assert restaurar["acao"] == "restaurar"
+    assert restaurar["argumentos"]["origem"] == {"tipo": "envio", "id": envio_id, "sha256": hashlib.sha256(conteudo).hexdigest(),
+                                                  "tamanho": len(conteudo), "nome": "folha.db"}
+
+    url = f"{API}/agent-gateway/dados/operacoes/{restaurar['operacao_id']}/envio"
+    assert cliente.get(url, headers={"Authorization": f"Bearer {token_do_outro}"}).status_code == 404  # outra máquina
+    baixado = cliente.get(url, headers={"Authorization": f"Bearer {token}"})
+    assert baixado.status_code == 200 and baixado.content == conteudo
+
+    identidade = restaurar["conjunto"]["identidade"]
+    _responder(sessao, ag, restaurar, identidade=identidade, estrutura=2, dados_presentes=True)
+    validar = _ultimo_pedido(sessao, ag)
+    assert validar["acao"] == "validar"
+    _responder(sessao, ag, validar, identidade=identidade, estrutura=2, dados_presentes=True)
+    assert not guardado.exists()  # restaurado: o Portal apagou
+    sessao.expire_all()
+    assert sessao.execute(text("SELECT apagado_em IS NOT NULL FROM dados_envios WHERE id = :i"), {"i": envio_id}).scalar_one()
+    assert cliente.get(url, headers={"Authorization": f"Bearer {token}"}).status_code == 404
+
+    # Outro envio, concluído e esquecido: vencido, a limpeza apaga.
+    esquecido = cliente.post(f"{base}/envios", json={"nome": "velho.db", "tamanho": 5}).json()["id"]
+    assert parte(esquecido, 0, b"12345").status_code == 200
+    cliente.post(f"{base}/envios/{esquecido}/concluir")
+    sessao.execute(text("UPDATE dados_envios SET expira_em = :t WHERE id = :i"),
+                   {"t": datetime.now(UTC) - timedelta(minutes=1), "i": esquecido})
+    sessao.commit()
+    assert montar_envios(sessao).limpar() == 1
+    sessao.commit()
+    assert not (Path(get_settings().pasta_dos_envios_de_dados) / f"{esquecido}.bin").exists()

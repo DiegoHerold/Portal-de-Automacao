@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { CheckCircle2, Database, HardDrive, Loader2, Server, XCircle } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { CheckCircle2, Database, FileUp, HardDrive, Loader2, Server, XCircle } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,10 +11,12 @@ import {
   NOMES_DAS_OPERACOES,
   NOMES_DOS_ESTADOS,
   definirPreparacao,
+  enviarDump,
   formatoDoDump,
   removerPreparacao,
   tamanho,
   type DadosDaAutomacao,
+  type EnvioDeDump,
   type PreparacaoDosDados as Preparacao,
 } from "@/lib/dados";
 import { cn, formatDateTime } from "@/lib/utils";
@@ -23,15 +25,16 @@ import { cn, formatDateTime } from "@/lib/utils";
  * Preparação inicial dos dados (ADR-073, 12/12/2026): no passo "Dados" do assistente de publicação e na aba Dados.
  * A pessoa escolhe a máquina que fica com os dados e como prepará-los antes de a versão chegar lá; quando ela fica
  * instalada, o Portal inicia a operação de sempre (o Agent confere e restaura; o Portal só coordena) e esta tela mostra
- * os passos reais. Dump ou backup nunca passam pelo Portal: o arquivo já está na máquina (ou numa pasta de rede que a
- * conta que executa alcança). Com os dados já preparados (atualização), não há o que escolher: nada é restaurado.
+ * os passos reais. O dump se escolhe ou arrasta aqui (ADR-075, 15/12/2026): sobe cifrado, a máquina baixa, confere e
+ * restaura, e o Portal apaga o arquivo; ou, se já está na máquina (ou numa pasta de rede), informa-se o caminho. Com os
+ * dados já preparados (atualização), não há o que escolher: nada é restaurado.
  */
 
 const TIPOS: { valor: Preparacao["tipo"]; titulo: string; texto: string }[] = [
   { valor: "inicializar", titulo: "Banco novo, ou adotar o que já está na máquina",
     texto: "Cria o banco vazio; se a pasta de dados já tem os bancos, adota (grava a identidade dentro deles). Não apaga nada." },
   { valor: "importar", titulo: "Importar um dump",
-    texto: "Um arquivo que já está na máquina (ou numa pasta de rede que a conta que executa alcança). O Agent confere e restaura." },
+    texto: "Escolha ou arraste o arquivo (ou informe o caminho, se ele já está na máquina). O Agent confere e restaura." },
   { valor: "restaurar", titulo: "Restaurar um backup",
     texto: "Um backup que o Portal Biason já registrou para esta automação." },
 ];
@@ -50,6 +53,8 @@ export function PreparacaoDosDados({ id, d, podeMudar, trocar }: {
   const [backup, setBackup] = useState(d.preparacao?.backup_id ?? "");
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
+  const [modoDoDump, setModoDoDump] = useState<"arquivo" | "caminho">(d.preparacao?.caminho ? "caminho" : "arquivo");
+  const [envio, setEnvio] = useState<EnvioDeDump | null>(null);
   useEffect(() => { if (!maquina && principal) setMaquina(principal.id); }, [principal, maquina]);
 
   if (!d.declaracao) return null;
@@ -72,7 +77,8 @@ export function PreparacaoDosDados({ id, d, podeMudar, trocar }: {
     setErro(null);
     try {
       trocar(await definirPreparacao(token, id, { maquina_id: maquina, tipo,
-        ...(tipo === "importar" ? { caminho: caminho.trim() } : {}), ...(tipo === "restaurar" ? { backup_id: backup } : {}) }));
+        ...(tipo === "importar" ? (modoDoDump === "arquivo" ? { envio_id: envio?.id } : { caminho: caminho.trim() }) : {}),
+        ...(tipo === "restaurar" ? { backup_id: backup } : {}) }));
       setEditando(false);
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível salvar.");
@@ -111,6 +117,14 @@ export function PreparacaoDosDados({ id, d, podeMudar, trocar }: {
             <b>{TIPOS.find((t) => t.valor === escolhida.tipo)?.titulo}</b> em <b>{escolhida.maquina_nome}</b>.
           </p>
           {escolhida.caminho && <Dump caminho={escolhida.caminho} tecnologia={tecnologia} />}
+          {escolhida.envio_nome && (
+            <p className="flex flex-wrap items-center gap-2 text-sm" data-testid="dump-enviado">
+              <FileUp className="h-4 w-4 text-muted-foreground" aria-hidden />
+              <span className="font-mono">{escolhida.envio_nome}</span>
+              {escolhida.envio_tamanho != null && <Badge tone="neutral">{tamanho(escolhida.envio_tamanho)}</Badge>}
+              <span className="text-muted-foreground">Fica cifrado no Portal até a máquina restaurar; depois é apagado.</span>
+            </p>
+          )}
           {escolhida.erro ? (
             <p role="alert" className="text-sm text-destructive" data-testid="erro-da-preparacao">{escolhida.erro}</p>
           ) : (
@@ -155,12 +169,27 @@ export function PreparacaoDosDados({ id, d, podeMudar, trocar }: {
             ))}
           </fieldset>
           {tipo === "importar" && (
-            <Field>
-              <Label htmlFor="prep-caminho">Caminho do dump na máquina</Label>
-              <Input id="prep-caminho" value={caminho} onChange={(e) => setCaminho(e.target.value)} spellCheck={false}
-                placeholder="C:\Dumps\folha.db  ou  \\servidor\backups\folha.zip" data-testid="prep-caminho" />
-              {caminho.trim() && <Dump caminho={caminho.trim()} tecnologia={tecnologia} />}
-            </Field>
+            <div className="space-y-3">
+              <div className="inline-flex rounded-lg border border-border p-1" role="group" aria-label="De onde vem o dump">
+                {([["arquivo", "Escolher ou arrastar o arquivo"], ["caminho", "Já está na máquina"]] as const).map(([valor, rotulo]) => (
+                  <button key={valor} type="button" onClick={() => setModoDoDump(valor)} aria-pressed={modoDoDump === valor}
+                    data-testid={`dump-${valor}`}
+                    className={cn("rounded-md px-3 py-1.5 text-sm", modoDoDump === valor ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>
+                    {rotulo}
+                  </button>
+                ))}
+              </div>
+              {modoDoDump === "arquivo" ? (
+                <SoltarDump id={id} tecnologia={tecnologia} envio={envio} onEnvio={setEnvio} />
+              ) : (
+                <Field>
+                  <Label htmlFor="prep-caminho">Caminho do dump na máquina</Label>
+                  <Input id="prep-caminho" value={caminho} onChange={(e) => setCaminho(e.target.value)} spellCheck={false}
+                    placeholder="C:\Dumps\folha.db  ou  \\servidor\backups\folha.zip" data-testid="prep-caminho" />
+                  {caminho.trim() && <Dump caminho={caminho.trim()} tecnologia={tecnologia} />}
+                </Field>
+              )}
+            </div>
           )}
           {tipo === "restaurar" && (
             <Field>
@@ -176,7 +205,8 @@ export function PreparacaoDosDados({ id, d, podeMudar, trocar }: {
           <div className="flex flex-wrap justify-end gap-2">
             {editando && <Button variant="ghost" onClick={() => setEditando(false)}>Cancelar</Button>}
             <Button onClick={() => void salvar()} data-testid="prep-salvar"
-              disabled={salvando || !maquina || (tipo === "importar" && !caminho.trim()) || (tipo === "restaurar" && !backup)}>
+              disabled={salvando || !maquina || (tipo === "importar" && (modoDoDump === "arquivo" ? !envio?.concluido : !caminho.trim()))
+                || (tipo === "restaurar" && !backup)}>
               {salvando ? "Salvando…" : "Salvar a escolha"}
             </Button>
           </div>
@@ -191,6 +221,76 @@ export function PreparacaoDosDados({ id, d, podeMudar, trocar }: {
         </p>
       )}
     </Cartao>
+  );
+}
+
+/** Escolher ou arrastar o dump: sobe na hora, com a barra; terminado, fica pronto para salvar a escolha. */
+function SoltarDump({ id, tecnologia, envio, onEnvio }: {
+  id: string; tecnologia: string | null; envio: EnvioDeDump | null; onEnvio: (e: EnvioDeDump | null) => void;
+}) {
+  const { token } = useAuth();
+  const entrada = useRef<HTMLInputElement>(null);
+  const cancelar = useRef<AbortController | null>(null);
+  const [arquivo, setArquivo] = useState<File | null>(null);
+  const [recebido, setRecebido] = useState(0);
+  const [enviando, setEnviando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const [sobre, setSobre] = useState(false);
+  useEffect(() => () => cancelar.current?.abort(), []);
+
+  async function enviar(escolhido: File) {
+    if (!token) return;
+    cancelar.current?.abort();
+    const controle = new AbortController();
+    cancelar.current = controle;
+    setArquivo(escolhido);
+    setRecebido(0);
+    setErro(null);
+    onEnvio(null);
+    setEnviando(true);
+    try {
+      onEnvio(await enviarDump(token, id, escolhido, setRecebido, controle.signal));
+    } catch (e) {
+      if (!controle.signal.aborted) setErro(e instanceof Error ? e.message : "Não deu para enviar o arquivo.");
+    } finally {
+      if (cancelar.current === controle) setEnviando(false);
+    }
+  }
+
+  const pct = arquivo && arquivo.size > 0 ? Math.min(100, Math.floor((recebido / arquivo.size) * 100)) : 0;
+  const { formato, compativel } = formatoDoDump(arquivo?.name ?? "", tecnologia);
+  return (
+    <div className="space-y-2">
+      <div onDragOver={(e) => { e.preventDefault(); setSobre(true); }} onDragLeave={() => setSobre(false)}
+        onDrop={(e) => { e.preventDefault(); setSobre(false); const f = e.dataTransfer.files?.[0]; if (f) void enviar(f); }}
+        className={cn("flex flex-wrap items-center gap-4 rounded-lg border-2 border-dashed p-4", sobre ? "border-primary bg-primary/5" : "border-border")}
+        data-testid="soltar-dump">
+        <FileUp className="h-6 w-6 text-muted-foreground" aria-hidden />
+        <div className="min-w-0 flex-1">
+          <p className="text-base font-medium">{arquivo ? arquivo.name : "Arraste o dump aqui"}</p>
+          <p className="text-sm text-muted-foreground">
+            {arquivo ? `${tamanho(arquivo.size)} · ${formato}` : "Sobe cifrado; a máquina baixa, confere e restaura, e o Portal apaga o arquivo."}
+          </p>
+        </div>
+        <input ref={entrada} type="file" className="sr-only" data-testid="arquivo-do-dump"
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) void enviar(f); e.target.value = ""; }} />
+        <Button type="button" variant="outline" onClick={() => entrada.current?.click()} disabled={enviando}>
+          {arquivo ? "Escolher outro" : "Escolher arquivo"}
+        </Button>
+      </div>
+      {arquivo && (enviando || envio) && (
+        <div className="space-y-1" data-testid="progresso-do-dump">
+          <progress aria-label="Envio do dump" value={pct} max={100}
+            className="block h-2 w-full overflow-hidden rounded-full bg-muted [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-primary" />
+          <p className="text-sm text-muted-foreground">
+            {envio?.concluido ? <span className="text-success">Enviado e conferido ({tamanho(envio.tamanho)}).</span>
+              : recebido >= (arquivo?.size ?? 0) ? "Conferindo no Portal…" : `${pct}% · ${tamanho(recebido)} de ${tamanho(arquivo.size)}`}
+            {compativel === false && <span className="ml-2 text-warning">Não parece {tecnologia}.</span>}
+          </p>
+        </div>
+      )}
+      {erro && <p role="alert" className="text-sm text-destructive">{erro}</p>}
+    </div>
   );
 }
 

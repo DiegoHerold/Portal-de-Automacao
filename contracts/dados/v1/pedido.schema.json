@@ -27,16 +27,21 @@
       "additionalProperties": false,
       "properties": {
         "origem": {
-          "description": "restaurar e testar_backup: de onde vêm os dados. backup: um backup desta máquina (id). transferencia: o arquivo recebido de outro Agent nesta operação. caminho: um dump que já está nesta máquina ou numa pasta de rede autorizada (nunca enviado ao Portal).",
+          "description": "restaurar e testar_backup: de onde vêm os dados. backup: um backup desta máquina (id). transferencia: o arquivo recebido de outro Agent nesta operação. caminho: um dump que já está nesta máquina ou numa pasta de rede autorizada (nunca enviado ao Portal). envio (ADR-075): um dump que a pessoa escolheu ou arrastou no Portal; o Agent baixa de GET /api/v1/agent-gateway/dados/operacoes/{operacao_id}/envio com a sessão dele, confere tamanho e sha256 e o Portal apaga o arquivo depois do restaurar.",
           "type": "object",
           "required": ["tipo"],
           "additionalProperties": false,
           "properties": {
-            "tipo": { "enum": ["backup", "transferencia", "caminho"] },
+            "tipo": { "enum": ["backup", "transferencia", "caminho", "envio"] },
             "id": { "$ref": "../../protocol/v1/common.schema.json#/$defs/id" },
             "caminho": { "type": "string", "minLength": 3, "maxLength": 400 },
-            "sha256": { "$ref": "../../protocol/v1/common.schema.json#/$defs/sha256" }
-          }
+            "sha256": { "$ref": "../../protocol/v1/common.schema.json#/$defs/sha256" },
+            "tamanho": { "description": "envio: o tamanho em bytes do arquivo (limite do download e conferência de espaço livre).", "type": "integer", "minimum": 1 },
+            "nome": { "description": "envio: o nome do arquivo escolhido (só para mensagens e para a rotina saber a extensão).", "type": "string", "minLength": 1, "maxLength": 200 }
+          },
+          "allOf": [
+            { "if": { "properties": { "tipo": { "const": "envio" } } }, "then": { "required": ["tipo", "id", "sha256", "tamanho"] } }
+          ]
         },
         "substituir": {
           "description": "restaurar sobre dados que já existem: só com true (o Portal faz um passo backup de proteção antes). Sem ele, false: havendo dados, o Agent recusa (DADOS_JA_EXISTEM).",

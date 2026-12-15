@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
  */
 export const PASSOS_DO_GITHUB = ["Repositório", "Análise"];
 export const PASSOS_DA_PASTA = ["Origem", "Relatório", "Envio"];
-export const PASSOS_DEPOIS = ["ENV e segredos", "Dados", "Revisão", "Publicação e implantação"];
+export const PASSOS_DEPOIS = ["ENV e segredos", "Dados", "Assinar e instalar"];
 
 /** Em que passo está um rascunho aberto (o relatório já existe). */
 export function passoDoRascunho(r: Rascunho): number {

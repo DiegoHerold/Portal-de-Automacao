@@ -319,8 +319,8 @@ function esperar(ms: number, sinal?: AbortSignal): Promise<void> {
 
 type Sessao = { token: string };
 
-/** Uma parte: ``PUT .../envio?inicio=N`` com os bytes crus. Devolve de onde continuar. */
-async function mandarParte(rascunho: string, zip: Blob, inicio: number, sessao: Sessao, sinal?: AbortSignal): Promise<number> {
+/** Uma parte: ``PUT <endereço>?inicio=N`` com os bytes crus. Devolve de onde continuar. */
+async function mandarParte(endereco: (inicio: number) => string, zip: Blob, inicio: number, sessao: Sessao, sinal?: AbortSignal): Promise<number> {
   // Os bytes da parte já lidos (até 8 MB): o corpo vai pronto, sem depender de o arquivo continuar legível no meio do envio.
   let fatia: ArrayBuffer;
   try {
@@ -332,7 +332,7 @@ async function mandarParte(rascunho: string, zip: Blob, inicio: number, sessao: 
   for (;;) {
     let resposta: Response;
     try {
-      resposta = await fetch(`${API_BASE_URL}/publicacao/rascunhos/${encodeURIComponent(rascunho)}/envio?inicio=${inicio}`, {
+      resposta = await fetch(endereco(inicio), {
         method: "PUT",
         headers: { Authorization: `Bearer ${sessao.token}`, "Content-Type": "application/octet-stream" },
         body: fatia,
@@ -375,6 +375,13 @@ async function mandarParte(rascunho: string, zip: Blob, inicio: number, sessao: 
  */
 export async function enviarEmPartes(rascunho: string, zip: Blob, recebido: number, token: string,
   aoAndar: (recebido: number) => void, sinal?: AbortSignal): Promise<void> {
+  return enviarArquivoEmPartes((inicio) => `${API_BASE_URL}/publicacao/rascunhos/${encodeURIComponent(rascunho)}/envio?inicio=${inicio}`,
+    zip, recebido, token, aoAndar, sinal);
+}
+
+/** O mesmo envio em partes para qualquer rota que aceite ``PUT ...?inicio=N`` (o dump da etapa Dados, ADR-075). */
+export async function enviarArquivoEmPartes(endereco: (inicio: number) => string, zip: Blob, recebido: number, token: string,
+  aoAndar: (recebido: number) => void, sinal?: AbortSignal): Promise<void> {
   const sessao: Sessao = { token };
   let posicao = recebido;
   let semAvancar = 0;
@@ -384,7 +391,7 @@ export async function enviarEmPartes(rascunho: string, zip: Blob, recebido: numb
     const antes = posicao;
     for (;;) {
       try {
-        posicao = await mandarParte(rascunho, zip, posicao, sessao, sinal);
+        posicao = await mandarParte(endereco, zip, posicao, sessao, sinal);
         break;
       } catch (erro) {
         if (sinal?.aborted || !(erro instanceof ErroDoEnvio) || !erro.repetir || tentativa >= TENTATIVAS) {

@@ -8,6 +8,8 @@ Sempre (com login):
 - ``GET /publicacao/declaracao/pedidos/{id}`` (admin) → baixa o ``pedido-de-declaracao.json``.
 - ``POST /publicacao/versoes/{id}/pedido-no-pc`` (publicar versões) → o que vai ser assinado (pedido fixo,
   24 h) e o ``documento`` (``pedido-de-assinatura.json``) para assinar no PC (``tools/publicacao``).
+- ``POST /publicacao/chave-do-portal`` (admin) ``{chave, senha}`` → instala a chave de conteúdo que assina no Portal
+  (15/12/2026), conferida contra a senha e a declaração vigente.
 - ``POST /publicacao/versoes/{id}/assinatura`` (publicar versões, arquivo até 64 KB) → recebe o
   ``manifesto-assinado.json`` feito no PC, confere a cadeia inteira e publica. Recusa: 422 com ``motivo``
   fixo e ``codigo`` (o do contrato quando a cadeia recusa).
@@ -288,6 +290,31 @@ def assinar_no_portal(request: Request, corpo: Any = Body(None), db: Session = D
     finally:
         senha = corpo = None  # noqa: F841 - não guardar a senha além do pedido
     return _json(resultado)
+
+
+@router.post("/publicacao/chave-do-portal")
+def instalar_chave_do_portal(request: Request, corpo: Any = Body(None), db: Session = Depends(get_db),
+                             user: Any = Depends(get_current_user)) -> JSONResponse:
+    """15/12/2026 (admin): instala a chave de conteúdo que assina no Portal, pela tela, quando ele ainda não tem
+    (``{chave: <PEM da privada cifrada>, senha}``). O Portal confere a senha e a declaração vigente e grava na pasta da
+    chave (``PUBLICACAO_PASTA_DA_CHAVE`` ou ``<pasta de dados>/chave-do-portal``). A senha não é guardada nem devolvida."""
+    _so_admin(user)
+    if not _permitido("inicio", request):
+        return _json({"erro": MUITAS_TENTATIVAS}, 429)
+    chave = corpo.get("chave") if isinstance(corpo, dict) else None
+    senha = corpo.get("senha") if isinstance(corpo, dict) else None
+    if not isinstance(chave, str) or not chave.strip() or not isinstance(senha, str) or not senha:
+        return _json({"erro": "Envie {chave: o conteúdo do arquivo chave-conteudo-privada.pem, senha}."}, 422)
+    try:
+        resultado = publicacao(db).instalar_chave_do_portal(chave.encode("utf-8"), senha, int(user.id), _ip(request),
+                                                            _ua(request))
+        db.commit()
+    except PublicacaoRecusadaNoPortal as exc:
+        db.commit()  # a recusa fica na auditoria (sem a senha)
+        return _recusa(exc)
+    finally:
+        senha = corpo = None  # noqa: F841 - não guardar a senha além do pedido
+    return _json(resultado, 201)
 
 
 @router.post("/publicacao/versoes/{version_id}/assinar", dependencies=LIGADA)

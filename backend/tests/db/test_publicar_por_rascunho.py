@@ -11,6 +11,7 @@ import contextlib
 import hashlib
 import io
 import json
+import shutil
 import tarfile
 import zipfile
 from datetime import UTC, datetime, timedelta
@@ -865,3 +866,46 @@ def test_janela_lista_mostra_e_assina_a_versao_publicada(cliente, github, sessao
     erro = outra["relatorio"]["pendencias"][0]
     assert outra["situacao"] == "com_pendencias" and erro["codigo"] == "VERSAO_JA_PUBLICADA"
     assert "já foi assinada" in erro["mensagem"] and erro["sugestao"].endswith("para 1.0.1")
+
+
+# -- instalar a chave que assina, pela tela (15/12/2026) --------------------------------------------------------------
+def test_instalar_a_chave_do_portal_pela_tela_confere_senha_e_declaracao(cliente, sessao, administrador) -> None:
+    """Sem PUBLICACAO_PASTA_DA_CHAVE, o Portal usa ``<pasta de dados>/chave-do-portal``; a tela instala ali a chave de
+    conteúdo cifrada. Senha errada e chave fora da declaração são recusadas; a senha nunca volta nem fica gravada."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    from modules.catalog.infrastructure.publicacao import montar_publicacao
+    from tests.db.confianca_de_teste import CONTEUDO, garantir_declaracao, key_id
+
+    garantir_declaracao(sessao)
+    pasta = get_settings().pasta_da_chave_do_portal
+    shutil.rmtree(pasta, ignore_errors=True)
+    assert montar_publicacao(sessao)._impedimento_no_portal() == "sem_configuracao"
+
+    def cifrada(chave: ec.EllipticCurvePrivateKey, senha: bytes) -> str:
+        return chave.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                   serialization.BestAvailableEncryption(senha)).decode("ascii")
+
+    rota = "/api/v1/publicacao/chave-do-portal"
+    errada = cliente.post(rota, json={"chave": cifrada(CONTEUDO, b"senha-certa-123"), "senha": "outra-senha"})
+    assert errada.status_code == 422 and errada.json()["codigo"] == "SENHA_RECUSADA"
+    fora = cliente.post(rota, json={"chave": cifrada(ec.generate_private_key(ec.SECP256R1()), b"senha-certa-123"),
+                                    "senha": "senha-certa-123"})
+    assert fora.status_code == 422 and "não está na declaração vigente" in fora.json()["erro"]
+    aberta = CONTEUDO.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                    serialization.NoEncryption()).decode("ascii")
+    assert cliente.post(rota, json={"chave": aberta, "senha": "x"}).status_code == 422  # só chave com senha
+    assert not (pasta / "chave-conteudo-privada.pem").exists()
+
+    instalada = cliente.post(rota, json={"chave": cifrada(CONTEUDO, b"senha-certa-123"), "senha": "senha-certa-123"})
+    assert instalada.status_code == 201, instalada.text
+    assert instalada.json() == {"key_id": key_id(CONTEUDO), "assinar_no_portal": True}
+    assert "senha-certa-123" not in instalada.text
+    assert b"ENCRYPTED PRIVATE KEY" in (pasta / "chave-conteudo-privada.pem").read_bytes()
+    sessao.expire_all()
+    assert montar_publicacao(sessao).pronta_no_portal() is True
+    auditoria = sessao.execute(text("SELECT metadata FROM audit_events WHERE action = 'publicacao.chave_instalada'"
+                                    " ORDER BY occurred_at DESC LIMIT 1")).scalar_one()
+    assert auditoria == {"key_id": key_id(CONTEUDO)}  # nada da senha
+    shutil.rmtree(pasta, ignore_errors=True)

@@ -40,7 +40,8 @@ public sealed record ConferenciaDosDados(string Situacao, string? Motivo, string
 /// Restaurar, inicializar e migrar sobre dados que existem: só com <c>substituir</c> (migrar sempre) e com um backup de
 /// proteção antes, e com as ofertas da automação recusadas enquanto rodam.</item>
 /// <item>Backups em <c>backups\&lt;chave&gt;\</c>, transferências em <c>transferencias\&lt;operação&gt;\</c> (pastas protegidas:
-/// o serviço e a conta que executa). A pasta de dados da automação nunca é apagada aqui.</item>
+/// o serviço e a conta que executa). O dump enviado pelo Portal (origem <c>envio</c>, ADR-075) é baixado para a pasta da
+/// operação e sai no fim do passo. A pasta de dados da automação nunca é apagada aqui.</item>
 /// </list>
 /// </summary>
 public sealed class DadosDasAutomacoes
@@ -52,6 +53,9 @@ public sealed class DadosDasAutomacoes
 
     public const string ArquivoExportado = "exportado.backup";
     public const string ArquivoRecebido = "recebido.backup";
+
+    /// <summary>O dump enviado pelo Portal (origem <c>envio</c>, ADR-075), em <c>transferencias\&lt;operação&gt;\</c>.</summary>
+    public const string ArquivoEnviado = "envio.dump";
 
     private readonly string _pastaDeDados;
     private readonly int _porta;
@@ -454,6 +458,7 @@ public sealed class DadosDasAutomacoes
         }
         finally
         {
+            ApagarEnvio(pedido); // origem envio: o arquivo baixado só serve a este passo (deu certo ou não)
             vez.Release();
         }
 
@@ -961,12 +966,17 @@ public sealed class DadosDasAutomacoes
     /// <summary>
     /// De onde vêm os dados de <c>restaurar</c> e <c>testar_backup</c>, conferido antes (o SHA-256 do pedido ou o medido quando
     /// o arquivo foi gerado aqui). Caminho que o serviço não alcança (pasta de rede, só a conta que executa entra): o
-    /// SHA-256 do pedido é conferido com o que a rotina mediu.
+    /// SHA-256 do pedido é conferido com o que a rotina mediu. Envio: baixado do Portal e conferido (<see cref="BaixarEnvioAsync"/>).
     /// </summary>
     private async Task<Origem> ResolverOrigemAsync(Passo passo, CancellationToken parar)
     {
         PedidoDeDados pedido = passo.Pedido;
         OrigemDoPedido origem = pedido.Origem!;
+        if (origem.Tipo == "envio")
+        {
+            return new Origem(await BaixarEnvioAsync(passo, parar), null);
+        }
+
         passo.Etapa("conferindo");
         string caminho = origem.Tipo switch
         {
@@ -1020,6 +1030,116 @@ public sealed class DadosDasAutomacoes
         }
 
         return new Origem(caminho, null);
+    }
+
+    /// <summary>
+    /// Origem <c>envio</c> (ADR-075): o dump que a pessoa escolheu ou arrastou no Portal. Baixa com a sessão do Agent para
+    /// <c>transferencias\&lt;operação&gt;\envio.dump</c> (primeiro em <c>.parcial</c>, renomeado no fim), com o espaço livre
+    /// conferido antes (a mesma regra do <c>receber</c>) e o tamanho e o SHA-256 do pedido conferidos depois. O arquivo sai
+    /// no fim do passo (<see cref="ApagarEnvio"/>); a cópia do Portal, o Portal apaga.
+    /// </summary>
+    private async Task<string> BaixarEnvioAsync(Passo passo, CancellationToken parar)
+    {
+        PedidoDeDados pedido = passo.Pedido;
+        OrigemDoPedido origem = pedido.Origem!;
+        long tamanho = origem.Tamanho!.Value;
+        if (_saida is not { Sessao: { } sessao } saida)
+        {
+            throw new FalhaDosDados(CodigosDosDados.OrigemInacessivel,
+                "o Agent está sem sessão com o Portal e não tem como baixar o arquivo enviado: peça o passo de novo com a máquina conectada", recusado: true);
+        }
+
+        string pasta = PastaDaTransferencia(pedido.OperacaoId);
+        if (_rotinas.SidDaConta is { } sid)
+        {
+            PastaDaConta.Garantir(pasta, sid); // a rotina de restaurar (na conta que executa) lê daqui
+        }
+        else
+        {
+            Directory.CreateDirectory(pasta);
+        }
+
+        string arquivo = Path.Combine(pasta, ArquivoEnviado);
+        string parcial = arquivo + ".parcial";
+        File.Delete(arquivo); // sobra de uma volta que não terminou: baixa de novo
+        File.Delete(parcial);
+        _destinatario.ConferirEspaco(arquivo, tamanho, 0);
+
+        passo.Etapa("recebendo", bytes: 0, total: tamanho);
+        _registro.Info("dados.envio_baixando", "baixando do Portal o arquivo enviado para restaurar",
+            new { chave = pedido.Chave, operacao_id = pedido.OperacaoId, passo = pedido.Passo, tamanho });
+        string rota = $"{PortalHttps.Base}/dados/operacoes/{Uri.EscapeDataString(pedido.OperacaoId)}/envio";
+        bool chegou;
+        try
+        {
+            await using var destino = new FileStream(parcial, FileMode.Create, FileAccess.Write, FileShare.None);
+            chegou = await saida.Https.BaixarAsync(rota, sessao, destino, tamanho, parar);
+            await destino.FlushAsync(parar);
+            destino.Flush(flushToDisk: true);
+        }
+        catch (PortalInalcancavel ex)
+        {
+            // O arquivo continua no Portal (só sai depois do restaurar): pedir o passo de novo baixa outra vez.
+            throw new FalhaDosDados(CodigosDosDados.OrigemInacessivel,
+                $"o download do arquivo enviado pelo Portal não terminou ({ex.Message}); nada foi restaurado: peça o passo de novo");
+        }
+
+        if (!chegou)
+        {
+            throw new FalhaDosDados(CodigosDosDados.OrigemInacessivel,
+                "o arquivo enviado pelo Portal não está mais disponível (venceu ou já foi usado): envie o dump de novo na etapa Dados", recusado: true);
+        }
+
+        long recebido = new FileInfo(parcial).Length;
+        passo.Etapa("conferindo", bytes: recebido, total: tamanho);
+        if (recebido != tamanho || await DestinatarioDaTransferencia.Sha256Async(parcial, parar) != origem.Sha256)
+        {
+            File.Delete(parcial);
+            _registro.Aviso("dados.envio_integridade", "o arquivo baixado do Portal não confere com o tamanho e o SHA-256 do pedido; apagado",
+                new { chave = pedido.Chave, operacao_id = pedido.OperacaoId, passo = pedido.Passo, tamanho, recebido });
+            string nome = origem.Nome is { } n ? $" ({n})" : "";
+            throw new FalhaDosDados(CodigosDosDados.Integridade,
+                $"o arquivo enviado pelo Portal{nome} não confere com o tamanho e o SHA-256 esperados; foi apagado e nada foi restaurado");
+        }
+
+        File.Move(parcial, arquivo, overwrite: true);
+        _registro.Info("dados.envio_baixado", "arquivo enviado baixado do Portal e conferido",
+            new { chave = pedido.Chave, operacao_id = pedido.OperacaoId, passo = pedido.Passo, tamanho });
+        return arquivo;
+    }
+
+    /// <summary>
+    /// Origem <c>envio</c>: o arquivo baixado do Portal (e o parcial) sai no fim do passo, tenha dado certo ou não; a pasta
+    /// da operação sai junto se ficou vazia. Não apagou: fica para o <c>descartar</c> ou para o próximo download da operação.
+    /// </summary>
+    private void ApagarEnvio(PedidoDeDados pedido)
+    {
+        if (pedido.Origem?.Tipo != "envio")
+        {
+            return;
+        }
+
+        try
+        {
+            string pasta = PastaDaTransferencia(pedido.OperacaoId);
+            if (!Directory.Exists(pasta))
+            {
+                return;
+            }
+
+            string arquivo = Path.Combine(pasta, ArquivoEnviado);
+            File.Delete(arquivo);
+            File.Delete(arquivo + ".parcial");
+            if (!Directory.EnumerateFileSystemEntries(pasta).Any())
+            {
+                Directory.Delete(pasta);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _registro.Aviso("dados.envio_nao_apagado", "o arquivo baixado do Portal não foi apagado no fim do passo",
+                new { chave = pedido.Chave, operacao_id = pedido.OperacaoId, passo = pedido.Passo, erro = ex.GetType().Name });
+        }
     }
 
     private static void ConferirDepois(Origem origem, ResultadoDaManutencao r)

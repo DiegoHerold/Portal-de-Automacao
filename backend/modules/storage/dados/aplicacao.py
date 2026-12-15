@@ -95,9 +95,15 @@ def _texto(valor: Any, limite: int = 500) -> str | None:
 
 
 class ServicoDeDados:
-    def __init__(self, repo: RepositorioDeDados, agora: Any = None) -> None:
+    def __init__(self, repo: RepositorioDeDados, agora: Any = None, envios: Any = None) -> None:
         self.repo = repo
         self._agora = agora or _agora
+        self.envios = envios  # os dumps enviados pela tela (ADR-075; ``envios.EnviosDeDados``)
+
+    def _envio(self, automation_id: int, envio_id: Any) -> Any:
+        if self.envios is None:
+            raise DadosRecusados("Este Portal não recebe dumps pela tela.", 409, "SEM_ENVIO")
+        return self.envios.para_restaurar(automation_id, envio_id)
 
     # -- conjunto e máquinas ------------------------------------------------------------------------------------------
     def _automacao(self, automation_id: int) -> tuple[str, str]:
@@ -260,7 +266,8 @@ class ServicoDeDados:
                 raise DadosRecusados("A versão não declara persistencia.estrutura: diga a estrutura_alvo.")
             if conjunto.estrutura is not None and estrutura_alvo <= conjunto.estrutura:
                 raise DadosRecusados(f"Os dados já estão na estrutura {conjunto.estrutura}.")
-        caminho = validar_caminho_de_dump(corpo.get("caminho")) if tipo == "importar" else None
+        envio = self._envio(automation_id, corpo["envio_id"]) if tipo == "importar" and corpo.get("envio_id") else None
+        caminho = validar_caminho_de_dump(corpo.get("caminho")) if tipo == "importar" and envio is None else None
         backup_id = None
         if tipo in ("restaurar", "testar_backup"):
             backup = self.repo.backup(str(corpo.get("backup_id") or ""))
@@ -284,7 +291,8 @@ class ServicoDeDados:
             nova = destino.identidade if destino.papel == "copia" and identidade_valida(destino.identidade) else nova_identidade()
         passos = planejar(tipo, ha_dados_no_destino=ha_dados, substituir=corpo.get("substituir") is True,
                           caminho=caminho, backup_id=backup_id, estrutura_alvo=estrutura_alvo,
-                          nova_identidade_da_copia=nova, local=local, testar=corpo.get("testar") is True)
+                          nova_identidade_da_copia=nova, local=local, testar=corpo.get("testar") is True,
+                          envio=self.envios.origem(envio) if envio is not None else None)
         agora = self._agora()
         token = secrets.token_urlsafe(32) if any(p.acao == "exportar" for p in passos) else None
         operacao = self.repo.criar_operacao(
@@ -292,13 +300,16 @@ class ServicoDeDados:
             estado="em_andamento", origem_machine_id=origem_id, destino_machine_id=destino_id,
             versao=versao_origem, argumentos={k: v for k, v in {
                 "substituir": corpo.get("substituir") is True or None, "caminho": caminho, "backup_id": backup_id,
-                "estrutura_alvo": estrutura_alvo, "local": local, "nova_identidade": nova}.items() if v is not None},
+                "estrutura_alvo": estrutura_alvo, "local": local, "nova_identidade": nova,
+                "envio_id": envio.id if envio is not None else None}.items() if v is not None},
             passos=[p.como_dict() for p in passos], token=token,
             token_valido_ate=agora + timedelta(seconds=VALIDADE_DA_TRANSFERENCIA_S) if token else None,
             pedido_por=int(ator.id) if getattr(ator, "id", None) is not None else None, automatica=automatica,
             criada_em=agora, atualizada_em=agora)
         if tipo == "copiar" and destino.identidade != nova:
             destino.papel, destino.identidade = "copia", nova
+        if envio is not None:
+            self.envios.ligar_a_operacao(envio, operacao.id)
         self.repo.auditar(ator, f"dados.{tipo}", conjunto.id, {"operacao": operacao.id, "origem": origem_id,
                                                                "destino": destino_id, "versao": versao_origem})
         efeito = Efeito()
@@ -478,6 +489,11 @@ class ServicoDeDados:
         agora = self._agora()
         operacao.estado, operacao.terminada_em, operacao.atualizada_em = estado, agora, agora
         operacao.token, operacao.token_valido_ate = None, None
+        # ADR-075: restaurado o dump enviado pela tela, o Portal apaga o arquivo. Falhou: fica até vencer, para tentar
+        # de novo sem enviar outra vez.
+        envio_id = (operacao.argumentos or {}).get("envio_id")
+        if estado == "concluida" and envio_id and self.envios is not None:
+            self.envios.apagar_por_id(envio_id, "restaurado")
 
     def _falhar(self, operacao: Any, conjunto: Any, codigo: str | None, detalhe: str | None, efeito: Efeito) -> None:
         if operacao.estado == "recuperando":
@@ -655,7 +671,10 @@ class ServicoDeDados:
         preparacao: dict[str, Any] = {"maquina_id": machine_id, "tipo": tipo,
                                       "escolhida_por": int(ator.id) if getattr(ator, "id", None) is not None else None,
                                       "escolhida_em": self._agora().isoformat()}
-        if tipo == "importar":
+        if tipo == "importar" and corpo.get("envio_id"):
+            envio = self._envio(automation_id, corpo["envio_id"])  # ADR-075: o dump que subiu pela tela
+            preparacao["envio_id"], preparacao["envio_nome"], preparacao["envio_tamanho"] = envio.id, envio.nome, envio.tamanho
+        elif tipo == "importar":
             preparacao["caminho"] = validar_caminho_de_dump(corpo.get("caminho"))
         if tipo == "restaurar":
             backup = self.repo.backup(str(corpo.get("backup_id") or ""))
@@ -697,7 +716,7 @@ class ServicoDeDados:
         membro = self.repo.membro(conjunto.id, machine_id) if machine_id else None
         if membro is None or membro.papel != "principal" or preparacao.get("erro") or not self._instalada(conjunto, machine_id):
             return
-        corpo = {k: preparacao[k] for k in ("tipo", "maquina_id", "caminho") if preparacao.get(k)}
+        corpo = {k: preparacao[k] for k in ("tipo", "maquina_id", "caminho", "envio_id") if preparacao.get(k)}
         if preparacao.get("backup_id"):
             backup = self.repo.backup(preparacao["backup_id"])
             corpo["backup_id"] = backup.id if backup is not None else ""

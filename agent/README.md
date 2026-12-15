@@ -44,7 +44,7 @@ A versão do produto e as regras de compilação (nullable, avisos como erro) fi
 | `C:\ProgramData\Portal Biason\{automacoes,runtimes}\` | Pacotes, venvs e o Python (Fase 5). O serviço altera; os usuários leem e executam. |
 | `C:\ProgramData\Portal Biason\configuracoes\<chave>\configuracao.json` | A configuração da automação nesta máquina (Fase 4), preservada entre versões. O serviço altera; os usuários leem. Na máquina que chegou à 0.4.0 só pela atualização automática (sem o instalador criar a pasta), fica em `automacoes\.configuracoes\<chave>\`, com a mesma permissão. |
 | `C:\ProgramData\Portal Biason\{execucoes,cifrados}\` | A pasta de cada execução (só o serviço e a conta que executa) e os prints cifrados até o envio (só o serviço). |
-| `C:\ProgramData\Portal Biason\{backups,transferencias}\` | Agent 0.5.0, dados das automações: `backups\<chave>\<id>.backup` (com a descrição `.json` ao lado) e `transferencias\<operação>\` (o arquivo exportado ou recebido, apagado no `descartar`). Cada pasta só o serviço e a conta que executa. Ver "Dados das automações". |
+| `C:\ProgramData\Portal Biason\{backups,transferencias}\` | Agent 0.5.0, dados das automações: `backups\<chave>\<id>.backup` (com a descrição `.json` ao lado) e `transferencias\<operação>\` (o arquivo exportado ou recebido, apagado no `descartar`; o dump enviado pelo Portal, apagado no fim do `restaurar`). Cada pasta só o serviço e a conta que executa. Ver "Dados das automações". |
 | `HKLM\SOFTWARE\Portal Biason` | `PortalUrl`, `ContaQueExecuta`, `PortaDeTransferencia` (DWORD, opcional; padrão 47650) e, se instalado assim, `Identidade=software` |
 | `HKLM\...\CurrentVersion\Run` | "Portal Biason": o ícone; "Portal Biason Sessao": o host de sessão (`sessao\PortalBiason.Sessao.exe`). Sobem para quem entrar no Windows |
 | Log do Windows "Aplicativo", origem "Portal Biason" | partida, cadastro pendente com o código, conectado, revogado, quarentena, quedas do núcleo |
@@ -192,6 +192,12 @@ fim em `agent.dados.andamento` pela fila de saída. O conteúdo dos dados nunca 
   minúsculo)))` (o token nunca vai na conexão), grava em `.parcial`, retoma de onde parou se a conexão cair (algumas
   vezes, com espera crescente, dentro da validade) e confere o SHA-256 inteiro (`DADOS_INTEGRIDADE`, apagando o
   parcial). Antes confere o espaço livre (o dobro; `DADOS_SEM_ESPACO`).
+- **Dump enviado pelo Portal** (`restaurar` com `origem.tipo = envio`, ADR-075): o Agent baixa de
+  `GET /api/v1/agent-gateway/dados/operacoes/{operacao_id}/envio` com a sessão dele para
+  `transferencias\<operação>\envio.dump` (primeiro em `.parcial`), até `tamanho` bytes, com o espaço livre conferido
+  antes (a regra do `receber`), e confere o tamanho e o SHA-256 do pedido (`DADOS_INTEGRIDADE`, apagando). O Portal
+  sem o arquivo (venceu ou já foi usado) ou sem sessão: recusado com `DADOS_ORIGEM_INACESSIVEL`; o Portal não
+  respondeu: falhou com o mesmo código (dá para pedir o passo de novo). O arquivo sai no fim do passo, dando certo ou não.
 - **Porta:** `--porta-de-transferencia <n>` no núcleo, ou o DWORD `PortaDeTransferencia` em `HKLM\SOFTWARE\Portal Biason`
   (o vigia repassa). 0 só nos testes (volta da máquina, porta livre).
 - **Firewall (MSI 0.5.1):** duas regras de entrada, só a porta 47650/TCP, escopo `LocalSubnet`, perfis domínio e

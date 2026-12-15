@@ -1,14 +1,15 @@
 """Dados das automações (ADR-071): só o registro administrativo. Só o Storage escreve aqui.
 
 Nenhuma tabela guarda conteúdo de banco, dump ou backup: os arquivos ficam nas máquinas ou num local autorizado, e aqui
-fica onde estão, o tamanho e o hash.
+fica onde estão, o tamanho e o hash. A exceção é passageira (ADR-075): o dump que a pessoa escolhe ou arrasta na etapa
+Dados fica cifrado numa pasta do Portal só até o Agent restaurar (ou vencer), e ``dados_envios`` diz onde e até quando.
 """
 
 from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, func, text
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Index, Integer, String, Text, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -125,3 +126,28 @@ class BackupDeDadosRecord(Base):
     retencao_dias: Mapped[int | None] = mapped_column(Integer, nullable=True)
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     observacao: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class EnvioDeDadosRecord(Base):
+    """Um dump enviado pela tela (ADR-075): cifrado em ``<pasta de dados>/dados-enviados/<id>.bin`` com uma chave só
+    dele (guardada aqui, cifrada com a chave do Portal), até o restaurar terminar ou vencer."""
+
+    __tablename__ = "dados_envios"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    automation_id: Mapped[int] = mapped_column(ForeignKey("automations.id", ondelete="CASCADE"), nullable=False,
+                                               index=True)
+    nome: Mapped[str] = mapped_column(String(200), nullable=False)
+    tamanho: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    recebido: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
+    partes: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    chave_cifrada: Mapped[str] = mapped_column(Text, nullable=False)
+    operacao_id: Mapped[str | None] = mapped_column(ForeignKey("operacoes_de_dados.id", ondelete="SET NULL"),
+                                                    nullable=True)
+    criado_por: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    expira_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    concluido_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    baixado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    apagado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -243,7 +243,9 @@ class SqlAlchemyDados:
 
 
 def montar_dados(db: Session) -> ServicoDeDados:
-    return ServicoDeDados(SqlAlchemyDados(db))
+    from modules.storage.dados.envios import montar_envios
+
+    return ServicoDeDados(SqlAlchemyDados(db), envios=montar_envios(db))
 
 
 def dados_para_o_estado_desejado(db: Session, machine_id: str, automacoes: list[int]) -> list[dict[str, Any] | None]:

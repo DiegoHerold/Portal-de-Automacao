@@ -1,4 +1,6 @@
 import { apiRequest } from "@/lib/api";
+import { API_BASE_URL } from "@/lib/constants";
+import { enviarArquivoEmPartes } from "@/lib/publicar";
 
 /*
  * Dados da automação (ADR-071): onde ficam os dados que a automação guarda entre execuções (banco, arquivos). O Portal
@@ -74,6 +76,12 @@ export type DadosDaAutomacao = {
 export type PreparacaoDosDados = {
   maquina_id: string; maquina_nome: string; tipo: "inicializar" | "importar" | "restaurar";
   caminho?: string; backup_id?: string; escolhida_em?: string; erro?: string;
+  /** O dump que subiu pela tela (ADR-075): fica cifrado no Portal até o restaurar. */
+  envio_id?: string; envio_nome?: string; envio_tamanho?: number;
+};
+
+export type EnvioDeDump = {
+  id: string; nome: string; tamanho: number; recebido: number; sha256: string | null; concluido: boolean; expira_em: string | null;
 };
 
 export const caminhoDosDados = (id: number | string) => `/automations/${id}/dados`;
@@ -126,8 +134,22 @@ export function tamanho(bytes: number | null): string {
   return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
 }
 
+/**
+ * O dump escolhido ou arrastado na tela (ADR-075): sobe em partes de 8 MB (retoma de onde parou se a rede cair), o
+ * Portal guarda cifrado e confere o tamanho e o SHA-256 no fim. ``aoAndar`` recebe os bytes já no Portal.
+ */
+export async function enviarDump(token: string, id: number | string, arquivo: File,
+  aoAndar: (recebido: number) => void, sinal?: AbortSignal): Promise<EnvioDeDump> {
+  const envio = await apiRequest<EnvioDeDump>(`${caminhoDosDados(id)}/envios`, {
+    method: "POST", token, body: JSON.stringify({ nome: arquivo.name, tamanho: arquivo.size }),
+  });
+  await enviarArquivoEmPartes((inicio) => `${API_BASE_URL}${caminhoDosDados(id)}/envios/${encodeURIComponent(envio.id)}?inicio=${inicio}`,
+    arquivo, 0, token, aoAndar, sinal);
+  return apiRequest<EnvioDeDump>(`${caminhoDosDados(id)}/envios/${encodeURIComponent(envio.id)}/concluir`, { method: "POST", token });
+}
+
 export function definirPreparacao(token: string | null, id: number | string,
-  pedido: { maquina_id: string; tipo: PreparacaoDosDados["tipo"]; caminho?: string; backup_id?: string }) {
+  pedido: { maquina_id: string; tipo: PreparacaoDosDados["tipo"]; caminho?: string; backup_id?: string; envio_id?: string }) {
   return apiRequest<DadosDaAutomacao>(`${caminhoDosDados(id)}/preparacao`, { method: "PUT", token, body: JSON.stringify(pedido) });
 }
 

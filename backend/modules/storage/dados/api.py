@@ -15,7 +15,13 @@ Ver: quem vê a automação. Mudar: quem aprova a automação (``can_approve``).
 - ``PUT /automations/{id}/dados/backup-automatico`` ``{ativo, intervalo_horas, retencao_dias, testar, local?}``.
 - ``PUT /automations/{id}/dados/preparacao`` ``{maquina_id, tipo: inicializar|importar|restaurar, caminho?, backup_id?}``
   (ADR-073): a máquina que fica com os dados e como prepará-los, antes de a versão chegar; o Portal inicia a operação
-  quando a versão fica instalada lá. ``DELETE`` desfaz a escolha. Devolve o corpo do GET.
+  quando a versão fica instalada lá. ``DELETE`` desfaz a escolha. Devolve o corpo do GET. Com ``envio_id`` no lugar de
+  ``caminho`` (ADR-075), importa o dump que subiu pela tela.
+- Dump pela tela (ADR-075, 15/12/2026), quem aprova a automação: ``POST /automations/{id}/dados/envios`` ``{nome,
+  tamanho}`` → ``201`` ``{id, nome, tamanho, recebido, sha256, concluido, expira_em}``; ``PUT .../envios/{envio}?inicio=N``
+  (corpo: até 16 MB, ``application/octet-stream``) → ``{recebido, tamanho}``, fora de ordem: ``409`` ``{detail,
+  recebido}``; ``POST .../envios/{envio}/concluir`` (confere o tamanho e calcula o SHA-256); ``GET .../envios/{envio}``
+  (retomar) e ``DELETE`` (descartar, ``204``). O arquivo fica cifrado no Portal até o restaurar terminar ou vencer.
 
 Depois do commit, as máquinas afetadas recebem o estado desejado novo.
 """
@@ -24,14 +30,17 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from api.errors import http_error
 from infrastructure.database import get_db
 from modules.access.api.authorization import ensure_automation_action
 from modules.access.api.dependencies import get_current_user
 from modules.storage.dados.dominio import DadosRecusados
+from modules.storage.dados.envios import PARTE_MAXIMA, EnvioForaDeOrdem, montar_envios
 from modules.storage.dados.repositorio import _estado_desejado, montar_dados
 
 router = APIRouter(prefix="/automations/{automation_id}/dados", tags=["storage"])
@@ -126,3 +135,73 @@ def remover_preparacao(automation_id: int, db: Session = Depends(get_db),
     _executar(db, lambda: servico.remover_preparacao(automation_id, user))
     return servico.ver(automation_id)
 
+
+# -- dump pela tela (ADR-075) -----------------------------------------------------------------------------------------
+def _envio(envio: Any) -> dict[str, Any]:
+    return {"id": envio.id, "nome": envio.nome, "tamanho": envio.tamanho, "recebido": envio.recebido,
+            "sha256": envio.sha256, "concluido": envio.concluido_em is not None,
+            "expira_em": envio.expira_em.isoformat() if envio.expira_em else None}
+
+
+@router.post("/envios", status_code=201)
+def iniciar_envio(automation_id: int, corpo: Any = Body(...), db: Session = Depends(get_db),
+                  user: Any = Depends(get_current_user)) -> dict[str, Any]:
+    ensure_automation_action(db, user, automation_id, "can_approve")
+    return _envio(_executar(db, lambda: montar_envios(db).criar(automation_id, corpo, user)))
+
+
+@router.get("/envios/{envio_id}")
+def ver_envio(automation_id: int, envio_id: str, db: Session = Depends(get_db),
+              user: Any = Depends(get_current_user)) -> dict[str, Any]:
+    ensure_automation_action(db, user, automation_id, "can_approve")
+    try:
+        return _envio(montar_envios(db).ver(automation_id, envio_id))
+    except DadosRecusados as exc:
+        raise http_error(exc.status, exc.codigo, exc.mensagem) from exc
+
+
+@router.put("/envios/{envio_id}")
+async def receber_parte_do_envio(automation_id: int, envio_id: str, request: Request, inicio: int = Query(..., ge=0),
+                                 db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> Any:
+    await run_in_threadpool(ensure_automation_action, db, user, automation_id, "can_approve")
+    declarado = request.headers.get("content-length")
+    if declarado is not None and declarado.isdigit() and int(declarado) > PARTE_MAXIMA:
+        raise HTTPException(status_code=413, detail="Mande partes de até 16 MB.")
+    corpo = bytearray()
+    async for bloco in request.stream():
+        corpo.extend(bloco)
+        if len(corpo) > PARTE_MAXIMA:
+            raise HTTPException(status_code=413, detail="Mande partes de até 16 MB.")
+
+    def receber() -> Any:
+        try:
+            envio = montar_envios(db).receber_parte(automation_id, envio_id, inicio, bytes(corpo))
+            resposta = {"recebido": envio.recebido, "tamanho": envio.tamanho}
+            db.commit()
+            return resposta
+        except EnvioForaDeOrdem as exc:
+            db.rollback()
+            return JSONResponse(status_code=409, content={"detail": exc.mensagem, "recebido": exc.recebido})
+        except DadosRecusados as exc:
+            db.rollback()
+            raise http_error(exc.status, exc.codigo, exc.mensagem) from exc
+        except Exception:
+            db.rollback()
+            raise
+
+    return await run_in_threadpool(receber)
+
+
+@router.post("/envios/{envio_id}/concluir")
+def concluir_envio(automation_id: int, envio_id: str, db: Session = Depends(get_db),
+                   user: Any = Depends(get_current_user)) -> dict[str, Any]:
+    ensure_automation_action(db, user, automation_id, "can_approve")
+    return _envio(_executar(db, lambda: montar_envios(db).concluir(automation_id, envio_id, user)))
+
+
+@router.delete("/envios/{envio_id}", status_code=204)
+def descartar_envio(automation_id: int, envio_id: str, db: Session = Depends(get_db),
+                    user: Any = Depends(get_current_user)) -> Response:
+    ensure_automation_action(db, user, automation_id, "can_approve")
+    _executar(db, lambda: montar_envios(db).descartar(automation_id, envio_id, user))
+    return Response(status_code=204)

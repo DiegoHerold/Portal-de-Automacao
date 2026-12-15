@@ -315,7 +315,11 @@ public sealed class DestinatarioDaTransferencia
         }
     }
 
-    private void ConferirEspaco(string arquivo, long tamanho, long jaTem)
+    /// <summary>
+    /// Há espaço para <paramref name="tamanho"/> bytes e para restaurá-los (o dobro, menos o que já está no disco)? Senão,
+    /// <c>DADOS_SEM_ESPACO</c> (recusado se nada chegou ainda). Vale também para o arquivo enviado pelo Portal (ADR-075).
+    /// </summary>
+    internal void ConferirEspaco(string arquivo, long tamanho, long jaTem)
     {
         long livre = _espacoLivre(Path.GetDirectoryName(Path.GetFullPath(arquivo))!);
         long precisa = Math.Max(0, 2 * tamanho - jaTem);

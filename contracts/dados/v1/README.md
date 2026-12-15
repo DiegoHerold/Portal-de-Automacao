@@ -67,7 +67,7 @@ de novo). O Portal só avança quando o passo anterior conta `concluido`.
 | usar o banco existente | o mesmo `inicializar`, que adota os dados que a principal já tem |
 | backup | `backup` na principal; `testar_backup` quando pedido |
 | restaurar | `backup` de proteção (sempre que houver dados), `restaurar` com `substituir` e `validar` |
-| importar dump | `backup` de proteção (se já há dados e a pessoa pediu substituir), `restaurar` com `origem.tipo = caminho` (o dump já está na máquina ou numa pasta de rede: um backup `biason-backup/1`, a pasta com os arquivos declarados ou, com um só banco SQLite, o próprio `.db`) e `validar` |
+| importar dump | `backup` de proteção (se já há dados e a pessoa pediu substituir), `restaurar` com `origem.tipo = caminho` (o dump já está na máquina ou numa pasta de rede: um backup `biason-backup/1`, a pasta com os arquivos declarados ou, com um só banco SQLite, o próprio `.db`) ou `origem.tipo = envio` (ADR-075: o arquivo que a pessoa escolheu ou arrastou no Portal; o Agent baixa de `GET /api/v1/agent-gateway/dados/operacoes/{operacao_id}/envio`, grava em `transferencias\<operacao>\envio.dump`, confere `tamanho` e `sha256` e apaga depois do restaurar; o Portal guarda o arquivo cifrado e apaga depois do restaurar ou em 24 h) e `validar` |
 | copiar para outra máquina | `exportar` na principal → `receber` no destino → `restaurar` com `nova_identidade` → `validar` → `descartar` |
 | transferir a principal | ver abaixo |
 | migrar a estrutura | `bloquear` → `migrar` (proteção antes) → `validar` → `desbloquear`, só na principal e uma vez por conjunto |

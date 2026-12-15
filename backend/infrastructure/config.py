@@ -128,6 +128,14 @@ class Settings(BaseSettings):
     # assinar no Portal. Fora do repositório e do armazenamento, legível só pela conta do Portal.
     publicacao_pasta_da_chave: str = ""
     publicacao_rascunho_horas: int = 24
+    # 15/12/2026: a pasta de dados do Portal, a mesma PORTAL_DATA_DIR do portal.ps1/portal.sh. Vazio = a pasta de cima
+    # de LOCAL_STORAGE_PATH (onde os scripts põem ``packages``). Sem PUBLICACAO_PASTA_DA_CHAVE, a chave que assina fica
+    # em ``<pasta de dados>/chave-do-portal``; os dumps enviados pela tela, cifrados, em ``<pasta de dados>/dados-enviados``.
+    portal_data_dir: str = ""
+    # ADR-075: o dump que a pessoa escolhe ou arrasta na etapa Dados sobe cifrado, o Agent baixa e o Portal apaga depois
+    # do restaurar (ou nesta validade, sem uso).
+    dados_envio_max_mb: int = 4096
+    dados_envio_horas: int = 24
     # O tarball de um commit traz o repositório inteiro: o limite é maior que o do pacote.
     github_tarball_max_mb: int = 500
     # Aberto, o tarball não pode passar disto (arquivos que comprimem muito enchem o disco do Portal).
@@ -238,6 +246,24 @@ class Settings(BaseSettings):
         if self.agent_runtimes_dir.strip():
             return self.agent_runtimes_dir.strip()
         return str(Path(__file__).resolve().parents[2] / "agent" / "runtimes")
+
+    @property
+    def pasta_de_dados(self) -> Path:
+        if self.portal_data_dir.strip():
+            return Path(self.portal_data_dir).expanduser()
+        return Path(self.local_storage_path).expanduser().resolve().parent
+
+    @property
+    def pasta_da_chave_do_portal(self) -> Path:
+        """Onde fica a chave de conteúdo que assina no Portal: a do .env, senão a pasta padrão (que a tela pode
+        preencher em Publicação e implantação › Instalar a chave)."""
+        if self.publicacao_pasta_da_chave.strip():
+            return Path(self.publicacao_pasta_da_chave).expanduser()
+        return self.pasta_de_dados / "chave-do-portal"
+
+    @property
+    def pasta_dos_envios_de_dados(self) -> Path:
+        return self.pasta_de_dados / "dados-enviados"
 
     @property
     def origins_list(self) -> list[str]:

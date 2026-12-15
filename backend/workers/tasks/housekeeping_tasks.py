@@ -84,4 +84,11 @@ def aplicar_limpeza_do_sistema() -> dict[str, int]:
     from modules.governance.infrastructure.adapters.limpeza import build_aplicar_limpeza
 
     with SessionLocal() as db:
-        return build_aplicar_limpeza(db).execute()
+        resultado = dict(build_aplicar_limpeza(db).execute())
+    # ADR-075: os dumps enviados pela tela que venceram sem uso (validade fixa, DADOS_ENVIO_HORAS; fora das regras).
+    from modules.storage.dados.envios import montar_envios
+
+    with SessionLocal() as db:
+        resultado["dumps_enviados"] = montar_envios(db).limpar()
+        db.commit()
+    return resultado

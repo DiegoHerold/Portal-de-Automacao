@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <!-- Versão do produto: este é o único lugar. -->
-    <Version>0.5.1</Version>
+    <Version>0.5.2</Version>
     <Product>Portal Biason</Product>
     <Company>Biason</Company>
   </PropertyGroup>
