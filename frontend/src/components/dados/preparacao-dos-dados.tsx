@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, Database, FileUp, HardDrive, Loader2, Server, XCircle } from "lucide-react";
 
@@ -13,11 +14,9 @@ import {
   definirPreparacao,
   enviarDump,
   formatoDoDump,
-  importarCadastroDoBanco,
   removerPreparacao,
   tamanho,
   tentarPreparacao,
-  type CadastroDoBanco,
   type DadosDaAutomacao,
   type EnvioDeDump,
   type PreparacaoDosDados as Preparacao,
@@ -58,7 +57,6 @@ export function PreparacaoDosDados({ id, d, podeMudar, trocar }: {
   const [backup, setBackup] = useState(d.preparacao?.backup_id ?? "");
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
-  const [cadastro, setCadastro] = useState<CadastroDoBanco | null>(null);
   const [modoDoDump, setModoDoDump] = useState<"arquivo" | "caminho">(d.preparacao?.caminho ? "caminho" : "arquivo");
   useEffect(() => { if (!maquina && principal) setMaquina(principal.id); }, [principal, maquina]);
 
@@ -92,10 +90,9 @@ export function PreparacaoDosDados({ id, d, podeMudar, trocar }: {
     }
   }
 
-  // Enviado o dump: salva a escolha e, com o empresas.db entre os bancos, põe as empresas no cadastro do Portal.
-  async function enviado(envio: EnvioDeDump, empresas?: File) {
+  // Enviado o dump: salva a escolha. As empresas do empresas.db entram no cadastro quando a máquina restaurar (ADR-076).
+  async function enviado(envio: EnvioDeDump) {
     await salvar({ envio_id: envio.id });
-    if (empresas && token) setCadastro(await importarCadastroDoBanco(token, id, empresas));
   }
 
   async function tentar() {
@@ -148,19 +145,6 @@ export function PreparacaoDosDados({ id, d, podeMudar, trocar }: {
               <span className="text-muted-foreground">Fica cifrado no Portal até a máquina restaurar; depois é apagado.</span>
             </p>
           )}
-          {cadastro && (
-            "erro" in cadastro ? (
-              <p className="text-sm text-warning" data-testid="cadastro-do-banco">
-                Empresas não foram para o cadastro do Portal: {cadastro.erro}
-              </p>
-            ) : (
-              <p className="flex items-center gap-2 text-sm" data-testid="cadastro-do-banco">
-                <CheckCircle2 className="h-4 w-4 text-success" aria-hidden />
-                Empresas no cadastro do Portal: {cadastro.criados} nova(s), {cadastro.alterados} alterada(s), {cadastro.iguais} igual(is).
-                Já aparecem no Executar.
-              </p>
-            )
-          )}
           {escolhida.erro ? (
             <p role="alert" className="text-sm text-destructive" data-testid="erro-da-preparacao">{escolhida.erro}</p>
           ) : (
@@ -180,6 +164,13 @@ export function PreparacaoDosDados({ id, d, podeMudar, trocar }: {
         </div>
       ) : null}
 
+      {prontos && !operacao?.cadastro && (
+        <p className="text-sm text-muted-foreground" data-testid="cadastro-do-banco">
+          As empresas para escolher ao executar ficam no cadastro do Portal:{" "}
+          <Link className="font-medium underline" href={`/automations/${id}/itens`}>ver na aba Itens</Link>.
+        </p>
+      )}
+
       {formulario && (
         <div className="space-y-5">
           <Field>
@@ -198,7 +189,7 @@ export function PreparacaoDosDados({ id, d, podeMudar, trocar }: {
             <div className="space-y-3" data-testid="importar-dados">
               {modoDoDump === "arquivo" ? (
                 <ImportarBancos id={id} arquivos={d.declaracao.arquivos} tecnologia={tecnologia} desabilitado={!maquina || salvando}
-                  onEnviado={(e, empresas) => void enviado(e, empresas)} />
+                  onEnviado={(e) => void enviado(e)} />
               ) : (
                 <div className="space-y-3 rounded-xl border border-border p-4">
                   <Field>
@@ -263,7 +254,7 @@ export function PreparacaoDosDados({ id, d, podeMudar, trocar }: {
       )}
       {erro && <p role="alert" className="text-sm text-destructive">{erro}</p>}
 
-      {operacao && <Andamento operacao={operacao} />}
+      {operacao && <Andamento id={id} operacao={operacao} />}
       {!prontos && (d.declaracao.capacidades?.replicacao || d.maquinas.length > 1) && (
         <p className="text-sm text-muted-foreground">
           Outras máquinas podem usar o banco da principal pela rede ou ter uma cópia: escolha na aba Dados depois que a versão chegar a elas.
@@ -278,9 +269,9 @@ export function PreparacaoDosDados({ id, d, podeMudar, trocar }: {
  * escolher um ou mais arquivos de uma vez (cada um vai para o declarado de mesmo nome) e um botão. A tela empacota num
  * .zip com os caminhos declarados e sobe como um envio só; o banco que não vier fica o da máquina (ou nasce vazio).
  */
-function ImportarBancos({ id, arquivos, tecnologia, desabilitado, onEnviado }: {
+export function ImportarBancos({ id, arquivos, tecnologia, desabilitado, onEnviado, rotulo = "Enviar e salvar" }: {
   id: string; arquivos: string[]; tecnologia: string | null; desabilitado: boolean;
-  onEnviado: (envio: EnvioDeDump, empresas?: File) => void;
+  onEnviado: (envio: EnvioDeDump) => void | Promise<void>; rotulo?: string;
 }) {
   const { token } = useAuth();
   const entrada = useRef<HTMLInputElement>(null);
@@ -323,8 +314,7 @@ function ImportarBancos({ id, arquivos, tecnologia, desabilitado, onEnviado }: {
       const zip = await montarZip(entradas);
       setTotal(zip.tamanho);
       const arquivo = new File([zip.blob], "dados.zip", { type: "application/zip" });
-      const empresas = entradas.find((e) => nome(e.caminho).toLowerCase() === "empresas.db")?.arquivo;
-      onEnviado(await enviarDump(token, id, arquivo, setRecebido, controle.signal), empresas);
+      await onEnviado(await enviarDump(token, id, arquivo, setRecebido, controle.signal));
     } catch (e) {
       if (!controle.signal.aborted) setErro(e instanceof Error ? e.message : "Não deu para enviar os arquivos.");
     } finally {
@@ -341,7 +331,7 @@ function ImportarBancos({ id, arquivos, tecnologia, desabilitado, onEnviado }: {
         <p className="text-sm text-muted-foreground">
           {declarados.length === 1 ? "Esta automação guarda 1 arquivo." : `Esta automação guarda ${declarados.length} arquivos.`} Solte ou escolha
           um ou mais de uma vez: cada um vai para o de mesmo nome. Sobem cifrados; a máquina confere e restaura, e o Portal apaga depois.
-          As empresas do empresas.db entram também no cadastro do Portal, para escolher ao executar.
+          Restaurado na máquina, as empresas do empresas.db entram também no cadastro do Portal, para executar em seguida.
         </p>
       </div>
       <ul className="space-y-2" data-testid="bancos-declarados">
@@ -389,7 +379,7 @@ function ImportarBancos({ id, arquivos, tecnologia, desabilitado, onEnviado }: {
         {desabilitado && !enviando && <span className="text-sm text-muted-foreground">Escolha a máquina primeiro.</span>}
         <Button size="lg" onClick={() => void enviar()} disabled={!quantos || desabilitado || enviando} data-testid="prep-enviar">
           {enviando ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileUp className="h-4 w-4" />}
-          {quantos ? ` Enviar e salvar (${quantos} ${quantos === 1 ? "arquivo" : "arquivos"})` : " Enviar e salvar"}
+          {quantos ? ` ${rotulo} (${quantos} ${quantos === 1 ? "arquivo" : "arquivos"})` : ` ${rotulo}`}
         </Button>
       </div>
     </div>
@@ -410,7 +400,7 @@ function Dump({ caminho, tecnologia }: { caminho: string; tecnologia: string | n
   );
 }
 
-function Andamento({ operacao }: { operacao: DadosDaAutomacao["operacoes"][number] }) {
+function Andamento({ id, operacao }: { id: string; operacao: DadosDaAutomacao["operacoes"][number] }) {
   return (
     <div className="space-y-2 rounded-lg border border-border p-4" data-testid="andamento-da-preparacao" data-estado={operacao.estado}>
       <p className="text-sm font-medium">
@@ -430,7 +420,36 @@ function Andamento({ operacao }: { operacao: DadosDaAutomacao["operacoes"][numbe
         ))}
       </ol>
       {operacao.erro && <p role="alert" className="text-sm text-destructive">{operacao.erro}</p>}
+      <CadastroDaOperacao id={id} operacao={operacao} />
     </div>
+  );
+}
+
+/** ADR-076: o que o dump restaurado fez no cadastro de empresas do Portal (o Executar usa esse cadastro). */
+export function CadastroDaOperacao({ id, operacao }: { id: string; operacao: DadosDaAutomacao["operacoes"][number] }) {
+  const cadastro = operacao.cadastro;
+  if (!cadastro) {
+    if (!operacao.envio || !["em_andamento", "recuperando"].includes(operacao.estado)) return null;
+    return (
+      <p className="text-sm text-muted-foreground" data-testid="cadastro-do-banco">
+        Restaurado na máquina, as empresas do empresas.db entram também no cadastro do Portal, para executar em seguida.
+      </p>
+    );
+  }
+  if ("erro" in cadastro) {
+    return (
+      <p role="alert" className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm" data-testid="cadastro-do-banco">
+        As empresas não foram para o cadastro do Portal: {cadastro.erro}{" "}
+        <Link className="font-medium underline" href={`/automations/${id}/itens`}>Ver na aba Itens</Link>
+      </p>
+    );
+  }
+  return (
+    <p className="flex flex-wrap items-center gap-2 rounded-lg border border-success/40 bg-success/10 p-3 text-sm" data-testid="cadastro-do-banco">
+      <CheckCircle2 className="h-4 w-4 text-success" aria-hidden />
+      Empresas no cadastro do Portal: {cadastro.criados} nova(s), {cadastro.alterados} alterada(s), {cadastro.iguais} igual(is).
+      Já aparecem no Executar.
+    </p>
   );
 }
 

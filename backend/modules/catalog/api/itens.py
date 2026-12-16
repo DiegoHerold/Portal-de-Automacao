@@ -18,6 +18,7 @@ from infrastructure.database import get_db
 from modules.access.api.authorization import acesso_por_automacao, ensure_automation_grant
 from modules.access.api.dependencies import get_current_user
 from modules.access.domain.concessao import EDITAR_ITENS, EXECUTAR
+from modules.catalog.application.itens_importados import ItensComErro, gravar_itens
 from modules.catalog.domain.formulario import FormularioInvalido, valores
 from modules.catalog.domain.itens import ItemInvalido, configuracao_de_trabalho, conferir_grupos, previa, validar
 from modules.catalog.infrastructure.orm.models import CatalogAutomationVersionRecord
@@ -157,17 +158,10 @@ def importar(automation_id: int, corpo: dict[str, Any] = Body(...), db: Session 
 
 
 def _aplicar(db: Session, user: Any, automation_id: int, linhas: list[Any]) -> dict[str, Any]:
-    registro = SqlAlchemyItemRegistry(db)
-    resultado = previa(registro.todos(automation_id), linhas, registro.spec(automation_id))
-    if resultado["erros"]:
-        raise HTTPException(status_code=422, detail={"erros": resultado["erros"]})
-    spec, agora, por = registro.spec(automation_id), _agora(), _quem(user)
-    for bruto in resultado["novos"] + resultado["alterados"]:
-        item = validar(spec, bruto)
-        _, antes = registro.gravar(automation_id, item, por=por, agora=agora)
-        _auditar(db, user, "automacao.item.importado", automation_id, item.chave, antes,
-                 {"rotulo": item.rotulo, "grupo": item.grupo, "ativo": item.ativo})
-    return {"criados": len(resultado["novos"]), "alterados": len(resultado["alterados"]), "iguais": resultado["iguais"]}
+    try:
+        return gravar_itens(db, automation_id, linhas, ator_tipo="user", ator_id=_quem(user))
+    except ItensComErro as exc:
+        raise HTTPException(status_code=422, detail={"erros": exc.erros}) from exc
 
 
 # -- tabela que a automação mandou ao conectar (Fase 8): prévia para alguém aprovar ---------------

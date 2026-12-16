@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, ArchiveRestore, CheckCircle2, Database, HardDrive, Monitor, PackageOpen, ShieldCheck } from "lucide-react";
 
-import { PreparacaoDosDados } from "@/components/dados/preparacao-dos-dados";
+import { CadastroDaOperacao, ImportarBancos, PreparacaoDosDados } from "@/components/dados/preparacao-dos-dados";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
 import { Badge } from "@/components/ui/badge";
@@ -206,6 +206,9 @@ function Maquinas({ id, d, podeMudar, trocar, pedir }: {
                     {!ocupada && m.opcoes.filter((o) => o !== m.papel && o !== "principal").map((o) => (
                       <Button key={o} size="sm" variant="outline" onClick={() => void papel(m, o)}>{NOMES_DOS_PAPEIS[o]}</Button>
                     ))}
+                    {m.papel === "principal" && possiveis.has("importar") && (
+                      <Button size="sm" onClick={() => pedir({ tipo: "importar", maquina_id: m.id })} data-testid="importar-dados">Importar dados</Button>
+                    )}
                     {m.papel === "principal" && possiveis.has("inicializar") && (
                       <Button size="sm" variant="outline" onClick={() => pedir({ tipo: "inicializar", maquina_id: m.id })}>Preparar os dados</Button>
                     )}
@@ -288,6 +291,7 @@ function Operacoes({ id, d, podeMudar, trocar }: {
                 </li>
               ))}
             </ol>
+            <div className="mt-3"><CadastroDaOperacao id={id} operacao={o} /></div>
           </li>
         ))}
       </ul>
@@ -381,7 +385,7 @@ function Backups({ id, d, podeMudar, trocar, pedir }: {
 
 const EXPLICACOES: Record<string, string> = {
   inicializar: "Prepara os dados na máquina: cria o banco vazio, ou adota o banco que já está lá (grava a identidade dentro dele). Não apaga nada.",
-  importar: "Importa um dump (backup, pasta ou arquivo .db) que está na máquina. Antes, faz um backup de proteção do que houver. Banco com dados só é substituído se você marcar.",
+  importar: "Importa os bancos (escolhidos aqui, ou um dump que está na máquina). Antes, faz um backup de proteção do que houver. Banco com dados só é substituído se você marcar. Restaurado, as empresas do empresas.db entram também no cadastro do Portal.",
   copiar: "Copia os dados da principal para esta máquina, direto de um Agent ao outro (criptografado, com hash). A cópia ganha identidade própria e não volta para a principal.",
   transferir_principal: "Leva os dados oficiais para esta máquina: bloqueia a principal, faz backup, transfere, valida e só então troca a principal. A origem fica intacta (não é apagada).",
   restaurar: "Restaura o backup na máquina dele. Antes, faz um backup de proteção dos dados atuais.",
@@ -398,17 +402,22 @@ function NovaOperacao({ id, d, inicial, fechar, feito }: {
   const { toast } = useToast();
   const [pedido, setPedido] = useState<PedidoDeOperacao>(inicial);
   const [modo, setModo] = useState<"vazio" | "dump">("vazio");
+  // Importar: os bancos escolhidos aqui sobem cifrados (ADR-075), ou o caminho de um dump que já está na máquina.
+  const [deOnde, setDeOnde] = useState<"arquivos" | "caminho">("arquivos");
   const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const nomes = Object.fromEntries(d.maquinas.map((m) => [m.id, m.nome]));
   const alvo = pedido.destino_id ?? pedido.maquina_id;
   const tipo = pedido.tipo === "inicializar" && modo === "dump" ? "importar" : pedido.tipo;
 
-  async function enviar() {
+  async function enviar(envio_id?: string) {
     setEnviando(true);
     setErro(null);
     try {
-      await iniciarOperacao(token, id, { ...pedido, tipo });
+      // Importar é pôr estes bancos no lugar: substitui por padrão (com o backup de proteção antes).
+      const base = tipo === "importar" ? { ...pedido, tipo, substituir: pedido.substituir ?? true } : { ...pedido, tipo };
+      const corpo = tipo === "importar" && envio_id ? { ...base, caminho: undefined, envio_id } : base;
+      await iniciarOperacao(token, id, corpo);
       toast({ title: `${NOMES_DAS_OPERACOES[tipo]}: começou`, description: "Acompanhe os passos em Operações.", kind: "success" });
       feito();
       fechar();
@@ -424,9 +433,11 @@ function NovaOperacao({ id, d, inicial, fechar, feito }: {
       footer={(
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={fechar}>Voltar</Button>
-          <Button onClick={() => void enviar()} disabled={enviando || (tipo === "importar" && !pedido.caminho)} data-testid="confirmar-operacao">
-            {enviando ? "Começando…" : "Começar"}
-          </Button>
+          {!(tipo === "importar" && deOnde === "arquivos") && (
+            <Button onClick={() => void enviar()} disabled={enviando || (tipo === "importar" && !pedido.caminho)} data-testid="confirmar-operacao">
+              {enviando ? "Começando…" : "Começar"}
+            </Button>
+          )}
         </div>
       )}>
       <div className="space-y-4">
@@ -435,18 +446,27 @@ function NovaOperacao({ id, d, inicial, fechar, feito }: {
             <label className="flex items-center gap-2"><input type="radio" checked={modo === "vazio"} onChange={() => setModo("vazio")} />
               Banco vazio, ou usar o que já está na máquina</label>
             <label className="flex items-center gap-2"><input type="radio" checked={modo === "dump"} onChange={() => setModo("dump")} />
-              Importar um dump que está na máquina</label>
+              Importar os bancos (dump)</label>
           </fieldset>
         )}
         <p className="text-muted-foreground">{EXPLICACOES[tipo]}</p>
         {tipo === "importar" && (
           <>
-            <label className="block space-y-1 text-sm">
-              <span className="text-muted-foreground">Caminho na máquina (C:\… ou \\servidor\pasta\…)</span>
-              <Input value={pedido.caminho ?? ""} spellCheck={false} onChange={(e) => setPedido({ ...pedido, caminho: e.target.value })} />
-            </label>
+            {deOnde === "arquivos" && d.declaracao ? (
+              <ImportarBancos id={id} arquivos={d.declaracao.arquivos} tecnologia={d.declaracao.tecnologia} desabilitado={enviando}
+                rotulo="Enviar e importar" onEnviado={(e) => enviar(e.id)} />
+            ) : (
+              <label className="block space-y-1 text-sm">
+                <span className="text-muted-foreground">Caminho na máquina (C:\… ou \\servidor\pasta\…)</span>
+                <Input value={pedido.caminho ?? ""} spellCheck={false} onChange={(e) => setPedido({ ...pedido, caminho: e.target.value })} />
+              </label>
+            )}
+            <button type="button" className="text-sm font-medium text-primary underline" data-testid="importar-de-onde"
+              onClick={() => setDeOnde(deOnde === "arquivos" ? "caminho" : "arquivos")}>
+              {deOnde === "arquivos" ? "O dump já está na máquina? Informar o caminho" : "Escolher os arquivos aqui"}
+            </button>
             <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={Boolean(pedido.substituir)} onChange={(e) => setPedido({ ...pedido, substituir: e.target.checked })} />
+              <input type="checkbox" checked={pedido.substituir ?? true} onChange={(e) => setPedido({ ...pedido, substituir: e.target.checked })} />
               Substituir se a máquina já tiver dados (o que houver vai para um backup de proteção)
             </label>
           </>

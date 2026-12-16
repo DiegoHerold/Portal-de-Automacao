@@ -165,7 +165,10 @@ function dados(etapa: "copia" | "transferindo") {
       { chave: "exportar", acao: "exportar", titulo: "Backup e abrir a transferência", onde: "origem", recuperacao: false, estado: "concluido", detalhe: "48 KB", codigo: null },
       { chave: "receber", acao: "receber", titulo: "Receber na MAQ10", onde: "destino", recuperacao: false, estado: "em_andamento", detalhe: "recebendo", codigo: null },
       { chave: "trocar_principal", acao: "trocar_principal", titulo: "Trocar a principal", onde: "portal", recuperacao: false, estado: "pendente", detalhe: null, codigo: null },
-    ] }] : [];
+    ] }] : [{ id: "op0", tipo: "importar", estado: "concluida", automatica: false, origem: "mch_65", destino: null, versao: "0.4.0",
+      codigo: null, erro: null, criada_em: em(-900), atualizada_em: em(-800), terminada_em: em(-800), envio: true,
+      cadastro: { criados: 3, alterados: 1, iguais: 0 }, passos: [
+        { chave: "restaurar", acao: "restaurar", titulo: "Restaurar", onde: "origem", recuperacao: false, estado: "concluido", detalhe: null, codigo: null }] }];
   return {
     automacao: { id: 7, nome: "Integração Contábil" }, versao: { id: 32, versao: "0.4.0" },
     declaracao: { tipo: "banco_local", conjunto: "folha", tecnologia: "sqlite", estrutura: 1, arquivos: ["dados/empresas.db", "dados/progresso.db"],
@@ -205,7 +208,16 @@ test("Dados: a principal e a cópia, transferir a principal com os passos, backu
   await expect(tela.locator("[data-maquina='MAQ65'] [data-testid='papel']")).toHaveText("Principal");
   await expect(tela.locator("[data-maquina='MAQ10'] [data-testid='papel']")).toHaveText("Cópia independente");
   await expect(tela.getByTestId("backups")).toContainText("restauração testada");
+  // O dump restaurado pôs as empresas no cadastro do Portal (ADR-076).
+  await expect(tela.locator("[data-operacao='importar']").getByTestId("cadastro-do-banco"))
+    .toContainText("Empresas no cadastro do Portal: 3 nova(s), 1 alterada(s)");
   await page.screenshot({ path: `${TELAS}/dados-1440.png`, fullPage: true, animations: "disabled" });
+
+  // Importar de novo na principal: os bancos se escolhem aqui, substituindo por padrão (proteção antes).
+  await tela.locator("[data-maquina='MAQ65']").getByTestId("importar-dados").click();
+  await expect(page.getByRole("dialog").getByTestId("importar-bancos")).toBeVisible();
+  await expect(page.getByRole("dialog").getByLabel("Substituir se a máquina já tiver dados", { exact: false })).toBeChecked();
+  await page.getByRole("dialog").getByRole("button", { name: "Voltar" }).click();
 
   await tela.locator("[data-maquina='MAQ10']").getByRole("button", { name: "Transferir a principal para cá" }).click();
   await expect(page.getByRole("dialog")).toContainText("A origem fica intacta");
@@ -433,10 +445,6 @@ test("Assinar e instalar: o dump escolhido sobe em partes; sem chave, o admin in
     if (caminho === "/distribuicoes/dst_9") return resposta(distribuicao);
     if (caminho === "/automations/7/formulario") return resposta({ origem: "manifesto", versao: 0, pode_editar: true, item: null, entrada: [], tipos: [], colunas: [] });
     if (caminho === "/automations/7/itens/destinos") return resposta([{ id: "mch_65", nome: "MAQ65" }]);
-    if (caminho === "/automations/7/itens/importar/previa") {
-      return resposta({ novos: [{ chave: "1", rotulo: "Empresa 1" }, { chave: "2", rotulo: "Empresa 2" }], alterados: [], iguais: 3, erros: [] });
-    }
-    if (caminho === "/automations/7/itens/importar") return resposta({ criados: 2, alterados: 0, iguais: 3 });
     return undefined;
   });
 
@@ -460,9 +468,8 @@ test("Assinar e instalar: o dump escolhido sobe em partes; sem chave, o admin in
   expect(pedidos.find((p) => p.caminho === "/automations/7/dados/preparacao")?.corpo)
     .toEqual({ maquina_id: "mch_65", tipo: "importar", envio_id: "den_1" });
   await expect(page.getByTestId("dump-enviado")).toContainText("dados.zip");
-  // As empresas do empresas.db vão também para o cadastro do Portal (para escolher no Executar).
-  await expect(page.getByTestId("cadastro-do-banco")).toContainText("2 nova(s), 0 alterada(s), 3 igual(is)");
-  expect((pedidos.find((p) => p.caminho === "/automations/7/itens/importar")?.corpo as { itens: unknown[] }).itens).toHaveLength(2);
+  // As empresas não vão pelo navegador: o Portal põe no cadastro quando a máquina restaura (ADR-076).
+  expect(pedidos.some((p) => p.caminho.startsWith("/automations/7/itens/importar"))).toBe(false);
 
   // Assinar e instalar: sem chave no Portal, o admin instala ali mesmo; depois, o botão de assinar.
   await page.getByTestId("proxima-etapa-topo").click();

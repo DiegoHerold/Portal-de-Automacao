@@ -94,11 +94,17 @@ def _texto(valor: Any, limite: int = 500) -> str | None:
     return texto[:limite] or None
 
 
+LIMITE_DO_CADASTRO = 50 * 1024 * 1024  # um empresas.db maior que isto não é um cadastro de empresas
+
+
 class ServicoDeDados:
-    def __init__(self, repo: RepositorioDeDados, agora: Any = None, envios: Any = None) -> None:
+    def __init__(self, repo: RepositorioDeDados, agora: Any = None, envios: Any = None, cadastro: Any = None) -> None:
         self.repo = repo
         self._agora = agora or _agora
         self.envios = envios  # os dumps enviados pela tela (ADR-075; ``envios.EnviosDeDados``)
+        # ADR-076: ``cadastro(automation_id, conteudo_do_empresas_db, ator_id) -> {criados, alterados, iguais} | {erro}``,
+        # do Catalog (dono dos itens). Restaurado o dump enviado, as empresas dele entram no cadastro do Portal.
+        self.cadastro = cadastro
 
     def _envio(self, automation_id: int, envio_id: Any) -> Any:
         if self.envios is None:
@@ -493,7 +499,27 @@ class ServicoDeDados:
         # de novo sem enviar outra vez.
         envio_id = (operacao.argumentos or {}).get("envio_id")
         if estado == "concluida" and envio_id and self.envios is not None:
+            self._atualizar_cadastro(operacao, envio_id)
             self.envios.apagar_por_id(envio_id, "restaurado")
+
+    def _atualizar_cadastro(self, operacao: Any, envio_id: str) -> None:
+        """ADR-076: os dados que a máquina restaurou viram também o cadastro de itens do Portal (as empresas do
+        ``empresas.db`` do dump), para executar em seguida. O resultado fica na operação, para a tela mostrar; um erro
+        aqui não desfaz a restauração."""
+        if self.cadastro is None:
+            return
+        conjunto = self.repo.conjunto_por_id(operacao.conjunto_id)
+        if conjunto is None:
+            return
+        try:
+            conteudo = self.envios.extrair(envio_id, "empresas.db", LIMITE_DO_CADASTRO)
+            if conteudo is None:
+                return  # o dump não traz um empresas.db (ou ele é grande demais para ser um cadastro)
+            resultado = self.cadastro(conjunto.automation_id, conteudo, operacao.pedido_por)
+        except Exception as exc:  # noqa: BLE001 - a restauração já deu certo: o cadastro só não foi atualizado
+            resultado = {"erro": f"não deu para ler o empresas.db do dump ({type(exc).__name__})."}
+        if resultado is not None:
+            operacao.argumentos = {**(operacao.argumentos or {}), "cadastro": resultado}
 
     def _falhar(self, operacao: Any, conjunto: Any, codigo: str | None, detalhe: str | None, efeito: Efeito) -> None:
         if operacao.estado == "recuperando":
@@ -950,6 +976,8 @@ class ServicoDeDados:
             "origem": operacao.origem_machine_id, "destino": operacao.destino_machine_id, "versao": operacao.versao,
             "codigo": operacao.codigo, "erro": operacao.erro, "criada_em": operacao.criada_em,
             "atualizada_em": operacao.atualizada_em, "terminada_em": operacao.terminada_em,
+            "envio": bool((operacao.argumentos or {}).get("envio_id")),
+            "cadastro": (operacao.argumentos or {}).get("cadastro"),
             "passos": [{"chave": p.chave, "acao": p.acao, "titulo": resumo_do_passo(p), "onde": p.onde,
                         "recuperacao": p.recuperacao, "estado": p.estado, "detalhe": p.detalhe, "codigo": p.codigo}
                        for p in passos if not (p.recuperacao and p.estado == "pendente")],

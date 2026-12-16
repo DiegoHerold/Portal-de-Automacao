@@ -245,7 +245,12 @@ class SqlAlchemyDados:
 def montar_dados(db: Session) -> ServicoDeDados:
     from modules.storage.dados.envios import montar_envios
 
-    return ServicoDeDados(SqlAlchemyDados(db), envios=montar_envios(db))
+    def cadastro(automation_id: int, conteudo: bytes, ator_id: int | None) -> dict[str, Any]:
+        from modules.catalog.application.itens_importados import importar_empresas_db
+
+        return importar_empresas_db(db, automation_id, conteudo, ator_id=ator_id)
+
+    return ServicoDeDados(SqlAlchemyDados(db), envios=montar_envios(db), cadastro=cadastro)
 
 
 def dados_para_o_estado_desejado(db: Session, machine_id: str, automacoes: list[int]) -> list[dict[str, Any] | None]:

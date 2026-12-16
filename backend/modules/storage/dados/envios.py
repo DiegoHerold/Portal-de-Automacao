@@ -235,6 +235,37 @@ class EnviosDeDados:
             envio.apagado_em = self._agora()
             self._registrar(None, "dados.envio_apagado", envio, {"motivo": motivo})
 
+    def extrair(self, envio_id: str, nome: str, limite: int) -> bytes | None:
+        """Um arquivo de dentro do dump guardado (ADR-076: o ``empresas.db`` para o cadastro de itens), pelo nome base,
+        sem diferenciar maiúsculas. O dump é um ``.zip`` (o navegador empacota os bancos) ou o próprio arquivo. Decifra
+        para um temporário (o dump pode ter gigabytes) e lê só o arquivo pedido, até ``limite`` bytes. ``None``: não
+        está lá, é maior que o limite, ou o guardado já não existe."""
+        import tempfile
+        import zipfile
+
+        envio = self.db.get(EnvioDeDadosRecord, envio_id)
+        if envio is None or envio.apagado_em is not None or not self._arquivo(envio).exists():
+            return None
+        alvo = nome.lower()
+        with tempfile.TemporaryFile() as temporario:
+            for parte in self.ler(envio):
+                temporario.write(parte)
+            temporario.seek(0)
+            if zipfile.is_zipfile(temporario):
+                temporario.seek(0)
+                with zipfile.ZipFile(temporario) as pacote:
+                    membro = next((m for m in pacote.infolist() if not m.is_dir()
+                                   and m.filename.replace("\\", "/").rsplit("/", 1)[-1].lower() == alvo), None)
+                    if membro is None or membro.file_size > limite:
+                        return None
+                    with pacote.open(membro) as arquivo:
+                        conteudo = arquivo.read(limite + 1)
+                    return conteudo if len(conteudo) <= limite else None
+            if envio.nome.lower() != alvo or envio.tamanho > limite:
+                return None
+            temporario.seek(0)
+            return temporario.read(limite + 1)[:limite]
+
     def apagar_por_id(self, envio_id: str, motivo: str) -> None:
         envio = self.db.get(EnvioDeDadosRecord, envio_id)
         if envio is not None and envio.apagado_em is None:

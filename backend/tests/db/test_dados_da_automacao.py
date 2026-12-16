@@ -651,3 +651,54 @@ def test_dump_enviado_pela_tela_vai_cifrado_ao_agent_e_some_depois_do_restaurar(
     assert montar_envios(sessao).limpar() == 1
     sessao.commit()
     assert not (Path(get_settings().pasta_dos_envios_de_dados) / f"{esquecido}.bin").exists()
+
+
+def test_dump_restaurado_poe_as_empresas_do_empresas_db_no_cadastro_do_portal(cliente, sessao, tmp_path) -> None:
+    """ADR-076: o dump enviado pela tela (um .zip com os bancos) restaurado na máquina leva as empresas do empresas.db
+    para o cadastro de itens do Portal, para executar em seguida sem outro passo. Só quando a restauração dá certo;
+    o resultado fica na operação, para a tela mostrar."""
+    import io
+    import zipfile
+
+    from tests.db.test_fase5_painel_itens import _empresas_db
+
+    versao = _versao(sessao)
+    _persistencia(sessao, versao)
+    sessao.execute(text("UPDATE automation_versions SET manifest = manifest || CAST(:m AS jsonb) WHERE id = :v"),
+                   {"v": versao.version_id, "m": json.dumps({"items": {
+                       "key": "codigo", "label": "Empresa", "group_attribute": "matriz_codigo"}})})
+    sessao.commit()
+    ag, _ = _maquina(cliente, sessao)
+    _inventario(sessao, ag)
+    base = f"{API}/automations/{versao.automation_id}/dados"
+    pacote = io.BytesIO()
+    with zipfile.ZipFile(pacote, "w", zipfile.ZIP_STORED) as z:
+        z.writestr("dados/empresas.db", _empresas_db(tmp_path))
+        z.writestr("dados/progresso.db", b"SQLite format 3\x00")
+    conteudo = pacote.getvalue()
+    envio_id = cliente.post(f"{base}/envios", json={"nome": "dados.zip", "tamanho": len(conteudo)}).json()["id"]
+    assert cliente.put(f"{base}/envios/{envio_id}?inicio=0", content=conteudo,
+                       headers={"Content-Type": "application/octet-stream"}).status_code == 200
+    assert cliente.post(f"{base}/envios/{envio_id}/concluir").status_code == 200
+    assert cliente.put(f"{base}/preparacao", json={"maquina_id": ag.machine_id, "tipo": "importar",
+                                                   "envio_id": envio_id}).status_code == 200
+    _criar(cliente, versao, [ag.machine_id])
+    _andamento(sessao, ag, _revisao(sessao, ag.machine_id),
+               [{"key": versao.chave, "version": "1.0.0", "state": "aguardando_configuracao", "etapa": "configuracao",
+                 "motivos": [{"requisito": "dados:sem_dados", "detalhe": "a pasta de dados está vazia"}]}])
+    _responder(sessao, ag, _ultimo_pedido(sessao, ag), "recusado", codigo="DADOS_SEM_DADOS")  # proteção: nada a proteger
+    restaurar = _ultimo_pedido(sessao, ag)
+    assert restaurar["acao"] == "restaurar"
+    itens = f"{API}/automations/{versao.automation_id}/itens"
+    assert cliente.get(itens).json()["itens"] == []  # antes de a máquina restaurar, nada muda no cadastro
+    identidade = restaurar["conjunto"]["identidade"]
+    _responder(sessao, ag, restaurar, identidade=identidade, estrutura=2, dados_presentes=True)
+    _responder(sessao, ag, _ultimo_pedido(sessao, ag), identidade=identidade, estrutura=2, dados_presentes=True)
+
+    operacao = next(o for o in _dados(cliente, versao)["operacoes"] if o["tipo"] == "importar")
+    assert operacao["estado"] == "concluida" and operacao["envio"] is True
+    assert operacao["cadastro"] == {"criados": 3, "alterados": 0, "iguais": 0}
+    lista = cliente.get(itens).json()
+    assert {i["chave"] for i in lista["itens"]} == {"5081", "5076", "5066"}
+    assert sessao.execute(text("SELECT count(*) FROM audit_events WHERE action = 'automacao.item.importado' "
+                               "AND resource_id LIKE :r"), {"r": f"{versao.automation_id}:%"}).scalar_one() == 3
