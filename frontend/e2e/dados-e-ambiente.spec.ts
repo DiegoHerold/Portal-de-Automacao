@@ -284,7 +284,8 @@ test("Assistente de publicação: importar o .env com prévia, acrescentar vari�
     }
     if (caminho === "/automations/7/dados/preparacao" && r.method() === "PUT") {
       const c = corpo as { maquina_id: string; tipo: string; caminho?: string };
-      dd = { ...dd, preparacao: { ...c, maquina_nome: "MAQ65", escolhida_em: em(0) } };
+      dd = { ...dd, preparacao: { ...c, maquina_nome: "MAQ65", escolhida_em: em(0),
+        espera: "A versão 1.2.0 ainda está em dependencias em MAQ65: começa quando chegar à configuração." } };
       return resposta(dd);
     }
     return undefined;
@@ -346,7 +347,9 @@ test("Assistente de publicação: importar o .env com prévia, acrescentar vari�
   await page.getByTestId("prep-salvar").click();
   expect(pedidos.find((p) => p.caminho === "/automations/7/dados/preparacao")?.corpo)
     .toEqual({ maquina_id: "mch_65", tipo: "importar", caminho: "C:\\Dumps\\folha.db" });
-  await expect(page.getByTestId("preparacao-escolhida")).toContainText("Começa sozinha quando a versão estiver instalada");
+  // O motivo real da espera, e "Tentar agora" para conferir de novo sem enviar o dump outra vez.
+  await expect(page.getByTestId("espera-da-preparacao")).toContainText("Esperando: A versão 1.2.0 ainda está em dependencias em MAQ65");
+  await expect(page.getByTestId("tentar-preparacao")).toBeVisible();
   await page.screenshot({ path: `${TELAS}/assistente-dados-escolhido-1440.png`, fullPage: true, animations: "disabled" });
   const andamento = page.getByTestId("andamento-da-preparacao");
   await expect(andamento).toContainText("Importar dump (pela escolha): em andamento", { timeout: 15_000 });
@@ -430,6 +433,10 @@ test("Assinar e instalar: o dump escolhido sobe em partes; sem chave, o admin in
     if (caminho === "/distribuicoes/dst_9") return resposta(distribuicao);
     if (caminho === "/automations/7/formulario") return resposta({ origem: "manifesto", versao: 0, pode_editar: true, item: null, entrada: [], tipos: [], colunas: [] });
     if (caminho === "/automations/7/itens/destinos") return resposta([{ id: "mch_65", nome: "MAQ65" }]);
+    if (caminho === "/automations/7/itens/importar/previa") {
+      return resposta({ novos: [{ chave: "1", rotulo: "Empresa 1" }, { chave: "2", rotulo: "Empresa 2" }], alterados: [], iguais: 3, erros: [] });
+    }
+    if (caminho === "/automations/7/itens/importar") return resposta({ criados: 2, alterados: 0, iguais: 3 });
     return undefined;
   });
 
@@ -453,6 +460,9 @@ test("Assinar e instalar: o dump escolhido sobe em partes; sem chave, o admin in
   expect(pedidos.find((p) => p.caminho === "/automations/7/dados/preparacao")?.corpo)
     .toEqual({ maquina_id: "mch_65", tipo: "importar", envio_id: "den_1" });
   await expect(page.getByTestId("dump-enviado")).toContainText("dados.zip");
+  // As empresas do empresas.db vão também para o cadastro do Portal (para escolher no Executar).
+  await expect(page.getByTestId("cadastro-do-banco")).toContainText("2 nova(s), 0 alterada(s), 3 igual(is)");
+  expect((pedidos.find((p) => p.caminho === "/automations/7/itens/importar")?.corpo as { itens: unknown[] }).itens).toHaveLength(2);
 
   // Assinar e instalar: sem chave no Portal, o admin instala ali mesmo; depois, o botão de assinar.
   await page.getByTestId("proxima-etapa-topo").click();

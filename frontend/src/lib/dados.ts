@@ -76,6 +76,8 @@ export type DadosDaAutomacao = {
 export type PreparacaoDosDados = {
   maquina_id: string; maquina_nome: string; tipo: "inicializar" | "importar" | "restaurar";
   caminho?: string; backup_id?: string; escolhida_em?: string; erro?: string;
+  /** Por que ainda não começou (máquina desconectada, versão instalando, outra operação aberta); vazio: começa já. */
+  espera?: string | null;
   /** O dump que subiu pela tela (ADR-075): fica cifrado no Portal até o restaurar. */
   envio_id?: string; envio_nome?: string; envio_tamanho?: number;
 };
@@ -151,6 +153,37 @@ export async function enviarDump(token: string, id: number | string, arquivo: Fi
 export function definirPreparacao(token: string | null, id: number | string,
   pedido: { maquina_id: string; tipo: PreparacaoDosDados["tipo"]; caminho?: string; backup_id?: string; envio_id?: string }) {
   return apiRequest<DadosDaAutomacao>(`${caminhoDosDados(id)}/preparacao`, { method: "PUT", token, body: JSON.stringify(pedido) });
+}
+
+export type CadastroDoBanco = { criados: number; alterados: number; iguais: number } | { erro: string };
+
+/**
+ * As empresas do ``empresas.db`` escolhido na etapa Dados entram também no cadastro de itens do Portal (o mesmo
+ * "Importar" da aba Itens: prévia e gravação de novos e alterados), para escolher na hora de executar. Não apaga item.
+ */
+export async function importarCadastroDoBanco(token: string, id: number | string, arquivo: File): Promise<CadastroDoBanco> {
+  try {
+    const corpo = new FormData();
+    corpo.append("arquivo", arquivo);
+    const resposta = await fetch(`${API_BASE_URL}/automations/${id}/itens/importar/previa`, {
+      method: "POST", body: corpo, headers: { Authorization: `Bearer ${token}` } });
+    const previa = await resposta.json().catch(() => null);
+    if (!resposta.ok) return { erro: previa?.error?.message ?? previa?.detail ?? "o arquivo não foi aceito como cadastro." };
+    const { novos = [], alterados = [], iguais = 0, erros = [] } = previa as {
+      novos?: unknown[]; alterados?: unknown[]; iguais?: number; erros?: unknown[] };
+    if (erros.length) return { erro: `${erros.length} linha(s) com erro; confira em Itens › Importar.` };
+    if (!novos.length && !alterados.length) return { criados: 0, alterados: 0, iguais };
+    const r = await apiRequest<{ criados: number; alterados: number; iguais: number }>(`/automations/${id}/itens/importar`, {
+      method: "POST", token, body: JSON.stringify({ itens: [...novos, ...alterados] }) });
+    return r;
+  } catch (e) {
+    return { erro: e instanceof Error ? e.message : "não deu para ler o cadastro." };
+  }
+}
+
+/** "Tentar agora": o Portal confere de novo e começa a preparação se nada mais a segura. */
+export function tentarPreparacao(token: string | null, id: number | string) {
+  return apiRequest<DadosDaAutomacao>(`${caminhoDosDados(id)}/preparacao/tentar`, { method: "POST", token });
 }
 
 export function removerPreparacao(token: string | null, id: number | string) {

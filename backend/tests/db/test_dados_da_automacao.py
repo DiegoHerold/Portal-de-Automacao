@@ -526,6 +526,45 @@ def test_preparacao_recusada_pelo_que_ja_existe_fica_com_o_motivo(cliente, sessa
     assert cliente.delete(f"{base}/preparacao").json()["preparacao"] is None
 
 
+def test_preparacao_mostra_por_que_espera_e_comeca_quando_a_outra_operacao_termina(cliente, sessao) -> None:
+    """A escolha que não começou diz o motivo real (aqui: a versão não chegou, depois outra operação aberta). Quando
+    a operação que a segurava termina, a importação começa sem outro aviso da máquina; "Tentar agora" apaga uma recusa
+    guardada e confere de novo."""
+    versao, maquinas = _cenario(cliente, sessao)
+    principal, _ = _por_id(maquinas, _dados(cliente, versao))
+    base = f"{API}/automations/{versao.automation_id}/dados"
+    assert cliente.post(f"{base}/preparacao/tentar").status_code == 404
+
+    escolha = cliente.put(f"{base}/preparacao", json={"maquina_id": principal.machine_id, "tipo": "importar",
+                                                      "caminho": "C:\\dumps\\x.db"})
+    assert escolha.status_code == 200, escolha.text
+    assert "informar a instalação da versão 1.0.0" in escolha.json()["preparacao"]["espera"]
+
+    operacao = _iniciar(cliente, versao, {"tipo": "inicializar"})  # a pessoa começou outra coisa antes
+    inicializar = _ultimo_pedido(sessao, principal)
+    _andamento(sessao, principal, _revisao(sessao, principal.machine_id),
+               [{"key": versao.chave, "version": "1.0.0", "state": "aguardando_configuracao", "etapa": "configuracao",
+                 "motivos": [{"requisito": "dados:sem_dados", "detalhe": "a pasta de dados está vazia"}]}])
+    assert _ultimo_pedido(sessao, principal)["passo"] == inicializar["passo"]  # segurada pela operação aberta
+    espera = _dados(cliente, versao)["preparacao"]["espera"]
+    assert "Outra operação nos dados está em andamento (inicializar)" in espera and "cancele na aba Dados" in espera
+
+    _responder(sessao, principal, inicializar, "falhou", codigo="DADOS_ROTINA_FALHOU")
+    assert _operacao(sessao, operacao["id"])["estado"] == "falhou"
+    protecao = _ultimo_pedido(sessao, principal)
+    assert protecao["acao"] == "backup" and protecao["operacao_id"] != operacao["id"]
+    assert _dados(cliente, versao)["preparacao"] is None
+
+    # Recusa guardada: "Tentar agora" apaga e confere de novo (aqui, a importação já em andamento segura outra vez).
+    sessao.execute(text("UPDATE conjuntos_de_dados SET preparacao = CAST(:p AS jsonb) WHERE automation_id = :a"),
+                   {"a": versao.automation_id, "p": json.dumps({"maquina_id": principal.machine_id, "tipo": "importar",
+                                                                "caminho": "C:\\dumps\\x.db", "erro": "antiga"})})
+    sessao.commit()
+    tentada = cliente.post(f"{base}/preparacao/tentar")
+    assert tentada.status_code == 200, tentada.text
+    assert "erro" not in tentada.json()["preparacao"] and "Outra operação" in tentada.json()["preparacao"]["espera"]
+
+
 def test_dump_enviado_pela_tela_vai_cifrado_ao_agent_e_some_depois_do_restaurar(cliente, sessao) -> None:
     """ADR-075: a pessoa escolhe ou arrasta o dump na etapa Dados. Ele sobe em partes (retoma de onde parou), fica
     cifrado no Portal, vira a origem ``envio`` do restaurar, só o Agent da máquina da operação baixa (o conteúdo

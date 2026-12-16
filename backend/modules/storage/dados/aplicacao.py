@@ -511,7 +511,20 @@ class ServicoDeDados:
             self._terminar(operacao, "falhou")
 
     def receber_andamento(self, agent_id: str, payload: dict[str, Any]) -> Efeito:
-        """O ``agent.dados.andamento`` (já conferido pelo contrato). Só vale o passo da máquina deste Agent."""
+        """O ``agent.dados.andamento`` (já conferido pelo contrato). Só vale o passo da máquina deste Agent. Terminada
+        a operação, a preparação escolhida que esperava por ela começa."""
+        efeito = self._receber_andamento(agent_id, payload)
+        operacao = self.repo.operacao(str(payload.get("operacao_id")))
+        if operacao is not None and operacao.estado not in ABERTAS:
+            self._preparacao_que_esperava(operacao.conjunto_id, efeito)
+        return efeito
+
+    def _preparacao_que_esperava(self, conjunto_id: str, efeito: Efeito) -> None:
+        conjunto = self.repo.conjunto_por_id(conjunto_id, travar=True)
+        if conjunto is not None and conjunto.preparacao and not conjunto.preparacao.get("erro"):
+            self._iniciar_preparacao(conjunto, efeito)
+
+    def _receber_andamento(self, agent_id: str, payload: dict[str, Any]) -> Efeito:
         efeito = Efeito()
         operacao = self.repo.operacao(str(payload.get("operacao_id")), travar=True)
         if operacao is None:
@@ -706,13 +719,59 @@ class ServicoDeDados:
         """A versão da automação passou da instalação nesta máquina (a etapa de configuração já roda: é onde ela
         espera os dados)."""
         versao = self.repo.versao_na_maquina(conjunto.automation_id, machine_id)
+        item = self._item_na_maquina(conjunto, machine_id, versao) if versao else None
+        return item is not None and (item.get("state") in ("ok", "aguardando_configuracao", "testando")
+                                     or item.get("etapa") in ("configuracao", "testes"))
+
+    def espera_da_preparacao(self, conjunto: Any) -> str | None:
+        """Por que a preparação escolhida ainda não começou, em palavras da tela (None: começa no próximo aviso)."""
+        preparacao = dict(conjunto.preparacao or {})
+        machine_id = preparacao.get("maquina_id")
+        if not machine_id or preparacao.get("erro"):
+            return None
+        nome = self._nome(machine_id)
+        membro = self.repo.membro(conjunto.id, machine_id)
+        if membro is None:
+            return f"A automação ainda não foi enviada para {nome}."
+        if membro.papel != "principal":
+            return f"{nome} não é a principal dos dados: troque a principal na aba Dados ou escolha a principal aqui."
+        if not self.repo.conectada(machine_id):
+            return f"{nome} está desconectada: começa quando ela voltar."
+        abertas = [o for o in self.repo.abertas(conjunto.id) if o.exclusiva]
+        if abertas:
+            outra = abertas[0]
+            return (f"Outra operação nos dados está {'se recuperando' if outra.estado == 'recuperando' else 'em andamento'} "
+                    f"({outra.tipo}): começa quando ela terminar. Se estiver travada, cancele na aba Dados.")
+        if not self._instalada(conjunto, machine_id):
+            versao = self.repo.versao_na_maquina(conjunto.automation_id, machine_id)
+            if versao is None:
+                return f"{nome} ainda não tem uma versão da automação instalada."
+            item = self._item_na_maquina(conjunto, machine_id, versao)
+            if item is None:
+                return f"Esperando {nome} informar a instalação da versão {versao}."
+            return (f"A versão {versao} ainda está em {item.get('etapa') or item.get('state') or 'instalação'} em {nome}: "
+                    "começa quando chegar à configuração.")
+        return None
+
+    def _item_na_maquina(self, conjunto: Any, machine_id: str, versao: str) -> dict[str, Any] | None:
         chave = self._chave(conjunto)
         for item in self.repo.andamento_da_maquina(machine_id).get("items") or []:
             if isinstance(item, dict) and item.get("kind") == "automation" and item.get("key") == chave \
                     and item.get("version") == versao:
-                return item.get("state") in ("ok", "aguardando_configuracao", "testando") \
-                    or item.get("etapa") in ("configuracao", "testes")
-        return False
+                return item
+        return None
+
+    def tentar_preparacao(self, automation_id: int, ator: Any) -> Efeito:
+        """"Tentar agora": confere de novo e começa a preparação escolhida se nada mais a segura. Uma recusa guardada
+        (``erro``) é apagada para tentar outra vez."""
+        conjunto = self.repo.conjunto(automation_id, travar=True)
+        if conjunto is None or not conjunto.preparacao:
+            raise DadosRecusados("Não há preparação escolhida.", 404, "SEM_PREPARACAO")
+        conjunto.preparacao = {k: v for k, v in conjunto.preparacao.items() if k != "erro"}
+        self.repo.auditar(ator, "dados.preparacao_tentada", conjunto.id)
+        efeito = Efeito()
+        self._iniciar_preparacao(conjunto, efeito)
+        return efeito
 
     def _iniciar_preparacao(self, conjunto: Any, efeito: Efeito) -> None:
         """Começa a preparação escolhida quando a máquina dela é a principal e já tem a versão instalada. Esperando
@@ -763,6 +822,8 @@ class ServicoDeDados:
             operacao.estado = "cancelada"
         self.repo.auditar(ator, "dados.operacao_cancelada", conjunto.id, {"operacao": operacao.id})
         self._avancar(operacao, conjunto, efeito)
+        if operacao.estado not in ABERTAS:
+            self._preparacao_que_esperava(conjunto.id, efeito)
         return efeito
 
     def politica_de_backup(self, automation_id: int, corpo: Any, ator: Any) -> None:
@@ -908,7 +969,8 @@ class ServicoDeDados:
                                       for i, n in sorted(candidatas.items(), key=lambda x: x[1].lower())]
             preparacao = dict((conjunto.preparacao if conjunto is not None else None) or {})
             resposta["preparacao"] = ({**{k: v for k, v in preparacao.items() if k != "escolhida_por"},
-                                       "maquina_nome": candidatas.get(preparacao.get("maquina_id"), self._nome(preparacao.get("maquina_id")))}
+                                       "maquina_nome": candidatas.get(preparacao.get("maquina_id"), self._nome(preparacao.get("maquina_id"))),
+                                       "espera": self.espera_da_preparacao(conjunto)}
                                       if preparacao else None)
         if declaracao is None or conjunto is None:
             resposta.update({"conjunto": None, "maquinas": [], "operacoes": [], "backups": [], "pendencias": []})
@@ -965,7 +1027,7 @@ class ServicoDeDados:
                                   "ações da máquina.")
             else:
                 pendencias.append(f"Preparação escolhida ({preparacao.get('tipo')} em {self._nome(preparacao.get('maquina_id'))}): "
-                                  "começa sozinha quando a versão estiver instalada lá.")
+                                  + (self.espera_da_preparacao(conjunto) or "começa no próximo aviso da máquina."))
             return pendencias
         if declaracao.tipo != "banco_externo" and principal is None:
             pendencias.append("Defina a máquina principal: ela fica com os dados oficiais.")
