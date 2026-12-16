@@ -145,6 +145,8 @@ O inventário só se lê aqui; quem manda é a máquina.
     hora (não existe Agent aprovado sem máquina; para usar aquele PC de novo, aprove o cadastro novo
     que a máquina pedir); os pedidos da fila presos a ela passam a poder rodar em qualquer máquina
     que sirva;
+  - automação direta já **revogada** nessa máquina não conta como vínculo e não impede apagar: ela continua
+    ligada à máquina apagada, só como histórico;
   - a máquina sai das telas e do despacho; o histórico das execuções continua com o nome dela.
 
 Aprovar e recusar pedidos (e código errado na aprovação), quarentena, revogar, aprovar de novo,

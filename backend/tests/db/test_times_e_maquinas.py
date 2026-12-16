@@ -140,6 +140,17 @@ def test_apagar_maquina_avisa_os_vinculos_e_so_apaga_confirmando(cliente, sessao
     assert cliente.post("/api/v1/maquinas", json={"nome": nome}).status_code == 409
     assert _auditoria(sessao, "maquina.removida") [-1] == mch
 
+    # 16/12/2026: instância revogada não conta como vínculo e não impede apagar (antes: 500 pelo
+    # ck_direct_instances_machine_after_approval, ao tirar a máquina dela). Ela fica com a máquina, como histórico.
+    com_revogada = maquina(sessao, f"REVOGADA-{uuid.uuid4().hex[:6]}")
+    revogada = instancia_direta(sessao, automation_id, com_revogada, status="revogada")
+    assert cliente.get(f"/api/v1/maquinas/{com_revogada}/vinculos").json()["automacoes"] == []
+    assert cliente.delete(f"/api/v1/maquinas/{com_revogada}").status_code == 200
+    sessao.expire_all()
+    assert sessao.execute(text("SELECT machine_id, status FROM direct_instances WHERE id = :i"),
+                          {"i": revogada}).one() == (com_revogada, "revogada")
+    assert sessao.execute(text("SELECT status FROM machines WHERE id = :m"), {"m": com_revogada}).scalar_one() == "removida"
+
     # Sem vínculo: apaga direto. Com execução rodando: nunca, nem confirmando.
     livre = maquina(sessao, f"LIVRE-{uuid.uuid4().hex[:6]}")
     assert cliente.delete(f"/api/v1/maquinas/{livre}").status_code == 200

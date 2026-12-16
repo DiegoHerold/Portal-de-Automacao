@@ -252,14 +252,17 @@ class SqlAlchemyMachineStore:
                                                                    AgentRecord.identity_status != "revogada"))]
 
     def desvincular(self, machine_id: str) -> None:
-        """Instância aprovada ou em quarentena volta a pendente (sem máquina); a revogada só perde a
-        máquina. Agent fica sem máquina. Ninguém recebe trabalho por uma máquina apagada."""
+        """Instância aprovada ou em quarentena volta a pendente (sem máquina); a pendente perde a máquina.
+        A revogada continua com ela, como histórico: o banco exige máquina em toda instância que não está
+        pendente (``ck_direct_instances_machine_after_approval``), e a máquina apagada fica no cadastro, marcada.
+        Agent fica sem máquina. Ninguém recebe trabalho por uma máquina apagada."""
         from modules.fleet.infrastructure.orm.models import AgentRecord
 
         self.db.execute(update(DirectInstanceRecord).where(
             DirectInstanceRecord.machine_id == machine_id, DirectInstanceRecord.status.in_(("aprovada", "quarentena")),
         ).values(machine_id=None, status="pendente", approved_at=None, approved_by=None, quarantined_at=None))
-        self.db.execute(update(DirectInstanceRecord).where(DirectInstanceRecord.machine_id == machine_id)
+        self.db.execute(update(DirectInstanceRecord).where(DirectInstanceRecord.machine_id == machine_id,
+                                                           DirectInstanceRecord.status == "pendente")
                         .values(machine_id=None))
         self.db.execute(update(AgentRecord).where(AgentRecord.machine_id == machine_id).values(machine_id=None))
         self.db.flush()
