@@ -751,6 +751,13 @@ class ServicoDeDados:
 
     def espera_da_preparacao(self, conjunto: Any) -> str | None:
         """Por que a preparação escolhida ainda não começou, em palavras da tela (None: começa no próximo aviso)."""
+        espera = self.motivo_da_espera(conjunto)
+        return espera[1] if espera else None
+
+    def motivo_da_espera(self, conjunto: Any) -> tuple[str, str] | None:
+        """``(codigo, texto)`` do que segura a preparação escolhida (16/12/2026: o código deixa a tela mostrar o estado
+        certo): ``nao_enviada``, ``nao_principal``, ``desconectada``, ``outra_operacao``, ``sem_versao`` ou
+        ``instalando``. None: começa no próximo aviso da máquina."""
         preparacao = dict(conjunto.preparacao or {})
         machine_id = preparacao.get("maquina_id")
         if not machine_id or preparacao.get("erro"):
@@ -758,26 +765,39 @@ class ServicoDeDados:
         nome = self._nome(machine_id)
         membro = self.repo.membro(conjunto.id, machine_id)
         if membro is None:
-            return f"A automação ainda não foi enviada para {nome}."
+            return "nao_enviada", f"A automação ainda não foi enviada para {nome}."
         if membro.papel != "principal":
-            return f"{nome} não é a principal dos dados: troque a principal na aba Dados ou escolha a principal aqui."
+            return ("nao_principal",
+                    f"{nome} não é a principal dos dados: troque a principal na aba Dados ou escolha a principal aqui.")
         if not self.repo.conectada(machine_id):
-            return f"{nome} está desconectada: começa quando ela voltar."
+            return "desconectada", f"{nome} está desconectada: começa quando ela voltar."
         abertas = [o for o in self.repo.abertas(conjunto.id) if o.exclusiva]
         if abertas:
             outra = abertas[0]
-            return (f"Outra operação nos dados está {'se recuperando' if outra.estado == 'recuperando' else 'em andamento'} "
+            return ("outra_operacao",
+                    f"Outra operação nos dados está {'se recuperando' if outra.estado == 'recuperando' else 'em andamento'} "
                     f"({outra.tipo}): começa quando ela terminar. Se estiver travada, cancele na aba Dados.")
         if not self._instalada(conjunto, machine_id):
             versao = self.repo.versao_na_maquina(conjunto.automation_id, machine_id)
             if versao is None:
-                return f"{nome} ainda não tem uma versão da automação instalada."
+                return "sem_versao", f"{nome} ainda não tem uma versão da automação instalada."
             item = self._item_na_maquina(conjunto, machine_id, versao)
             if item is None:
-                return f"Esperando {nome} informar a instalação da versão {versao}."
-            return (f"A versão {versao} ainda está em {item.get('etapa') or item.get('state') or 'instalação'} em {nome}: "
-                    "começa quando chegar à configuração.")
+                return "instalando", f"Esperando {nome} informar a instalação da versão {versao}."
+            return ("instalando", f"A versão {versao} ainda está em {item.get('etapa') or item.get('state') or 'instalação'} "
+                                  f"em {nome}: começa quando chegar à configuração.")
         return None
+
+    def _situacao_da_candidata(self, automation_id: int, conjunto: Any | None, machine_id: str) -> dict[str, Any]:
+        """Para escolher a máquina dos dados (16/12/2026): a versão vinculada a ela e se a preparação já pode começar lá
+        (a versão passou da instalação)."""
+        versao = self.repo.versao_na_maquina(automation_id, machine_id)
+        pronta = False
+        if versao and conjunto is not None:
+            item = self._item_na_maquina(conjunto, machine_id, versao)
+            pronta = item is not None and (item.get("state") in ("ok", "aguardando_configuracao", "testando")
+                                           or item.get("etapa") in ("configuracao", "testes"))
+        return {"versao": versao, "pronta_para_dados": pronta}
 
     def _item_na_maquina(self, conjunto: Any, machine_id: str, versao: str) -> dict[str, Any] | None:
         chave = self._chave(conjunto)
@@ -993,12 +1013,15 @@ class ServicoDeDados:
         if declaracao is not None:
             # Quem pode ficar com os dados (para escolher antes de a versão chegar) e a preparação escolhida.
             candidatas = self.repo.maquinas_com_agent()
-            resposta["candidatas"] = [{"id": i, "nome": n, "conectada": self.repo.conectada(i)}
+            resposta["candidatas"] = [{"id": i, "nome": n, "conectada": self.repo.conectada(i),
+                                       **self._situacao_da_candidata(automation_id, conjunto, i)}
                                       for i, n in sorted(candidatas.items(), key=lambda x: x[1].lower())]
             preparacao = dict((conjunto.preparacao if conjunto is not None else None) or {})
+            espera = self.motivo_da_espera(conjunto) if preparacao else None
             resposta["preparacao"] = ({**{k: v for k, v in preparacao.items() if k != "escolhida_por"},
                                        "maquina_nome": candidatas.get(preparacao.get("maquina_id"), self._nome(preparacao.get("maquina_id"))),
-                                       "espera": self.espera_da_preparacao(conjunto)}
+                                       "espera": espera[1] if espera else None,
+                                       "espera_codigo": espera[0] if espera else None}
                                       if preparacao else None)
         if declaracao is None or conjunto is None:
             resposta.update({"conjunto": None, "maquinas": [], "operacoes": [], "backups": [], "pendencias": []})

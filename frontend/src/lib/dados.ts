@@ -75,15 +75,28 @@ export type DadosDaAutomacao = {
   pendencias: string[];
   pode_mudar?: boolean;
   /** Quem pode ficar com os dados (máquinas com o Portal Biason aprovado) e a preparação escolhida (ADR-073). */
-  candidatas?: { id: string; nome: string; conectada: boolean }[];
+  candidatas?: CandidataDosDados[];
   preparacao?: PreparacaoDosDados | null;
 };
+
+/** Uma máquina que pode ficar com os dados. 16/12/2026: a versão vinculada a ela e se a preparação já pode começar lá. */
+export type CandidataDosDados = {
+  id: string; nome: string; conectada: boolean;
+  /** A versão da automação vinculada à máquina (a que ela instala); `null`: ainda não foi enviada. */
+  versao?: string | null;
+  /** A versão passou da instalação nela: escolhida esta máquina, a preparação começa já. */
+  pronta_para_dados?: boolean;
+};
+
+/** Por que a preparação escolhida ainda não começou (16/12/2026), para a tela mostrar o estado certo. */
+export type CodigoDaEspera = "nao_enviada" | "nao_principal" | "desconectada" | "outra_operacao" | "sem_versao" | "instalando";
 
 export type PreparacaoDosDados = {
   maquina_id: string; maquina_nome: string; tipo: "inicializar" | "importar" | "restaurar";
   caminho?: string; backup_id?: string; escolhida_em?: string; erro?: string;
   /** Por que ainda não começou (máquina desconectada, versão instalando, outra operação aberta); vazio: começa já. */
   espera?: string | null;
+  espera_codigo?: CodigoDaEspera | null;
   /** O dump que subiu pela tela (ADR-075): fica cifrado no Portal até o restaurar. */
   envio_id?: string; envio_nome?: string; envio_tamanho?: number;
 };

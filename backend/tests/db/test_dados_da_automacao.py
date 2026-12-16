@@ -539,6 +539,9 @@ def test_preparacao_mostra_por_que_espera_e_comeca_quando_a_outra_operacao_termi
                                                       "caminho": "C:\\dumps\\x.db"})
     assert escolha.status_code == 200, escolha.text
     assert "informar a instalação da versão 1.0.0" in escolha.json()["preparacao"]["espera"]
+    assert escolha.json()["preparacao"]["espera_codigo"] == "instalando"
+    candidata = next(c for c in escolha.json()["candidatas"] if c["id"] == principal.machine_id)
+    assert (candidata["versao"], candidata["pronta_para_dados"]) == ("1.0.0", False)  # a versão ainda não chegou lá
 
     operacao = _iniciar(cliente, versao, {"tipo": "inicializar"})  # a pessoa começou outra coisa antes
     inicializar = _ultimo_pedido(sessao, principal)
@@ -546,8 +549,11 @@ def test_preparacao_mostra_por_que_espera_e_comeca_quando_a_outra_operacao_termi
                [{"key": versao.chave, "version": "1.0.0", "state": "aguardando_configuracao", "etapa": "configuracao",
                  "motivos": [{"requisito": "dados:sem_dados", "detalhe": "a pasta de dados está vazia"}]}])
     assert _ultimo_pedido(sessao, principal)["passo"] == inicializar["passo"]  # segurada pela operação aberta
-    espera = _dados(cliente, versao)["preparacao"]["espera"]
+    vista = _dados(cliente, versao)
+    espera = vista["preparacao"]["espera"]
     assert "Outra operação nos dados está em andamento (inicializar)" in espera and "cancele na aba Dados" in espera
+    assert vista["preparacao"]["espera_codigo"] == "outra_operacao"
+    assert next(c for c in vista["candidatas"] if c["id"] == principal.machine_id)["pronta_para_dados"] is True
 
     _responder(sessao, principal, inicializar, "falhou", codigo="DADOS_ROTINA_FALHOU")
     assert _operacao(sessao, operacao["id"])["estado"] == "falhou"

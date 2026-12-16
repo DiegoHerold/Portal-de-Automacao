@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { CheckCircle2, Database, FileUp, HardDrive, Loader2, Server, XCircle } from "lucide-react";
+import {
+  AlertTriangle, Check, CheckCircle2, Clock, Database, FileUp, HardDrive, Loader2, Monitor, PackageCheck, PackageOpen, Send, Server, WifiOff, X, XCircle,
+} from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,10 +19,13 @@ import {
   removerPreparacao,
   tamanho,
   tentarPreparacao,
+  type CandidataDosDados,
+  type CodigoDaEspera,
   type DadosDaAutomacao,
   type EnvioDeDump,
   type PreparacaoDosDados as Preparacao,
 } from "@/lib/dados";
+import { relativo } from "@/lib/fila";
 import { cn, formatDateTime } from "@/lib/utils";
 import { montarZip } from "@/lib/zip-sem-compressao";
 
@@ -31,6 +36,9 @@ import { montarZip } from "@/lib/zip-sem-compressao";
  * os passos reais. O dump se escolhe ou arrasta aqui (ADR-075, 15/12/2026): sobe cifrado, a máquina baixa, confere e
  * restaura, e o Portal apaga o arquivo; ou, se já está na máquina (ou numa pasta de rede), informa-se o caminho. Com os
  * dados já preparados (atualização), não há o que escolher: nada é restaurado.
+ * 16/12/2026: uma trilha de três passos no alto (Máquina, Dados, Preparação); a máquina se escolhe num cartão que diz
+ * se ela está conectada e se a versão já chegou lá (escolhida uma pronta, a preparação começa na hora); o motivo real
+ * da espera aparece em destaque, com o que fazer; o andamento tem a barra dos passos feitos.
  */
 
 const TIPOS: { valor: Preparacao["tipo"]; titulo: string; texto: string }[] = [
@@ -118,6 +126,13 @@ export function PreparacaoDosDados({ id, d, podeMudar, trocar }: {
 
   const escolhida = d.preparacao;
   const formulario = podeMudar && !prontos && (editando || !escolhida) && !(operacao && operacao.estado === "em_andamento");
+  // A trilha: a máquina, os dados (o dump ou outra forma) e a preparação na máquina.
+  const andando = operacao && ["em_andamento", "recuperando"].includes(operacao.estado);
+  const falhou = Boolean(escolhida?.erro) || (operacao && ["falhou", "cancelada"].includes(operacao.estado) && !prontos);
+  const trilha: EstadoDaTrilha[] = prontos ? ["feito", "feito", "feito"]
+    : andando ? ["feito", "feito", "atual"]
+    : escolhida && !editando ? ["feito", "feito", falhou ? "erro" : "esperando"]
+    : [maquina ? "feito" : "atual", maquina ? "atual" : "falta", falhou ? "erro" : "falta"];
   return (
     <Cartao icone={Database} titulo="Banco de dados da automação" testid="preparacao">
       <p className="text-sm text-muted-foreground">
@@ -125,6 +140,7 @@ export function PreparacaoDosDados({ id, d, podeMudar, trocar }: {
         {d.declaracao.arquivos.length ? `: ${d.declaracao.arquivos.join(", ")}` : ""}. Os arquivos ficam na pasta de dados da automação na
         máquina principal; o Portal guarda só o registro.
       </p>
+      <Trilha estados={trilha} />
 
       {prontos && principal ? (
         <p className="flex items-start gap-2 rounded-lg border border-success/40 bg-success/10 p-3 text-base" data-testid="dados-prontos">
@@ -132,9 +148,10 @@ export function PreparacaoDosDados({ id, d, podeMudar, trocar }: {
           Os dados já estão na principal ({principal.nome}). Numa versão nova eles continuam lá: nada é restaurado sozinho.
         </p>
       ) : escolhida && !editando ? (
-        <div className="space-y-2 rounded-lg border border-border p-4" data-testid="preparacao-escolhida">
-          <p className="text-base">
-            <b>{TIPOS.find((t) => t.valor === escolhida.tipo)?.titulo}</b> em <b>{escolhida.maquina_nome}</b>.
+        <div className="space-y-3 rounded-lg border border-border p-4" data-testid="preparacao-escolhida">
+          <p className="flex flex-wrap items-baseline gap-x-2 text-base">
+            <span><b>{TIPOS.find((t) => t.valor === escolhida.tipo)?.titulo}</b> em <b>{escolhida.maquina_nome}</b>.</span>
+            {escolhida.escolhida_em && <span className="text-sm text-muted-foreground">Escolhida {relativo(escolhida.escolhida_em)}.</span>}
           </p>
           {escolhida.caminho && <Dump caminho={escolhida.caminho} tecnologia={tecnologia} />}
           {escolhida.envio_nome && (
@@ -146,12 +163,12 @@ export function PreparacaoDosDados({ id, d, podeMudar, trocar }: {
             </p>
           )}
           {escolhida.erro ? (
-            <p role="alert" className="text-sm text-destructive" data-testid="erro-da-preparacao">{escolhida.erro}</p>
-          ) : (
-            <p className="flex items-start gap-2 text-sm text-muted-foreground" data-testid="espera-da-preparacao">
-              <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin" aria-hidden />
-              {escolhida.espera ? `Esperando: ${escolhida.espera}` : "Começando: esperando o próximo aviso da máquina."}
+            <p role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
+              data-testid="erro-da-preparacao">
+              <XCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> <span>{escolhida.erro} Corrija e clique em Tentar agora, ou troque a escolha.</span>
             </p>
+          ) : (
+            <Espera codigo={escolhida.espera_codigo ?? null} texto={escolhida.espera ?? null} id={id} />
           )}
           {erro && !editando && <p role="alert" className="text-sm text-destructive">{erro}</p>}
           {podeMudar && (
@@ -173,17 +190,8 @@ export function PreparacaoDosDados({ id, d, podeMudar, trocar }: {
 
       {formulario && (
         <div className="space-y-5">
-          <Field>
-            <Label htmlFor="prep-maquina">Máquina que fica com os dados</Label>
-            <Select id="prep-maquina" value={maquina} onChange={(e) => setMaquina(e.target.value)} disabled={Boolean(principal)}
-              data-testid="prep-maquina">
-              <option value="">Escolha a máquina</option>
-              {(d.candidatas ?? []).map((m) => (
-                <option key={m.id} value={m.id}>{m.nome}{m.conectada ? "" : " (desconectada)"}</option>
-              ))}
-            </Select>
-            {principal && <p className="text-sm text-muted-foreground">A principal já é {principal.nome}; para trocar, use a aba Dados.</p>}
-          </Field>
+          <EscolhaDaMaquina candidatas={d.candidatas ?? []} escolhida={maquina} onEscolher={setMaquina} versao={d.versao?.versao ?? null}
+            principal={principal ? { id: principal.id, nome: principal.nome } : null} />
 
           {tipo === "importar" ? (
             <div className="space-y-3" data-testid="importar-dados">
@@ -254,7 +262,8 @@ export function PreparacaoDosDados({ id, d, podeMudar, trocar }: {
       )}
       {erro && <p role="alert" className="text-sm text-destructive">{erro}</p>}
 
-      {operacao && <Andamento id={id} operacao={operacao} />}
+      {/* Com uma escolha nova esperando, a operação antiga (já terminada) sairia do assunto: só a em andamento aparece. */}
+      {operacao && (!escolhida || editando || andando) && <Andamento id={id} operacao={operacao} />}
       {!prontos && (d.declaracao.capacidades?.replicacao || d.maquinas.length > 1) && (
         <p className="text-sm text-muted-foreground">
           Outras máquinas podem usar o banco da principal pela rede ou ter uma cópia: escolha na aba Dados depois que a versão chegar a elas.
@@ -401,27 +410,168 @@ function Dump({ caminho, tecnologia }: { caminho: string; tecnologia: string | n
 }
 
 function Andamento({ id, operacao }: { id: string; operacao: DadosDaAutomacao["operacoes"][number] }) {
+  const passos = operacao.passos.filter((p) => !p.recuperacao || p.estado !== "pendente");
+  const feitos = passos.filter((p) => ["concluido", "pulado"].includes(p.estado)).length;
+  const andando = ["em_andamento", "recuperando"].includes(operacao.estado);
+  const atual = passos.find((p) => !["concluido", "pulado", "pendente", "falhou", "recusado"].includes(p.estado));
+  const terminou = operacao.estado === "concluida";
+  const deuErro = ["falhou", "cancelada"].includes(operacao.estado);
   return (
-    <div className="space-y-2 rounded-lg border border-border p-4" data-testid="andamento-da-preparacao" data-estado={operacao.estado}>
-      <p className="text-sm font-medium">
-        {NOMES_DAS_OPERACOES[operacao.tipo] ?? operacao.tipo}{operacao.automatica ? " (pela escolha)" : ""}:{" "}
-        {NOMES_DOS_ESTADOS[operacao.estado] ?? operacao.estado}
-      </p>
+    <div className={cn("space-y-3 rounded-lg border p-4", terminou ? "border-success/40" : deuErro ? "border-destructive/30" : "border-border")}
+      data-testid="andamento-da-preparacao" data-estado={operacao.estado}>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <p className="text-sm font-medium">
+          {NOMES_DAS_OPERACOES[operacao.tipo] ?? operacao.tipo}{operacao.automatica ? " (pela escolha)" : ""}:{" "}
+          {NOMES_DOS_ESTADOS[operacao.estado] ?? operacao.estado}
+        </p>
+        <span className="tabular text-sm text-muted-foreground">
+          {passos.length ? `${feitos} de ${passos.length} passos` : ""}
+          {andando && operacao.atualizada_em ? ` · último aviso ${relativo(operacao.atualizada_em)}` : ""}
+        </span>
+      </div>
+      {passos.length > 0 && (
+        <div className="h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={passos.length}
+          aria-valuenow={feitos} aria-label="Passos da preparação feitos">
+          <div className={cn("h-full rounded-full transition-[width] duration-500", deuErro ? "bg-destructive" : terminou ? "bg-success" : "bg-primary")}
+            style={{ width: `${(feitos / passos.length) * 100}%` }} />
+        </div>
+      )}
       <ol className="space-y-1">
-        {operacao.passos.filter((p) => !p.recuperacao || p.estado !== "pendente").map((p) => (
-          <li key={p.chave} className="flex items-center gap-2 text-sm">
+        {passos.map((p) => (
+          <li key={p.chave} className={cn("flex items-center gap-2 rounded-md px-1 text-sm", p === atual && "bg-primary/5 font-medium")}>
             {p.estado === "concluido" ? <CheckCircle2 className="h-4 w-4 text-success" aria-hidden />
               : p.estado === "falhou" || p.estado === "recusado" ? <XCircle className="h-4 w-4 text-destructive" aria-hidden />
               : p.estado === "pendente" || p.estado === "pulado" ? <span className="h-4 w-4 rounded-full border border-border" aria-hidden />
-              : <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden />}
+              : <Loader2 className="h-4 w-4 animate-spin text-primary motion-reduce:animate-none" aria-hidden />}
             <span>{p.titulo}</span>
             {p.detalhe && <span className="text-muted-foreground">· {p.detalhe}</span>}
+            {p.estado === "pulado" && <span className="text-muted-foreground">· pulado</span>}
           </li>
         ))}
       </ol>
       {operacao.erro && <p role="alert" className="text-sm text-destructive">{operacao.erro}</p>}
+      {deuErro && (
+        <p className="text-sm text-muted-foreground">
+          Os dados da máquina não mudaram sem um backup de proteção antes. Para tentar de novo, escolha outra vez acima ou use a{" "}
+          <Link className="font-medium underline" href={`/automations/${id}#dados`}>aba Dados</Link>.
+        </p>
+      )}
       <CadastroDaOperacao id={id} operacao={operacao} />
     </div>
+  );
+}
+
+type EstadoDaTrilha = "feito" | "atual" | "esperando" | "erro" | "falta";
+const PASSOS_DA_TRILHA = ["Máquina", "Dados", "Preparação na máquina"];
+
+/** Onde a preparação está: a máquina, os dados (o dump ou outra forma) e a preparação na máquina. */
+function Trilha({ estados }: { estados: EstadoDaTrilha[] }) {
+  return (
+    <ol className="flex flex-wrap items-center gap-2 text-sm" aria-label="Passos dos dados" data-testid="trilha-dos-dados">
+      {PASSOS_DA_TRILHA.map((nome, i) => {
+        const e = estados[i];
+        return (
+          <li key={nome} className="flex items-center gap-2" data-estado={e} aria-current={e === "atual" || e === "esperando" ? "step" : undefined}>
+            <span className={cn("flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold",
+              e === "feito" ? "bg-success/15 text-success" : e === "erro" ? "bg-destructive/15 text-destructive"
+                : e === "esperando" ? "bg-warning/15 text-warning" : e === "atual" ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground")}
+              aria-hidden>
+              {e === "feito" ? <Check className="h-3.5 w-3.5" /> : e === "erro" ? <X className="h-3.5 w-3.5" />
+                : e === "esperando" ? <Clock className="h-3.5 w-3.5" /> : i + 1}
+            </span>
+            <span className={e === "atual" || e === "esperando" ? "font-medium text-foreground" : e === "feito" ? "text-foreground" : "text-muted-foreground"}>
+              {nome}{e === "esperando" ? " · esperando" : ""}
+            </span>
+            {i < PASSOS_DA_TRILHA.length - 1 && <span className={cn("h-px w-6", e === "feito" ? "bg-success/50" : "bg-border")} aria-hidden />}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+const ESPERAS: Record<CodigoDaEspera, { titulo: string; dica: string; icone: typeof Clock }> = {
+  desconectada: { titulo: "A máquina está desconectada", icone: WifiOff,
+    dica: "Abra o Portal Biason nessa máquina e confira se ele está conectado ao Portal. A preparação começa sozinha quando ela voltar." },
+  instalando: { titulo: "Esperando a versão chegar à máquina", icone: PackageOpen,
+    dica: "A máquina está baixando e preparando a versão. Acompanhe em Assinar e instalar; a preparação começa sozinha quando chegar à configuração." },
+  sem_versao: { titulo: "A versão ainda não foi para essa máquina", icone: Send,
+    dica: "Assine e envie a versão para ela em Assinar e instalar: a preparação começa quando a versão estiver instalada." },
+  nao_enviada: { titulo: "A versão ainda não foi para essa máquina", icone: Send,
+    dica: "Assine e envie a versão para ela em Assinar e instalar: a preparação começa quando a versão estiver instalada." },
+  outra_operacao: { titulo: "Outra operação nos dados está aberta", icone: Clock,
+    dica: "A preparação começa quando ela terminar. Se estiver parada há muito tempo, cancele na aba Dados." },
+  nao_principal: { titulo: "Essa máquina não é a principal dos dados", icone: AlertTriangle,
+    dica: "Troque a escolha para a principal, ou troque a principal na aba Dados." },
+};
+
+/** O motivo real da espera, em destaque, com o que fazer (o texto vem do Portal). */
+function Espera({ codigo, texto, id }: { codigo: CodigoDaEspera | null; texto: string | null; id: string }) {
+  const meta = codigo ? ESPERAS[codigo] : null;
+  const Icone = meta?.icone ?? Loader2;
+  return (
+    <div className={cn("flex items-start gap-3 rounded-lg border p-3", meta ? "border-warning/40 bg-warning/5" : "border-primary/30 bg-primary/5")}
+      role="status" data-testid="espera-da-preparacao" data-codigo={codigo ?? "comecando"}>
+      <Icone className={cn("mt-0.5 h-5 w-5 shrink-0", meta ? "text-warning" : "animate-spin text-primary motion-reduce:animate-none")} aria-hidden />
+      <div className="min-w-0 space-y-1">
+        <p className="text-base font-medium text-foreground">{meta?.titulo ?? "Começando"}</p>
+        <p className="text-sm text-foreground/90">{texto ? `Esperando: ${texto}` : "Começando: esperando o próximo aviso da máquina."}</p>
+        {meta && <p className="text-sm text-muted-foreground">{meta.dica}</p>}
+        {codigo === "outra_operacao" && (
+          <Link className="text-sm font-medium text-primary underline-offset-4 hover:underline" href={`/automations/${id}#dados`}>Abrir a aba Dados</Link>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** A máquina que fica com os dados: um cartão por máquina, com a conexão e se a versão já chegou lá. */
+function EscolhaDaMaquina({ candidatas, escolhida, onEscolher, versao, principal }: {
+  candidatas: CandidataDosDados[]; escolhida: string; onEscolher: (id: string) => void; versao: string | null;
+  principal: { id: string; nome: string } | null;
+}) {
+  return (
+    <fieldset className="space-y-2" data-testid="prep-maquina">
+      <legend className="text-sm font-medium text-titulo">Máquina que fica com os dados</legend>
+      {candidatas.length === 0 ? (
+        <p className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
+          Nenhuma máquina com o Portal Biason aprovado. Aprove uma em Agents e volte aqui.
+        </p>
+      ) : (
+        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3" role="radiogroup">
+          {candidatas.map((m) => {
+            const marcada = escolhida === m.id;
+            const travada = Boolean(principal && principal.id !== m.id);
+            const situacao = m.pronta_para_dados ? { texto: `v${m.versao} instalada: começa na hora`, icone: PackageCheck, tom: "text-success" }
+              : m.versao ? { texto: `v${m.versao} a caminho: começa quando chegar`, icone: PackageOpen, tom: "text-muted-foreground" }
+              : { texto: versao ? `sem a v${versao} ainda: envie em Assinar e instalar` : "sem a versão ainda", icone: Send, tom: "text-muted-foreground" };
+            return (
+              <label key={m.id} data-maquina={m.id} className={cn("flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors",
+                marcada ? "border-primary bg-primary/5 ring-1 ring-primary/30" : "border-border hover:border-primary/50",
+                travada && "cursor-not-allowed opacity-60")}>
+                <input type="radio" name="prep-maquina" className="mt-1 h-4 w-4 accent-primary" checked={marcada} disabled={travada}
+                  onChange={() => onEscolher(m.id)} aria-label={m.nome} />
+                <span className="min-w-0 flex-1 space-y-1">
+                  <span className="flex items-center gap-2">
+                    <Monitor className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                    <span className="truncate text-base font-medium text-foreground">{m.nome}</span>
+                    {principal?.id === m.id && <Badge tone="info">principal</Badge>}
+                  </span>
+                  <span className={cn("flex items-center gap-1.5 text-xs", m.conectada ? "text-success" : "text-warning")}>
+                    {m.conectada ? <span className="h-2 w-2 rounded-full bg-success" aria-hidden /> : <WifiOff className="h-3.5 w-3.5" aria-hidden />}
+                    {m.conectada ? "conectada" : "desconectada: espera ela voltar"}
+                  </span>
+                  <span className={cn("flex items-center gap-1.5 text-xs", situacao.tom)}>
+                    <situacao.icone className="h-3.5 w-3.5 shrink-0" aria-hidden /> {situacao.texto}
+                  </span>
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      )}
+      {principal && <p className="text-sm text-muted-foreground">A principal já é {principal.nome}; para trocar, use a aba Dados.</p>}
+    </fieldset>
   );
 }
 

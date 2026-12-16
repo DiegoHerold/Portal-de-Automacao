@@ -258,7 +258,8 @@ test("Assistente de publicação: importar o .env com prévia, acrescentar vari�
     novidades: [{ nome: "LIMITE_DE_EMPRESAS", motivo: "nova" }] };
   const semDados = dados("copia");
   let dd: Record<string, unknown> = { ...semDados, conjunto: { ...semDados.conjunto, principal: null }, maquinas: [], backups: [],
-    pendencias: [], candidatas: [{ id: "mch_65", nome: "MAQ65", conectada: true }, { id: "mch_10", nome: "MAQ10", conectada: false }],
+    pendencias: [], candidatas: [{ id: "mch_65", nome: "MAQ65", conectada: true, versao: "0.4.0", pronta_para_dados: false },
+      { id: "mch_10", nome: "MAQ10", conectada: false, versao: null, pronta_para_dados: false }],
     preparacao: null };
   let leiturasDepoisDaEscolha = 0;
   const { erros, pedidos } = await preparar(page, (r, caminho, corpo) => {
@@ -296,7 +297,7 @@ test("Assistente de publicação: importar o .env com prévia, acrescentar vari�
     }
     if (caminho === "/automations/7/dados/preparacao" && r.method() === "PUT") {
       const c = corpo as { maquina_id: string; tipo: string; caminho?: string };
-      dd = { ...dd, preparacao: { ...c, maquina_nome: "MAQ65", escolhida_em: em(0),
+      dd = { ...dd, preparacao: { ...c, maquina_nome: "MAQ65", escolhida_em: em(0), espera_codigo: "instalando",
         espera: "A versão 1.2.0 ainda está em dependencias em MAQ65: começa quando chegar à configuração." } };
       return resposta(dd);
     }
@@ -369,7 +370,14 @@ test("Assistente de publicação: importar o .env com prévia, acrescentar vari�
   // Dados: a máquina e o dump; o Portal começa quando a versão chega e a tela mostra os passos reais.
   await page.getByTestId("proxima-etapa").click();
   await expect(page).toHaveURL(/etapa=dados$/);
-  await page.getByTestId("prep-maquina").selectOption("mch_65");
+  // A máquina num cartão: se está conectada e se a versão já chegou lá.
+  const maquinas = page.getByTestId("prep-maquina");
+  await expect(maquinas.locator("[data-maquina=mch_65]")).toContainText("conectada");
+  await expect(maquinas.locator("[data-maquina=mch_65]")).toContainText("v0.4.0 a caminho: começa quando chegar");
+  await expect(maquinas.locator("[data-maquina=mch_10]")).toContainText("desconectada");
+  await expect(page.getByTestId("trilha-dos-dados").locator("li").first()).toHaveAttribute("data-estado", "atual");
+  await maquinas.getByRole("radio", { name: "MAQ65" }).check();
+  await expect(page.getByTestId("trilha-dos-dados").locator("li").first()).toHaveAttribute("data-estado", "feito");
   await expect(page.getByTestId("soltar-dump")).toBeVisible();  // o foco é importar: escolher ou arrastar os bancos
   await expect(page.getByTestId("bancos-declarados")).toContainText("dados/empresas.db");
   await page.getByTestId("dump-caminho").click();
@@ -381,12 +389,17 @@ test("Assistente de publicação: importar o .env com prévia, acrescentar vari�
     .toEqual({ maquina_id: "mch_65", tipo: "importar", caminho: "C:\\Dumps\\folha.db" });
   // O motivo real da espera, e "Tentar agora" para conferir de novo sem enviar o dump outra vez.
   await expect(page.getByTestId("espera-da-preparacao")).toContainText("Esperando: A versão 1.2.0 ainda está em dependencias em MAQ65");
+  // O motivo em destaque, pelo código: o título e o que fazer; na trilha, a preparação esperando.
+  await expect(page.getByTestId("espera-da-preparacao")).toHaveAttribute("data-codigo", "instalando");
+  await expect(page.getByTestId("espera-da-preparacao")).toContainText("Esperando a versão chegar à máquina");
+  await expect(page.getByTestId("trilha-dos-dados").locator("li").nth(2)).toHaveAttribute("data-estado", "esperando");
   await expect(page.getByTestId("tentar-preparacao")).toBeVisible();
   await page.screenshot({ path: `${TELAS}/assistente-dados-escolhido-1440.png`, fullPage: true, animations: "disabled" });
   const andamento = page.getByTestId("andamento-da-preparacao");
   await expect(andamento).toContainText("Importar dump (pela escolha): em andamento", { timeout: 15_000 });
   await expect(andamento).toContainText("Restaurar");
   await expect(andamento).toContainText("conferindo");
+  await expect(andamento).toContainText("0 de 2 passos");
   await page.screenshot({ path: `${TELAS}/assistente-dados-andamento-1440.png`, fullPage: true, animations: "disabled" });
 
   // Voltar ao ENV: o que foi configurado continua (está no Portal). Assinar e instalar; recarregar abre o mesmo passo.
@@ -474,7 +487,7 @@ test("Assinar e instalar: o dump escolhido sobe em partes; sem chave, o admin in
 
   // Dados: escolher o arquivo; sobe em duas partes, o Portal confere e a escolha leva o envio (não um caminho).
   await abrir(page, "/automations/publicar?automacao=7&publicada=32&etapa=dados");
-  await page.getByTestId("prep-maquina").selectOption("mch_65");
+  await page.getByTestId("prep-maquina").getByRole("radio", { name: "MAQ65" }).check();
   // Os dois bancos de uma vez (e um arquivo que não é desta automação, que fica de fora).
   await page.getByTestId("arquivo-do-dump").setInputFiles([
     { name: "empresas.db", mimeType: "application/octet-stream", buffer: conteudo },
