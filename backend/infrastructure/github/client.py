@@ -15,6 +15,8 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import ssl
+import threading
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -33,9 +35,15 @@ class GithubAppNotConfiguredError(Exception):
 
 
 class GithubApiError(Exception):
-    def __init__(self, status_code: int, message: str) -> None:
+    def __init__(self, status_code: int, message: str, *, limite_volta_em: datetime | None = None) -> None:
         super().__init__(f"GitHub API error ({status_code}): {message}")
         self.status_code = status_code
+        # Limite de requisições atingido (16/12/2026): quando o GitHub volta a responder (``x-ratelimit-reset``).
+        self.limite_volta_em = limite_volta_em
+
+    @property
+    def limite_atingido(self) -> bool:
+        return self.limite_volta_em is not None
 
 
 @dataclass(frozen=True)
@@ -68,6 +76,19 @@ Cred = int | GithubCredencial
 
 _installation_token_cache: dict[int, tuple[str, float]] = {}
 
+# O contexto TLS (os certificados de raiz do certifi), criado uma vez por processo (16/12/2026): montar um a cada
+# cliente custava ~0,5 s por pedido no Windows. A verificação é a mesma de antes (o padrão do httpx).
+_contexto_tls: ssl.SSLContext | None = None
+_contexto_tls_lock = threading.Lock()
+
+
+def contexto_tls() -> ssl.SSLContext:
+    global _contexto_tls
+    with _contexto_tls_lock:
+        if _contexto_tls is None:
+            _contexto_tls = httpx.create_ssl_context()
+        return _contexto_tls
+
 # Tests swap this for ``httpx.MockTransport``: no test talks to the real GitHub.
 TRANSPORTE: httpx.BaseTransport | None = None
 
@@ -81,7 +102,7 @@ class GithubAppClient:
                 "Integracao com GitHub nao configurada. Defina GITHUB_APP_ID e GITHUB_APP_PRIVATE_KEY."
             )
         self._http = httpx.Client(base_url=self.settings.github_api_base_url, timeout=30.0, trust_env=False,
-                                  transport=TRANSPORTE)
+                                  transport=TRANSPORTE, verify=contexto_tls())
 
     def _app_jwt(self) -> str:
         if not self.settings.github_app_configured:
@@ -122,7 +143,7 @@ class GithubAppClient:
                 message = response.json().get("message", response.text)
             except Exception:
                 message = response.text
-            raise GithubApiError(response.status_code, message)
+            raise GithubApiError(response.status_code, message, limite_volta_em=_limite_volta_em(response))
 
     def install_url(self) -> str:
         if not self.settings.github_app_slug:
@@ -297,6 +318,17 @@ class GithubAppClient:
 
     def close(self) -> None:
         self._http.close()
+
+
+def _limite_volta_em(response: httpx.Response) -> datetime | None:
+    """403/429 por limite de requisições: o GitHub manda ``x-ratelimit-remaining: 0`` e o ``x-ratelimit-reset``
+    (segundos desde 1970). Outro 403 (sem permissão) não tem isso."""
+    if response.status_code not in (403, 429) or response.headers.get("x-ratelimit-remaining") != "0":
+        return None
+    try:
+        return datetime.fromtimestamp(int(response.headers.get("x-ratelimit-reset", "")), UTC)
+    except ValueError:
+        return datetime.now(UTC)
 
 
 def _validade(texto: str | None) -> datetime | None:

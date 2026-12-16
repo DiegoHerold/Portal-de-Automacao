@@ -136,9 +136,11 @@ export type ReferenciaDoGithub = { conexao_id: number; dono: string; repositorio
 export type PedidoDoGithub = ReferenciaDoGithub & { caminho?: string; commit?: string };
 
 /** Lista as automações (cada ``automation.yaml``) de um commit do repositório. */
-export function procurarAutomacoes(referencia: ReferenciaDoGithub, token: string): Promise<AutomacoesDoRepositorio> {
+export function procurarAutomacoes(referencia: ReferenciaDoGithub, token: string,
+  { atualizar = false, signal }: { atualizar?: boolean; signal?: AbortSignal } = {}): Promise<AutomacoesDoRepositorio> {
+  // `atualizar`: lê de novo o commit mais novo da referência, sem a memória curta do Portal (depois de um push).
   return apiRequest<AutomacoesDoRepositorio>("/publicacao/rascunhos/github/automacoes", {
-    method: "POST", token, body: JSON.stringify(referencia),
+    method: "POST", token, signal, body: JSON.stringify(atualizar ? { ...referencia, atualizar: true } : referencia),
   });
 }
 

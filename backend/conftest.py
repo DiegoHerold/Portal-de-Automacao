@@ -52,3 +52,21 @@ def pytest_configure(config) -> None:  # noqa: ARG001
 
 def pytest_unconfigure(config) -> None:  # noqa: ARG001
     shutil.rmtree(_PASTA, ignore_errors=True)
+
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _memoria_do_github_vazia():
+    """A memória curta do GitHub (ADR-077) vive no processo, e os commits baixados ficam 15 min em
+    ``<rascunhos>/_commits``: cada teste começa e termina sem nada guardado."""
+    from infrastructure.github import cache
+
+    def limpar() -> None:
+        cache.limpar()
+        shutil.rmtree(os.path.join(os.environ["PUBLICACAO_RASCUNHOS_PATH"], "_commits"), ignore_errors=True)
+
+    limpar()
+    yield
+    limpar()

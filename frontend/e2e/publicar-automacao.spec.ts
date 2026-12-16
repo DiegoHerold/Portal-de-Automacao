@@ -319,6 +319,7 @@ test("Publicar do GitHub: uma automação no repositório vai direto ao relatór
   // Conexão: uma só ativa (a desativada não conta), então segue sozinho. Nove repositórios: a lista ganha a busca.
   const passos = page.getByTestId("passos");
   await expect(passos.locator("li")).toHaveText([/Repositório · Projeto/, /Análise/, /ENV e segredos/, /Dados/, /Assinar e instalar/]);
+  await expect(passos.locator("li").nth(1)).toHaveAttribute("data-estado", "falta");
   await expect(passos.locator("[aria-current=step]")).toContainText("Repositório");
   const assistente = page.getByTestId("origem-github");
   await expect(assistente.getByTestId("repositorio")).toHaveCount(9);
@@ -328,19 +329,28 @@ test("Publicar do GitHub: uma automação no repositório vai direto ao relatór
   await page.screenshot({ path: `${TELAS}/github-repositorio-1920.png`, animations: "disabled" });
   await assistente.getByTestId("repositorio").click();
 
-  // Ramo: o padrão já vem escolhido; tag e commit ficam atrás de "Usar uma tag ou um commit".
-  await expect(passos.locator("[aria-current=step]")).toContainText("Ramo");
+  // Clicou no repositório: o ramo padrão já vem escolhido e o Portal procura as automações na hora, sem outro clique.
+  await expect(passos.locator("[aria-current=step]")).toContainText("Repositório · Automações");
   await expect(assistente.getByLabel("Ramo")).toHaveValue("main");
-  await assistente.getByTestId("usar-tag-ou-commit").click();
+  const achada = assistente.getByTestId("automacao-achada");
+  await expect(achada).toHaveCount(1);
+  await expect(achada.getByRole("checkbox")).toBeChecked();  // uma só: já vem marcada
+  await expect(page.getByTestId("conferir-automacoes")).toHaveText(/Conferir Robô da folha$/);
+  // Tag e commit: ao lado do ramo. A tag procura de novo; o commit só com o hash completo (e o resultado antigo sai).
+  await assistente.getByTestId("usar-tag").click();
   await expect(assistente.getByLabel("Tag")).toHaveValue("v1.2.0");
-  await assistente.getByRole("button", { name: "Commit", exact: true }).click();
+  await expect.poll(() => pedidos.filter((p) => p.caminho === "/publicacao/rascunhos/github/automacoes").length).toBe(2);
+  await assistente.getByTestId("usar-commit").click();
   await assistente.getByLabel("Commit").fill("c0ffee12");
   await expect(assistente).toContainText("Use o hash completo do commit");
-  await expect(page.getByTestId("procurar-automacoes")).toBeDisabled();
-  await assistente.getByTestId("usar-tag-ou-commit").click();
+  await expect(page.getByTestId("conferir-automacoes")).toHaveCount(0);
+  // De volta ao ramo: o que a sessão já leu volta na hora, sem perguntar de novo ao Portal.
+  await assistente.getByTestId("usar-ramo").click();
   await expect(assistente.getByLabel("Ramo")).toHaveValue("main");
+  await expect(page.getByTestId("conferir-automacoes")).toBeEnabled();
+  expect(pedidos.filter((p) => p.caminho === "/publicacao/rascunhos/github/automacoes")).toHaveLength(2);
   await page.screenshot({ path: `${TELAS}/github-ramo-1920.png`, animations: "disabled" });
-  await page.getByTestId("procurar-automacoes").click();
+  await page.getByTestId("conferir-automacoes").click();
 
   // Uma automação só no commit: sem escolha, vai direto ao relatório, presa ao commit lido.
   await expect(page).toHaveURL(/\?rascunho=rpb_g1$/);
@@ -359,6 +369,12 @@ test("Publicar do GitHub: uma automação no repositório vai direto ao relatór
   await expect(relatorio.getByTestId("resumo-pacote")).toContainText("Não montado");
   const pendencias = relatorio.getByTestId("pendencia");
   await expect(pendencias).toHaveCount(2);
+  // O veredito no alto e o índice com a contagem de cada seção; nos passos, a Análise marcada com erro.
+  await expect(relatorio.getByTestId("veredito")).toContainText("1 pendência impede publicar");
+  await expect(relatorio.getByTestId("veredito")).toHaveAttribute("data-tom", "destructive");
+  await expect(relatorio.getByTestId("indice-da-analise")).toContainText("Impedem publicar1");
+  await expect(relatorio.getByTestId("indice-da-analise")).toContainText("Alertas1");
+  await expect(passos.locator("li").nth(1)).toHaveAttribute("data-estado", "erro");
   // O que a máquina vai precisar (Agent 0.5.0): da análise do SDK; o que só ferramentas leem e o "info" não aparecem.
   const requisitos = relatorio.getByTestId("requisitos-do-rascunho");
   await expect(requisitos.getByTestId("req-python")).toContainText("Python 3.12.10 · 4 dependências");
@@ -513,16 +529,17 @@ test("Publicar do GitHub: várias automações no repositório, escolher duas, t
   const achadas = assistente.getByTestId("automacao-achada");
   await expect(achadas).toHaveCount(3);
   await expect(page.getByTestId("passos").locator("[aria-current=step]")).toContainText("Automações");
-  await expect(achadas.nth(0)).toContainText("biason.robo-ponto · v2.1.0 · pasta raiz do repositório");
+  await expect(achadas.nth(0)).toContainText("biason.robo-ponto · pasta raiz do repositório");
+  await expect(achadas.nth(0)).toContainText("v2.1.0");
   await expect(achadas.nth(0)).toContainText("Já no catálogo: Robô do ponto");
   await expect(achadas.nth(0).getByRole("checkbox")).toBeChecked();
-  await expect(achadas.nth(1)).toContainText("biason.robo-folha · v1.3.0 · pasta folha");
+  await expect(achadas.nth(1)).toContainText("biason.robo-folha · pasta folha");
   await expect(achadas.nth(1)).toContainText("Apagada do catálogo — publicar traz de volta");
   await expect(achadas.nth(1).getByRole("checkbox")).not.toBeChecked();
   await expect(achadas.nth(2)).toContainText("automation.yaml inválido: falta automation.id");
   await expect(achadas.nth(2).getByRole("checkbox")).toBeDisabled();
   await expect(assistente.getByTestId("repositorio-truncado")).toBeVisible();
-  await expect(page.getByTestId("conferir-automacoes")).toHaveText(/Conferir 1 automação$/);
+  await expect(page.getByTestId("conferir-automacoes")).toHaveText(/Conferir Robô do ponto$/);
   await achadas.nth(1).getByRole("checkbox").check();
   await expect(page.getByTestId("conferir-automacoes")).toHaveText(/Conferir 2 automações$/);
   await page.screenshot({ path: `${TELAS}/github-automacoes-1440.png`, animations: "disabled" });
@@ -596,16 +613,14 @@ test("Publicar do GitHub: escolher a conexão; repositório sem automation.yaml 
   // Duas conexões ativas: a pessoa escolhe.
   const assistente = page.getByTestId("origem-github");
   await expect(page.getByTestId("passos").locator("[aria-current=step]")).toContainText("Conexão");
-  await expect(assistente.getByTestId("lista-de-conexoes").locator("li")).toHaveCount(2);
+  await expect(assistente.getByTestId("lista-de-conexoes").getByRole("button")).toHaveCount(2);
   await page.screenshot({ path: `${TELAS}/github-conexao-1440.png`, animations: "disabled" });
-  await assistente.getByRole("button", { name: /conta diego-biason/ }).click();
+  await assistente.getByRole("button", { name: /diego-biason/ }).click();
 
-  // Um repositório só: segue sozinho para o ramo; voltar mostra a lista.
+  // Um repositório só: escolhido sozinho, com a lista ao lado, e a procura no ramo padrão já roda.
   await expect(assistente.getByLabel("Ramo")).toHaveValue("main");
-  await assistente.getByTestId("voltar-no-assistente").click();
   await expect(assistente.getByTestId("repositorio")).toHaveCount(1);
-  await assistente.getByTestId("repositorio").click();
-  await page.getByTestId("procurar-automacoes").click();
+  await expect(assistente.getByTestId("repositorio")).toHaveAttribute("aria-current", "true");
 
   // Nenhum automation.yaml: o texto para a IA levar o repositório ao padrão.
   const nenhuma = assistente.getByTestId("nenhuma-automacao");

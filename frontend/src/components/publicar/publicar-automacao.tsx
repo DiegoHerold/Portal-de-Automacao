@@ -6,7 +6,7 @@ import { AlertTriangle, Lock, RotateCw } from "lucide-react";
 
 import { DescartarRascunho, PublicarRascunho } from "@/components/publicar/acao-do-rascunho";
 import { EnvioDoPacote } from "@/components/publicar/envio-do-pacote";
-import { OrigemGithub, type InicialDoGithub } from "@/components/publicar/origem-github";
+import { OrigemGithub, SUBPASSOS_DO_GITHUB, type InicialDoGithub } from "@/components/publicar/origem-github";
 import { OrigemPasta } from "@/components/publicar/origem-pasta";
 import { ConfigurarEImplantar, type Etapa } from "@/components/publicar/configurar-e-implantar";
 import { PASSOS_DA_PASTA, PASSOS_DEPOIS, PASSOS_DO_GITHUB, Passos, passoDoRascunho } from "@/components/publicar/passos";
@@ -57,8 +57,6 @@ const ABAS = [
   { value: "pasta", label: "Pasta deste PC" },
 ];
 const ABERTOS = new Set(["aguardando_envio", "enviando", "pronto", "com_pendencias"]);
-/** Dentro do passo Repositório, onde o assistente do GitHub está. */
-const SUBPASSOS_DO_GITHUB = ["Conexão", "Projeto", "Ramo", "Automações"];
 
 /** Os ids do lote no endereço, com o atual dentro e sem repetir. */
 function idsDoLote(atual: string, lote: string | null): string[] {
@@ -293,10 +291,10 @@ export function PublicarAutomacao() {
   } else if (!rascunho) {
     conteudo = (
       <>
-        <Passos atual={0} nomes={[...(aba === "pasta" ? PASSOS_DA_PASTA
-          : [`${PASSOS_DO_GITHUB[0]} · ${SUBPASSOS_DO_GITHUB[passoDoAssistente] ?? ""}`, ...PASSOS_DO_GITHUB.slice(1)]), ...PASSOS_DEPOIS]} />
+        <Passos atual={0} nomes={[...(aba === "pasta" ? PASSOS_DA_PASTA : PASSOS_DO_GITHUB), ...PASSOS_DEPOIS]}
+          detalhe={aba === "github" ? SUBPASSOS_DO_GITHUB[passoDoAssistente] ?? null : null} />
         <SectionCard title="De onde vem a automação"
-          description={aba === "pasta" ? "A pasta da automação, com o automation.yaml na raiz." : "Escolha a conexão, o repositório e o ramo: o Portal acha cada automation.yaml."}
+          description={aba === "pasta" ? "A pasta da automação, com o automation.yaml na raiz." : "Escolha o repositório: o Portal lê o ramo padrão e mostra cada automação que encontrar."}
           actions={<Tabs items={ABAS} value={aba} onValueChange={(v) => setAba(v as Aba)} />} data-testid="origem">
           {aba === "github"
             ? <OrigemGithub inicial={inicial} onPasso={setPassoDoAssistente} onPreparados={(rascunhos, f) => abrirLote(rascunhos, f)} />
@@ -313,7 +311,8 @@ export function PublicarAutomacao() {
     const prompt = aberto ? promptDeCorrecao(rascunho) : null;
     conteudo = (
       <>
-        {!resultado && <Passos nomes={nomes} atual={passoDoRascunho(rascunho)} />}
+        {!resultado && <Passos nomes={nomes} atual={passoDoRascunho(rascunho)}
+          estados={rascunho.situacao === "com_pendencias" ? { [passoDoRascunho(rascunho)]: "erro" } : undefined} />}
         {falhas.length > 0 && (
           <div role="alert" className="flex gap-2 rounded-lg border border-warning/40 bg-warning/5 p-3 text-sm" data-testid="falhas-do-lote">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />

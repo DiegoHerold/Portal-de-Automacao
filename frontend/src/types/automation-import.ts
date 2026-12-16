@@ -23,7 +23,7 @@ export type { AutomationVersionResponse as AutomationVersion } from "@/types/cat
 export type AutomationSource = {
   id: number;
   automation_id: number;
-  type: "github" | "manual_upload";
+  type: "github" | "manual_upload" | "pasta";
   integration_id?: number | null;
   owner?: string | null;
   repository?: string | null;

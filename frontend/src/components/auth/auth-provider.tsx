@@ -6,6 +6,7 @@ import { createContext, useEffect, useMemo, useState } from "react";
 import { SESSAO_EXPIRADA, SESSAO_RENOVADA } from "@/lib/api";
 import { clearStoredToken, fetchCurrentUser, getStoredToken, login, setStoredToken } from "@/lib/auth";
 import { naCasca, pedirACasca } from "@/lib/casca";
+import { esquecerTudo } from "@/lib/memoria-da-sessao";
 import { esquecerSessaoLembrada, renovarSessao, sessaoLembrada, venceEm } from "@/lib/sessao-lembrada";
 
 /** Navegador confiável: troca a sessão alguns minutos antes de ela vencer, para nenhuma tela ver o 401. */
@@ -32,6 +33,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<CurrentUser | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  // Saiu (ou a sessão venceu): o que as telas guardaram na memória da sessão vai junto (lib/memoria-da-sessao.ts).
+  useEffect(() => {
+    if (!token) esquecerTudo();
+  }, [token]);
 
   useEffect(() => {
     let vivo = true;

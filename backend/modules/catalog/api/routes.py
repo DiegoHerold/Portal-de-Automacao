@@ -82,6 +82,7 @@ from modules.catalog.application.use_cases import (
 )
 from modules.catalog.domain.errors import CatalogError
 from modules.catalog.infrastructure.adapters import build_catalog_adapters
+from modules.catalog.infrastructure.resumo_do_catalogo import resumo as resumo_do_catalogo_de
 from modules.fleet.application.use_cases import GetAutomationWorkerPreferences, ReplaceAutomationWorkerPreferences
 from modules.fleet.infrastructure.repositories import SqlAlchemyAutomationWorkerPreferenceRepository
 from modules.governance.domain.audit import AuditEvent
@@ -193,6 +194,17 @@ def list_automations(
         for item in automations
         if item.category_id in allowed_category_ids
     ]
+
+
+@router.get("/automations/catalogo")
+def resumo_do_catalogo(db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> list[dict[str, Any]]:
+    """Para os cartões do Catálogo (16/12/2026): origem, repositório e ramo, versão publicada e se a última
+    verificação achou atualização, das automações que a pessoa vê. Não pergunta nada ao GitHub."""
+    automations = ListAutomations(build_catalog_adapters(db).catalog).execute()
+    if not _is_admin(user):
+        permitidas = _allowed_category_ids(user, "can_view")
+        automations = [item for item in automations if item.category_id in permitidas]
+    return resumo_do_catalogo_de(db, [item.id for item in automations])
 
 
 @router.get("/automations/{automation_id}", response_model=AutomationResponse)

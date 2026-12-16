@@ -23,6 +23,7 @@ from sqlalchemy import text
 
 from infrastructure.config import get_settings
 from infrastructure.github import client as github_client
+from modules.catalog.infrastructure import rascunhos as rascunhos_do_catalogo
 from modules.shared.infrastructure import sdk
 from tests.db.semente import automacao
 
@@ -68,10 +69,16 @@ class GithubSimulado:
         self.falha_na_arvore: int | None = None
         self.chamadas: list[str] = []
         self.conta = "biason-ti"
+        self.recusar_token = False  # o GitHub responde 401 (token vencido ou revogado)
+        self.limite = False  # o GitHub responde 403 de limite de consultas
 
     def __call__(self, pedido: httpx.Request) -> httpx.Response:
         self.chamadas.append(f"{pedido.method} {pedido.url.path}")
-        if pedido.headers.get("Authorization") not in (f"Bearer {TOKEN}", f"Bearer {OUTRO_TOKEN}"):
+        if self.limite:
+            volta = str(int(datetime.now(UTC).timestamp()) + 600)
+            return httpx.Response(403, json={"message": "API rate limit exceeded"},
+                                  headers={"x-ratelimit-remaining": "0", "x-ratelimit-reset": volta})
+        if self.recusar_token or pedido.headers.get("Authorization") not in (f"Bearer {TOKEN}", f"Bearer {OUTRO_TOKEN}"):
             return httpx.Response(401, json={"message": "Bad credentials"})
         if pedido.url.path == "/user":
             conta = self.conta if pedido.headers["Authorization"] == f"Bearer {TOKEN}" else "outra-conta"
@@ -110,6 +117,9 @@ class GithubSimulado:
 def github(monkeypatch):
     simulado = GithubSimulado()
     monkeypatch.setattr(github_client, "TRANSPORTE", httpx.MockTransport(simulado))
+    # O simulador troca o conteúdo do mesmo commit entre um passo e outro (o GitHub de verdade nunca faz isso): sem
+    # guardar o commit baixado, salvo no teste que confere exatamente isso.
+    monkeypatch.setattr(rascunhos_do_catalogo, "TARBALL_GUARDADO_S", 0)
     get_settings.cache_clear()
     yield simulado
     get_settings.cache_clear()
@@ -224,6 +234,12 @@ def test_publica_do_github_o_commit_exato_e_nao_duplica(cliente, github, sessao,
     # ela que Requisitos mostra, e não "nenhuma versão publicada" (15/12/2026).
     automacao = publicada.json()["automation_id"]
     assert sessao.execute(text("SELECT status FROM automation_versions WHERE id = :v"), {"v": versao}).scalar_one() == "ready"
+    # O cartão do Catálogo (16/12/2026): de onde vem e a versão, sem perguntar nada ao GitHub.
+    github.chamadas.clear()
+    cartao = next(c for c in cliente.get("/api/v1/automations/catalogo").json() if c["automation_id"] == automacao)
+    assert (cartao["origem"], cartao["repositorio"], cartao["versao"], cartao["versao_publicada"],
+            cartao["atualizacao_disponivel"]) == ("github", "biason/robo", "1.0.0", False, False)
+    assert github.chamadas == []
     requisitos = cliente.get(f"/api/v1/automations/{automacao}/requisitos")
     assert requisitos.status_code == 200, requisitos.text
     assert requisitos.json()["versao"] == {"id": versao, "versao": "1.0.0"}
@@ -518,7 +534,8 @@ def test_automacoes_do_commit_recusas_e_arvore_cortada(cliente, github) -> None:
     conexao = _conectar(cliente)
     r = cliente.post(AUTOMACOES, json=_origem(conexao, "outro"))  # o GitHub responde 404
     assert r.status_code == 422
-    assert r.json()["error"]["message"].startswith("O token não vê este repositório ou esta referência")
+    assert r.json()["error"]["message"].startswith("O token desta conexão não vê este repositório ou esta referência")
+    assert r.json()["error"]["code"] == "GITHUB_SEM_ACESSO"
     assert cliente.post(AUTOMACOES, json={**_origem(conexao), "referencia": "../main"}).status_code == 422
     github.falha_na_arvore = 503
     assert cliente.post(AUTOMACOES, json=_origem(conexao)).status_code == 502
@@ -528,6 +545,75 @@ def test_automacoes_do_commit_recusas_e_arvore_cortada(cliente, github) -> None:
     r = cliente.post(AUTOMACOES, json=_origem(conexao))
     assert r.status_code == 200 and r.json()["truncado"] is True
     assert [a["chave"] for a in r.json()["automacoes"]] == ["robo.cortado"]
+
+
+def test_procura_guarda_o_que_nao_muda_e_atualizar_le_o_commit_de_novo(cliente, github) -> None:
+    """ADR-077: a segunda procura vem da memória curta (nada vai ao GitHub); ``atualizar`` lê só o commit mais novo
+    do ramo, e a árvore e os arquivos do mesmo commit continuam vindo da memória."""
+    conexao = _conectar(cliente)
+    github.arvore = {f"{p}/automation.yaml": _manifesto(f"robo.{p}") for p in ("a", "b", "c", "d")}
+    github.chamadas.clear()
+    primeira = cliente.post(AUTOMACOES, json=_origem(conexao))
+    assert primeira.status_code == 200, primeira.text
+    assert [a["chave"] for a in primeira.json()["automacoes"]] == ["robo.a", "robo.b", "robo.c", "robo.d"]
+    assert sorted(c for c in github.chamadas if "/contents/" in c) == [
+        f"GET /repos/biason/robo/contents/{p}/automation.yaml" for p in ("a", "b", "c", "d")]
+
+    github.chamadas.clear()
+    segunda = cliente.post(AUTOMACOES, json=_origem(conexao))
+    assert segunda.json() == primeira.json()
+    assert github.chamadas == []
+
+    terceira = cliente.post(AUTOMACOES, json={**_origem(conexao), "atualizar": True})
+    assert terceira.json() == primeira.json()
+    assert github.chamadas == ["GET /repos/biason/robo/commits/main"]
+
+
+def test_conferir_varias_automacoes_do_mesmo_commit_baixa_o_commit_uma_vez(cliente, github, tmp_path, monkeypatch) -> None:
+    """ADR-077: o repositório baixado num commit exato fica 15 min para as outras automações do mesmo commit."""
+    monkeypatch.setattr(rascunhos_do_catalogo, "TARBALL_GUARDADO_S", 900)
+    mono = tmp_path / "mono"
+    _projeto(mono / "robo-a", "robo.mesmo_commit_a")
+    _projeto(mono / "robo-b", "robo.mesmo_commit_b")
+    github.tarball = _tarball(mono)
+    conexao = _conectar(cliente)
+    github.chamadas.clear()
+    corpo = {**_origem(conexao), "commit": COMMIT}
+    for pasta in ("robo-a", "robo-b"):
+        r = cliente.post(f"{RASCUNHOS}/github", json={**corpo, "caminho": pasta})
+        assert r.status_code == 201, r.text
+        assert r.json()["caminho"] == pasta
+    assert [c for c in github.chamadas if "/tarball/" in c] == [f"GET /repos/biason/robo/tarball/{COMMIT}"]
+    guardados = list((Path(get_settings().publicacao_rascunhos_path) / "_commits").iterdir())
+    assert len(guardados) == 1 and guardados[0].suffixes == [".tar", ".gz"]  # nada pela metade, nenhum token no nome
+    assert TOKEN not in guardados[0].name
+
+
+def test_recusas_do_github_nao_tiram_a_pessoa_do_portal_e_dizem_o_que_fazer(cliente, github) -> None:
+    conexao = _conectar(cliente)
+    repositorios = f"/api/v1/integrations/github/{conexao['id']}/repositories"
+    github.recusar_token = True
+    for r in (cliente.post(AUTOMACOES, json=_origem(conexao)), cliente.get(repositorios)):
+        # 401 seria "a sua sessão no Portal venceu": vira 422 com o código, e a frase leva às Integrações.
+        assert r.status_code == 422, r.text
+        assert r.json()["error"]["code"] == "GITHUB_TOKEN_RECUSADO"
+        assert "Configurações › Integrações" in r.json()["error"]["message"]
+    github.recusar_token = False
+    github.limite = True
+    r = cliente.get(repositorios)
+    assert r.status_code == 429 and r.json()["error"]["code"] == "GITHUB_LIMITE"
+    assert "Volta em 10 minutos" in r.json()["error"]["message"]
+    r = cliente.post(AUTOMACOES, json=_origem(conexao))
+    assert r.status_code == 429 and r.json()["error"]["code"] == "GITHUB_LIMITE"
+    github.limite = False
+
+    # Recusa não fica na memória; a resposta boa fica, e ?atualizar=1 pergunta de novo.
+    assert cliente.get(repositorios).json()[0]["full_name"] == "biason/robo"
+    github.chamadas.clear()
+    assert cliente.get(repositorios).status_code == 200 and github.chamadas == []
+    assert cliente.get(f"{repositorios}?atualizar=1").status_code == 200 and github.chamadas == ["GET /user/repos"]
+    ramos = f"{repositorios}/biason/robo/tags"
+    assert cliente.get(ramos).json() == [{"nome": "v1.0.0", "commit": COMMIT}]
 
 
 def test_rascunho_de_uma_pasta_leva_so_ela_e_guarda_o_caminho(cliente, github, sessao, administrador, tmp_path,

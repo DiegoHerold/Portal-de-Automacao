@@ -20,6 +20,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+import httpx
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.responses import RedirectResponse
 from sqlalchemy import select
@@ -27,6 +28,7 @@ from sqlalchemy.orm import Session
 
 from infrastructure.config import get_settings
 from infrastructure.database import get_db
+from infrastructure.github import cache as cache_do_github
 from infrastructure.github.client import GithubApiError, GithubAppClient, GithubAppNotConfiguredError, GithubCredencial
 from infrastructure.github.device import GithubDeviceError
 from modules.access.api.dependencies import get_current_user
@@ -42,7 +44,7 @@ from modules.catalog.api.schemas import (
     GithubIntegrationResponse,
     GithubRepositoryResponse,
 )
-from modules.catalog.infrastructure import github_conexao
+from modules.catalog.infrastructure import github_conexao, github_recusas
 from modules.catalog.infrastructure.import_packaging import AutomationImportPackagingError, CatalogImportPackagingService
 from modules.catalog.infrastructure.orm.models import GithubIntegrationRecord
 
@@ -259,17 +261,15 @@ def disconnect(integration_id: int, db: Session = Depends(get_db), user: Any = D
 @router.get("/{integration_id}/repositories", response_model=list[GithubRepositoryResponse])
 def list_repositories(
     integration_id: int,
+    atualizar: bool = False,
     db: Session = Depends(get_db),
     user: Any = Depends(get_current_user),
 ) -> list[GithubRepositoryResponse]:
+    """Os repositórios que o token vê. 16/12/2026 (ADR-077): a resposta fica 2 min na memória curta do GitHub;
+    ``?atualizar=1`` pergunta de novo."""
     _ensure_admin_or_manager(db, user)
-    client, credencial = _abrir_or_http(db, integration_id)
-    try:
-        repos = client.list_repositories(credencial)
-    except GithubApiError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-    finally:
-        client.close()
+    repos = _perguntar(db, integration_id, "repositorios", cache_do_github.REPOSITORIOS, atualizar,
+                       lambda client, credencial: client.list_repositories(credencial), o_que="os repositórios")
     return [GithubRepositoryResponse(**repo.__dict__) for repo in repos]
 
 
@@ -278,28 +278,36 @@ def list_branches(
     integration_id: int,
     owner: str,
     repository: str,
+    atualizar: bool = False,
     db: Session = Depends(get_db),
     user: Any = Depends(get_current_user),
 ) -> list[str]:
     _ensure_admin_or_manager(db, user)
-    client, credencial = _abrir_or_http(db, integration_id)
-    try:
-        return client.list_branches(credencial, owner, repository)
-    except GithubApiError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-    finally:
-        client.close()
+    return _perguntar(db, integration_id, ("ramos", owner.lower(), repository.lower()), cache_do_github.RAMOS,
+                      atualizar, lambda client, credencial: client.list_branches(credencial, owner, repository))
 
 
 @router.get("/{integration_id}/repositories/{owner}/{repository}/tags")
-def list_tags(integration_id: int, owner: str, repository: str, db: Session = Depends(get_db),
+def list_tags(integration_id: int, owner: str, repository: str, atualizar: bool = False, db: Session = Depends(get_db),
               user: Any = Depends(get_current_user)) -> list[dict[str, str]]:
     _ensure_admin_or_manager(db, user)
+    return _perguntar(db, integration_id, ("tags", owner.lower(), repository.lower()), cache_do_github.TAGS,
+                      atualizar, lambda client, credencial: client.list_tags(credencial, owner, repository))
+
+
+def _perguntar(db: Session, integration_id: int, o_que_guardar: Any, validade: float, atualizar: bool,
+               perguntar: Any, *, o_que: str = "este repositório") -> Any:
+    """Pergunta ao GitHub pela conexão (ou pega da memória curta, por credencial) e traduz a recusa: token recusado
+    não vira 401 (que tiraria a pessoa do Portal), limite atingido diz quando volta."""
     client, credencial = _abrir_or_http(db, integration_id)
+    chave = (cache_do_github.impressao(credencial), *(o_que_guardar if isinstance(o_que_guardar, tuple)
+                                                       else (o_que_guardar,)))
     try:
-        return client.list_tags(credencial, owner, repository)
+        return cache_do_github.lembrar(chave, validade, lambda: perguntar(client, credencial), atualizar=atualizar)
     except GithubApiError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        raise github_recusas.recusa_do_github(exc, o_que=o_que).http() from exc
+    except httpx.HTTPError as exc:
+        raise github_recusas.sem_resposta().http() from exc
     finally:
         client.close()
 

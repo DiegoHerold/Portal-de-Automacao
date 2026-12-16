@@ -113,7 +113,8 @@ def test_conecta_pelo_codigo_e_lista_os_repositorios(cliente, github, sessao) ->
     assert cliente.post(conferir).json()["situacao"] == "conectado"  # de novo: a mesma resposta, sem GitHub
 
     contas = cliente.get("/api/v1/integrations/github").json()
-    conta = next(c for c in contas if c["account_login"] == "biason-ti")
+    # A mais nova da conta: outros testes no mesmo banco deixam conexões por token da mesma conta.
+    conta = max((c for c in contas if c["account_login"] == "biason-ti"), key=lambda c: c["id"])
     assert conta["auth_kind"] == "oauth" and conta["installation_id"] is None and TOKEN not in json.dumps(contas)
     sessao.expire_all()
     (cifrado,) = sessao.execute(text("SELECT access_token_encrypted FROM github_integrations WHERE id = :i"),
@@ -126,11 +127,15 @@ def test_conecta_pelo_codigo_e_lista_os_repositorios(cliente, github, sessao) ->
     ramos = cliente.get(f"/api/v1/integrations/github/{conta['id']}/repositories/biason/automacoes/branches")
     assert ramos.json() == ["main", "dev"]
 
-    # A mesma conta de novo: troca o token, não duplica.
+    # A mesma conta de novo: troca o token, não duplica (conta antes e depois: o banco é o mesmo dos outros testes).
+    def da_conta() -> int:
+        return [c["account_login"] for c in cliente.get("/api/v1/integrations/github").json()].count("biason-ti")
+
+    antes = da_conta()
     segundo = cliente.post("/api/v1/integrations/github/device/inicio").json()["id"]
     github.respostas_da_troca = [{"access_token": TOKEN, "scope": "repo"}]
     assert cliente.post(f"/api/v1/integrations/github/device/{segundo}/conferir").json()["situacao"] == "conectado"
-    assert [c["account_login"] for c in cliente.get("/api/v1/integrations/github").json()].count("biason-ti") == 1
+    assert da_conta() == antes
 
 
 def test_negado_vencido_e_client_id_errado(cliente, github, sessao) -> None:

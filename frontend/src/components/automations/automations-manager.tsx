@@ -1,15 +1,16 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { AlertTriangle, Plus, Search, Workflow } from "lucide-react";
+import { AlertTriangle, ArrowDownUp, Plus, Search, Workflow, X } from "lucide-react";
 
-import { AutomationCard, type UltimaExecucao } from "@/components/automations/automation-card";
+import { AutomationCard, AutomationCardSkeleton, type UltimaExecucao } from "@/components/automations/automation-card";
 import { useDisparo } from "@/components/painel/disparo-rapido";
 import { podeGerenciar } from "@/lib/permissions";
 import type { VisaoFila } from "@/lib/fila";
 import { AutomationForm, emptyAutomationForm, type AutomationFormState } from "@/components/automations/automation-form";
 import { NewAutomationDialog } from "@/components/automations/new-automation-dialog";
 import { EmptyState } from "@/components/shared/empty-state";
+import { PageTitle } from "@/components/shared/page-title";
 import { ErrorState } from "@/components/shared/error-state";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
@@ -21,6 +22,8 @@ import { useAvisos } from "@/hooks/use-avisos";
 import type { Painel } from "@/lib/painel";
 import { useAuth } from "@/hooks/use-auth";
 import { apiRequest } from "@/lib/api";
+import { ORDENS, type Ordem, type ResumoDoCatalogo } from "@/lib/catalogo";
+import { cn } from "@/lib/utils";
 import { syncExecutionConfig } from "@/lib/automation-config";
 import type { Automation } from "@/types/automation";
 import type { Category } from "@/types/category";
@@ -61,6 +64,9 @@ export function AutomationsManager() {
   const { token } = useAuth();
   const { toast } = useToast();
   const automations = useApi<Automation[]>("/automations");
+  // Origem, versão e atualização de cada uma (16/12/2026): uma consulta só, sem perguntar ao GitHub.
+  const resumos = useApi<ResumoDoCatalogo[]>("/automations/catalogo");
+  const resumoPor = useMemo(() => new Map((Array.isArray(resumos.data) ? resumos.data : []).map((r) => [r.automation_id, r])), [resumos.data]);
   const painel = useApi<Painel>("/painel", { pollMs: 30000 });
   useAvisos("/painel/avisos", () => void painel.refetch(), 1500);
   const rodandoPor = new Map<number, number>();
@@ -89,6 +95,7 @@ export function AutomationsManager() {
   const [query, setQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [verArquivadas, setVerArquivadas] = useState(false);
+  const [ordem, setOrdem] = useState<Ordem>("nome");
   const [newDialogOpen, setNewDialogOpen] = useState(false);
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -118,14 +125,26 @@ export function AutomationsManager() {
   const filtered = useMemo(() => {
     const list = automations.data ?? [];
     const q = query.trim().toLowerCase();
-    return list.filter((a) => {
-      const matchesQuery = !q || a.name.toLowerCase().includes(q) || a.slug.toLowerCase().includes(q);
+    const achadas = list.filter((a) => {
+      const repositorio = resumoPor.get(a.id)?.repositorio?.toLowerCase() ?? "";
+      const matchesQuery = !q || a.name.toLowerCase().includes(q) || a.slug.toLowerCase().includes(q)
+        || (a.description ?? "").toLowerCase().includes(q) || repositorio.includes(q);
       const matchesCategory = !categoryFilter || String(a.category_id) === categoryFilter;
       const arquivada = a.status === "archived";
       return matchesQuery && matchesCategory && arquivada === verArquivadas;
     });
-  }, [automations.data, query, categoryFilter, verArquivadas]);
+    const quando = (texto: string | null | undefined) => (texto ? new Date(texto).getTime() : 0);
+    return [...achadas].sort((a, b) => {
+      if (ordem === "ultima") return quando(ultimaPor.get(b.id)?.quando) - quando(ultimaPor.get(a.id)?.quando) || a.name.localeCompare(b.name, "pt-BR");
+      if (ordem === "publicada") return quando(resumoPor.get(b.id)?.publicada_em) - quando(resumoPor.get(a.id)?.publicada_em) || a.name.localeCompare(b.name, "pt-BR");
+      return a.name.localeCompare(b.name, "pt-BR");
+    });
+    // ultimaPor muda a cada render (Map novo), mas só os dados de recentes importam.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [automations.data, query, categoryFilter, verArquivadas, ordem, resumoPor, recentes.data]);
   const arquivadas = (automations.data ?? []).filter((a) => a.status === "archived").length;
+  const noCatalogo = (automations.data ?? []).length - arquivadas;
+  const comFiltro = Boolean(query.trim() || categoryFilter);
 
   function openCreate() {
     setNewDialogOpen(true);
@@ -135,8 +154,6 @@ export function AutomationsManager() {
     setEditing(automation);
     setEditModalOpen(true);
   }
-
-  const creationDependenciesLoading = categories.loading || workers.loading;
 
   async function saveEdit(form: AutomationFormState) {
     if (!token || !editing) return;
@@ -211,51 +228,88 @@ export function AutomationsManager() {
   }
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            className="pl-9"
-            placeholder="Buscar automação..."
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </div>
-        <Select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} className="sm:w-56">
-          <option value="">Todas as categorias</option>
-          {categories.data?.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </Select>
-        <Button variant={verArquivadas ? "primary" : "outline"} onClick={() => setVerArquivadas((v) => !v)} aria-pressed={verArquivadas}>
-          {verArquivadas ? "Voltar ao Catálogo" : `Arquivadas${arquivadas ? ` (${arquivadas})` : ""}`}
-        </Button>
-        {gerencia && (
-          <Button onClick={openCreate} disabled={creationDependenciesLoading}>
+    <div className="space-y-6">
+      <PageTitle
+        eyebrow="Catálogo"
+        title="Automações"
+        description="O que dá para rodar, por categoria, com a versão publicada e a última execução de cada uma."
+        actions={gerencia ? (
+          <Button size="lg" onClick={openCreate} className="shadow-sm" data-testid="nova-automacao">
             <Plus className="h-4 w-4" /> Nova automação
           </Button>
+        ) : undefined}
+      />
+
+      <div className="space-y-3">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input className="pl-9 pr-9" placeholder="Buscar por nome, descrição ou repositório" aria-label="Buscar automação"
+              value={query} onChange={(e) => setQuery(e.target.value)} />
+            {query && (
+              <button type="button" onClick={() => setQuery("")} aria-label="Limpar a busca"
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground">
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} className="w-full sm:w-52" aria-label="Categoria">
+              <option value="">Todas as categorias</option>
+              {categories.data?.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </Select>
+            <div className="relative w-full sm:w-52">
+              <ArrowDownUp className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Select value={ordem} onChange={(e) => setOrdem(e.target.value as Ordem)} className="pl-9" aria-label="Ordenar por">
+                {ORDENS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </Select>
+            </div>
+            <div className="inline-flex items-center gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Catálogo ou arquivadas">
+              {[{ arquivo: false, rotulo: `Catálogo${automations.data ? ` (${noCatalogo})` : ""}` },
+                { arquivo: true, rotulo: `Arquivadas${arquivadas ? ` (${arquivadas})` : ""}` }].map((opcao) => (
+                <button key={opcao.rotulo} type="button" aria-pressed={verArquivadas === opcao.arquivo} onClick={() => setVerArquivadas(opcao.arquivo)}
+                  className={cn("rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+                    verArquivadas === opcao.arquivo ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
+                  {opcao.rotulo}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+        {automations.data && comFiltro && (
+          <p className="text-sm text-muted-foreground" data-testid="resultado-da-busca">
+            {filtered.length === 1 ? "1 automação" : `${filtered.length} automações`} com este filtro ·{" "}
+            <button type="button" className="font-medium text-primary underline-offset-4 hover:underline"
+              onClick={() => { setQuery(""); setCategoryFilter(""); }}>
+              Limpar filtros
+            </button>
+          </p>
         )}
       </div>
 
-      {automations.error ? (
+      {automations.error && !automations.data ? (
         <ErrorState message={automations.error} onRetry={automations.refetch} />
       ) : automations.loading ? (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3" aria-busy="true" aria-label="Carregando o catálogo">
           {Array.from({ length: 6 }).map((_, i) => (
-            <Skeleton key={i} className="h-40 rounded-lg" />
+            <AutomationCardSkeleton key={i} />
           ))}
         </div>
       ) : filtered.length === 0 ? (
         <EmptyState
           icon={Workflow}
-          title="Nenhuma automacao"
-          description={query || categoryFilter ? "Nenhum resultado para o filtro atual." : "Crie sua primeira automacao."}
+          title={verArquivadas && !comFiltro ? "Nenhuma automação arquivada" : comFiltro ? "Nada com este filtro" : "Nenhuma automação ainda"}
+          description={verArquivadas && !comFiltro ? "Arquivar tira a automação do Catálogo sem apagar o histórico; ela aparece aqui para restaurar."
+            : comFiltro ? "Tente outro termo ou limpe os filtros." : "Publique a primeira automação a partir do GitHub ou de uma pasta deste PC."}
           action={
-            !query && !categoryFilter ? (
-              <Button onClick={openCreate} disabled={creationDependenciesLoading}>
+            comFiltro ? (
+              <Button variant="outline" onClick={() => { setQuery(""); setCategoryFilter(""); }}>Limpar filtros</Button>
+            ) : !verArquivadas && gerencia ? (
+              <Button onClick={openCreate}>
                 <Plus className="h-4 w-4" /> Nova automação
               </Button>
             ) : undefined
@@ -268,6 +322,7 @@ export function AutomationsManager() {
               key={a.id}
               automation={a}
               categoryName={categoryName.get(a.category_id)}
+              resumo={resumoPor.get(a.id)}
               rodando={rodandoPor.get(a.id) ?? 0}
               naFila={naFilaPor.get(a.id) ?? 0}
               ultima={ultimaPor.get(a.id) ?? null}

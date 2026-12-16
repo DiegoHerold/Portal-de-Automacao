@@ -38,6 +38,7 @@ from fastapi.responses import JSONResponse, Response
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from api.errors import http_error
 from infrastructure.database import get_db
 from modules.access.api.dependencies import get_current_user
 from modules.access.application.use_cases import PermissionChecker
@@ -64,10 +65,13 @@ def do_github(corpo: dict[str, Any] = Body(...), db: Session = Depends(get_db),
 @router.post("/github/automacoes")
 def automacoes_do_github(corpo: dict[str, Any] = Body(...), db: Session = Depends(get_db),
                          user: Any = Depends(get_current_user)) -> dict[str, Any]:
-    """As automações do commit (cada ``automation.yaml``): nada é baixado além da árvore e desses arquivos."""
+    """As automações do commit (cada ``automation.yaml``): nada é baixado além da árvore e desses arquivos.
+    ``atualizar: true`` pula a memória curta do GitHub (depois de um push)."""
     _permitir(db, user)
     conexao, dono, repositorio, referencia, tipo = _origem_no_github(corpo)
-    return _executar(db, lambda r: r.automacoes_do_github(conexao, dono, repositorio, referencia, tipo), gravar=False)
+    atualizar = corpo.get("atualizar") is True
+    return _executar(db, lambda r: r.automacoes_do_github(conexao, dono, repositorio, referencia, tipo,
+                                                          atualizar=atualizar), gravar=False)
 
 
 @router.post("/pasta", status_code=201)
@@ -143,7 +147,7 @@ def publicar(rascunho_id: str, corpo: dict[str, Any] | None = Body(default=None)
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except RascunhoInvalido as exc:
         db.commit()  # um rascunho vencido fica marcado
-        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+        raise _recusa(exc) from exc
     except DuplicateAutomationVersionError as exc:
         db.rollback()
         raise HTTPException(status_code=409, detail="Esta versão já existe: aumente o version no automation.yaml.") from exc
@@ -173,7 +177,7 @@ def _executar(db: Session, acao: Any, gravar: bool = True) -> Any:
         raise
     except RascunhoInvalido as exc:
         db.commit() if exc.status in (409, 410) else db.rollback()
-        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+        raise _recusa(exc) from exc
     if gravar:
         db.commit()
     return resultado
@@ -198,3 +202,10 @@ def _permitir(db: Session, user: Any) -> None:
         PermissionChecker(build_access_adapters(db).access).ensure_permission(user, "automacoes.gerenciar")
     except AuthorizationDenied as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+def _recusa(exc: RascunhoInvalido) -> HTTPException:
+    """Com o código da recusa do GitHub (``GITHUB_<TIPO>``), a tela mostra o estado certo; sem ele, só a frase."""
+    if exc.codigo:
+        return http_error(exc.status, exc.codigo, str(exc))
+    return HTTPException(status_code=exc.status, detail=str(exc))

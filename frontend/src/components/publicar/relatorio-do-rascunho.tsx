@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { CheckCircle2, FileStack, Info, KeyRound, Package, ShieldAlert } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown, FileStack, Info, KeyRound, Package, ShieldAlert, Upload, XCircle } from "lucide-react";
 
 import { SectionCard } from "@/components/shared/section-card";
 import { Badge } from "@/components/ui/badge";
@@ -9,10 +9,14 @@ import {
   ORIGEM_DO_MOTIVO, onde, tamanho, type AnaliseDeRequisitos, type Dependencia, type Pendencia, type Rascunho, type Relatorio,
 } from "@/lib/publicar";
 import { rascunhoDePublicacaoMeta } from "@/lib/status";
+import { cn } from "@/lib/utils";
 
 /*
  * O relatório antes de publicar: o que entra, o que fica fora e por quê, os sensíveis, os maiores arquivos e as
  * pendências (com arquivo, linha, impacto e como resolver). Os textos vêm do empacotador do SDK; a tela só capitaliza.
+ * 16/12/2026: no alto, o veredito (pode publicar ou o que impede), os números (entram, ficam fora, dependências,
+ * pacote) e um índice com a contagem de cada seção. Pendências separadas em "Impedem publicar" e "Alertas", com o
+ * código técnico recolhido; dependências longas recolhidas; arquivos que entram e que ficam fora lado a lado.
  */
 
 const TIPO_DE_REFERENCIA: Record<string, string> = { ramo: "ramo", tag: "tag", commit: "commit" };
@@ -65,11 +69,62 @@ export function RelatorioDoRascunho({ rascunho }: { rascunho: Rascunho }) {
           {r.requisitos && <OQueAMaquinaPrecisa analise={r.requisitos} />}
           {r.sensiveis.length > 0 && <Sensiveis relatorio={r} />}
           {r.dependencias && r.dependencias.length > 0 && <Dependencias lista={r.dependencias} />}
-          <FicamFora relatorio={r} />
-          <Entram relatorio={r} />
+          <section id="analise-arquivos" className="grid scroll-mt-24 gap-6 2xl:grid-cols-2">
+            <Entram relatorio={r} />
+            <FicamFora relatorio={r} />
+          </section>
         </>
       )}
     </div>
+  );
+}
+
+/** Pode publicar, com alertas, ou o que impede: a primeira coisa que a pessoa lê. */
+function Veredito({ rascunho, relatorio: r }: { rascunho: Rascunho; relatorio: Relatorio }) {
+  const erros = r.pendencias.filter((p) => p.gravidade === "erro").length;
+  const alertas = r.pendencias.length - erros;
+  const esperandoEnvio = rascunho.origem === "pasta" && (rascunho.situacao === "aguardando_envio" || rascunho.situacao === "enviando");
+  const [tom, Icone, titulo, texto] = erros > 0
+    ? ["destructive", XCircle, erros === 1 ? "1 pendência impede publicar" : `${erros} pendências impedem publicar`,
+      "Corrija na origem e prepare de novo. Cada uma diz o arquivo, a linha e como resolver."] as const
+    : esperandoEnvio
+      ? ["info", Upload, "Falta enviar os arquivos", "O relatório está pronto: envie a pasta para o Portal montar o pacote."] as const
+      : alertas > 0
+        ? ["warning", AlertTriangle, `Pode publicar · ${alertas === 1 ? "1 alerta" : `${alertas} alertas`}`,
+          "Os alertas não impedem publicar, mas vale ler antes."] as const
+        : ["success", CheckCircle2, "Tudo certo para publicar", "Nenhuma pendência: o pacote está montado e conferido."] as const;
+  const cores = { destructive: "border-destructive/30 bg-destructive/5 text-destructive", info: "border-info/30 bg-info/5 text-info",
+    warning: "border-warning/40 bg-warning/5 text-warning", success: "border-success/40 bg-success/10 text-success" }[tom];
+  return (
+    <div className={cn("flex items-start gap-3 rounded-lg border p-4", cores)} role="status" data-testid="veredito" data-tom={tom}>
+      <Icone className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />
+      <div className="min-w-0">
+        <p className="text-base font-semibold">{titulo}</p>
+        <p className="text-sm text-foreground/80">{texto}</p>
+      </div>
+    </div>
+  );
+}
+
+/** Os atalhos para cada seção, com a contagem: dá para ir direto ao que importa num relatório longo. */
+function Indice({ relatorio: r }: { relatorio: Relatorio }) {
+  const erros = r.pendencias.filter((p) => p.gravidade === "erro").length;
+  const alertas = r.pendencias.length - erros;
+  const itens = [
+    { href: "#analise-pendencias", rotulo: "Impedem publicar", n: erros, tom: erros ? "text-destructive" : "" },
+    { href: "#analise-pendencias", rotulo: "Alertas", n: alertas, tom: alertas ? "text-warning" : "" },
+    ...(r.requisitos ? [{ href: "#analise-requisitos", rotulo: "O que a máquina precisa", n: null, tom: "" }] : []),
+    ...(r.dependencias?.length ? [{ href: "#analise-dependencias", rotulo: "Dependências", n: r.dependencias.length, tom: "" }] : []),
+    { href: "#analise-arquivos", rotulo: "Arquivos", n: r.incluidos.arquivos + r.excluidos.arquivos, tom: "" },
+  ];
+  return (
+    <nav aria-label="Seções da análise" className="flex flex-wrap gap-2" data-testid="indice-da-analise">
+      {itens.map((i) => (
+        <a key={i.rotulo} href={i.href} className="flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-sm text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground">
+          {i.rotulo}{i.n !== null && <span className={cn("tabular font-semibold", i.tom || "text-foreground")}>{i.n.toLocaleString("pt-BR")}</span>}
+        </a>
+      ))}
+    </nav>
   );
 }
 
@@ -79,11 +134,16 @@ function Resumo({ rascunho, relatorio: r }: { rascunho: Rascunho; relatorio: Rel
     : rascunho.origem === "pasta" && (rascunho.situacao === "aguardando_envio" || rascunho.situacao === "enviando")
       ? { valor: "Depois do envio", apoio: "O Portal monta o pacote com os arquivos enviados." }
       : { valor: "Não montado", apoio: "Corrija os erros e prepare de novo." };
+  const dependencias = r.dependencias ?? [];
   return (
     <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-3">
+      <Veredito rascunho={rascunho} relatorio={r} />
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Numero testid="resumo-entram" rotulo="Entram" valor={arquivos(r.incluidos.arquivos)} apoio={tamanho(r.incluidos.tamanho)} />
-        <Numero testid="resumo-fora" rotulo="Ficam fora" valor={arquivos(r.excluidos.arquivos)} apoio={tamanho(r.excluidos.tamanho)} />
+        <Numero testid="resumo-fora" rotulo="Ficam fora" valor={arquivos(r.excluidos.arquivos)}
+          apoio={`${tamanho(r.excluidos.tamanho)}${r.sensiveis.length ? ` · ${r.sensiveis.length} sensível(is)` : ""}`} />
+        <Numero testid="resumo-dependencias" rotulo="Dependências" valor={dependencias.length.toLocaleString("pt-BR")}
+          apoio={dependencias.length ? tamanho(dependencias.reduce((soma, d) => soma + d.tamanho, 0)) : "nenhuma biblioteca no pacote"} />
         <Numero testid="resumo-pacote" rotulo="Pacote" valor={pacote.valor} apoio={pacote.apoio} />
       </div>
       {r.versao_existente?.mesmo_conteudo && (
@@ -99,38 +159,56 @@ function Resumo({ rascunho, relatorio: r }: { rascunho: Rascunho; relatorio: Rel
           este conteúdo no lugar dela, sem mudar o número; ENV, segredos, dados e configuração continuam.
         </p>
       )}
+      <Indice relatorio={r} />
     </div>
   );
 }
 
 function Pendencias({ lista }: { lista: Pendencia[] }) {
-  const ordenadas = [...lista.filter((p) => p.gravidade === "erro"), ...lista.filter((p) => p.gravidade !== "erro")];
-  const erros = lista.filter((p) => p.gravidade === "erro").length;
+  const erros = lista.filter((p) => p.gravidade === "erro");
+  const alertas = lista.filter((p) => p.gravidade !== "erro");
   return (
-    <SectionCard title="Pendências" data-testid="pendencias"
-      description={lista.length === 0 ? undefined : `${erros} ${erros === 1 ? "erro" : "erros"} · ${lista.length - erros} ${lista.length - erros === 1 ? "aviso" : "avisos"}. Erro impede publicar; aviso não.`}>
+    <SectionCard title="Pendências" data-testid="pendencias" id="analise-pendencias"
+      description={lista.length === 0 ? undefined : `${erros.length} ${erros.length === 1 ? "erro" : "erros"} · ${alertas.length} ${alertas.length === 1 ? "aviso" : "avisos"}. Erro impede publicar; aviso não.`}>
       {lista.length === 0 ? (
         <p className="flex items-center gap-2 text-sm text-success"><CheckCircle2 className="h-4 w-4" /> Nenhuma pendência.</p>
       ) : (
-        <ul className="divide-y divide-border rounded-lg border border-border">
-          {ordenadas.map((p, i) => {
-            const erro = p.gravidade === "erro";
-            return (
-              <li key={`${p.codigo}-${i}`} className="space-y-1.5 px-4 py-3" data-testid="pendencia">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge tone={erro ? "destructive" : "warning"}>{erro ? "Erro" : "Aviso"}</Badge>
-                  <span className="tabular text-xs text-muted-foreground">{p.codigo}</span>
-                  {onde(p) && <span className="tabular text-sm font-medium">{onde(p)}</span>}
-                </div>
-                <p className="text-base text-foreground">{maiuscula(p.mensagem)}</p>
-                {p.impacto && <p className="text-sm text-muted-foreground">{maiuscula(p.impacto)}.</p>}
-                {p.sugestao && <p className="text-sm"><span className="font-semibold">Como resolver:</span> {p.sugestao}</p>}
-              </li>
-            );
-          })}
-        </ul>
+        <div className="space-y-5">
+          {erros.length > 0 && <GrupoDePendencias titulo="Impedem publicar" tom="destructive" lista={erros} />}
+          {alertas.length > 0 && <GrupoDePendencias titulo="Alertas" tom="warning" lista={alertas} />}
+        </div>
       )}
     </SectionCard>
+  );
+}
+
+function GrupoDePendencias({ titulo, tom, lista }: { titulo: string; tom: "destructive" | "warning"; lista: Pendencia[] }) {
+  const erro = tom === "destructive";
+  return (
+    <div className="space-y-2">
+      <h3 className={cn("flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.12em]", erro ? "text-destructive" : "text-warning")}>
+        {erro ? <XCircle className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />} {titulo} <span className="tabular">{lista.length}</span>
+      </h3>
+      <ul className={cn("divide-y rounded-lg border", erro ? "divide-destructive/20 border-destructive/30" : "divide-border border-border")}>
+        {lista.map((p, i) => (
+          <li key={`${p.codigo}-${i}`} className="space-y-1.5 px-4 py-3" data-testid="pendencia">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone={erro ? "destructive" : "warning"}>{erro ? "Erro" : "Aviso"}</Badge>
+              {onde(p) && <span className="tabular text-sm font-medium">{onde(p)}</span>}
+            </div>
+            <p className="text-base text-foreground">{maiuscula(p.mensagem)}</p>
+            {p.impacto && <p className="text-sm text-muted-foreground">{maiuscula(p.impacto)}.</p>}
+            {p.sugestao && <p className="text-sm"><span className="font-semibold">Como resolver:</span> {p.sugestao}</p>}
+            <details className="group text-xs text-muted-foreground">
+              <summary className="flex cursor-pointer list-none items-center gap-1 hover:text-foreground">
+                <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" aria-hidden /> Detalhes técnicos
+              </summary>
+              <p className="mt-1 tabular">código {p.codigo}{p.corrigivel ? " · o Portal corrige sozinho ao preparar de novo" : ""}</p>
+            </details>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -140,7 +218,7 @@ const GRAVIDADE = { erro: "destructive", aviso: "warning", info: "neutral" } as 
 function OQueAMaquinaPrecisa({ analise: a }: { analise: AnaliseDeRequisitos }) {
   if (a.erro) {
     return (
-      <SectionCard title="O que a máquina vai precisar" data-testid="requisitos-do-rascunho">
+      <SectionCard title="O que a máquina vai precisar" data-testid="requisitos-do-rascunho" id="analise-requisitos">
         <p className="text-warning" data-testid="requisitos-erro">{maiuscula(a.erro)}. Os requisitos se ajustam depois, na aba Requisitos.</p>
       </SectionCard>
     );
@@ -177,7 +255,7 @@ function OQueAMaquinaPrecisa({ analise: a }: { analise: AnaliseDeRequisitos }) {
   if ((a.acessos ?? []).length) linhas.push({ rotulo: "Acessos", testid: "req-acessos", valor: a.acessos!.map((x) => x.endereco).join(", ") });
 
   return (
-    <SectionCard title="O que a máquina vai precisar" data-testid="requisitos-do-rascunho"
+    <SectionCard title="O que a máquina vai precisar" data-testid="requisitos-do-rascunho" id="analise-requisitos"
       description="Lido do projeto. No próximo passo (ENV e segredos) você preenche os valores, importa um .env ou acrescenta variáveis; os nomes já vêm prontos.">
       {linhas.length === 0 ? (
         <p className="text-muted-foreground" data-testid="sem-requisitos">Nada para preencher: a automação não pede segredo, variável nem configuração.</p>
@@ -194,7 +272,10 @@ function OQueAMaquinaPrecisa({ analise: a }: { analise: AnaliseDeRequisitos }) {
         </dl>
       )}
       {divergencias.length > 0 && (
-        <ul className="mt-4 space-y-2" data-testid="req-divergencias">
+        <p className="mt-4 text-sm font-semibold text-titulo">Incompatibilidades entre o código e o automation.yaml</p>
+      )}
+      {divergencias.length > 0 && (
+        <ul className="mt-2 space-y-2" data-testid="req-divergencias">
           {divergencias.map((d, i) => (
             <li key={`${d.codigo}-${i}`} className="flex items-start gap-2 text-sm" data-codigo={d.codigo}>
               <Badge tone={GRAVIDADE[d.gravidade]}>{d.gravidade === "erro" ? "Erro" : "Aviso"}</Badge> {maiuscula(d.mensagem)}
@@ -234,20 +315,28 @@ const FONTE_DA_DEPENDENCIA: Record<Dependencia["fonte"], string> = {
 function Dependencias({ lista }: { lista: Dependencia[] }) {
   const acrescentadas = lista.filter((d) => !d.pedida).length;
   const total = lista.reduce((soma, d) => soma + d.tamanho, 0);
+  const VISIVEIS = 6;
+  const linha = (d: Dependencia) => (
+    <li key={d.nome} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-4 py-2 text-sm" data-testid="dependencia">
+      <span className="font-medium text-foreground">{d.nome}</span>
+      <span className="tabular text-muted-foreground">{d.versao}</span>
+      <Badge tone={d.fonte === "sdk" ? "info" : "outline"}><Package className="h-3 w-3" /> {FONTE_DA_DEPENDENCIA[d.fonte]}</Badge>
+      {!d.pedida && <Badge tone="warning">Acrescentada</Badge>}
+      <span className="tabular ml-auto text-xs text-muted-foreground" title={d.sha256}>{tamanho(d.tamanho)} · {d.sha256.slice(0, 12)}…</span>
+    </li>
+  );
   return (
-    <SectionCard title="Dependências" data-testid="dependencias"
+    <SectionCard title="Dependências" data-testid="dependencias" id="analise-dependencias"
       description={`${lista.length} ${lista.length === 1 ? "biblioteca" : "bibliotecas"} · ${tamanho(total)}. O Portal buscou a versão para Windows de cada uma, conferiu o SHA-256 e pôs no pacote: a máquina instala sem internet.${acrescentadas ? ` ${acrescentadas} ${acrescentadas === 1 ? "entrou por ser pedida" : "entraram por serem pedidas"} por outra.` : ""}`}>
-      <ul className="divide-y divide-border rounded-lg border border-border">
-        {lista.map((d) => (
-          <li key={d.nome} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-4 py-2 text-sm" data-testid="dependencia">
-            <span className="font-medium text-foreground">{d.nome}</span>
-            <span className="tabular text-muted-foreground">{d.versao}</span>
-            <Badge tone={d.fonte === "sdk" ? "info" : "outline"}><Package className="h-3 w-3" /> {FONTE_DA_DEPENDENCIA[d.fonte]}</Badge>
-            {!d.pedida && <Badge tone="warning">Acrescentada</Badge>}
-            <span className="tabular ml-auto text-xs text-muted-foreground" title={d.sha256}>{tamanho(d.tamanho)} · {d.sha256.slice(0, 12)}…</span>
-          </li>
-        ))}
-      </ul>
+      <ul className="divide-y divide-border rounded-lg border border-border">{lista.slice(0, VISIVEIS).map(linha)}</ul>
+      {lista.length > VISIVEIS && (
+        <details className="group mt-2" data-testid="mais-dependencias">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-primary">
+            <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" aria-hidden /> Ver as outras {lista.length - VISIVEIS}
+          </summary>
+          <ul className="mt-2 divide-y divide-border rounded-lg border border-border">{lista.slice(VISIVEIS).map(linha)}</ul>
+        </details>
+      )}
     </SectionCard>
   );
 }

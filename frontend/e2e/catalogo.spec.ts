@@ -18,7 +18,7 @@ const FORMULARIO = {
               afeta_trabalho: false, origem: "automacao", fora_de_uso: false }],
 };
 
-async function preparar(page: Page, eu: Record<string, unknown> = { role: "admin", rbac_permissions: [] }) {
+async function preparar(page: Page, eu: Record<string, unknown> = { role: "admin", rbac_permissions: [] }, atrasarLista = false) {
   const erros: string[] = [];
   const pedidos: string[] = [];
   page.on("console", (m) => m.type() === "error" && erros.push(m.text()));
@@ -48,7 +48,17 @@ async function preparar(page: Page, eu: Record<string, unknown> = { role: "admin
       { ...base, id: 9, name: "Conferência de guias", category_id: 2, description: "Confere as guias do mês." },
       { ...base, id: 11, name: "Relatório de férias", category_id: 1, description: null },
     ];
-    if (caminho === "/automations") return json(automacoes);
+    if (caminho === "/automations") {
+      if (atrasarLista) await new Promise((pronto) => setTimeout(pronto, 1_500));
+      return json(automacoes);
+    }
+    if (caminho === "/automations/catalogo") return json([
+      { automation_id: 7, origem: "github", repositorio: "biason/integracao", referencia: "main", versao: "0.4.2", versao_publicada: true,
+        publicada_em: em(-86400), atualizacao_disponivel: true, verificada_em: em(-3600) },
+      { automation_id: 9, origem: "pasta", repositorio: null, referencia: null, versao: "1.0.0", versao_publicada: true,
+        publicada_em: em(-3600), atualizacao_disponivel: false, verificada_em: null },
+      { automation_id: 11, origem: null, repositorio: null, referencia: null, versao: null, versao_publicada: false,
+        publicada_em: null, atualizacao_disponivel: false, verificada_em: null }]);
     if (caminho === "/automations/7") return json(automacoes[0]);
     if (caminho === "/categories") return json([{ id: 1, name: "Folha", slug: "folha" }, { id: 2, name: "Fiscal", slug: "fiscal" }]);
     if (caminho === "/painel") return json({ gerado_em: em(0), central: false, maquinas: [], aguardando: { fila: [], perdidos: [] },
@@ -92,6 +102,23 @@ test("catálogo: cartões com categoria, fila, última execução e Executar", a
   await expect(page.locator("[data-automacao='9']").getByTestId("ultima-execucao")).toContainText("Falhou");
   await expect(page.locator("[data-automacao='11']")).toContainText("2 na fila");
   await expect(page.locator("[data-automacao='11']").getByTestId("ultima-execucao")).toHaveText("Ainda não rodou");
+  // De onde vem e a versão (16/12/2026): repositório e ramo do GitHub, pasta local; a atualização achada pela verificação.
+  await expect(folha.getByTestId("origem-do-cartao")).toContainText("biason/integracao");
+  await expect(folha.getByTestId("origem-do-cartao")).toContainText("main");
+  await expect(folha.getByTestId("versao-do-cartao")).toHaveText("v0.4.2");
+  await expect(folha.getByTestId("atualizacao-disponivel")).toBeVisible();
+  await expect(page.locator("[data-automacao='9']").getByTestId("origem-do-cartao")).toContainText("Pasta local");
+  await expect(page.locator("[data-automacao='11']").getByTestId("origem-do-cartao")).toHaveCount(0);
+  // A busca acha pelo repositório; a ordem muda sem pedir nada ao Portal.
+  await page.getByLabel("Buscar automação").fill("integracao");
+  await expect(page.locator("[data-automacao]")).toHaveCount(1);
+  await expect(page.getByTestId("resultado-da-busca")).toContainText("1 automação com este filtro");
+  await page.getByRole("button", { name: "Limpar a busca" }).click();
+  await expect(page.locator("[data-automacao]")).toHaveCount(3);
+  await page.getByLabel("Ordenar por").selectOption("ultima");
+  await expect(page.locator("[data-automacao]").first()).toHaveAttribute("data-automacao", "9");  // falhou há 10 min
+  await page.getByLabel("Ordenar por").selectOption("nome");
+  await expect(page.locator("[data-automacao]").first()).toHaveAttribute("data-automacao", "9");  // Conferência…
   // Só quem pode executar vê o botão; os detalhes técnicos saíram do cartão.
   await expect(page.locator("[data-automacao='9']").getByRole("button", { name: "Executar" })).toHaveCount(0);
   await expect(folha).not.toContainText("Timeout");
@@ -99,6 +126,23 @@ test("catálogo: cartões com categoria, fila, última execução e Executar", a
   await folha.getByRole("button", { name: "Executar" }).click();
   await expect(page.getByTestId("executar")).toBeVisible();  // a mesma janela do Painel
   await expect(page).toHaveURL(/\/automations$/);
+  expect(erros).toEqual([]);
+});
+
+test("catálogo: o esqueleto tem o desenho do cartão, e voltar à tela mostra o que já tinha sem esperar", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { erros } = await preparar(page, undefined, true);
+  await abrir(page, "/automations");
+  await expect(page.getByTestId("cartao-carregando")).toHaveCount(6);
+  await expect(page.getByRole("button", { name: /Nova automação/ })).toBeEnabled();  // não espera nada para abrir
+  await page.screenshot({ path: `${TELAS}/catalogo-carregando-1440.png`, animations: "disabled" });
+  await expect(page.locator("[data-automacao]")).toHaveCount(3);
+  // Vai a outra tela e volta (sem recarregar): os cartões aparecem na hora, e a lista nova chega por trás.
+  await page.locator("[data-automacao='7']").getByRole("link").click();
+  await expect(page).toHaveURL(/\/automations\/7/);
+  await page.goBack();
+  await expect(page.locator("[data-automacao]")).toHaveCount(3, { timeout: 1_000 });
+  await expect(page.getByTestId("cartao-carregando")).toHaveCount(0);
   expect(erros).toEqual([]);
 });
 

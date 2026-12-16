@@ -321,6 +321,26 @@ test("Assistente de publicação: importar o .env com prévia, acrescentar vari�
   await expect(page.getByLabel("Valor de API_SENHA")).toHaveAttribute("type", "password");
   expect(pedidos.some((p) => p.caminho.endsWith("/requisitos/env"))).toBe(false);
   await page.screenshot({ path: `${TELAS}/assistente-env-previa-1440.png`, fullPage: true, animations: "disabled" });
+  // Conferido enquanto se digita, pelas regras do automation.yaml (as mesmas do Portal): fora da faixa não deixa salvar.
+  const limite = page.locator("[data-testid=linha-do-ambiente][data-nome=LIMITE_DE_EMPRESAS]");
+  await page.getByLabel("Valor de LIMITE_DE_EMPRESAS").fill("900");
+  await expect(limite.getByTestId("problema-do-valor")).toHaveText("No máximo 500.");
+  await expect(page.getByLabel("Valor de LIMITE_DE_EMPRESAS")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByTestId("salvar-ambiente")).toBeDisabled();
+  await expect(page.getByTestId("pendentes-do-ambiente")).toContainText("1 com erro");
+  await page.getByLabel("Valor de AMBIENTE").fill("homologacao");
+  await expect(page.locator("[data-testid=linha-do-ambiente][data-nome=AMBIENTE]").getByTestId("problema-do-valor"))
+    .toHaveText("Use uma destas opções: teste, producao.");
+  await page.getByLabel("Valor de AMBIENTE").fill("producao");
+  await page.getByLabel("Valor de LIMITE_DE_EMPRESAS").fill("40");
+  await expect(page.getByTestId("problema-do-valor")).toHaveCount(0);
+  // Trocar de passo com valores sem salvar pergunta antes; "Ficar aqui" mantém o que foi digitado.
+  await page.getByTestId("proxima-etapa-topo").click();
+  await expect(page.getByRole("dialog")).toContainText("Há valores que ainda não foram salvos");
+  await expect(page.getByTestId("valores-sem-salvar")).toContainText("valores sem salvar");
+  await page.getByTestId("ficar-no-passo").click();
+  await expect(page.getByLabel("Valor de AMBIENTE")).toHaveValue("producao");
+  await expect(page).toHaveURL(/etapa=env/);
   await page.getByTestId("salvar-ambiente").click();
   await expect(page.getByTestId("env-lido")).toHaveCount(0);
   const puts = pedidos.filter((p) => p.caminho === "/automations/7/requisitos" && p.metodo === "PUT");
@@ -445,6 +465,10 @@ test("Assinar e instalar: o dump escolhido sobe em partes; sem chave, o admin in
     if (caminho === "/distribuicoes/dst_9") return resposta(distribuicao);
     if (caminho === "/automations/7/formulario") return resposta({ origem: "manifesto", versao: 0, pode_editar: true, item: null, entrada: [], tipos: [], colunas: [] });
     if (caminho === "/automations/7/itens/destinos") return resposta([{ id: "mch_65", nome: "MAQ65" }]);
+    if (caminho === "/automations/7/sources") return resposta([{ id: 1, automation_id: 7, type: "github", integration_id: 3, owner: "biason",
+      repository: "robos", branch: "main" }]);
+    if (caminho === "/automation-versions/32") return resposta({ id: 32, automation_id: 7, version: "1.2.0", status: "ready",
+      source_commit_sha: "c0ffee1234567890c0ffee1234567890c0ffee12", artifact_size: 2_400_000, runtime_id: "python", source_path: null });
     return undefined;
   });
 
@@ -474,6 +498,11 @@ test("Assinar e instalar: o dump escolhido sobe em partes; sem chave, o admin in
   // Assinar e instalar: sem chave no Portal, o admin instala ali mesmo; depois, o botão de assinar.
   await page.getByTestId("proxima-etapa-topo").click();
   await expect(page).toHaveURL(/etapa=implantacao$/);
+  // A revisão do que vai ser instalado: de onde vem, o commit e o pacote, e o que falta.
+  const revisao = page.getByTestId("revisao");
+  await expect(revisao.getByTestId("rev-origem")).toContainText("biason/robos @ main");
+  await expect(revisao.getByTestId("rev-commit")).toContainText("c0ffee1");
+  await expect(revisao.getByTestId("rev-pacote")).toContainText("MB");
   await expect(page.getByTestId("antes-dados")).toHaveAttribute("data-ok", "sim");
   // Servidor novo, sem declaração de chaves: primeiro a declaração, ali mesmo; depois a chave.
   await expect(page.getByTestId("enviar-declaracao")).toContainText("SEM_DECLARACAO");
@@ -495,6 +524,10 @@ test("Assinar e instalar: o dump escolhido sobe em partes; sem chave, o admin in
   await expect(page.getByTestId("assinada")).toBeVisible();
   await expect(page.getByTestId("passo-enviar")).toHaveAttribute("data-feito", "sim");
   await expect(page.getByTestId("pronta")).toContainText("Pronta em MAQ65");
+  // A confirmação no alto, com os atalhos: executar, abrir a automação ou ajustar as variáveis.
+  await expect(page.getByTestId("sucesso")).toContainText("está pronta para executar");
+  await expect(page.getByTestId("sucesso")).toContainText("Em MAQ65");
+  await expect(page.getByTestId("executar-agora-sucesso")).toBeVisible();
   await page.screenshot({ path: `${TELAS}/assistente-pronta-1440.png`, fullPage: true, animations: "disabled" });
   await page.getByTestId("executar-agora").click();
   await expect(page.getByRole("dialog")).toBeVisible();

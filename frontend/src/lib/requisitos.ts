@@ -117,3 +117,65 @@ export function campoObrigatorio(r: RequisitosDaAutomacao, segredo: SegredoDoPla
 export function frasesDoQueFalta(itens: Faltando[]): string {
   return itens.map((f) => (f.proprio ? f.variaveis.join(", ") || f.segredo : `${f.segredo} (${f.motivo}: ${f.campos.join(", ")})`)).join("; ");
 }
+
+const EMAIL = /^[^@\s;,]+@[^@\s;,]+\.[^@\s;,]+$/;
+const URL_VALIDA = /^(https?|wss?|ftp):\/\/\S+$/i;
+const SIM_NAO = new Set(["true", "false", "1", "0", "sim", "nao", "não", "yes", "no"]);
+
+/**
+ * O que está errado num valor digitado, pelas regras que o automation.yaml declara (tipo e validação), ou `null`.
+ * Espelha `validar_valor` de `backend/modules/catalog/domain/requisitos.py`: a tela avisa enquanto a pessoa digita, e o
+ * Portal confere de novo ao salvar. Sem o nome na frente (a linha já mostra a variável).
+ */
+export function problemaNoValor(v: Pick<VariavelDoPlano, "tipo" | "validacao">, valor: string): string | null {
+  const texto = valor.trim();
+  const regras = v.validacao ?? {};
+  if (v.tipo === "inteiro" && !/^[+-]?\d+$/.test(texto)) return "Informe um número inteiro.";
+  if (v.tipo === "inteiro" || v.tipo === "numero") {
+    const numero = v.tipo === "numero" ? Number(texto.replace(",", ".")) : Number.parseInt(texto, 10);
+    if (!texto || Number.isNaN(numero)) return "Informe um número.";
+    if (typeof regras.minimo === "number" && numero < regras.minimo) return `No mínimo ${regras.minimo}.`;
+    if (typeof regras.maximo === "number" && numero > regras.maximo) return `No máximo ${regras.maximo}.`;
+  }
+  if (v.tipo === "sim_nao" && !SIM_NAO.has(texto.toLowerCase())) return "Use true ou false.";
+  if (v.tipo === "email" && !texto.split(/[;,]/).map((p) => p.trim()).filter(Boolean).every((p) => EMAIL.test(p))) {
+    return "Informe um e-mail válido (vários separados por ;).";
+  }
+  if (v.tipo === "url" && !URL_VALIDA.test(texto)) return "Informe um endereço começando com http:// ou https://.";
+  if (v.tipo === "json") {
+    try {
+      JSON.parse(texto);
+    } catch {
+      return "Informe um JSON válido.";
+    }
+  }
+  if (typeof regras.tamanho_maximo === "number" && valor.length > regras.tamanho_maximo) return `No máximo ${regras.tamanho_maximo} caracteres.`;
+  if (Array.isArray(regras.opcoes) && regras.opcoes.length && !regras.opcoes.map(String).includes(texto)) {
+    return `Use uma destas opções: ${regras.opcoes.join(", ")}.`;
+  }
+  const expressao = regras.expressao;
+  if (typeof expressao === "string" && expressao && !expressao.includes("(?") && expressao.length <= 200) {
+    try {
+      if (!new RegExp(`^(?:${expressao})$`).test(valor)) return "O valor não segue o formato esperado.";
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/** Um exemplo do que cabe no campo, pelo tipo declarado (para o espaço vazio do campo). */
+export function exemploDoTipo(v: Pick<VariavelDoPlano, "tipo" | "validacao">): string | null {
+  const opcoes = v.validacao?.opcoes;
+  if (Array.isArray(opcoes) && opcoes.length) return `ex.: ${opcoes.slice(0, 3).join(", ")}`;
+  switch (v.tipo) {
+    case "inteiro": return "ex.: 10";
+    case "numero": return "ex.: 2,5";
+    case "sim_nao": return "true ou false";
+    case "email": return "ex.: ti@empresa.com.br";
+    case "url": return "ex.: https://servidor/caminho";
+    case "json": return "ex.: {\"chave\": \"valor\"}";
+    case "pasta": case "caminho": return "ex.: C:\\Robos\\Saida";
+    default: return null;
+  }
+}

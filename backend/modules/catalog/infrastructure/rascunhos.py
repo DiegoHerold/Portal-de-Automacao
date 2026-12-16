@@ -38,6 +38,7 @@ import shutil
 import tarfile
 import zipfile
 from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable
@@ -48,9 +49,10 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from infrastructure.config import get_settings
+from infrastructure.github import cache as cache_do_github
 from infrastructure.github.client import GithubApiError, GithubTreeEntry
 from infrastructure.storage import get_package_storage
-from modules.catalog.infrastructure import github_conexao
+from modules.catalog.infrastructure import github_conexao, github_recusas
 from modules.catalog.infrastructure.orm.models import (
     AutomationPackageRecord,
     GithubIntegrationRecord,
@@ -83,7 +85,6 @@ MAXIMO_NA_LISTA_DO_RELATORIO = 2_000
 MAXIMO_DE_AUTOMACOES_NO_COMMIT = 50
 MAXIMO_DA_PASTA = 300
 PARTE_MAXIMA = 16 * 1024 * 1024
-SEM_RESPOSTA_DO_GITHUB = "Sem resposta do GitHub: confira a internet do servidor do Portal."
 # Como abrir os endereços do índice de pacotes (o ``urlopen`` por padrão); os testes trocam por um índice simulado.
 ABRIR_INDICE: Callable[..., Any] | None = None
 
@@ -106,9 +107,11 @@ def proxima_versao(versao: str | None) -> str | None:
 
 
 class RascunhoInvalido(ValueError):
-    def __init__(self, mensagem: str, status: int = 422) -> None:
+    def __init__(self, mensagem: str, status: int = 422, codigo: str | None = None) -> None:
         super().__init__(mensagem)
         self.status = status
+        # Recusa do GitHub (16/12/2026): ``GITHUB_<TIPO>``, para a tela mostrar o estado certo.
+        self.codigo = codigo
 
 
 class EnvioForaDeOrdem(ValueError):
@@ -136,23 +139,37 @@ class Rascunhos:
 
     # -- GitHub -----------------------------------------------------------------------------------------------------
     def automacoes_do_github(self, integration_id: int, dono: str, repositorio: str, referencia: str,
-                             tipo: str) -> dict[str, Any]:
+                             tipo: str, *, atualizar: bool = False) -> dict[str, Any]:
         """As automações de um commit: cada ``automation.yaml`` da árvore daquele commit, fora das pastas que nunca
         entram num pacote, com o que ele diz de si (lido com ``yaml.safe_load``; nada é executado). Só a árvore e
         esses arquivos saem do GitHub, e nada é gravado. ``commit`` é o que a tela manda de volta em cada rascunho,
-        para todas as escolhidas virem do mesmo commit."""
+        para todas as escolhidas virem do mesmo commit.
+
+        16/12/2026 (ADR-077): os ``automation.yaml`` são lidos em paralelo, e a memória curta do GitHub guarda o commit
+        mais novo da referência por segundos, a árvore do commit e cada arquivo (pelo hash do conteúdo) por uma hora.
+        ``atualizar`` pula a memória do commit da referência (depois de um push)."""
         _conferir_origem(dono, repositorio, referencia, tipo)
         client, credencial = self._abrir_github(integration_id)
+        do_repositorio = (cache_do_github.impressao(credencial), dono.lower(), repositorio.lower())
         try:
-            commit = _commit_valido(client.get_latest_commit_sha(credencial, dono, repositorio, referencia))
-            arvore, truncada = client.arvore_do_commit(credencial, dono, repositorio, commit)
+            validade = cache_do_github.DO_COMMIT if tipo == "commit" else cache_do_github.COMMIT_DA_REFERENCIA
+            commit = _commit_valido(cache_do_github.lembrar(
+                ("commit", *do_repositorio, tipo, referencia), validade,
+                lambda: client.get_latest_commit_sha(credencial, dono, repositorio, referencia), atualizar=atualizar))
+            arvore, truncada = cache_do_github.lembrar(
+                ("arvore", *do_repositorio, commit), cache_do_github.DO_COMMIT,
+                lambda: client.arvore_do_commit(credencial, dono, repositorio, commit))
             manifestos = _manifestos_na_arvore(arvore)
-            automacoes = [self._descrever_manifesto(client, credencial, dono, repositorio, commit, entrada)
-                          for entrada in manifestos[:MAXIMO_DE_AUTOMACOES_NO_COMMIT]]
+            escolhidos = manifestos[:MAXIMO_DE_AUTOMACOES_NO_COMMIT]
+            antes = {entrada.path: _problema_antes_de_ler(entrada) for entrada in escolhidos}
+            textos = _ler_em_paralelo(client, credencial, dono, repositorio, commit, do_repositorio,
+                                      [entrada for entrada in escolhidos if not antes[entrada.path]])
+            automacoes = [self._descrever_manifesto(entrada, antes[entrada.path], textos.get(entrada.path))
+                          for entrada in escolhidos]
         except GithubApiError as exc:
             raise _recusa_do_github(exc) from exc
         except httpx.HTTPError as exc:
-            raise RascunhoInvalido(SEM_RESPOSTA_DO_GITHUB, 502) from exc
+            raise _sem_resposta_do_github() from exc
         finally:
             client.close()
         return {"commit": commit, "truncado": truncada or len(manifestos) > MAXIMO_DE_AUTOMACOES_NO_COMMIT,
@@ -182,18 +199,17 @@ class Rascunhos:
                 commit = _commit_valido(client.get_latest_commit_sha(credencial, dono, repositorio, referencia))
             registro.commit_sha = commit
             pasta.mkdir(parents=True, exist_ok=False)
-            tarball = pasta / "fonte.tar.gz"
-            client.download_tarball(credencial, dono, repositorio, commit, tarball,
-                                    self.settings.github_tarball_max_mb * 1024 * 1024)
+            tarball = self._tarball_do_commit(client, credencial, dono, repositorio, commit, pasta)
             avisos = _extrair_tar(tarball, pasta / "arquivos", self.settings.github_extraido_max_mb * 1024 * 1024,
                                   caminho)
-            tarball.unlink()
+            if tarball.parent == pasta:
+                tarball.unlink()
         except GithubApiError as exc:
             self._apagar_pasta(registro)
             raise _recusa_do_github(exc) from exc
         except httpx.HTTPError as exc:
             self._apagar_pasta(registro)
-            raise RascunhoInvalido(SEM_RESPOSTA_DO_GITHUB, 502) from exc
+            raise _sem_resposta_do_github() from exc
         except RascunhoInvalido:
             self._apagar_pasta(registro)
             raise
@@ -204,6 +220,39 @@ class Rascunhos:
         self._preparar(registro, pasta / "arquivos", origem, avisos)
         return registro
 
+    def _tarball_do_commit(self, client: Any, credencial: Any, dono: str, repositorio: str, commit: str,
+                           pasta: Path) -> Path:
+        """O repositório no commit exato (tar.gz). 16/12/2026 (ADR-077): fica 15 min em ``<rascunhos>/_commits``, por
+        credencial, repositório e commit: conferir várias automações do mesmo commit baixa uma vez só. Um commit
+        exato não muda; a chave leva a impressão da credencial, para uma conexão não aproveitar o que outra baixou.
+        Com ``TARBALL_GUARDADO_S = 0``, baixa na pasta do rascunho e quem chama apaga depois (como antes)."""
+        limite = self.settings.github_tarball_max_mb * 1024 * 1024
+        if TARBALL_GUARDADO_S <= 0:
+            tarball = pasta / "fonte.tar.gz"
+            client.download_tarball(credencial, dono, repositorio, commit, tarball, limite)
+            return tarball
+        guardados = self.base / "_commits"
+        guardados.mkdir(parents=True, exist_ok=True)
+        agora = self._agora().timestamp()
+        for velho in guardados.iterdir():
+            try:
+                if agora - velho.stat().st_mtime > TARBALL_GUARDADO_S:
+                    velho.unlink()
+            except OSError:
+                pass  # outro pedido apagou ou está usando
+        chave = hashlib.sha256(f"{cache_do_github.impressao(credencial)}|{dono.lower()}/{repositorio.lower()}|{commit}"
+                               .encode()).hexdigest()[:32]
+        destino = guardados / f"{chave}.tar.gz"
+        if destino.is_file():
+            return destino
+        temporario = guardados / f"{chave}.{secrets.token_hex(4)}.parcial"
+        try:
+            client.download_tarball(credencial, dono, repositorio, commit, temporario, limite)
+            temporario.replace(destino)
+        finally:
+            temporario.unlink(missing_ok=True)
+        return destino
+
     def _abrir_github(self, integration_id: int) -> tuple[Any, Any]:
         try:
             return github_conexao.abrir(self.db, integration_id)
@@ -212,32 +261,28 @@ class Rascunhos:
         except github_conexao.ConexaoDesativada as exc:
             raise RascunhoInvalido(str(exc), 409) from exc
 
-    def _descrever_manifesto(self, client: Any, credencial: Any, dono: str, repositorio: str, commit: str,
-                             entrada: GithubTreeEntry) -> dict[str, Any]:
-        """Uma automação achada no commit: a pasta e o que o ``automation.yaml`` diz de si, ou o porquê de não dar."""
+    def _descrever_manifesto(self, entrada: GithubTreeEntry, problema: str | None,
+                             lido: str | BaseException | None) -> dict[str, Any]:
+        """Uma automação achada no commit: a pasta e o que o ``automation.yaml`` diz de si, ou o porquê de não dar.
+        ``problema``: o que impede antes de ler; ``lido``: o texto do arquivo ou o erro ao ler."""
         pasta = str(PurePosixPath(entrada.path).parent)
         caminho = "" if pasta == "." else pasta
         item: dict[str, Any] = {"caminho": caminho, "chave": None, "nome": None, "versao": None, "erro": None,
                                 "automacao_existente": None}
-        problema = _problema_na_pasta(caminho) if caminho else None
         if problema:
-            item["erro"] = f"o Portal não publica desta pasta: {problema}"
+            item["erro"] = problema
             return item
-        if entrada.size is not None and entrada.size > MAXIMO_DO_TEXTO_DE_REGRA:
-            item["erro"] = "o automation.yaml passa de 1 MB"
+        if isinstance(lido, GithubApiError):
+            item["erro"] = f"não deu para ler o automation.yaml no GitHub (respondeu {lido.status_code})"
             return item
-        try:
-            texto = client.get_file_content(credencial, dono, repositorio, entrada.path, commit)
-        except GithubApiError as exc:
-            if exc.status_code == 401:
-                raise
-            item["erro"] = f"não deu para ler o automation.yaml no GitHub (respondeu {exc.status_code})"
-            return item
-        except UnicodeDecodeError:
+        if isinstance(lido, UnicodeDecodeError):
             item["erro"] = "o automation.yaml não está em UTF-8"
             return item
+        if not isinstance(lido, str):
+            item["erro"] = "não deu para ler o automation.yaml no GitHub"
+            return item
         try:
-            dados = yaml.safe_load(texto)
+            dados = yaml.safe_load(lido)
         except yaml.YAMLError as exc:
             marca = getattr(exc, "problem_mark", None)
             item["erro"] = "o automation.yaml não é um YAML válido" + (f" (linha {marca.line + 1})" if marca else "")
@@ -797,10 +842,57 @@ def _commit_valido(commit: Any) -> str:
 
 
 def _recusa_do_github(exc: GithubApiError) -> RascunhoInvalido:
-    mensagem = {404: "O token não vê este repositório ou esta referência (confira no GitHub os repositórios do token).",
-                401: "O GitHub recusou o token: troque-o em Configurações > Integrações.",
-                413: str(exc)}.get(exc.status_code, f"O GitHub respondeu {exc.status_code}.")
-    return RascunhoInvalido(mensagem, 413 if exc.status_code == 413 else 502 if exc.status_code >= 500 else 422)
+    recusa = github_recusas.recusa_do_github(exc)
+    return RascunhoInvalido(recusa.mensagem, recusa.status, recusa.codigo)
+
+
+def _sem_resposta_do_github() -> RascunhoInvalido:
+    recusa = github_recusas.sem_resposta()
+    return RascunhoInvalido(recusa.mensagem, recusa.status, recusa.codigo)
+
+
+# Quanto tempo o repositório baixado num commit exato fica para as outras automações do mesmo commit (segundos).
+TARBALL_GUARDADO_S = 15 * 60
+# Quantos ``automation.yaml`` o Portal lê do GitHub ao mesmo tempo.
+LEITURAS_EM_PARALELO = 6
+
+
+def _problema_antes_de_ler(entrada: GithubTreeEntry) -> str | None:
+    """O que impede usar um ``automation.yaml`` sem precisar lê-lo: a pasta ou o tamanho."""
+    pasta = str(PurePosixPath(entrada.path).parent)
+    problema = _problema_na_pasta(pasta) if pasta != "." else None
+    if problema:
+        return f"o Portal não publica desta pasta: {problema}"
+    if entrada.size is not None and entrada.size > MAXIMO_DO_TEXTO_DE_REGRA:
+        return "o automation.yaml passa de 1 MB"
+    return None
+
+
+def _ler_em_paralelo(client: Any, credencial: Any, dono: str, repositorio: str, commit: str,
+                     do_repositorio: tuple[str, ...], entradas: list[GithubTreeEntry]) -> dict[str, Any]:
+    """O texto de cada ``automation.yaml`` (ou o erro ao ler), lidos ao mesmo tempo. O mesmo conteúdo (o mesmo hash)
+    vem da memória curta, mesmo noutro commit. Token recusado (401) e falta de rede valem para todos: sobem."""
+    def ler(entrada: GithubTreeEntry) -> str:
+        return cache_do_github.lembrar(
+            ("arquivo", *do_repositorio, entrada.sha), cache_do_github.DO_COMMIT,
+            lambda: client.get_file_content(credencial, dono, repositorio, entrada.path, commit))
+
+    if not entradas:
+        return {}
+    lidos: dict[str, Any] = {}
+    with ThreadPoolExecutor(max_workers=min(LEITURAS_EM_PARALELO, len(entradas))) as grupo:
+        futuros = {entrada.path: grupo.submit(ler, entrada) for entrada in entradas}
+    for caminho, futuro in futuros.items():
+        erro = futuro.exception()
+        if erro is None:
+            lidos[caminho] = futuro.result()
+        elif isinstance(erro, GithubApiError) and erro.status_code != 401 and not erro.limite_atingido:
+            lidos[caminho] = erro
+        elif isinstance(erro, UnicodeDecodeError):
+            lidos[caminho] = erro
+        else:
+            raise erro
+    return lidos
 
 
 def _problema_na_pasta(caminho: str) -> str | None:

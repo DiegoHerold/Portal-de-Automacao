@@ -1,7 +1,9 @@
 "use client";
 
 import { useMemo, useRef, useState, type DragEvent } from "react";
-import { Eye, EyeOff, FileUp, KeyRound, Plus, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Eye, EyeOff, FileUp, KeyRound, Plus, X } from "lucide-react";
+
+import { useGuardaDeSaida } from "@/components/publicar/guarda-de-saida";
 
 import type { Segredo } from "@/components/secrets/secrets-manager";
 import { Badge } from "@/components/ui/badge";
@@ -10,7 +12,9 @@ import { Input, Textarea } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
 import { useApi } from "@/hooks/use-api";
 import { useAuth } from "@/hooks/use-auth";
-import { salvarRequisitos, variavelDoCampo, type Decisoes, type FonteDaVariavel, type RequisitosDaAutomacao, type VariavelDoPlano } from "@/lib/requisitos";
+import {
+  exemploDoTipo, problemaNoValor, salvarRequisitos, variavelDoCampo, type Decisoes, type FonteDaVariavel, type RequisitosDaAutomacao, type VariavelDoPlano,
+} from "@/lib/requisitos";
 import { cn } from "@/lib/utils";
 
 /*
@@ -19,6 +23,10 @@ import { cn } from "@/lib/utils";
  * ou escolher o .env preenche os campos na hora, aqui no navegador (o arquivo não sobe): as variáveis que a versão não
  * declara aparecem como novas, para incluir. Salvar grava tudo de uma vez no cofre, pelo mesmo caminho de sempre. Cada
  * linha tem o atalho para guardar o valor num segredo (um que existe ou um novo, criado no primeiro valor).
+ * 16/12/2026: no alto, quantas obrigatórias já têm valor (e "Só o que falta"); obrigatórias antes das opcionais; cada
+ * valor é conferido enquanto se digita, pelas regras do automation.yaml (as mesmas que o Portal confere ao salvar), e
+ * valor com erro não deixa salvar. No assistente, trocar de passo com valores sem salvar pergunta antes
+ * (`guarda-de-saida.tsx`); fechar ou recarregar a aba também avisa.
  */
 
 type Trocar = (novo: RequisitosDaAutomacao | undefined) => void;
@@ -68,7 +76,14 @@ function montarLinhas(r: RequisitosDaAutomacao): Linha[] {
       });
     }
   }
-  return linhas;
+  // Obrigatórias primeiro (na ordem do pacote), depois as opcionais.
+  return [...linhas.filter((l) => l.obrigatorio), ...linhas.filter((l) => !l.obrigatorio)];
+}
+
+/** O que está errado no valor digitado (vazio não é erro aqui: quem diz o que falta é o resumo do alto). */
+function problemaDaLinha(l: Linha, valor: string | undefined): string | null {
+  if (!valor || !l.variavel || valor === l.visivel) return null;
+  return problemaNoValor(l.variavel, valor);
 }
 
 export function FormularioDoAmbiente({ id, r, podeEditar, trocar }: { id: string; r: RequisitosDaAutomacao; podeEditar: boolean; trocar: Trocar }) {
@@ -86,9 +101,21 @@ export function FormularioDoAmbiente({ id, r, podeEditar, trocar }: { id: string
   const [erro, setErro] = useState<string | null>(null);
   const arquivo = useRef<HTMLInputElement>(null);
 
+  const [soFaltando, setSoFaltando] = useState(false);
   const mudadas = linhas.filter((l) => (valores[l.chave] ?? "") !== "" && valores[l.chave] !== l.visivel);
   const incluidas = novas.filter((n) => n.incluir && n.valor !== "");
   const pendentes = mudadas.length + incluidas.length;
+  const comErro = mudadas.filter((l) => problemaDaLinha(l, valores[l.chave]));
+  // O resumo do alto: as obrigatórias (fora as de valor por máquina) com valor guardado ou digitado agora.
+  const obrigatorias = linhas.filter((l) => l.obrigatorio && !l.porMaquina);
+  const comValor = obrigatorias.filter((l) => l.temValor || ((valores[l.chave] ?? "") !== "" && !problemaDaLinha(l, valores[l.chave])));
+  const faltam = obrigatorias.length - comValor.length;
+  const vistas = soFaltando ? linhas.filter((l) => l.obrigatorio && !l.porMaquina && !l.temValor) : linhas;
+  useGuardaDeSaida({
+    pendentes: () => pendentes,
+    salvar: () => salvar(),
+    descartar: () => { setValores({}); setNovas([]); setLido(null); },
+  }, pendentes);
 
   function aplicarEnv(conteudo: string, origem: string) {
     const { pares, problemas } = lerEnv(conteudo);
@@ -130,7 +157,11 @@ export function FormularioDoAmbiente({ id, r, podeEditar, trocar }: { id: string
     void lerArquivo(e.dataTransfer.files);
   }
 
-  async function salvar() {
+  async function salvar(): Promise<boolean> {
+    if (comErro.length) {
+      setErro(`Corrija ${comErro.length === 1 ? "o valor marcado" : `os ${comErro.length} valores marcados`} antes de salvar.`);
+      return false;
+    }
     setSalvando(true);
     setErro(null);
     try {
@@ -153,8 +184,10 @@ export function FormularioDoAmbiente({ id, r, podeEditar, trocar }: { id: string
       setLido(null);
       toast({ title: "Valores salvos no cofre", kind: "success",
         description: "As máquinas recebem na hora dos testes e da execução; quem já tem a versão refaz os testes de prontidão." });
+      return true;
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível salvar.");
+      return false;
     } finally {
       setSalvando(false);
     }
@@ -170,6 +203,33 @@ export function FormularioDoAmbiente({ id, r, podeEditar, trocar }: { id: string
         </p>
       </div>
       <div className="space-y-5 p-5">
+        {obrigatorias.length > 0 && (
+          <div className="space-y-2" data-testid="progresso-do-ambiente" data-faltam={faltam}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className={cn("flex items-center gap-2 text-base font-medium", faltam ? "text-foreground" : "text-success")}>
+                {faltam ? <AlertTriangle className="h-4 w-4 text-warning" aria-hidden /> : <CheckCircle2 className="h-4 w-4" aria-hidden />}
+                {faltam ? `${comValor.length} de ${obrigatorias.length} obrigatórias com valor · falta${faltam === 1 ? "" : "m"} ${faltam}`
+                  : `As ${obrigatorias.length} obrigatórias têm valor`}
+              </p>
+              {faltam > 0 && (
+                <div className="inline-flex items-center gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Quais mostrar">
+                  {[{ so: false, rotulo: "Todas" }, { so: true, rotulo: "Só o que falta" }].map((o) => (
+                    <button key={o.rotulo} type="button" aria-pressed={soFaltando === o.so} onClick={() => setSoFaltando(o.so)}
+                      className={cn("rounded-md px-2.5 py-1 text-sm font-medium transition-colors",
+                        soFaltando === o.so ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
+                      {o.rotulo}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={obrigatorias.length}
+              aria-valuenow={comValor.length} aria-label="Preenchimento do ambiente">
+              <div className={cn("h-full rounded-full transition-[width] duration-300", faltam ? "bg-warning" : "bg-success")}
+                style={{ width: `${(comValor.length / obrigatorias.length) * 100}%` }} />
+            </div>
+          </div>
+        )}
         {podeEditar && (
           <div onDragOver={(e) => { e.preventDefault(); setArrastando(true); }} onDragLeave={() => setArrastando(false)} onDrop={soltar}
             className={cn("flex flex-wrap items-center gap-3 rounded-lg border-2 border-dashed p-4 transition-colors",
@@ -194,11 +254,15 @@ export function FormularioDoAmbiente({ id, r, podeEditar, trocar }: { id: string
         {lido && <p role="status" className="rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm" data-testid="env-lido">{lido}</p>}
 
         <ul className="divide-y divide-border rounded-lg border border-border" data-testid="linhas-do-ambiente">
-          {linhas.map((l) => (
+          {vistas.map((l, i) => (
             <LinhaDoAmbiente key={l.chave} id={id} r={r} l={l} valor={valores[l.chave] ?? l.visivel} podeEditar={podeEditar} trocar={trocar}
+              problema={problemaDaLinha(l, valores[l.chave])} primeiraOpcional={!l.obrigatorio && (i === 0 || vistas[i - 1].obrigatorio)}
               onValor={(v) => setValores((a) => ({ ...a, [l.chave]: v }))} />
           ))}
-          {padroes.map((v) => (
+          {soFaltando && vistas.length === 0 && (
+            <li className="px-4 py-3 text-sm text-success">Nada falta: as obrigatórias já têm valor (salve o que digitou).</li>
+          )}
+          {!soFaltando && padroes.map((v) => (
             <li key={v.nome} className="flex flex-wrap items-center gap-3 px-4 py-3" data-testid="linha-padrao">
               <span className="w-64 shrink-0 font-mono text-sm font-medium">{v.nome}</span>
               <span className="text-sm text-muted-foreground">usa o padrão do automation.yaml: <b className="text-foreground">{v.padrao}</b></span>
@@ -233,9 +297,13 @@ export function FormularioDoAmbiente({ id, r, podeEditar, trocar }: { id: string
         {podeEditar && (
           <div className="flex flex-wrap items-center justify-end gap-3 border-t border-border pt-4">
             {erro && <p role="alert" className="mr-auto text-sm text-destructive" data-testid="erro">{erro}</p>}
-            {pendentes > 0 && <span className="text-sm text-muted-foreground">{pendentes} valor(es) para salvar</span>}
-            <Button variant="ghost" disabled={!pendentes || salvando} onClick={() => { setValores({}); setNovas([]); setLido(null); }}>Desfazer</Button>
-            <Button onClick={() => void salvar()} disabled={!pendentes || salvando} data-testid="salvar-ambiente">
+            {pendentes > 0 && (
+              <span className={cn("text-sm", comErro.length ? "text-destructive" : "text-muted-foreground")} data-testid="pendentes-do-ambiente">
+                {comErro.length ? `${comErro.length} com erro · ` : ""}{pendentes === 1 ? "1 valor para salvar" : `${pendentes} valores para salvar`}
+              </span>
+            )}
+            <Button variant="ghost" disabled={!pendentes || salvando} onClick={() => { setValores({}); setNovas([]); setLido(null); setErro(null); }}>Desfazer</Button>
+            <Button onClick={() => void salvar()} disabled={!pendentes || salvando || comErro.length > 0} data-testid="salvar-ambiente">
               {salvando ? "Salvando…" : "Salvar"}
             </Button>
           </div>
@@ -245,21 +313,31 @@ export function FormularioDoAmbiente({ id, r, podeEditar, trocar }: { id: string
   );
 }
 
-function LinhaDoAmbiente({ id, r, l, valor, podeEditar, trocar, onValor }: {
+function LinhaDoAmbiente({ id, r, l, valor, podeEditar, trocar, onValor, problema, primeiraOpcional }: {
   id: string; r: RequisitosDaAutomacao; l: Linha; valor: string; podeEditar: boolean; trocar: Trocar; onValor: (v: string) => void;
+  /** O que está errado no valor digitado (as regras do automation.yaml). */
+  problema: string | null;
+  /** A primeira das opcionais: ganha o título "Opcionais" acima. */
+  primeiraOpcional: boolean;
 }) {
   const [ver, setVer] = useState(false);
   const [segredoAberto, setSegredoAberto] = useState(false);
   const decidida = l.variavel ? r.decisoes.variaveis?.[l.variavel.nome]?.fonte : undefined;
+  const espacos = !l.oculto && valor !== "" && valor !== l.visivel && valor !== valor.trim();
+  const exemplo = l.variavel ? exemploDoTipo(l.variavel) : null;
+  const idDoProblema = `problema-${l.chave.replace(/[^A-Za-z0-9_-]/g, "_")}`;
   return (
-    <li className="space-y-2 px-4 py-3" data-testid="linha-do-ambiente" data-nome={l.nome}>
+    <li className={cn("space-y-2 px-4 py-3", problema && "bg-destructive/5", primeiraOpcional && "border-t-2")} data-testid="linha-do-ambiente" data-nome={l.nome}
+      data-problema={problema ? "sim" : undefined}>
+      {primeiraOpcional && <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Opcionais</p>}
       <div className="flex flex-wrap items-center gap-3">
         <div className="w-64 shrink-0 space-y-1">
           <p className="font-mono text-sm font-medium">{l.nome}</p>
           <p className="flex flex-wrap gap-1">
             <Badge tone={l.obrigatorio ? "outline" : "neutral"}>{l.obrigatorio ? "obrigatória" : "opcional"}</Badge>
             {l.oculto && <Badge tone="warning">sensível</Badge>}
-            {l.temValor ? <Badge tone="success">com valor</Badge> : l.obrigatorio && !l.porMaquina ? <Badge tone="warning">falta</Badge> : null}
+            {valor !== "" && valor !== l.visivel && !l.porMaquina ? <Badge tone={problema ? "destructive" : "info"}>{problema ? "com erro" : "a salvar"}</Badge>
+              : l.temValor ? <Badge tone="success">com valor</Badge> : l.obrigatorio && !l.porMaquina ? <Badge tone="warning">falta</Badge> : null}
           </p>
         </div>
         {l.porMaquina ? (
@@ -267,8 +345,9 @@ function LinhaDoAmbiente({ id, r, l, valor, podeEditar, trocar, onValor }: {
         ) : podeEditar ? (
           <div className="relative min-w-[12rem] flex-1">
             <Input type={l.oculto && !ver ? "password" : "text"} value={valor} onChange={(e) => onValor(e.target.value)} autoComplete="off" spellCheck={false}
-              aria-label={`Valor de ${l.nome}`} className={l.oculto ? "pr-10" : undefined}
-              placeholder={l.oculto && l.temValor ? "guardado (digite para trocar)" : l.padrao != null ? `vazio: ${l.padrao}` : l.variavel?.descricao ?? ""} />
+              aria-label={`Valor de ${l.nome}`} className={cn(l.oculto && "pr-10", problema && "border-destructive focus-visible:ring-destructive")}
+              aria-invalid={problema ? true : undefined} aria-describedby={problema ? idDoProblema : undefined}
+              placeholder={l.oculto && l.temValor ? "guardado (digite para trocar)" : l.padrao != null ? `vazio: ${l.padrao}` : l.variavel?.descricao ?? exemplo ?? ""} />
             {l.oculto && (
               <button type="button" onClick={() => setVer((v) => !v)} aria-label={ver ? "Ocultar" : "Mostrar"}
                 className="absolute inset-y-0 right-2 flex items-center text-muted-foreground hover:text-foreground">
@@ -291,7 +370,11 @@ function LinhaDoAmbiente({ id, r, l, valor, podeEditar, trocar, onValor }: {
       {segredoAberto && l.variavel && (
         <EscolherSegredo id={id} r={r} v={l.variavel} decidida={Boolean(decidida)} trocar={trocar} fechar={() => setSegredoAberto(false)} />
       )}
-      {l.variavel?.descricao && !l.porMaquina && <p className="text-sm text-muted-foreground">{l.variavel.descricao}</p>}
+      {problema && <p id={idDoProblema} role="alert" className="text-sm text-destructive" data-testid="problema-do-valor">{problema}</p>}
+      {!problema && espacos && <p className="text-sm text-warning">O valor começa ou termina com espaço: confira se é isso mesmo.</p>}
+      {l.variavel?.descricao && !l.porMaquina && (
+        <p className="text-sm text-muted-foreground">{l.variavel.descricao}{exemplo && podeEditar ? <span className="text-muted-foreground/80"> · {exemplo}</span> : null}</p>
+      )}
     </li>
   );
 }

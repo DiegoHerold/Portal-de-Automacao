@@ -214,6 +214,26 @@
     );
     animation: shimmer 1.6s infinite;
   }
+  /* Entrada suave de um bloco que acabou de chegar (16/12/2026); sem movimento para quem pediu menos movimento. */
+  .animar-entrada {
+    animation: entrada 220ms ease-out both;
+  }
+  @keyframes entrada {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .animar-entrada,
+    .skeleton::after {
+      animation: none;
+    }
+  }
   @keyframes shimmer {
     100% {
       transform: translateX(100%);
