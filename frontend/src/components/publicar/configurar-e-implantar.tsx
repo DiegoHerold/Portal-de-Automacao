@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  AlertTriangle, ArrowLeft, ArrowRight, Check, CheckCircle2, FolderOpen, GitCommitHorizontal, Github, KeyRound, Package, Play, RotateCw, Settings2,
+  AlertTriangle, ArrowLeft, ArrowRight, Check, CheckCircle2, Database, FolderOpen, GitCommitHorizontal, Github, KeyRound, Package, Play, RotateCw, Settings2,
 } from "lucide-react";
 
 import { ExecutarAutomacao } from "@/components/automacao/executar-automacao";
@@ -62,7 +62,10 @@ export function ConfigurarEImplantar({ automacaoId, versaoId, antes, etapa, onEt
   const id = String(automacaoId);
   const router = useRouter();
   const req = useApi<RequisitosDaAutomacao>(caminhoDosRequisitos(id));
-  const dados = useApi<DadosDaAutomacao>(caminhoDosDados(id));
+  // Com dados declarados e ainda não validados na principal, relê sozinho: a importação termina enquanto a pessoa espera.
+  const [dadosPendentes, setDadosPendentes] = useState(false);
+  const dados = useApi<DadosDaAutomacao>(caminhoDosDados(id), { pollMs: dadosPendentes ? RELER_MS : undefined });
+  useEffect(() => { setDadosPendentes(Boolean(dados.data && !dadosValidados(dados.data))); }, [dados.data]);
   const r = req.data;
   const d = dados.data;
   // Valores digitados e não salvos no passo aberto: trocar de passo pergunta antes.
@@ -217,6 +220,15 @@ function EsqueletoDoPasso() {
       </div>
     </div>
   );
+}
+
+/**
+ * Os dados já estão validados na máquina principal (ou não há banco na máquina): só então a automação executa. O
+ * Portal recusa executar antes disso (`bloqueio_para_executar`), e a tela não oferece Executar.
+ */
+function dadosValidados(d: DadosDaAutomacao): boolean {
+  if (!d.declaracao || d.declaracao.tipo === "banco_externo") return true;
+  return d.maquinas.some((m) => m.papel === "principal" && m.validacao === "ok");
 }
 
 /** Se os dados estão em ordem para instalar, e a frase que diz como estão. */
@@ -467,6 +479,9 @@ function Implantacao({ automacaoId, versaoId, versao, nome, r, d, etapas, ir }: 
   const dist = useApi<Distribuicao>(distribuicaoId ? caminhoDaDistribuicao(distribuicaoId) : null, { pollMs: andando ? RELER_MS : undefined });
   useEffect(() => { if (dist.data) setAndando(dist.data.situacao === "em_andamento"); }, [dist.data]);
   const prontas = (dist.data?.maquinas ?? []).filter((m) => m.estado === "pronta");
+  // Instalada não basta: sem os dados validados na principal, a automação ainda não executa (e o Portal recusa).
+  const comDados = dadosValidados(d);
+  const situacaoDosDados = resumoDosDados(d);
   const dados = publicacao.data;
   const assinaAqui = dados?.assinar_no_portal;
   const usaCofre = dados?.configurada && (dados.assinar_no_pc ?? dados.declaracao_valida);
@@ -479,7 +494,19 @@ function Implantacao({ automacaoId, versaoId, versao, nome, r, d, etapas, ir }: 
   return (
     <div className="space-y-4">
       <Revisao automacaoId={automacaoId} versaoId={versaoId} r={r} d={d} etapas={etapas} ir={ir} />
-      {prontas.length > 0 && (
+      {prontas.length > 0 && !comDados && (
+        <section className="flex flex-wrap items-center gap-4 rounded-xl border border-warning/40 bg-warning/5 p-5" data-testid="esperando-os-dados">
+          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-warning/15 text-warning"><Database className="h-6 w-6" /></span>
+          <div className="min-w-0 flex-1">
+            <p className="titulo-condensado text-xl">Instalada em {prontas.map((m) => m.nome).join(", ")}, mas os dados ainda não chegaram</p>
+            <p className="text-sm text-muted-foreground">
+              {situacaoDosDados.texto} A automação só executa depois que os dados estiverem na máquina; esta tela libera sozinha quando terminar.
+            </p>
+          </div>
+          <Button variant="outline" onClick={() => ir("dados")} data-testid="ver-os-dados">Ver os dados</Button>
+        </section>
+      )}
+      {prontas.length > 0 && comDados && (
         <section className="animar-entrada flex flex-wrap items-center gap-4 rounded-xl border border-success/40 bg-success/10 p-5" data-testid="sucesso">
           <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-success/20 text-success"><CheckCircle2 className="h-7 w-7" /></span>
           <div className="min-w-0 flex-1">
@@ -553,8 +580,12 @@ function Implantacao({ automacaoId, versaoId, versao, nome, r, d, etapas, ir }: 
             </div>
           )}
         </Etapa>
-        <Etapa numero={3} titulo="Pronta para executar" feito={prontas.length > 0} testid="passo-pronta">
-          {prontas.length > 0 ? (
+        <Etapa numero={3} titulo="Pronta para executar" feito={prontas.length > 0 && comDados} testid="passo-pronta">
+          {prontas.length > 0 && !comDados ? (
+            <p className="text-sm text-muted-foreground" data-testid="falta-os-dados">
+              Instalada em {prontas.map((m) => m.nome).join(", ")}; falta preparar os dados. Executar fica liberado quando eles chegarem à máquina.
+            </p>
+          ) : prontas.length > 0 ? (
             <div className="flex flex-wrap items-center gap-3" data-testid="pronta">
               <p className="text-base text-success">
                 Pronta em {prontas.map((m) => m.nome).join(", ")}.{dist.data?.situacao === "em_andamento" ? " As outras máquinas continuam preparando." : ""}

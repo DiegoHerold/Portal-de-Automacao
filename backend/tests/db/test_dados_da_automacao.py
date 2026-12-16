@@ -571,6 +571,41 @@ def test_preparacao_mostra_por_que_espera_e_comeca_quando_a_outra_operacao_termi
     assert "erro" not in tentada.json()["preparacao"] and "Outra operação" in tentada.json()["preparacao"]["espera"]
 
 
+def test_preparacao_parada_por_desconexao_recomeca_sozinha_e_executar_espera_os_dados(cliente, sessao) -> None:
+    """16/12/2026: a máquina caiu bem na hora da escolha. A tela diz por que não começou (não "Começando"), executar
+    é recusado dizendo que os dados ainda não chegaram, e a retomada periódica começa a importação quando ela volta,
+    sem esperar outro aviso da máquina."""
+    from modules.storage.dados.repositorio import retomar_preparacoes
+
+    versao, maquinas = _cenario(cliente, sessao)
+    principal, _ = _por_id(maquinas, _dados(cliente, versao))
+    base = f"{API}/automations/{versao.automation_id}/dados"
+    _andamento(sessao, principal, _revisao(sessao, principal.machine_id),
+               [{"key": versao.chave, "version": "1.0.0", "state": "aguardando_configuracao", "etapa": "configuracao",
+                 "motivos": [{"requisito": "dados:sem_dados", "detalhe": "a pasta de dados está vazia"}]}])
+    sessao.execute(text("UPDATE agents SET connectivity_status = 'offline' WHERE id = :a"), {"a": principal.agent_id})
+    sessao.commit()
+    escolha = cliente.put(f"{base}/preparacao", json={"maquina_id": principal.machine_id, "tipo": "importar",
+                                                      "caminho": "C:\\dumps\\x.db"})
+    assert escolha.status_code == 200, escolha.text
+    assert escolha.json()["preparacao"]["espera_codigo"] == "desconectada"
+    assert "aguardando" not in escolha.json()["preparacao"]  # o registro interno não vai para a tela
+
+    recusa = _executar(cliente, versao)
+    assert recusa.status_code == 422 and "Os dados ainda não chegaram: a importação dos dados" in recusa.text
+
+    # Voltou: nada a segura agora, mas a última tentativa foi recusada; a tela diz isso e que o Portal tenta de novo.
+    sessao.execute(text("UPDATE agents SET connectivity_status = 'online' WHERE id = :a"), {"a": principal.agent_id})
+    sessao.commit()
+    vista = _dados(cliente, versao)["preparacao"]
+    assert vista["espera_codigo"] == "desconectada" and "tenta de novo em até 30 s" in vista["espera"]
+
+    assert retomar_preparacoes(sessao) == 1
+    depois = _dados(cliente, versao)
+    assert depois["preparacao"] is None
+    assert any(o["tipo"] == "importar" and o["estado"] == "em_andamento" and o["automatica"] for o in depois["operacoes"])
+
+
 def test_dump_enviado_pela_tela_vai_cifrado_ao_agent_e_some_depois_do_restaurar(cliente, sessao) -> None:
     """ADR-075: a pessoa escolhe ou arrasta o dump na etapa Dados. Ele sobe em partes (retoma de onde parou), fica
     cifrado no Portal, vira a origem ``envio`` do restaurar, só o Agent da máquina da operação baixa (o conteúdo

@@ -105,6 +105,11 @@ celery_app.conf.beat_schedule = {
     },
     # Fase 4 do Agent: versões do Portal Biason pelos anéis (piloto, promoção em 24 h, estado desejado)
     # Dados das automações (ADR-071): backups automáticos que venceram (o arquivo fica na máquina, nunca no Portal)
+    # A preparação dos dados escolhida (dump a importar) começa assim que nada a segura, sem esperar a máquina avisar
+    "retomar-preparacoes-dos-dados-every-30-seconds": {
+        "task": "workers.tasks.dados_tasks.retomar_preparacoes",
+        "schedule": 30.0,
+    },
     "backups-dos-dados-every-5-minutes": {
         "task": "workers.tasks.dados_tasks.backups_automaticos",
         "schedule": 300.0,

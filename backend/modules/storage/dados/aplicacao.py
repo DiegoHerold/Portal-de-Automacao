@@ -79,6 +79,7 @@ class RepositorioDeDados(Protocol):
     def conjuntos_com_backup_vencido(self, agora: datetime) -> list[Any]: ...
     def maquinas_com_agent(self) -> dict[str, str]: ...
     def conjuntos_com_preparacao(self, machine_id: str) -> list[Any]: ...
+    def conjuntos_com_preparacao_pendente(self) -> list[Any]: ...
     def operacoes_esperando_prontidao(self, machine_id: str) -> list[Any]: ...
     def auditar(self, ator: Any, acao: str, recurso: str, depois: dict[str, Any] | None = None) -> None: ...
     def novo_id(self, prefixo: str) -> str: ...
@@ -786,6 +787,11 @@ class ServicoDeDados:
                 return "instalando", f"Esperando {nome} informar a instalação da versão {versao}."
             return ("instalando", f"A versão {versao} ainda está em {item.get('etapa') or item.get('state') or 'instalação'} "
                                   f"em {nome}: começa quando chegar à configuração.")
+        aguardando = preparacao.get("aguardando")
+        if isinstance(aguardando, dict) and aguardando.get("codigo") in ("desconectada", "outra_operacao"):
+            # Nada a segura agora, mas a última tentativa foi recusada: o Portal tenta de novo em até 30 s.
+            return (str(aguardando["codigo"]),
+                    f"{aguardando.get('mensagem') or 'A última tentativa não começou.'} O Portal tenta de novo em até 30 s.")
         return None
 
     def _situacao_da_candidata(self, automation_id: int, conjunto: Any | None, machine_id: str) -> dict[str, Any]:
@@ -813,7 +819,7 @@ class ServicoDeDados:
         conjunto = self.repo.conjunto(automation_id, travar=True)
         if conjunto is None or not conjunto.preparacao:
             raise DadosRecusados("Não há preparação escolhida.", 404, "SEM_PREPARACAO")
-        conjunto.preparacao = {k: v for k, v in conjunto.preparacao.items() if k != "erro"}
+        conjunto.preparacao = {k: v for k, v in conjunto.preparacao.items() if k not in ("erro", "aguardando")}
         self.repo.auditar(ator, "dados.preparacao_tentada", conjunto.id)
         efeito = Efeito()
         self._iniciar_preparacao(conjunto, efeito)
@@ -839,11 +845,28 @@ class ServicoDeDados:
             _, efeito_da_operacao = self.iniciar(conjunto.automation_id, corpo, ator, automatica=True)
         except DadosRecusados as exc:
             if exc.codigo in ("MAQUINA_DESCONECTADA", "OPERACAO_EM_ANDAMENTO"):
+                # Espera, e guarda o porquê (16/12/2026): a tela mostra em vez de "Começando", e a retomada periódica
+                # (``retomar_preparacoes``) tenta de novo sem depender de outro aviso da máquina.
+                aguardando = {"codigo": "desconectada" if exc.codigo == "MAQUINA_DESCONECTADA" else "outra_operacao",
+                              "mensagem": exc.mensagem}
+                if preparacao.get("aguardando") != aguardando:
+                    conjunto.preparacao = {**preparacao, "aguardando": aguardando}
                 return
             conjunto.preparacao = {**preparacao, "erro": exc.mensagem}
             return
         efeito.maquinas |= efeito_da_operacao.maquinas
         conjunto.preparacao = None
+
+    def retomar_preparacoes(self) -> tuple[Efeito, int]:
+        """A cada 30 s (16/12/2026): tenta começar cada preparação escolhida que ainda espera. Antes, ela só andava
+        com um aviso novo da máquina; uma recusa passageira (a máquina caiu por um instante) a deixava parada.
+        Devolve o efeito e quantas começaram."""
+        efeito = Efeito()
+        iniciadas = 0
+        for conjunto in self.repo.conjuntos_com_preparacao_pendente():
+            self._iniciar_preparacao(conjunto, efeito)
+            iniciadas += conjunto.preparacao is None
+        return efeito, iniciadas
 
     def cancelar(self, automation_id: int, operacao_id: str, ator: Any) -> Efeito:
         """Para uma operação travada: roda a recuperação (desbloquear a origem, descartar os temporários)."""
@@ -956,6 +979,14 @@ class ServicoDeDados:
         if abertas:
             return (f"Os dados estão em {abertas[0].tipo.replace('_', ' ')} (operação {abertas[0].id}): as execuções "
                     "voltam quando ela terminar.")
+        preparacao = conjunto.preparacao or {}
+        if preparacao.get("maquina_id"):
+            # 16/12/2026: a preparação escolhida (o dump a importar) ainda não aconteceu; executar antes rodaria sem os
+            # dados que a pessoa mandou.
+            tipo = {"importar": "a importação dos dados", "restaurar": "a restauração do backup",
+                    "inicializar": "a preparação do banco"}.get(str(preparacao.get("tipo")), "a preparação dos dados")
+            return (f"Os dados ainda não chegaram: {tipo} em {self._nome(preparacao['maquina_id'])} não terminou. As "
+                    "execuções liberam quando ela terminar (acompanhe na etapa Dados ou na aba Dados).")
         membros = self.repo.membros(conjunto.id)
         principal = next((m for m in membros if m.papel == "principal"), None)
         if conjunto.tipo != "banco_externo" and principal is None:
@@ -1018,7 +1049,7 @@ class ServicoDeDados:
                                       for i, n in sorted(candidatas.items(), key=lambda x: x[1].lower())]
             preparacao = dict((conjunto.preparacao if conjunto is not None else None) or {})
             espera = self.motivo_da_espera(conjunto) if preparacao else None
-            resposta["preparacao"] = ({**{k: v for k, v in preparacao.items() if k != "escolhida_por"},
+            resposta["preparacao"] = ({**{k: v for k, v in preparacao.items() if k not in ("escolhida_por", "aguardando")},
                                        "maquina_nome": candidatas.get(preparacao.get("maquina_id"), self._nome(preparacao.get("maquina_id"))),
                                        "espera": espera[1] if espera else None,
                                        "espera_codigo": espera[0] if espera else None}

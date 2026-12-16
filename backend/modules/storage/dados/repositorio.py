@@ -4,7 +4,7 @@ Quem usa de fora do Storage:
 - o Fleet, ao montar o estado desejado: ``dados_para_o_estado_desejado``;
 - o gateway do Agent: ``receber_andamento`` (``agent.dados.andamento``) e ``andamento_da_implantacao``;
 - o pedido de execução (Catalog e Dispatch): ``conferir_dados_para_executar``;
-- a tarefa periódica: ``backups_automaticos``.
+- as tarefas periódicas: ``backups_automaticos`` e ``retomar_preparacoes`` (16/12/2026).
 """
 
 from __future__ import annotations
@@ -101,6 +101,13 @@ class SqlAlchemyDados:
     def conjuntos_com_preparacao(self, machine_id: str) -> list[ConjuntoDeDadosRecord]:
         return list(self.db.scalars(select(ConjuntoDeDadosRecord).where(
             ConjuntoDeDadosRecord.preparacao["maquina_id"].astext == machine_id).with_for_update()))
+
+    def conjuntos_com_preparacao_pendente(self) -> list[ConjuntoDeDadosRecord]:
+        """As preparações escolhidas que ainda esperam (sem recusa guardada); travadas, sem esperar quem já trava."""
+        return list(self.db.scalars(select(ConjuntoDeDadosRecord).where(
+            ConjuntoDeDadosRecord.preparacao.is_not(None),
+            ConjuntoDeDadosRecord.preparacao["maquina_id"].astext.is_not(None),
+            ConjuntoDeDadosRecord.preparacao["erro"].astext.is_(None)).with_for_update(skip_locked=True)))
 
     def maquina_do_agent(self, agent_id: str) -> str | None:
         from modules.fleet.infrastructure.orm.models import AgentRecord
@@ -311,6 +318,19 @@ def backups_automaticos(db: Session) -> list[str]:
         db.rollback()
         log.exception("dados: os backups automáticos não começaram agora")
         return []
+
+
+def retomar_preparacoes(db: Session) -> int:
+    """A tarefa periódica: começa as preparações escolhidas que nada mais segura. Devolve quantas começaram."""
+    try:
+        efeito, iniciadas = montar_dados(db).retomar_preparacoes()
+        db.commit()
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        log.exception("dados: as preparações escolhidas não foram retomadas agora")
+        return 0
+    _estado_desejado(db, efeito)
+    return iniciadas
 
 
 def _estado_desejado(db: Session, efeito: Efeito) -> None:
