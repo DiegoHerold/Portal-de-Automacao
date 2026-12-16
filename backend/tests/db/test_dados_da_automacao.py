@@ -476,8 +476,12 @@ def test_preparacao_escolhida_antes_comeca_quando_a_versao_chega_e_nunca_numa_at
     _andamento(sessao, escolhida, _revisao(sessao, escolhida.machine_id),
                [{"key": versao.chave, "version": "1.0.0", "state": "aguardando_configuracao", "etapa": "configuracao",
                  "motivos": [{"requisito": "dados:sem_dados", "detalhe": "a pasta de dados está vazia"}]}])
+    # Importar pela etapa Dados é substituir: antes, a proteção "se houver dados"; a máquina vazia a pula.
+    protecao = _ultimo_pedido(sessao, escolhida)
+    assert protecao["acao"] == "backup" and "se_houver_dados" not in protecao.get("argumentos", {})
+    _responder(sessao, escolhida, protecao, "recusado", codigo="DADOS_SEM_DADOS")
     restaurar = _ultimo_pedido(sessao, escolhida)
-    assert restaurar["acao"] == "restaurar"
+    assert restaurar["acao"] == "restaurar" and restaurar["argumentos"]["substituir"] is True
     assert restaurar["argumentos"]["origem"] == {"tipo": "caminho", "caminho": caminho}
     assert not _pedidos(sessao, outra)
     dados = _dados(cliente, versao)
@@ -573,8 +577,13 @@ def test_dump_enviado_pela_tela_vai_cifrado_ao_agent_e_some_depois_do_restaurar(
     _andamento(sessao, ag, _revisao(sessao, ag.machine_id),
                [{"key": versao.chave, "version": "1.0.0", "state": "aguardando_configuracao", "etapa": "configuracao",
                  "motivos": [{"requisito": "dados:sem_dados", "detalhe": "a pasta de dados está vazia"}]}])
+    # A máquina já tinha dados (de uma tentativa anterior) que o Portal não sabia: a proteção roda e o restaurar substitui.
+    protecao = _ultimo_pedido(sessao, ag)
+    assert protecao["acao"] == "backup"
+    _responder(sessao, ag, protecao, arquivo=_arquivo("bkp_protecao"), identidade=protecao["conjunto"]["identidade"],
+               estrutura=2, dados_presentes=True)
     restaurar = _ultimo_pedido(sessao, ag)  # conferido contra contracts/dados/v1
-    assert restaurar["acao"] == "restaurar"
+    assert restaurar["acao"] == "restaurar" and restaurar["argumentos"]["substituir"] is True
     assert restaurar["argumentos"]["origem"] == {"tipo": "envio", "id": envio_id, "sha256": hashlib.sha256(conteudo).hexdigest(),
                                                   "tamanho": len(conteudo), "nome": "folha.db"}
 

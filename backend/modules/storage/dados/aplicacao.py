@@ -371,7 +371,7 @@ class ServicoDeDados:
         if membro is None:
             return "a máquina saiu do conjunto de dados"
         identidade = membro.identidade
-        argumentos = {k: v for k, v in passo.argumentos.items() if k != "origem_do_passo"}
+        argumentos = {k: v for k, v in passo.argumentos.items() if k not in ("origem_do_passo", "se_houver_dados")}
         if passo.acao == "exportar":
             argumentos["transferencia"] = {"token": operacao.token, "validade": _iso(operacao.token_valido_ate)}
         if passo.acao == "receber":
@@ -549,6 +549,13 @@ class ServicoDeDados:
             self._avancar(operacao, conjunto, efeito)
             return efeito
         codigo = str(payload.get("codigo") or "DADOS_ROTINA_FALHOU")
+        if codigo == "DADOS_SEM_DADOS" and passo.argumentos.get("se_houver_dados"):
+            # Proteção pedida "se houver dados" e a máquina não tinha nenhum: nada a proteger, segue para o restaurar.
+            operacao.passos = [p.como_dict() for p in marcar(passos, indice, estado="pulado",
+                                                             detalhe="a máquina não tinha dados: nada a proteger")]
+            operacao.atualizada_em = self._agora()
+            self._avancar(operacao, conjunto, efeito)
+            return efeito
         operacao.passos = [p.como_dict() for p in marcar(passos, indice, estado="recusado" if estado == "recusado" else "falhou",
                                                          codigo=codigo, resultado=resultado or None,
                                                          detalhe=detalhe or resumo_do_passo(passo))]
@@ -717,6 +724,8 @@ class ServicoDeDados:
         if membro is None or membro.papel != "principal" or preparacao.get("erro") or not self._instalada(conjunto, machine_id):
             return
         corpo = {k: preparacao[k] for k in ("tipo", "maquina_id", "caminho", "envio_id") if preparacao.get(k)}
+        if preparacao.get("tipo") == "importar":
+            corpo["substituir"] = True  # importar pela etapa Dados é pôr estes dados no lugar (com proteção antes)
         if preparacao.get("backup_id"):
             backup = self.repo.backup(preparacao["backup_id"])
             corpo["backup_id"] = backup.id if backup is not None else ""

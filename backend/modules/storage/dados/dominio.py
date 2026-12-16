@@ -207,7 +207,11 @@ def planejar(tipo: str, *, ha_dados_no_destino: bool = False, substituir: bool =
                 raise DadosRecusados("Esta máquina já tem dados deste conjunto. Para pôr outros no lugar, marque "
                                      "\"substituir\": antes, o Portal pede um backup de proteção dos dados atuais.")
             passos.append(_p("protecao", "backup", "origem", motivo="proteção antes de substituir"))
-        passos += [_p("restaurar", "restaurar", "origem", origem=origem, substituir=ha_dados_no_destino or None),
+        elif substituir:
+            # O Portal não sabe de dados na máquina, mas a pessoa pediu para pôr estes no lugar (a importação da etapa
+            # Dados): se a máquina tiver algum, ele vai para o backup de proteção antes; sem nenhum, o passo é pulado.
+            passos.append(_p("protecao", "backup", "origem", motivo="proteção antes de substituir", se_houver_dados=True))
+        passos += [_p("restaurar", "restaurar", "origem", origem=origem, substituir=(ha_dados_no_destino or substituir) or None),
                    _p("validar", "validar", "origem")]
         return passos
     if tipo == "copiar":
