@@ -45,8 +45,6 @@ from modules.fleet.api.distribuicoes import router as distribuicoes_router
 from modules.fleet.api.inventario import router as inventario_router
 from modules.fleet.api.implantacoes import router as implantacoes_router
 from modules.dispatch.api.fila import router as fila_router
-from modules.dispatch.api.maquinas_da_automacao import router as maquinas_do_despacho_router
-from modules.catalog.api.prioridade_padrao import router as prioridade_padrao_router
 from modules.fleet.api.routes import router as fleet_module_router
 from modules.governance.api.routes import router as governance_module_router
 from modules.orchestration.api.job_compat import router as job_compat_router
@@ -184,8 +182,6 @@ def register_execution_routes(router: APIRouter) -> None:
     router.include_router(webhooks_router)
     router.include_router(dispatch_module_router, tags=["dispatch"])
     router.include_router(fila_router)
-    router.include_router(maquinas_do_despacho_router)
-    router.include_router(prioridade_padrao_router)
     router.include_router(concessoes_router)
     router.include_router(times_router)
     router.include_router(papeis_router)

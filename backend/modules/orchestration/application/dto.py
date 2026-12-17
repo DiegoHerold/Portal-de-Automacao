@@ -44,8 +44,6 @@ class AutomationVersionSnapshotDTO:
     # Pasta local assinada (Fase 5c): a versão tem o manifesto tipo pasta assinado; o Portal pode pedir, só na máquina dela.
     pasta_assinada: bool = False
     maquina_da_pasta: str | None = None
-    # A prioridade padrão da automação (critical, high, normal, low): vale no pedido que não diz outra (17/12/2026).
-    default_priority: str = "normal"
 
 
 @dataclass(frozen=True)

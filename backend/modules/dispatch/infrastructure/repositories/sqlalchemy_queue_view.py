@@ -34,7 +34,6 @@ from modules.dispatch.domain.comunicacao import SEM_COMUNICACAO
 
 SINAL_DIRETO = SEM_COMUNICACAO  # sem sinal por isso, a execução direta é cancelada
 ESCOPO_TELA = "maquina_tela"
-TRAVA_DO_DESPACHO = 7_917_001  # pg_advisory_xact_lock do despacho da fila
 
 
 def chave_tela(machine_id: str) -> str:
@@ -85,7 +84,7 @@ class SqlAlchemyQueueReader:
                 "id": agente.id, "online": agente.connectivity_status == "online",
                 "habilitado": bool(agente.enabled) and agente.administrative_status in ("enabled", "active")
                 and agente.identity_status == "aprovada",
-                "bloqueada": bool(sessao), "manutencao": agente.administrative_status in ("maintenance", "manutencao")})
+                "bloqueada": bool(sessao)})
         for instancia in self.db.scalars(select(DirectInstanceRecord).where(DirectInstanceRecord.machine_id.is_not(None))):
             if instancia.machine_id not in maquinas:
                 continue
@@ -116,44 +115,6 @@ class SqlAlchemyQueueReader:
             if maquina_id in maquinas:
                 maquinas[maquina_id].perdido = True
         return list(maquinas.values())
-
-    def politica_de_despacho(self, automation_id: int | None) -> tuple[tuple[str, ...] | None, str]:
-        """As máquinas habilitadas da automação, na ordem de preferência, e o modo quando a preferencial está
-        indisponível (``proxima`` ou ``aguardar``). Sem lista gravada: ``None`` (qualquer máquina que sirva); com
-        lista e nenhuma habilitada: ``()`` (o job espera).
-
-        Em sincronia com Máquinas: a máquina que recebeu a automação depois (Distribuir, instância direta) e ainda
-        não está na lista entra no fim, pelo nome. A desabilitada fica de fora."""
-        from modules.dispatch.infrastructure.orm.models import MaquinaDoDespachoRecord, PoliticaDeDespachoRecord
-        from modules.fleet.infrastructure.preparos import maquinas_da_automacao
-
-        if automation_id is None:
-            return None, "proxima"
-        linhas = self.db.execute(
-            select(MaquinaDoDespachoRecord.machine_id, MaquinaDoDespachoRecord.habilitada)
-            .join(MachineRecord, MachineRecord.id == MaquinaDoDespachoRecord.machine_id)
-            .where(MaquinaDoDespachoRecord.automation_id == automation_id, MachineRecord.status == "ativa")
-            .order_by(MaquinaDoDespachoRecord.ordem, MaquinaDoDespachoRecord.machine_id)).all()
-        modo = self.db.scalar(select(PoliticaDeDespachoRecord.quando_indisponivel)
-                              .where(PoliticaDeDespachoRecord.automation_id == automation_id)) or "proxima"
-        if not linhas:
-            return None, modo
-        gravadas = {m for m, _ in linhas}
-        com_ela = dict(maquinas_da_automacao(self.db, automation_id))
-        for machine_id, nome in self.db.execute(
-                select(MachineRecord.id, MachineRecord.name)
-                .join(DirectInstanceRecord, DirectInstanceRecord.machine_id == MachineRecord.id)
-                .where(DirectInstanceRecord.automation_id == automation_id, DirectInstanceRecord.status == "aprovada")):
-            com_ela.setdefault(machine_id, nome)
-        novas = sorted((nome, m) for m, nome in com_ela.items() if m not in gravadas)
-        return tuple(m for m, habilitada in linhas if habilitada) + tuple(m for _, m in novas), modo
-
-    def travar_despacho(self) -> None:
-        """Um despacho por vez no Portal todo (até o fim da transação): duas rodadas juntas não entregam o mesmo
-        job nem a mesma vaga."""
-        from sqlalchemy import text
-
-        self.db.execute(text("SELECT pg_advisory_xact_lock(:chave)"), {"chave": TRAVA_DO_DESPACHO})
 
     def automation_name(self, automation_id: int | None) -> str | None:
         from modules.catalog.infrastructure.orm.models import CatalogAutomationRecord

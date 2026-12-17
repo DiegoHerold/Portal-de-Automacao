@@ -18,11 +18,9 @@ const FORMULARIO = {
               afeta_trabalho: false, origem: "automacao", fora_de_uso: false }],
 };
 
-async function preparar(page: Page, eu: Record<string, unknown> = { role: "admin", rbac_permissions: [] }, atrasarLista = false,
-  maquinasDoDespacho: Record<string, unknown> | null = null) {
+async function preparar(page: Page, eu: Record<string, unknown> = { role: "admin", rbac_permissions: [] }, atrasarLista = false) {
   const erros: string[] = [];
   const pedidos: string[] = [];
-  const corpos: Array<{ metodo: string; caminho: string; corpo: unknown }> = [];
   page.on("console", (m) => m.type() === "error" && erros.push(m.text()));
   page.on("pageerror", (e) => erros.push(String(e)));
   await page.addInitScript(() => {
@@ -83,18 +81,9 @@ async function preparar(page: Page, eu: Record<string, unknown> = { role: "admin
       { id: "dri_1", status: "aprovada", automation_id: 7, automacao: "Integração Contábil · Folha", nome_informado: "MAQ10", versao: "0.1.0",
         maquina_id: "mch_10", maquina_nome: "MAQ10", inscrita_em: em(-86400), ultimo_sinal: em(-30) }] });
     if (caminho === "/notificacoes") return json({ avisos: [], nao_lidas: 0 });
-    if (maquinasDoDespacho && caminho.startsWith("/automations/7/maquinas-do-despacho")) {
-      const metodo = route.request().method();
-      if (metodo !== "GET") corpos.push({ metodo, caminho, corpo: route.request().postDataJSON?.() ?? null });
-      return json(maquinasDoDespacho);
-    }
-    if (caminho === "/automations/7/prioridade-padrao") {
-      corpos.push({ metodo: "PATCH", caminho, corpo: route.request().postDataJSON() });
-      return json({ id: 7, prioridade_padrao: "high" });
-    }
     return json([]);
   });
-  return { erros, pedidos, corpos };
+  return { erros, pedidos };
 }
 
 async function abrir(page: Page, rota: string) {
@@ -211,57 +200,5 @@ test("automação: um Executar só, e a aba Técnico em blocos", async ({ page }
   await expect(tecnico).not.toContainText(/worker/i);  // saiu o que não se usa mais
   await expect(tecnico.getByTestId("tecnico-dev")).not.toHaveAttribute("open", "");
   await page.screenshot({ path: `${TELAS}/automacao-tecnico-1920.png`, fullPage: true, animations: "disabled" });
-  expect(erros).toEqual([]);
-});
-
-const MAQUINAS_DO_DESPACHO = {
-  automacao: { id: 7, nome: "Integração Contábil · Folha", prioridade_padrao: "normal" }, modo: "proxima", configurada: true,
-  pool: "interactive", pode_editar: true, pode_remover: true,
-  maquinas: [
-    { id: "mch_10", nome: "MAQ10", posicao: 1, habilitada: true, salva: true, papel: "preferencial", tem_a_automacao: true,
-      pode_executar: true, situacao: "ocupada", detalhe: "1 execução(ões) em andamento" },
-    { id: "mch_65", nome: "MAQ65", posicao: 2, habilitada: true, salva: true, papel: "alternativa", tem_a_automacao: true,
-      pode_executar: true, situacao: "disponivel", detalhe: "livre agora" },
-    { id: "mch_64", nome: "MAQ64", posicao: 3, habilitada: true, salva: false, papel: "alternativa", tem_a_automacao: true,
-      pode_executar: true, situacao: "offline", detalhe: "sem sinal do Agent" },
-  ],
-  candidatas: [{ id: "mch_99", nome: "MAQ99", tem_a_automacao: false }],
-};
-
-test("técnico › como roda: máquinas em ordem, situação, modo e prioridade padrão", async ({ page }) => {
-  await page.setViewportSize({ width: 1920, height: 1080 });
-  const { erros, corpos } = await preparar(page, undefined, false, MAQUINAS_DO_DESPACHO);
-  await abrir(page, "/automations/7#tecnico");
-  const bloco = page.getByTestId("maquinas-da-automacao");
-  const lista = bloco.getByTestId("lista-de-maquinas");
-  await expect(lista.locator("li")).toHaveCount(3);
-  await expect(lista.locator("li").nth(0)).toHaveAttribute("data-papel", "preferencial");
-  await expect(lista.locator("[data-maquina='MAQ10']")).toContainText("Ocupada");
-  await expect(lista.locator("[data-maquina='MAQ65']")).toContainText("Disponível");
-  await expect(lista.locator("[data-maquina='MAQ64']")).toContainText("Offline");
-  await expect(lista.locator("[data-maquina='MAQ64']")).toContainText("entra no fim");
-
-  // Mudar a ordem, desabilitar, acrescentar e o modo ficam pendentes até Salvar.
-  await lista.getByRole("button", { name: "Subir MAQ65" }).click();
-  await expect(lista.locator("li").nth(0)).toHaveAttribute("data-maquina", "MAQ65");
-  await lista.locator("[data-maquina='MAQ10']").getByRole("button", { name: "Desabilitar" }).click();
-  await bloco.getByLabel("Acrescentar máquina").selectOption("mch_99");
-  await bloco.getByRole("button", { name: "Acrescentar" }).click();
-  await bloco.getByLabel(/Aguardar a disponibilidade/).check();
-  await expect(bloco.getByTestId("salvar-maquinas")).toBeVisible();
-  await page.screenshot({ path: `${TELAS}/tecnico-como-roda.png`, fullPage: true, animations: "disabled" });
-  await bloco.getByRole("button", { name: "Salvar" }).click();
-  await expect.poll(() => corpos.find((c) => c.metodo === "PUT")?.corpo).toEqual({ modo: "aguardar", maquinas: [
-    { id: "mch_65", habilitada: true }, { id: "mch_10", habilitada: false }, { id: "mch_64", habilitada: true },
-    { id: "mch_99", habilitada: true }] });
-
-  // Remover pede confirmação e avisa que tira da máquina.
-  await lista.locator("[data-maquina='MAQ64']").getByRole("button", { name: "Remover" }).click();
-  await expect(bloco.getByTestId("aviso-remover")).toContainText("tira a máquina da lista e a automação da máquina");
-  await lista.locator("[data-maquina='MAQ64']").getByRole("button", { name: "Confirmar" }).click();
-  await expect.poll(() => corpos.some((c) => c.metodo === "DELETE" && c.caminho.endsWith("/mch_64"))).toBe(true);
-
-  await bloco.getByLabel("Prioridade padrão").selectOption("high");
-  await expect.poll(() => corpos.find((c) => c.metodo === "PATCH")?.corpo).toEqual({ prioridade: "high" });
   expect(erros).toEqual([]);
 });

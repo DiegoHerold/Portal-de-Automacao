@@ -5,7 +5,6 @@ import { useState, type ReactNode } from "react";
 import { CalendarClock, GitBranch, KeyRound, Monitor, PackageCheck, PlugZap, RotateCw, ShieldCheck, Webhook, X } from "lucide-react";
 
 import { LigacaoDaAutomacao } from "@/components/automacao/ligacao-da-automacao";
-import { MaquinasDaAutomacao } from "@/components/automacao/maquinas-da-automacao";
 import { AutomationVersionsPanel } from "@/components/automations/automation-versions-panel";
 import { SituacaoDoSegredo, type Segredo } from "@/components/secrets/secrets-manager";
 import { SituacaoDoWebhook, type WebhookResumo } from "@/components/webhooks/webhooks-page";
@@ -13,6 +12,7 @@ import { DetailJson } from "@/components/shared/detail-json";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
+import { PriorityBadge } from "@/components/ui/status-badge";
 import { useToast } from "@/components/ui/toast";
 import { useApi } from "@/hooks/use-api";
 import { useAuth } from "@/hooks/use-auth";
@@ -33,7 +33,6 @@ import type { Schedule } from "@/types/schedule";
  * 2. Ligação na máquina (18/11/2026, automação direta e quem gerencia máquinas): código e o que falta.
  *    Como roda e onde (as instâncias diretas nas máquinas). Desde 10/12/2026 é aqui que quem gerencia máquinas
  *    aprova (escolhendo a máquina), põe em quarentena ou revoga cada instância: a seção saiu da tela Máquinas.
- *    Desde 17/12/2026 (ADR-079), as máquinas em ordem de preferência, o modo e a prioridade padrão editável.
  * 3. Disparos automáticos (agendamentos e webhooks; 13/11/2026: os webhooks novos, sem gatilho em cadeia).
  * 4. Segredos que usa (13/11/2026): senhas que a automação pede com a.segredo("chave").
  * 5. Acessos: o normal é pelo time; aqui ficam as exceções.
@@ -190,14 +189,12 @@ export function TecnicoDaAutomacao({ id }: { id: string }) {
 
         <Bloco titulo="Como roda" icone={<Monitor className="h-5 w-5 text-primary" />} testid="tecnico-como-roda"
           acao={<Link href="/maquinas" className="text-sm font-medium text-primary hover:underline">Gerenciar em Máquinas</Link>}>
-          <dl className="grid gap-4 sm:grid-cols-3">
+          <dl className="grid gap-4 sm:grid-cols-4">
             <Dado rotulo="Tipo" valor={executorLabel(a.executor_type)} />
+            <Dado rotulo="Prioridade padrão" valor={<PriorityBadge priority={a.default_priority} />} />
             <Dado rotulo="Tempo limite" valor={formatDuration(a.timeout_seconds)} />
             <Dado rotulo="Tentativas extras" valor={<span className="tabular-nums">{a.max_retries}</span>} />
           </dl>
-          <div className="border-t border-border pt-3">
-            <MaquinasDaAutomacao automationId={numero} aoMudarPrioridade={() => void automacao.refetch()} />
-          </div>
           <div className="space-y-2 border-t border-border pt-3">
             <p className="text-sm font-medium">Onde roda (automação direta nas máquinas)</p>
             {instancias.error ? (

@@ -59,21 +59,6 @@ export type JobAcompanhado = {
   motivo_sem_previsao: string | null;
   termino_previsto: string | null;
   falha: string | null;
-  /** Como a fila escolheu a máquina (17/12/2026; ADR-079); ``null`` em job de antes disso ou ainda na fila. */
-  despacho?: DespachoDoJob | null;
-};
-
-export type DespachoDoJob = {
-  preferencial: string | null;
-  usada: string | null;
-  alternativa: boolean;
-  motivo: string | null;
-  ordem: string[];
-  modo: "proxima" | "aguardar" | null;
-  prioridade_pedida: string | null;
-  prioridade_aplicada: string | null;
-  espera_s: number | null;
-  em: string | null;
 };
 
 export type Acompanhamento = {

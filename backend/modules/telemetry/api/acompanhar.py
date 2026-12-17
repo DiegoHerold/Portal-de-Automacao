@@ -93,29 +93,6 @@ def _falta(db: Session, execution_id: str, tarefa: Any, tentativa: Any, agora: d
     return estimativas.restante(execution_id, tarefa.id, tentativa.started_at or tentativa.created_at, agora)
 
 
-NOMES_DA_PRIORIDADE = {100: "Crítica", 50: "Alta", 0: "Normal", -10: "Baixa"}
-
-
-def _rastro(tarefa: Any) -> dict[str, Any] | None:
-    """Como a fila escolheu a máquina deste job (17/12/2026; ADR-079): a preferencial, a usada, por que foi para uma
-    alternativa, a prioridade pedida e a aplicada e quanto esperou. ``None``: job de antes disso ou ainda na fila."""
-    rastro = (getattr(tarefa, "requirements_snapshot", None) or {}).get("rastro_do_despacho")
-    if not isinstance(rastro, dict):
-        return None
-
-    def nome(valor: Any) -> str | None:
-        return NOMES_DA_PRIORIDADE.get(valor, str(valor)) if isinstance(valor, int) else None
-
-    return {"preferencial": rastro.get("preferencial_nome") or rastro.get("preferencial"),
-            "usada": rastro.get("usada_nome") or rastro.get("usada"),
-            "alternativa": bool(rastro.get("preferencial")) and rastro.get("preferencial") != rastro.get("usada"),
-            "motivo": rastro.get("motivo_texto") or rastro.get("motivo"),
-            "ordem": rastro.get("ordem_nomes") or rastro.get("ordem") or [], "modo": rastro.get("modo"),
-            "prioridade_pedida": nome(rastro.get("prioridade_pedida")),
-            "prioridade_aplicada": nome(rastro.get("prioridade_aplicada")),
-            "espera_s": rastro.get("espera_s"), "em": rastro.get("em")}
-
-
 @router.get("/{execution_id}/acompanhar")
 def acompanhar(execution_id: str, db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> dict[str, Any]:
     detalhes = _detalhes(db, execution_id)
@@ -145,7 +122,6 @@ def acompanhar(execution_id: str, db: Session = Depends(get_db), user: Any = Dep
             "falta_s": falta_s, "motivo_sem_previsao": motivo,
             "termino_previsto": (agora.timestamp() + falta_s) if falta_s is not None else None,
             "falha": tarefa.failure_summary,
-            "despacho": _rastro(tarefa),
         })
     for job in jobs:
         if job["termino_previsto"] is not None:
