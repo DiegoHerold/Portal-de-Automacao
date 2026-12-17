@@ -177,6 +177,42 @@ def test_atencao_marca_item_e_execucao(automacao: Automacao, transporte: Transpo
     assert por_tipo["execucao.concluida"]["situacao"] == "atencao"
 
 
+def test_atencao_com_formulario_cumpre_o_contrato(automacao: Automacao, transporte: TransporteMemoria) -> None:
+    """ADR-080: a automação declara o que a pessoa preenche na pendência; o evento passa pela validação do contrato."""
+    contas = [{"valor": "1101", "rotulo": "Caixa"}, {"valor": "2201", "rotulo": "Salários a pagar"}]
+    with automacao as a:
+        with a.item("5066"):
+            a.atencao("2 rubricas sem conta contábil", colunas=[("codigo", "Rubrica"), ("descricao", "Descrição"),
+                                                                ("sugerida", "Sugestão")],
+                      linhas=[{"codigo": 8781, "descricao": "Prêmio", "sugerida": "2201"}, {"codigo": 9, "descricao": "Bônus"}],
+                      titulo="Rubricas sem conta", orientacao="Escolha a conta de débito de cada rubrica.",
+                      contexto={"Empresa": "5066", "Competência": "11/2026", "vazio": None},
+                      campos=[{"chave": "debito", "titulo": "Conta de débito", "tipo": "escolha", "obrigatorio": True,
+                               "opcoes": contas, "sugestao_de": "sugerida"}],
+                      destino={"tipo": "lista_do_item", "lista": "rubricas_parametrizadas", "chave": "codigo"},
+                      cancelavel=False)
+    formulario = {e["type"]: e["payload"] for e in transporte.recebidos}["atencao"]["formulario"]
+    assert formulario["contexto"] == {"Empresa": "5066", "Competência": "11/2026"}  # sem os vazios
+    assert formulario["campos"][0]["opcoes"] == contas and formulario["cancelavel"] is False
+    assert formulario["destino"]["tipo"] == "lista_do_item"
+
+
+def test_atencao_com_campo_fora_do_contrato_e_recusada(automacao: Automacao) -> None:
+    with automacao as a, a.item("5066"):
+        with pytest.raises(EventoInvalido):
+            a.atencao("x", colunas=[("codigo", "Rubrica")], linhas=[{"codigo": 1}],
+                      campos=[{"chave": "conta", "titulo": "Conta", "tipo": "cor"}])
+        with pytest.raises(EventoInvalido):
+            a.atencao("campos sem tabela", campos=[{"chave": "conta", "titulo": "Conta", "tipo": "texto"}])
+
+
+def test_respostas_da_pendencia_chegam_pelos_atributos_do_item() -> None:
+    item = {"chave": "5066", "atributos": {"_respostas_da_pendencia": {"execucao": "exe_1", "linhas": [
+        {"linha": 0, "dados": {"codigo": 8781}, "respostas": {"debito": "2201"}}]}}}
+    assert Automacao.respostas_da_pendencia(item) == [{"linha": 0, "dados": {"codigo": 8781}, "respostas": {"debito": "2201"}}]
+    assert Automacao.respostas_da_pendencia({"chave": "1", "atributos": {}}) == []
+
+
 def test_atencao_fora_de_item_e_recusada(automacao: Automacao) -> None:
     with automacao as a, pytest.raises(EventoInvalido):
         a.atencao("sem item")

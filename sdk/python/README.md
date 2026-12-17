@@ -131,7 +131,8 @@ with Automacao.conectar(versao_automacao="2.3.0") as a:
 | `a.passo(rotulo, tipo="acao", imagem=)` | `passo`; a imagem vai por fora e o evento leva só o id |
 | `a.arquivo(caminho, nome=, item=)` | Sem evento: planilha, TXT etc. (até 100 MB) vão para a aba **Arquivos** do Catálogo, ligados à execução e ao item atual |
 | `a.espera(rotulo, desde)` | `espera.atualizada` |
-| `a.atencao(motivo, colunas, linhas, acoes)` | `atencao` (dentro de um item) |
+| `a.atencao(motivo, colunas, linhas, acoes, titulo=…, orientacao=…, contexto=…, campos=…, destino=…, cancelavel=…)` | `atencao` (dentro de um item); os nomeados montam o formulário da pendência (0.14.0) |
+| `a.respostas_da_pendencia(item)` | Na continuação, o que a pessoa respondeu e vale só nela (0.14.0) |
 | `with a.pausa("reinicio", detalhe)` | `pausa.iniciada` / `pausa.concluida`: tempo fora da estimativa |
 | `a.deve_parar()`, `a.verificar_parada()`, `a.cancelamento_pedido()` | Consulta os comandos do Portal |
 | `a.ao_cancelar(funcao)`, `a.ao_parar(funcao)` | Chamadas na hora em que o pedido chega (0.4.0) |

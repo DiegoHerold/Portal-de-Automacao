@@ -86,6 +86,18 @@ Nenhum item deu certo: `ErroDoLote` e a execução termina com erro.
 - `a.resumo("texto curto")`: resumo do item atual (sem valor sensível).
 - `a.atencao("motivo", colunas=(), linhas=(), acoes=())`: o item precisa de uma pessoa (ex.: rubricas a
   parametrizar); termina como atenção, e a execução também.
+  Com o formulário (SDK 0.14.0), a pessoa resolve na própria pendência do Portal:
+  ```python
+  a.atencao("2 rubricas sem conta", colunas=[("codigo", "Rubrica"), ("descricao", "Descrição")], linhas=rubricas,
+            titulo="Rubricas sem conta contábil", orientacao="Escolha a conta de cada rubrica.",
+            contexto={"Empresa": empresa, "Competência": competencia},
+            campos=[{"chave": "debito", "titulo": "Conta de débito", "tipo": "escolha", "obrigatorio": True,
+                     "opcoes": [{"valor": c.codigo, "rotulo": c.nome} for c in contas], "sugestao_de": "sugerida"}],
+            destino={"tipo": "lista_do_item", "lista": "rubricas_parametrizadas", "chave": "codigo"})
+  ```
+  `destino="lista_do_item"`: as respostas vão para o cadastro do item e chegam nas próximas execuções pelos
+  atributos. `{"tipo": "resposta"}` (o padrão): só na continuação; leia com `a.respostas_da_pendencia(item)`. As
+  opções vêm da automação (o Portal não consulta sistemas externos) e o evento inteiro cabe em 64 KB.
 - `with a.pausa("motivo"):` tempo fora do controle da automação (reinício, espera externa): fica fora da estimativa.
 - `logging` do Python para o Portal: `logging.getLogger().addHandler(a.handler_de_log())`.
 

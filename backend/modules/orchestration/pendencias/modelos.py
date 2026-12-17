@@ -27,6 +27,12 @@ class PendenciaRecord(Base):
     resolvida_por: Mapped[str | None] = mapped_column(String(120))
     resolvida_via: Mapped[str | None] = mapped_column(String(20))
     continuacao_execution_id: Mapped[str | None] = mapped_column(String(80))
+    # ADR-080 (17/12/2026): o rascunho do formulário da automação, ``{"<linha>": {campo: valor}}``, e por que a
+    # pessoa cancelou. ``situacao``: aguardando, continuada, substituida ou cancelada.
+    respostas: Mapped[dict | None] = mapped_column(JSONB)
+    respostas_por: Mapped[str | None] = mapped_column(String(120))
+    respostas_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    motivo_do_cancelamento: Mapped[str | None] = mapped_column(Text)
 
 
 class PendenciaAvisoRecord(Base):

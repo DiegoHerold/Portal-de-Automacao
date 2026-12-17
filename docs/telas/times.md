@@ -36,7 +36,9 @@ Abre um painel lateral com o nome do time. Time que não está ativo mostra o av
   - **Ver telas e logs** (inclui ver execuções);
   - **Executar** (inclui ver execuções);
   - **Controlar**: parar e retomar (inclui executar e ver execuções);
-  - **Editar itens** (inclui ver execuções).
+  - **Editar itens** (inclui ver execuções);
+  - **Resolver pendências**: responder as pendências, gravar no cadastro só o que a pendência pede e continuar ou
+    cancelar, sem editar o cadastro inteiro (inclui ver execuções).
   - O botão da lixeira retira todas as ações do time naquela automação.
   - É a mesma configuração da aba Acessos da automação.
 
@@ -44,7 +46,7 @@ Regras gerais:
 
 - Quem é membro de um time **ativo** ganha o que o time dá, somado ao que já tinha. Sai do time, perde.
 - Time **desabilitado** ou **arquivado** não dá nada aos membros.
-- "Ver telas e logs", "Editar itens" e "Controlar" só existem por concessão explícita (ou para admin): telas e logs mostram dados de clientes.
+- "Ver telas e logs", "Editar itens", "Resolver pendências" e "Controlar" só existem por concessão explícita (ou para admin): telas e logs mostram dados de clientes.
 - Cadastro, membros, categorias e concessões vão para a auditoria (`team_created`, `team_updated`, `team_deleted`, `time.membros.adicionados`, `time.membro.removido`, `time.categorias.definidas`, `automacao.concessao.definida`, `automacao.concessao.retirada`).
 
 ## Quem pode

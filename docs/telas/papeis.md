@@ -7,7 +7,7 @@ Tabela que diz o que cada papel pode usar no Portal: uma linha por funcionalidad
 O acesso tem três camadas:
 
 1. **Papel** (esta tela): **quais telas** a pessoa usa. Cada pessoa tem um papel só.
-2. **Times** (tela Times): **em quais automações** a pessoa trabalha, por categoria (ver, executar, editar, publicar) ou por automação (ver execuções, ver telas e logs, executar, controlar, editar itens).
+2. **Times** (tela Times): **em quais automações** a pessoa trabalha, por categoria (ver, executar, editar, publicar) ou por automação (ver execuções, ver telas e logs, executar, controlar, editar itens, resolver pendências).
 3. **Exceções** (aba Acessos de cada automação): ações dadas direto a uma pessoa naquela automação.
 
 Regras:

@@ -186,8 +186,8 @@ Todas as execuções desta automação, 30 por vez, com **Carregar mais**. Cada 
 "Quem pode o quê nesta automação": as exceções, por pessoa ou por time.
 
 - **Dar acesso**: escolher uma pessoa ou um time que ainda não está na tabela; entra com "Ver execuções".
-- Tabela com uma linha por pessoa ou time e as caixas: **Ver execuções**, **Ver telas e logs** (imagens de cada passo e o log ao vivo, com dados de clientes), **Editar itens**, **Executar** e **Controlar** (parar e retomar). Cada caixa grava na hora; tirar todas retira o acesso.
-- Uma ação puxa outras: Ver telas e logs, Executar e Editar itens dão Ver execuções; Controlar dá Executar e Ver execuções.
+- Tabela com uma linha por pessoa ou time e as caixas: **Ver execuções**, **Ver telas e logs** (imagens de cada passo e o log ao vivo, com dados de clientes), **Editar itens**, **Resolver pendências** (responder as pendências, gravar no cadastro só o que a pendência pede e continuar ou cancelar, sem editar o cadastro inteiro), **Executar** e **Controlar** (parar e retomar). Cada caixa grava na hora; tirar todas retira o acesso.
+- Uma ação puxa outras: Ver telas e logs, Executar, Editar itens e Resolver pendências dão Ver execuções; Controlar dá Executar e Ver execuções.
 - Sem exceções, valem só as permissões da categoria (pelos times), que dão "Ver execuções" e "Executar", nunca telas e logs.
 - Toda mudança vai para a auditoria.
 

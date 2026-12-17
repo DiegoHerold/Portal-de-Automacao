@@ -20,9 +20,25 @@ aviso.
   - Quem pode editar os itens vê, em cada linha, a ação que a automação ofereceu (ex.:
     **Ignorar**).
   - A linha que já está no cadastro mostra "no cadastro".
+  - Quando a automação ofereceu uma ação, mas ela não está disponível para a pessoa (17/12/2026), um aviso acima da
+    tabela diz por quê e o que fazer: falta poder editar os itens da automação, ou o item não está no cadastro dela
+    (não há onde gravar: importe as empresas na aba Itens ou pelo dump na etapa Dados). Antes, a ação só sumia.
   - Com mais de uma linha por fazer, aparece também **Ignorar todas (N)**.
 - "Nenhum item aguardando" quando não há nada.
 - A página não se atualiza sozinha: recarregue para ver novidades.
+
+- **O formulário da automação** (ADR-080, 17/12/2026), quando ela mandou um. A tela é montada só com o que ela
+  declarou; nada é de uma automação só:
+  - título, orientação e contexto (ex.: Empresa, Competência), e onde as respostas ficam: "valem também para as
+    próximas execuções" ou "valem só para continuar este processo";
+  - "N de M linhas resolvidas", com a barra. Linha resolvida: os obrigatórios preenchidos, ou já ignorada;
+  - na tabela, as colunas para preencher, com o campo do tipo (texto, número, data, sim/não, escolha única ou
+    múltipla). Escolha com lista longa tem busca pelo código e pela descrição;
+  - a sugestão da automação aparece embaixo do campo vazio ("Usar a sugestão: …") e só entra com um clique;
+  - com mais de 10 linhas, busca nas linhas; **Só o que falta**; caixas para marcar linhas e agir em lote
+    (ex.: **Ignorar 3 marcadas**).
+- No pé de cada pendência, sempre no mesmo lugar: **Cancelar**, **Salvar** (só com formulário) e
+  **Continuar processo**.
 
 ### Aviso do e-mail (`/pendencias/{aviso}`)
 
@@ -47,6 +63,14 @@ aviso.
   pedido original. Cada item usa o cadastro atual do item (o que a pessoa acabou de ajustar),
   quando existe; senão, o retrato do pedido original. Usa a última versão publicada da
   automação. Ao terminar, mostra "N itens entraram na fila" e o botão **Acompanhar**.
+- **Salvar** (com formulário): guarda o rascunho e quem salvou, sem gravar no cadastro nem pôr na fila. Só confere o
+  que foi preenchido. Sair da página com algo não salvo: o navegador pergunta.
+- **Continuar processo com formulário**: o Portal confere tudo (obrigatório, tipo, faixa, formato e as opções que a
+  automação mandou). Faltando algo, marca cada campo na sua linha e nada é gravado nem enfileirado. Certo, grava o que
+  é para as próximas execuções na lista do item, manda o resto só para a execução nova e continua. Linha já ignorada
+  não precisa do formulário.
+- **Cancelar**: pede o motivo e encerra a pendência; os itens não voltam para a fila. O que já foi gravado no cadastro
+  (ex.: ignoradas) continua lá, e a janela avisa. A automação pode não permitir cancelar.
 - **Vale uma vez**: depois de continuado, nenhum outro caminho continua de novo. Quem clicar
   depois vê quando e quem continuou.
 - Se o item rodar de novo por outro caminho (Executar, webhook), a pendência fica "rodou de
@@ -79,9 +103,16 @@ como mudança do item, com a pendência de origem.
   confere a automação.
 - Ver itens e avisos: "ver execuções" na automação. Cada pessoa vê só as pendências das
   automações que vê.
-- Continuar processo: "executar" na automação. Sem ela, o aviso diz "peça a quem pode".
-- Ações das linhas (ex.: Ignorar): "editar itens" na automação. Sem ela, a tabela aparece sem os
-  botões.
+- Continuar processo, salvar o rascunho e cancelar: "executar" ou "resolver pendências" na automação. Sem nenhuma
+  das duas, o aviso diz "peça a quem pode".
+- Formulário que grava no cadastro (para as próximas execuções): também "resolver pendências" ou "editar itens", para
+  continuar. Respostas que valem só na continuação não pedem isso.
+- Ações das linhas (ex.: Ignorar): "resolver pendências" ou "editar itens" na automação. Sem nenhuma das duas, a
+  tabela aparece sem os botões e com o aviso do porquê.
+- **Resolver pendências** (ADR-081) é para quem resolve sem cuidar do cadastro, como o Operator: grava só o que a
+  automação declarou na pendência (a linha da tabela que ela mandou, os campos do formulário), conferido no servidor.
+  Não abre a aba Itens, não edita outros atributos e não pede execuções novas. É dada por pessoa ou por time, na aba
+  Acessos da automação; ninguém ganha sem pedir.
 - Decisões de fluxo: só as pessoas perguntadas, ou um administrador, veem e respondem.
 
 ## Por dentro
@@ -97,13 +128,24 @@ como mudança do item, com a pendência de origem.
     e-mail.
   - `GET /pendencias/execucoes/{id}`, `POST /pendencias/execucoes/{id}/continuar` — pela execução
     (aceita `{"itens": [...]}`). Já continuado: 409 com quem, quando e por onde.
-  - Cada item traz `tabela` (`colunas`, `linhas`) e, para quem edita itens, `acoes` com `feitas`
+  - Cada item traz `tabela` (`colunas`, `linhas`) e, para quem resolve pendências ou edita itens, `acoes` com `feitas`
     (posições das linhas que já estão na lista).
   - `POST /pendencias/execucoes/{id}/itens/{item}/acoes/{acao}` — `{"linhas": [0, 2]}` (sem
     `linhas`: todas). Devolve `acrescentados` e `ja_estavam`. Linha fora da tabela: 422. Sem
-    "editar itens": 403.
+    "resolver pendências" nem "editar itens": 403.
   - `GET /fluxos/decisoes`, `GET /fluxos/decisoes/{id}`,
     `POST /fluxos/decisoes/{id}/responder` (`{opcao, via}`). Já respondida: 409.
+  - Formulário (ADR-080): cada item traz `formulario` (`titulo`, `orientacao`, `contexto`, `campos`, `destino`,
+    `cancelavel`), `respostas` (o rascunho, `{"<linha>": {campo: valor}}`), `respostas_por` e `respostas_em`.
+    `PUT /pendencias/execucoes/{id}/itens/{item}/respostas` `{"respostas"}` guarda o rascunho; `continuar` (nas duas
+    rotas) aceita `{"respostas": {item: {...}}}`. Resposta errada ou faltando: `422` com
+    `error.code = RESPOSTAS_INVALIDAS` e `error.details.erros` por item, linha e campo.
+    `POST /pendencias/execucoes/{id}/cancelar` `{"motivo"}`: `422` sem motivo ou se a automação não permite.
+  - As respostas temporárias vão para a execução nova nos atributos do item, em `_respostas_da_pendencia`; o SDK lê
+    com `a.respostas_da_pendencia(item)`. As permanentes vão para a lista do item (`ListaDoItem.gravar`, do Catalog:
+    atualiza o registro com a mesma chave ou acrescenta), com o antes e o depois na auditoria.
+- Formulário na tela: `frontend/src/components/pendencias/formulario-da-pendencia.tsx`; regras:
+  `backend/modules/orchestration/pendencias/formulario.py`.
 - Regras no backend: `backend/modules/orchestration/pendencias/aplicacao.py`,
   `backend/modules/orchestration/pendencias/api.py`,
   `backend/modules/orchestration/pendencias/repositorio.py`,

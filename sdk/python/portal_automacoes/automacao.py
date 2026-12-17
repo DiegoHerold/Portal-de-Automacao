@@ -90,6 +90,8 @@ FATIA_DE_ESPERA_S = 0.5  # dormir(): de quanto em quanto confere o cancelamento
 NIVEIS_DO_LOGGING = {logging.DEBUG: "debug", logging.INFO: "info", logging.WARNING: "aviso", logging.ERROR: "erro",
                      logging.CRITICAL: "critico"}
 T = TypeVar("T")
+# Onde o Portal põe, nos atributos do item da execução de continuação, as respostas temporárias de uma pendência.
+CHAVE_DAS_RESPOSTAS = "_respostas_da_pendencia"
 
 
 class ParadaSolicitada(Exception):
@@ -386,6 +388,16 @@ class Automacao:
         """Os itens do job (chave, rotulo, grupo, configuracao, atributos e, na continuação, retomada)."""
         return list(self._ler_entrada().get("itens") or [])
 
+    @staticmethod
+    def respostas_da_pendencia(item: dict[str, Any]) -> list[dict[str, Any]]:
+        """Na execução que continuou uma pendência: o que a pessoa respondeu para este item, quando o formulário
+        tinha ``destino={"tipo": "resposta"}``. Uma entrada por linha da tabela da atenção: ``{"linha": n,
+        "dados": <a linha que a automação mandou>, "respostas": {campo: valor}}``. Fora disso, lista vazia. As
+        respostas que foram para o cadastro chegam nos atributos do item, como sempre."""
+        bloco = ((item or {}).get("atributos") or {}).get(CHAVE_DAS_RESPOSTAS)
+        linhas = bloco.get("linhas") if isinstance(bloco, dict) else None
+        return [dict(linha) for linha in linhas if isinstance(linha, dict)] if isinstance(linhas, list) else []
+
     def _ler_entrada(self) -> dict[str, Any]:
         if self._entrada is None:
             from .trabalhador import job_atual
@@ -513,8 +525,20 @@ class Automacao:
         self._emitir("espera.atualizada", {"desde": desde, "rotulo": rotulo, "item": self._item})
 
     def atencao(self, motivo: str, colunas: Sequence[tuple[str, str]] = (), linhas: Sequence[dict[str, Any]] = (),
-                acoes: Sequence[dict[str, Any]] = ()) -> None:
-        """O item precisa de uma pessoa (ex.: rubricas a parametrizar)."""
+                acoes: Sequence[dict[str, Any]] = (), *, titulo: str | None = None, orientacao: str | None = None,
+                contexto: dict[str, Any] | None = None, campos: Sequence[dict[str, Any]] = (),
+                destino: dict[str, Any] | None = None, cancelavel: bool = True) -> None:
+        """O item precisa de uma pessoa (ex.: rubricas a parametrizar). Vira uma pendência no Portal.
+
+        Opcional (contrato de eventos, ADR-080): o formulário que a pessoa resolve na pendência.
+        ``titulo``/``orientacao``/``contexto`` (ex.: ``{"Empresa": "5081", "Competência": "11/2026"}``) explicam;
+        ``campos`` são as colunas que ela preenche em cada linha (``{"chave", "titulo", "tipo": texto|numero|data|
+        escolha|escolha_multipla|sim_nao, "obrigatorio", "minimo", "maximo", "formato", "opcoes": [{"valor",
+        "rotulo"}], "sugestao_de", "ajuda"}``); ``destino`` diz onde as respostas ficam: ``{"tipo": "resposta"}`` (só
+        na continuação; leia com ``respostas_da_pendencia``) ou ``{"tipo": "lista_do_item", "lista", "chave"}`` (na
+        lista do item no cadastro: chegam nas próximas execuções pelos atributos do item); ``cancelavel=False``
+        impede a pessoa de cancelar. As opções vêm daqui (o Portal não consulta sistemas externos) e o evento
+        inteiro cabe em 64 KB."""
         if self._item is None:
             raise eventos.EventoInvalido("atencao precisa estar dentro de um item")
         payload: dict[str, Any] = {"item": self._item, "motivo": motivo}
@@ -522,6 +546,23 @@ class Automacao:
             payload["tabela"] = {"colunas": [{"chave": c, "titulo": t} for c, t in colunas], "linhas": list(linhas)}
         if acoes:
             payload["acoes"] = list(acoes)
+        formulario: dict[str, Any] = {}
+        if titulo:
+            formulario["titulo"] = titulo
+        if orientacao:
+            formulario["orientacao"] = orientacao
+        if contexto:
+            formulario["contexto"] = {str(k): v for k, v in contexto.items() if v is not None}
+        if campos:
+            if not colunas:
+                raise eventos.EventoInvalido("campos precisam da tabela: diga as colunas e as linhas da atenção")
+            formulario["campos"] = [dict(c) for c in campos]
+        if destino:
+            formulario["destino"] = dict(destino)
+        if not cancelavel:
+            formulario["cancelavel"] = False
+        if formulario:
+            payload["formulario"] = formulario
         self._emitir("atencao", payload)
         self._item_atencao = self._execucao_atencao = True
 

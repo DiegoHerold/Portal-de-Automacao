@@ -29,6 +29,11 @@ const ACOES: Array<{ chave: string; nome: string; explica: string }> = [
   { chave: "ver_execucoes", nome: "Ver execuções", explica: "Andamento, etapas, estimativas e resultado" },
   { chave: "ver_telas_e_logs", nome: "Ver telas e logs", explica: "Imagens de cada passo e o log ao vivo (dados de clientes)" },
   { chave: "editar_itens", nome: "Editar itens", explica: "Cadastro de itens da automação" },
+  {
+    chave: "resolver_pendencias",
+    nome: "Resolver pendências",
+    explica: "Responder, gravar só o que a pendência pede e continuar, sem editar o cadastro",
+  },
   { chave: "executar", nome: "Executar", explica: "Pedir execução" },
   { chave: "controlar", nome: "Controlar", explica: "Parar e retomar execuções" },
 ];

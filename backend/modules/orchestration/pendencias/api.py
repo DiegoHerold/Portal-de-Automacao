@@ -8,6 +8,12 @@
 - ``POST /pendencias/execucoes/{id}/itens/{item}/acoes/{acao}`` (``{"linhas": [0, 2]}``, sem linhas = todas):
   uma ação da atenção (ex.: "Ignorar" a rubrica), gravada no cadastro do item. Pede "editar itens".
 Já continuado: ``409`` com ``resolucao`` (quando, quem, por onde e a execução nova).
+Formulário da automação (ADR-080, ``formulario`` em cada item):
+- ``PUT /pendencias/execucoes/{id}/itens/{item}/respostas`` ``{"respostas": {"0": {"campo": valor}}}``: o rascunho;
+  pede executar, confere só o preenchido e não grava no cadastro.
+- ``continuar`` (nas duas rotas) aceita ``{"respostas": {item: {...}}}`` e confere o formulário inteiro: com erro,
+  ``422`` ``error.code = RESPOSTAS_INVALIDAS`` e ``error.details.erros`` por item, linha e campo (nada é gravado).
+- ``POST /pendencias/execucoes/{id}/cancelar`` ``{"motivo"}``: encerra sem devolver os itens à fila; pede executar.
 """
 
 from __future__ import annotations
@@ -20,14 +26,21 @@ from fastapi.responses import JSONResponse
 from fastapi.encoders import jsonable_encoder
 from sqlalchemy.orm import Session
 
+from api.errors import http_error
 from infrastructure.config import get_settings
 from infrastructure.database import get_db
 from modules.access.api.authorization import acesso_por_automacao
 from modules.access.api.dependencies import get_current_user
-from modules.orchestration.pendencias.aplicacao import AcaoInvalida, JaResolvida, Pendencias, SemPendencia, SemPermissao
+from modules.orchestration.pendencias.aplicacao import (
+    AcaoInvalida, JaResolvida, Pendencias, RespostasInvalidas, SemPendencia, SemPermissao,
+)
 from modules.orchestration.pendencias.repositorio import SqlAlchemyPendencias
 
 router = APIRouter(prefix="/pendencias", tags=["orchestration"])
+
+
+# Onde o SDK lê as respostas temporárias na continuação (``Automacao.respostas_da_pendencia``).
+CHAVE_DAS_RESPOSTAS = "_respostas_da_pendencia"
 
 
 def enfileirar_continuacao(db: Session) -> Any:
@@ -42,7 +55,8 @@ def enfileirar_continuacao(db: Session) -> Any:
     from modules.dispatch.infrastructure.adapters.fila import build_fila
     from modules.orchestration.application.use_cases.queue import FilaError
 
-    def enfileirar(automation_id: int, execucao_original: str, chaves: list[str], solicitante: str) -> dict[str, Any]:
+    def enfileirar(automation_id: int, execucao_original: str, chaves: list[str], solicitante: str,
+                   respostas: dict[str, list[dict[str, Any]]] | None = None) -> dict[str, Any]:
         repo = SqlAlchemyPendencias(db)
         original = repo.execucao(execucao_original) or {}
         parametros = dict((original.get("input") or {}).get("parametros") or {})
@@ -61,6 +75,13 @@ def enfileirar_continuacao(db: Session) -> Any:
                 itens.append({k: antigo.get(k) for k in ("chave", "rotulo", "grupo", "atributos", "configuracao")})
             else:
                 itens.append({"chave": chave, "rotulo": chave, "grupo": chave, "atributos": {}, "configuracao": {}})
+        for item in itens:
+            # ADR-080: as respostas que valem só nesta continuação vão nos atributos do retrato do pedido (livres no
+            # contrato do Agent e no modo direto), numa chave reservada; o cadastro não muda. Uma chave antiga não fica.
+            atributos = {k: v for k, v in (item.get("atributos") or {}).items() if k != CHAVE_DAS_RESPOSTAS}
+            if (respostas or {}).get(item["chave"]):
+                atributos[CHAVE_DAS_RESPOSTAS] = {"execucao": execucao_original, "linhas": respostas[item["chave"]]}
+            item["atributos"] = atributos
         versao = db.scalar(select(CatalogAutomationVersionRecord.id).where(
             CatalogAutomationVersionRecord.automation_id == automation_id, CatalogAutomationVersionRecord.status == "published")
             .order_by(CatalogAutomationVersionRecord.id.desc()).limit(1))
@@ -114,6 +135,9 @@ def _fazer(db: Session, acao: Any) -> Any:
     except SemPermissao as exc:
         db.rollback()
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except RespostasInvalidas as exc:
+        db.rollback()
+        raise http_error(422, "RESPOSTAS_INVALIDAS", str(exc), {"erros": exc.erros}) from exc
     except AcaoInvalida as exc:
         db.rollback()
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -132,9 +156,20 @@ def ver_aviso(aviso_id: str, db: Session = Depends(get_db), user: Any = Depends(
     return _fazer(db, lambda: pendencias(db).aviso(user, aviso_id))
 
 
+def _respostas(corpo: dict[str, Any]) -> dict[str, Any]:
+    respostas = corpo.get("respostas")
+    if respostas is None:
+        return {}
+    if not isinstance(respostas, dict) or not all(isinstance(v, dict) for v in respostas.values()):
+        raise HTTPException(status_code=422, detail="respostas: por item, as linhas com os campos.")
+    return respostas
+
+
 @router.post("/avisos/{aviso_id}/continuar")
-def continuar_pelo_aviso(aviso_id: str, db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> Any:
-    return _fazer(db, lambda: pendencias(db).continuar(user, aviso_id=aviso_id, via="email"))
+def continuar_pelo_aviso(aviso_id: str, corpo: dict[str, Any] = Body(default={}), db: Session = Depends(get_db),
+                         user: Any = Depends(get_current_user)) -> Any:
+    respostas = _respostas(corpo)
+    return _fazer(db, lambda: pendencias(db).continuar(user, aviso_id=aviso_id, via="email", respostas=respostas))
 
 
 @router.get("/execucoes/{execution_id}")
@@ -148,7 +183,21 @@ def continuar_pela_execucao(execution_id: str, corpo: dict[str, Any] = Body(defa
     itens = corpo.get("itens")
     if itens is not None and (not isinstance(itens, list) or not all(isinstance(i, str) for i in itens)):
         raise HTTPException(status_code=422, detail="itens: lista de chaves.")
-    return _fazer(db, lambda: pendencias(db).continuar(user, execution_id=execution_id, itens=itens, via="portal"))
+    respostas = _respostas(corpo)
+    return _fazer(db, lambda: pendencias(db).continuar(user, execution_id=execution_id, itens=itens, via="portal",
+                                                       respostas=respostas))
+
+
+@router.put("/execucoes/{execution_id}/itens/{item_key}/respostas")
+def salvar_respostas(execution_id: str, item_key: str, corpo: dict[str, Any] = Body(...), db: Session = Depends(get_db),
+                     user: Any = Depends(get_current_user)) -> Any:
+    return _fazer(db, lambda: pendencias(db).salvar_respostas(user, execution_id, item_key, corpo.get("respostas")))
+
+
+@router.post("/execucoes/{execution_id}/cancelar")
+def cancelar(execution_id: str, corpo: dict[str, Any] = Body(default={}), db: Session = Depends(get_db),
+             user: Any = Depends(get_current_user)) -> Any:
+    return _fazer(db, lambda: pendencias(db).cancelar(user, execution_id, str(corpo.get("motivo") or "")))
 
 
 @router.post("/execucoes/{execution_id}/itens/{item_key}/acoes/{acao_id}")

@@ -19,7 +19,7 @@ Cadastro das pessoas que entram no Portal. Cada pessoa tem **um papel** (quais t
 O botão do escudo abre, abaixo da linha, um resumo só de leitura em três blocos:
 
 - **Telas**: pelo papel. Lista o que a pessoa "vê e altera" (gerenciar) e o que "só vê". Link **Mudar em Papéis**.
-- **Automações (pelos times)**: cada time da pessoa, com as categorias (ver, executar, editar, publicar) e as automações com acesso direto pelo time (ver execuções, ver telas e logs, executar, parar e retomar, editar itens). Time desligado aparece com "(time desligado: não vale)". Link **Mudar em Times**.
+- **Automações (pelos times)**: cada time da pessoa, com as categorias (ver, executar, editar, publicar) e as automações com acesso direto pelo time (ver execuções, ver telas e logs, executar, parar e retomar, resolver pendências, editar itens). Time desligado aparece com "(time desligado: não vale)". Link **Mudar em Times**.
 - **Exceções**: acessos dados direto à pessoa na aba Acessos de uma automação, com link para a automação. Se ainda houver permissões por categoria antigas gravadas direto na pessoa, aparece um aviso: elas continuam valendo até serem retiradas.
 
 ## O que dá para fazer

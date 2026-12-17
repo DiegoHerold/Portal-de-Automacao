@@ -51,7 +51,7 @@ cópia é idêntica a esta.
 | `progresso` | `atual`, `total`, `rotulo?`, `item?` | "centro 18 de 50" (`atual` ≤ `total`) |
 | `log` | `nivel` (`debug`, `info`, `aviso`, `erro`, `critico`), `texto`, `espera?`, `item?` | `espera: true` pode ser ocultado na tela. Segredos no texto são removidos antes de gravar |
 | `passo` | `rotulo`, `tipo` (`abriu`, `fechou`, `acao`, `falha`), `imagem_id?`, `item?` | Trajetória com imagem |
-| `atencao` | `item`, `motivo`, `tabela?` (`colunas`, `linhas` ≤ 500), `acoes?` | O item precisa de uma pessoa; `acoes` (ex.: incluir nas ignoradas) são executadas pelo Portal |
+| `atencao` | `item`, `motivo`, `tabela?` (`colunas`, `linhas` ≤ 500), `acoes?`, `formulario?` | O item precisa de uma pessoa; `acoes` (ex.: incluir nas ignoradas) são executadas pelo Portal; `formulario` (17/12/2026) diz o que a pessoa preenche na pendência |
 | `espera.atualizada` | `desde`, `rotulo?`, `item?` | "N s nesta tela", sem imagem nova |
 | `pausa.iniciada`, `pausa.concluida` | `motivo` (`reinicio`, `espera_externa`), `detalhe?`, `item?` | Tempo medido à parte, fora da estimativa |
 
@@ -227,6 +227,23 @@ até 100 destinatários, 2,5 MB de anexos, sem executáveis. Falha temporária d
 o Portal tenta de novo sozinho. Mesma `chave_idempotencia` na mesma execução: o mesmo e-mail.
 Mandou pela máquina: `emails/registro` só registra. SDK: `Automacao.email()` e
 `Automacao.email_enviado_pela_maquina()` (0.5.0). No modo agente ainda não há.
+
+### O formulário da pendência (ADR-080, 17/12/2026)
+
+`atencao.formulario`, opcional (sem ele, a pendência continua como antes):
+
+- `titulo`, `orientacao` e `contexto` (`{"Empresa": "5081", "Competência": "11/2026"}`);
+- `campos`: o que preencher em cada linha da `tabela`: `chave`, `titulo`, `tipo` (`texto`, `numero`, `data`,
+  `escolha`, `escolha_multipla`, `sim_nao`), `obrigatorio`, `minimo`/`maximo`, `formato` (expressão regular),
+  `opcoes` (`[{valor, rotulo}]`, até 1000, mandadas pela automação), `sugestao_de` (a coluna com o valor sugerido) e
+  `ajuda`;
+- `destino`: `{"tipo": "resposta"}` (só na continuação: chega em `atributos._respostas_da_pendencia` do item) ou
+  `{"tipo": "lista_do_item", "lista": "...", "chave": "codigo"}` (na lista do item no cadastro, para as próximas
+  execuções);
+- `cancelavel: false`: a pessoa não pode cancelar.
+
+O evento inteiro cabe em 64 KB, opções incluídas. O Portal monta a tela, confere as respostas contra a declaração e
+grava; nada do que vem aqui é executado.
 
 ### Pendências e o botão "Continuar processo" (13/11/2026)
 

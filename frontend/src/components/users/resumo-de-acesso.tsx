@@ -22,7 +22,7 @@ type Resumo = {
 
 const ACOES: Record<string, string> = {
   ver_execucoes: "ver execuções", ver_telas_e_logs: "ver telas e logs", executar: "executar", controlar: "parar e retomar",
-  editar_itens: "editar itens",
+  editar_itens: "editar itens", resolver_pendencias: "resolver pendências",
 };
 
 function oQuePode(c: CategoriaDoTime): string {

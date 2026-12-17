@@ -80,3 +80,47 @@ class ListaDoItem:
                 resource_type="automation_item", resource_id=f"{automation_id}:{item.chave}",
                 before={lista: atuais}, after={lista: registros, "acrescentados": novos, "via": via}, occurred_at=agora))
         return {"item": item.chave, "lista": lista, "acrescentados": len(novos), "ja_estavam": len(linhas) - len(novos)}
+
+    def gravar(self, automation_id: int, chave: str, lista: str, coluna: str, registros: list[dict[str, Any]],
+               *, no_grupo: bool = False, por: str, via: str) -> dict[str, Any]:
+        """ADR-080: as respostas de uma pendência na lista do item (ex.: a rubrica com as contas). O registro com a mesma
+        ``coluna`` é atualizado (só os campos respondidos; o resto dele fica), o novo entra no fim. Nada mais da lista nem
+        do item muda, e o antes e o depois vão para a auditoria."""
+        item = self._alvo(automation_id, chave, no_grupo)
+        if item is None:
+            raise ItemForaDoCadastro(f"O item {chave} não está no cadastro desta automação.")
+        campo = next((c for c in self.registro.formulario(automation_id).colunas if c.chave == lista), None)
+        permitidas = {s.chave for s in campo.estrutura} if campo is not None and campo.estrutura else None
+        atuais = (item.atributos or {}).get(lista)
+        atuais = [dict(r) for r in atuais if isinstance(r, dict)] if isinstance(atuais, list) else []
+        posicao = {v: i for i, r in enumerate(atuais) if (v := _chave(r.get(coluna)))}
+        novos, atualizados, depois = 0, 0, [dict(r) for r in atuais]
+        for registro in registros:
+            valor = _chave(registro.get(coluna))
+            if valor is None:
+                raise ValueError(f"a linha não tem a coluna {coluna}, que identifica o registro na lista")
+            dados = {k: v for k, v in registro.items() if v is not None and (permitidas is None or k in permitidas)}
+            if valor in posicao:
+                antigo = depois[posicao[valor]]
+                if {**antigo, **dados} != antigo:
+                    depois[posicao[valor]] = {**antigo, **dados}
+                    atualizados += 1
+            else:
+                posicao[valor] = len(depois)
+                depois.append(dados)
+                novos += 1
+        if novos or atualizados:
+            if campo is not None:
+                depois = converter(campo, depois)  # ValueError: a resposta não serve para a lista do cadastro
+            atributos = {**(item.atributos or {}), lista: depois}
+            novo = validar(self.registro.spec(automation_id), {"chave": item.chave, "rotulo": item.rotulo,
+                                                               "grupo": item.grupo_chave, "atributos": atributos,
+                                                               "ativo": item.ativo})
+            agora = self.agora()
+            self.registro.gravar(automation_id, novo, por=por, agora=agora)
+            self.auditoria.append(AuditEvent(
+                id=f"aud_{uuid4().hex}", actor_type="user", actor_id=por, action="automacao.item.alterado",
+                resource_type="automation_item", resource_id=f"{automation_id}:{item.chave}",
+                before={lista: atuais}, after={lista: depois, "acrescentados": novos, "atualizados": atualizados, "via": via},
+                occurred_at=agora))
+        return {"item": item.chave, "lista": lista, "acrescentados": novos, "atualizados": atualizados}

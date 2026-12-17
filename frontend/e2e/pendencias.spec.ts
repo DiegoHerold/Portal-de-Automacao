@@ -158,3 +158,116 @@ test("página Pendências: Ignorar todas de uma vez", async ({ page }) => {
   expect(pedidos.find((p) => p.caminho.endsWith("/acoes/ignorar"))?.corpo).toEqual({});
   expect(erros).toEqual([]);
 });
+
+// -- formulários declarados pela automação (ADR-080) ------------------------------------------------------------------
+
+const CONTAS = [["1101", "Caixa"], ["1102", "Bancos conta movimento"], ["2201", "Salários a pagar"], ["2202", "Férias a pagar"],
+  ["2203", "INSS a recolher"], ["2204", "FGTS a recolher"], ["3101", "Despesas com salários"], ["3102", "Despesas com férias"],
+  ["3103", "Encargos sociais"], ["3104", "Prêmios e gratificações"]].map(([valor, rotulo]) => ({ valor, rotulo }));
+
+test("formulário da automação: duas automações diferentes na mesma tela, rascunho, erro marcado, continuar e cancelar", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const { erros, pedidos } = await preparar(page);
+  const em = (s: number) => new Date(Date.now() + s * 1000).toISOString();
+  const base = { desde: em(-900), situacao: "aguardando", resolvida_em: null, resolvida_via: null, resolvida_por: null,
+    continuacao_execucao_id: null, motivo_do_cancelamento: null };
+  let rascunho: Record<string, Record<string, unknown>> = {};
+  let cancelada = false;
+  let continuada = false;
+  const grupos = () => [
+    ...(continuada ? [] : [{ execucao_id: "exe_f", automacao: { id: 7, nome: "Integração Contábil · Folha" }, pode_continuar: true, pode_cancelar: true, desde: em(-900),
+      itens: [{ ...base, id: "pnd_f", item: "5081", rotulo: "Strass Matriz", motivo: "2 rubricas sem conta contábil",
+        tabela: { colunas: [{ chave: "codigo", titulo: "Rubrica" }, { chave: "descricao", titulo: "Descrição" }],
+          linhas: [{ codigo: 450, descricao: "Ajuda de custo" }, { codigo: 77, descricao: "Prêmio", sugerida: "3104" }] },
+        formulario: { titulo: "Rubricas sem conta contábil", orientacao: "Escolha a conta de débito de cada rubrica.",
+          contexto: { Empresa: "5081", "Competência": "11/2026" }, cancelavel: true,
+          campos: [{ chave: "debito", titulo: "Conta de débito", tipo: "escolha", obrigatorio: true, opcoes: CONTAS, sugestao_de: "sugerida" }],
+          destino: { tipo: "lista_do_item", lista: "rubricas_parametrizadas", chave: "codigo" } },
+        respostas: rascunho, respostas_por: Object.keys(rascunho).length ? "TI Biason" : null, respostas_em: Object.keys(rascunho).length ? em(-5) : null }] }]),
+    ...(cancelada ? [] : [{ execucao_id: "exe_c", automacao: { id: 9, nome: "Conferência de guias" }, pode_continuar: true, pode_cancelar: true, desde: em(-300),
+      itens: [{ ...base, id: "pnd_c", item: "123", rotulo: "Padaria Central", motivo: "Guia com vencimento no fim de semana",
+        tabela: { colunas: [{ chave: "guia", titulo: "Guia" }], linhas: [{ guia: "DARF 0561" }] },
+        formulario: { titulo: "Confirme o pagamento", orientacao: null, contexto: {}, cancelavel: true,
+          campos: [{ chave: "pagar", titulo: "Pagar mesmo assim?", tipo: "sim_nao", obrigatorio: true },
+            { chave: "data", titulo: "Data do pagamento", tipo: "data" }],
+          destino: { tipo: "resposta" } }, respostas: {} }] }]),
+  ];
+  await page.route(/\/api\/v1\/pendencias(\/execucoes\/exe_[fc]\/.*)?$/, async (route) => {
+    const r = route.request();
+    const caminho = new URL(r.url()).pathname.replace("/api/v1", "");
+    const corpo = r.postData() ? JSON.parse(r.postData()!) : null;
+    const json = (b: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(b) });
+    if (r.method() !== "GET") pedidos.push({ metodo: r.method(), caminho, corpo });
+    if (caminho === "/pendencias") return json({ execucoes: grupos() });
+    if (caminho.endsWith("/respostas")) { rascunho = corpo.respostas; return json({ item: "5081", respostas: rascunho, salvo_em: em(0) }); }
+    if (caminho === "/pendencias/execucoes/exe_f/continuar") {
+      if (!corpo.respostas["5081"]["1"]) {
+        return json({ error: { code: "RESPOSTAS_INVALIDAS", message: "Há respostas para corrigir nesta pendência.",
+          details: { erros: { "5081": { "1": { debito: "Conta de débito: preencha." } } } } } }, 422);
+      }
+      continuada = true;
+      return json({ execucao_id: "exe_nova", itens: ["5081"] });
+    }
+    if (caminho === "/pendencias/execucoes/exe_c/cancelar") { cancelada = true; return json({ execucao_id: "exe_c", itens: ["123"], situacao: "cancelada" }); }
+    return route.fallback();
+  });
+  await page.goto("/pendencias");
+
+  // Integração: o que fazer, o contexto, onde as respostas ficam e o progresso.
+  const folha = page.locator("[data-execucao=exe_f]");
+  await expect(folha.getByTestId("cabecalho-do-formulario")).toContainText("Escolha a conta de débito de cada rubrica.");
+  await expect(folha.getByTestId("cabecalho-do-formulario")).toContainText("Competência: 11/2026");
+  await expect(folha.getByTestId("onde-ficam")).toContainText("valem também para as próximas execuções");
+  await expect(folha.getByTestId("progresso-do-item")).toContainText("0 de 2 linhas resolvidas");
+  await expect(folha.getByTestId("salvar-rascunho")).toBeDisabled();
+  // Conta escolhida com busca pela descrição; a sugestão só entra com um clique.
+  await folha.getByRole("combobox", { name: "Conta de débito: 450" }).click();
+  await page.getByLabel("Buscar em Conta de débito: 450").fill("salários a");
+  await page.getByRole("option", { name: /2201/ }).getByRole("button").click();
+  await expect(folha.getByRole("combobox", { name: "Conta de débito: 450" })).toContainText("2201 · Salários a pagar");
+  await expect(folha.getByTestId("progresso-do-item")).toContainText("1 de 2 linhas resolvidas");
+  await page.screenshot({ path: `${TELAS}/formulario-rubricas-1440.png`, fullPage: true, animations: "disabled" });
+
+  // Continuar sem a segunda: o Portal recusa e o campo fica marcado; o que foi digitado continua na tela.
+  await folha.getByTestId("continuar-processo").click();
+  await expect(folha.getByTestId("erro-do-campo")).toHaveText("Conta de débito: preencha.");
+  await expect(folha.getByRole("combobox", { name: "Conta de débito: 450" })).toContainText("2201");
+  await folha.getByTestId("usar-sugestao").click();
+  await expect(folha.getByTestId("erro-do-campo")).toHaveCount(0);
+  await folha.getByTestId("salvar-rascunho").click();
+  await expect(folha.getByTestId("rascunho-salvo")).toContainText("por TI Biason");
+  expect(pedidos.find((p) => p.metodo === "PUT")?.corpo).toEqual({ respostas: { "0": { debito: "2201" }, "1": { debito: "3104" } } });
+  await folha.getByTestId("continuar-processo").click();
+  await expect(page.getByTestId("continuado")).toContainText("1 item entrou na fila");
+  await expect(folha).toHaveCount(0);
+
+  // Outra automação, outros campos (sim/não e data), na mesma tela, sem nada dela no Portal; cancelar pede o motivo.
+  const guias = page.locator("[data-execucao=exe_c]");
+  await expect(guias.getByTestId("onde-ficam")).toContainText("valem só para continuar este processo");
+  await guias.getByLabel("Pagar mesmo assim?: DARF 0561").selectOption("sim");
+  await guias.getByLabel("Data do pagamento: DARF 0561").fill("2026-12-18");
+  await expect(guias.getByTestId("progresso-do-item")).toContainText("1 de 1 linha resolvida");
+  await page.screenshot({ path: `${TELAS}/formulario-outra-automacao-1440.png`, fullPage: true, animations: "disabled" });
+  await guias.getByTestId("cancelar-pendencia").click();
+  await expect(page.getByTestId("confirmar-cancelamento")).toBeDisabled();
+  await page.getByTestId("motivo-do-cancelamento").fill("guia refeita pela contabilidade");
+  await page.getByTestId("confirmar-cancelamento").click();
+  await expect(guias).toHaveCount(0);
+  expect(pedidos.find((p) => p.caminho.endsWith("/cancelar"))?.corpo).toEqual({ motivo: "guia refeita pela contabilidade" });
+  expect(erros.filter((e) => !/422/.test(e))).toEqual([]);
+});
+
+test("Painel: quem pode resolver vê no alto quantos processos esperam, com o atalho", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { erros } = await preparar(page);
+  await page.route(/\/api\/v1\/painel$/, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+    gerado_em: new Date().toISOString(), central: false, execucoes: [], maquinas: [], aguardando: { fila: [], perdidos: [] },
+    fila: { esperando: 0, perdidos: 0, termina_em: null, sem_previsao: 0 } }) }));
+  await page.goto("/dashboard");
+  const aviso = page.getByTestId("aviso-de-pendencias");
+  await expect(aviso).toContainText("1 processo espera você");
+  await expect(aviso).toContainText("Integração Contábil · Folha");
+  await aviso.getByRole("link", { name: "Resolver" }).click();
+  await expect(page).toHaveURL(/\/pendencias$/);
+  expect(erros).toEqual([]);
+});

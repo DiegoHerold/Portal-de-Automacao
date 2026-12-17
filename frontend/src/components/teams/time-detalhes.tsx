@@ -33,7 +33,7 @@ type Detalhes = { membros: Membro[]; categorias: Categoria[]; automacoes: NaAuto
 
 const ACAO: Record<string, string> = {
   ver_execucoes: "Ver execuções", ver_telas_e_logs: "Ver telas e logs", executar: "Executar",
-  controlar: "Controlar", editar_itens: "Editar itens",
+  controlar: "Controlar", editar_itens: "Editar itens", resolver_pendencias: "Resolver pendências",
 };
 
 /**

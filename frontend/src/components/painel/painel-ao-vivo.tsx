@@ -13,6 +13,7 @@ import type { ExecucaoAoVivo, JobEsperando, MaquinaNoPainel, Painel } from "@/li
 import { cn } from "@/lib/utils";
 import { ErrorState } from "@/components/shared/error-state";
 import { ImagemDoPasso } from "@/components/acompanhar/imagem-do-passo";
+import { AvisoDePendencias } from "@/components/pendencias/aviso-de-pendencias";
 import { BotaoExecutar, UltimasAutomacoes, useDisparo } from "@/components/painel/disparo-rapido";
 import { BotaoEncerrar, BotaoParar, LinhaDaSituacao } from "@/components/painel/controle-da-execucao";
 
@@ -71,6 +72,7 @@ export function PainelAoVivo() {
 
   return (
     <div className="space-y-6">
+      <AvisoDePendencias />
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="eyebrow">Monitorar</p>

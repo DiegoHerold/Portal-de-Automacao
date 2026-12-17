@@ -5,6 +5,9 @@ tela do grupo Monitorar (título "Agora").
 
 ## O que aparece
 
+- **Processos esperando você** (17/12/2026, ADR-080): no alto, quando há pendências de automações que a pessoa pode
+  executar, "N processos esperam você" com os nomes e **Resolver**, que leva às Pendências. Nada esperando, não aparece.
+
 - **Indicador ao vivo** no topo: "Ao vivo" (verde) quando a conexão em tempo real está de pé;
   "Reconectando" (amarelo) quando caiu. Sem conexão, a tela relê a cada 30 s.
 - **Abas de máquina**: "Todas" e uma aba por máquina, com a situação dela (livre, rodando,

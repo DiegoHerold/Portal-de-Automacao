@@ -86,7 +86,7 @@ class ProjectAutomationEvents:
                                      summary=dados.get("resumo"), at=quando)
         elif tipo == "atencao":
             self.items.item_attention(task_execution_id=task, item_key=dados["item"],
-                                      attention={k: dados[k] for k in ("motivo", "tabela", "acoes") if k in dados})
+                                      attention={k: dados[k] for k in ("motivo", "tabela", "acoes", "formulario") if k in dados})
         elif tipo == "etapa.iniciada":
             item = dados.get("item")
             self.steps.open(

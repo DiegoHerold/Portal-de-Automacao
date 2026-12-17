@@ -167,6 +167,8 @@ test("acesso por automação: marcar telas e logs manda a concessão", async ({ 
   await page.goto("/automations/7/acessos");
   await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
   await expect(page.getByText("Pessoa da Folha")).toBeVisible();
+  // ADR-081: resolver as pendências sem editar o cadastro inteiro é uma caixa própria.
+  await expect(page.getByRole("checkbox", { name: "Resolver pendências para Pessoa da Folha" })).not.toBeChecked();
   await page.screenshot({ path: `${TELAS}/acessos-da-automacao.png`, fullPage: true, animations: "disabled" });
   // A caixa mostra o que o servidor confirmou; o clique só pede a mudança.
   await page.getByRole("checkbox", { name: "Ver telas e logs para Pessoa da Folha" }).click();
