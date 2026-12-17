@@ -506,21 +506,28 @@ class ServicoDeDados:
     def _atualizar_cadastro(self, operacao: Any, envio_id: str) -> None:
         """ADR-076: os dados que a máquina restaurou viram também o cadastro de itens do Portal (as empresas do
         ``empresas.db`` do dump), para executar em seguida. O resultado fica na operação, para a tela mostrar; um erro
-        aqui não desfaz a restauração."""
-        if self.cadastro is None:
+        aqui não desfaz a restauração. Desde o ADR-078 o cadastro entra já na escolha do dump; aqui só quando não entrou."""
+        if "cadastro" in (operacao.argumentos or {}):
             return
         conjunto = self.repo.conjunto_por_id(operacao.conjunto_id)
         if conjunto is None:
             return
+        resultado = self._cadastro_do_envio(conjunto.automation_id, envio_id, operacao.pedido_por)
+        if resultado is not None:
+            operacao.argumentos = {**(operacao.argumentos or {}), "cadastro": resultado}
+
+    def _cadastro_do_envio(self, automation_id: int, envio_id: str, ator_id: int | None) -> dict[str, Any] | None:
+        """As empresas do ``empresas.db`` do dump no cadastro de itens do Portal: ``{criados, alterados, iguais}``,
+        ``{erro}`` ou ``None`` (sem cadastro na automação, ou o dump não traz um ``empresas.db``)."""
+        if self.cadastro is None or self.envios is None:
+            return None
         try:
             conteudo = self.envios.extrair(envio_id, "empresas.db", LIMITE_DO_CADASTRO)
             if conteudo is None:
-                return  # o dump não traz um empresas.db (ou ele é grande demais para ser um cadastro)
-            resultado = self.cadastro(conjunto.automation_id, conteudo, operacao.pedido_por)
-        except Exception as exc:  # noqa: BLE001 - a restauração já deu certo: o cadastro só não foi atualizado
-            resultado = {"erro": f"não deu para ler o empresas.db do dump ({type(exc).__name__})."}
-        if resultado is not None:
-            operacao.argumentos = {**(operacao.argumentos or {}), "cadastro": resultado}
+                return None  # o dump não traz um empresas.db (ou ele é grande demais para ser um cadastro)
+            return self.cadastro(automation_id, conteudo, ator_id)
+        except Exception as exc:  # noqa: BLE001 - o dump continua valendo para a máquina; só o cadastro não entrou
+            return {"erro": f"não deu para ler o empresas.db do dump ({type(exc).__name__})."}
 
     def _falhar(self, operacao: Any, conjunto: Any, codigo: str | None, detalhe: str | None, efeito: Efeito) -> None:
         if operacao.estado == "recuperando":
@@ -721,6 +728,11 @@ class ServicoDeDados:
         if tipo == "importar" and corpo.get("envio_id"):
             envio = self._envio(automation_id, corpo["envio_id"])  # ADR-075: o dump que subiu pela tela
             preparacao["envio_id"], preparacao["envio_nome"], preparacao["envio_tamanho"] = envio.id, envio.nome, envio.tamanho
+            # ADR-078: as empresas entram no cadastro do Portal já agora, sem esperar a máquina restaurar.
+            cadastro = self._cadastro_do_envio(automation_id, envio.id,
+                                               int(ator.id) if getattr(ator, "id", None) is not None else None)
+            if cadastro is not None:
+                preparacao["cadastro"] = cadastro
         elif tipo == "importar":
             preparacao["caminho"] = validar_caminho_de_dump(corpo.get("caminho"))
         if tipo == "restaurar":
@@ -842,7 +854,7 @@ class ServicoDeDados:
             corpo["backup_id"] = backup.id if backup is not None else ""
         ator = SimpleNamespace(id=preparacao.get("escolhida_por"))
         try:  # iniciar só recusa antes de criar a operação: nada fica pela metade
-            _, efeito_da_operacao = self.iniciar(conjunto.automation_id, corpo, ator, automatica=True)
+            vista, efeito_da_operacao = self.iniciar(conjunto.automation_id, corpo, ator, automatica=True)
         except DadosRecusados as exc:
             if exc.codigo in ("MAQUINA_DESCONECTADA", "OPERACAO_EM_ANDAMENTO"):
                 # Espera, e guarda o porquê (16/12/2026): a tela mostra em vez de "Começando", e a retomada periódica
@@ -855,6 +867,11 @@ class ServicoDeDados:
             conjunto.preparacao = {**preparacao, "erro": exc.mensagem}
             return
         efeito.maquinas |= efeito_da_operacao.maquinas
+        if preparacao.get("cadastro") is not None:
+            # O cadastro já entrou na escolha (ADR-078): a operação mostra o mesmo resultado e não importa de novo.
+            operacao = self.repo.operacao(vista["id"])
+            if operacao is not None:
+                operacao.argumentos = {**(operacao.argumentos or {}), "cadastro": preparacao["cadastro"]}
         conjunto.preparacao = None
 
     def retomar_preparacoes(self) -> tuple[Efeito, int]:

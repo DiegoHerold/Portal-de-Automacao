@@ -694,10 +694,10 @@ def test_dump_enviado_pela_tela_vai_cifrado_ao_agent_e_some_depois_do_restaurar(
     assert not (Path(get_settings().pasta_dos_envios_de_dados) / f"{esquecido}.bin").exists()
 
 
-def test_dump_restaurado_poe_as_empresas_do_empresas_db_no_cadastro_do_portal(cliente, sessao, tmp_path) -> None:
-    """ADR-076: o dump enviado pela tela (um .zip com os bancos) restaurado na máquina leva as empresas do empresas.db
-    para o cadastro de itens do Portal, para executar em seguida sem outro passo. Só quando a restauração dá certo;
-    o resultado fica na operação, para a tela mostrar."""
+def test_dump_escolhido_poe_as_empresas_do_empresas_db_no_cadastro_do_portal_na_hora(cliente, sessao, tmp_path) -> None:
+    """ADR-078 (muda o ADR-076): o dump enviado pela tela (um .zip com os bancos) leva as empresas do empresas.db para o
+    cadastro de itens do Portal já na escolha, sem esperar a máquina; a restauração depois mostra o mesmo resultado e
+    não importa de novo."""
     import io
     import zipfile
 
@@ -721,8 +721,12 @@ def test_dump_restaurado_poe_as_empresas_do_empresas_db_no_cadastro_do_portal(cl
     assert cliente.put(f"{base}/envios/{envio_id}?inicio=0", content=conteudo,
                        headers={"Content-Type": "application/octet-stream"}).status_code == 200
     assert cliente.post(f"{base}/envios/{envio_id}/concluir").status_code == 200
-    assert cliente.put(f"{base}/preparacao", json={"maquina_id": ag.machine_id, "tipo": "importar",
-                                                   "envio_id": envio_id}).status_code == 200
+    escolha = cliente.put(f"{base}/preparacao", json={"maquina_id": ag.machine_id, "tipo": "importar",
+                                                      "envio_id": envio_id})
+    assert escolha.status_code == 200, escolha.text
+    assert escolha.json()["preparacao"]["cadastro"] == {"criados": 3, "alterados": 0, "iguais": 0}
+    itens = f"{API}/automations/{versao.automation_id}/itens"
+    assert {i["chave"] for i in cliente.get(itens).json()["itens"]} == {"5081", "5076", "5066"}  # já, sem a máquina
     _criar(cliente, versao, [ag.machine_id])
     _andamento(sessao, ag, _revisao(sessao, ag.machine_id),
                [{"key": versao.chave, "version": "1.0.0", "state": "aguardando_configuracao", "etapa": "configuracao",
@@ -730,8 +734,6 @@ def test_dump_restaurado_poe_as_empresas_do_empresas_db_no_cadastro_do_portal(cl
     _responder(sessao, ag, _ultimo_pedido(sessao, ag), "recusado", codigo="DADOS_SEM_DADOS")  # proteção: nada a proteger
     restaurar = _ultimo_pedido(sessao, ag)
     assert restaurar["acao"] == "restaurar"
-    itens = f"{API}/automations/{versao.automation_id}/itens"
-    assert cliente.get(itens).json()["itens"] == []  # antes de a máquina restaurar, nada muda no cadastro
     identidade = restaurar["conjunto"]["identidade"]
     _responder(sessao, ag, restaurar, identidade=identidade, estrutura=2, dados_presentes=True)
     _responder(sessao, ag, _ultimo_pedido(sessao, ag), identidade=identidade, estrutura=2, dados_presentes=True)

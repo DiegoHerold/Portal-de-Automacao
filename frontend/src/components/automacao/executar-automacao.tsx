@@ -9,6 +9,7 @@ import { ErroComCampos, enviar, valoresIniciais, type Formulario } from "@/lib/c
 import { cn } from "@/lib/utils";
 import { CampoDeEntrada } from "@/components/campos/campo-de-entrada";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
 
@@ -41,7 +42,8 @@ export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = []
     aberto && !maquinaId && !confirmarLocal ? `/automations/${id}/itens/destinos` : null);
   const [destino, setDestino] = useState("");
   const temItens = !!form.data?.item;
-  const lista = useApi<ListaDeItens>(aberto && temItens ? `/automations/${id}/itens?ativos=true&limite=500` : null);
+  // Sempre a lista de agora (16/12/2026): a da memória da sessão pode ser de antes de o dump entrar no cadastro.
+  const lista = useApi<ListaDeItens>(aberto && temItens ? `/automations/${id}/itens?ativos=true&limite=500` : null, { semMemoria: true });
   const [escolhidos, setEscolhidos] = useState<Set<string>>(new Set(preEscolhidos));
   const [comFiliais, setComFiliais] = useState(true);
   const [busca, setBusca] = useState("");
@@ -143,7 +145,12 @@ export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = []
                 <input type="checkbox" className="h-4 w-4 accent-[hsl(var(--primary))]" checked={comFiliais} onChange={(e) => setComFiliais(e.target.checked)} />
                 Incluir as filiais de cada matriz escolhida
               </label>
-              {lista.data && itens.length === 0 ? (
+              {!lista.data && !lista.error ? (
+                <p className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-border px-4 py-6 text-muted-foreground"
+                  data-testid="carregando-itens">
+                  <Spinner className="h-4 w-4" /> Carregando {nomeItem.toLowerCase()}s…
+                </p>
+              ) : lista.data && itens.length === 0 ? (
                 <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-muted-foreground">
                   Nenhum {nomeItem.toLowerCase()} ativo. Cadastre ou importe na aba Itens.
                 </p>

@@ -359,6 +359,10 @@ export function porQue(m: MaquinaNaDistribuicao, limite: number): string | null 
     case "testando":
       return "Rodando os testes de prontidão na máquina.";
     case "aguardando_configuracao":
+      // "dados:..." é a máquina esperando os dados da automação: o Portal restaura e valida sozinho (16/12/2026).
+      if ((m.motivos ?? []).length && (m.motivos ?? []).every((x) => x.requisito.startsWith("dados:"))) {
+        return "Esperando os dados: o Portal restaura e valida nesta máquina.";
+      }
       return camposQueFaltam(m.motivos).length ? null : "Falta um valor obrigatório na configuração da automação.";
     case "pronta":
       return null;

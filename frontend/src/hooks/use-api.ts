@@ -10,6 +10,8 @@ type Options = {
   /** Polling interval in ms. When set, data refetches on this cadence. */
   pollMs?: number;
   enabled?: boolean;
+  /** Não mostra a última resposta da sessão: espera a resposta nova (ex.: a lista de itens para executar). */
+  semMemoria?: boolean;
 };
 
 /**
@@ -21,11 +23,12 @@ type Options = {
  * uma tela mostra na hora o que ela tinha e atualiza por trás; `loading` só é verdadeiro quando ainda não há nada
  * para mostrar, e `atualizando` diz que uma resposta nova está a caminho. Recarregar (`refetch`) nunca apaga a tela.
  */
-export function useApi<T>(path: string | null, { pollMs, enabled = true }: Options = {}) {
+export function useApi<T>(path: string | null, { pollMs, enabled = true, semMemoria = false }: Options = {}) {
   const { token } = useAuth();
   const ativo = Boolean(token && path && enabled);
-  const [data, setData] = useState<T | null>(() => (ativo ? daMemoria<T>(path) ?? null : null));
-  const [loading, setLoading] = useState(() => ativo && daMemoria<T>(path) === undefined);
+  const lembrar = (caminho: string | null) => (ativo && !semMemoria ? daMemoria<T>(caminho) : undefined);
+  const [data, setData] = useState<T | null>(() => lembrar(path) ?? null);
+  const [loading, setLoading] = useState(() => ativo && lembrar(path) === undefined);
   const [atualizando, setAtualizando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const mounted = useRef(true);
@@ -33,12 +36,13 @@ export function useApi<T>(path: string | null, { pollMs, enabled = true }: Optio
 
   // A full URL is the request identity. Show what the session already has for it, or nothing.
   useEffect(() => {
-    const guardado = ativo ? daMemoria<T>(path) : undefined;
+    const guardado = lembrar(path);
     setData(guardado ?? null);
     temDados.current = guardado !== undefined;
     setError(null);
     setLoading(ativo && guardado === undefined);
-  }, [token, path, enabled, ativo]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, path, enabled, ativo, semMemoria]);
 
   const load = useCallback(
     async (forcar = false) => {
@@ -48,7 +52,7 @@ export function useApi<T>(path: string | null, { pollMs, enabled = true }: Optio
       try {
         // `refetch` (depois de uma alteração) pede de novo; o resto aproveita o pedido que já está a caminho.
         const pedir = () => apiRequest<T>(path, { token });
-        const result = forcar
+        const result = forcar || semMemoria
           ? await pedir().then((valor) => { guardar(path, valor); return valor; })
           : await buscarUmaVez<T>(path, pedir);
         if (mounted.current) {
@@ -65,7 +69,7 @@ export function useApi<T>(path: string | null, { pollMs, enabled = true }: Optio
         }
       }
     },
-    [token, path, enabled],
+    [token, path, enabled, semMemoria],
   );
 
   useEffect(() => {

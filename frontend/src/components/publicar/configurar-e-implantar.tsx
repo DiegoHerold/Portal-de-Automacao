@@ -9,7 +9,7 @@ import {
 
 import { ExecutarAutomacao } from "@/components/automacao/executar-automacao";
 import { AssinarVersao } from "@/components/automations/assinar-versao";
-import { PreparacaoDosDados } from "@/components/dados/preparacao-dos-dados";
+import { DadosNaMaquina, PreparacaoDosDados } from "@/components/dados/preparacao-dos-dados";
 import { AcompanharDistribuicao } from "@/components/distribuicao/acompanhar-distribuicao";
 import { DistribuirVersao } from "@/components/distribuicao/distribuir-versao";
 import { GuardaDeSaidaContext, type Alteracoes, type GuardaDeSaida } from "@/components/publicar/guarda-de-saida";
@@ -184,7 +184,8 @@ export function ConfigurarEImplantar({ automacaoId, versaoId, antes, etapa, onEt
       {atual === "env" && <RequisitosDaAutomacaoView id={id} />}
       {atual === "dados" && <PassoDosDados id={id} d={d} trocar={(novo) => (novo ? dados.mutate({ ...novo, pode_mudar: d.pode_mudar }) : void dados.refetch())} recarregar={() => void dados.refetch()} />}
       {atual === "implantacao" && <Implantacao automacaoId={automacaoId} versaoId={versaoId} versao={r.versao?.versao ?? ""}
-        nome={r.automacao.nome} r={r} d={d} etapas={etapas} ir={ir} />}
+        nome={r.automacao.nome} r={r} d={d} etapas={etapas} ir={ir}
+        trocarDados={(novo) => (novo ? dados.mutate({ ...novo, pode_mudar: d.pode_mudar }) : void dados.refetch())} />}
 
       {navegacao("pe")}
 
@@ -244,7 +245,7 @@ function resumoDosDados(d: DadosDaAutomacao): { ok: boolean; texto: string } {
   const texto = externo ? "Dados no banco externo: as máquinas usam a conexão do ENV."
     : prontos ? `Dados prontos em ${principal?.nome}.`
     : andando && operacao ? `${nomeDa(operacao.tipo)} em ${principal?.nome ?? "a principal"}: em andamento.`
-    : escolhida && d.preparacao ? `${nomeDa(d.preparacao.tipo)} em ${d.preparacao.maquina_nome}: começa quando a versão chegar lá.`
+    : escolhida && d.preparacao ? `${nomeDa(d.preparacao.tipo)} em ${d.preparacao.maquina_nome}: dados recebidos; a máquina restaura no envio da versão.`
     : d.preparacao?.erro ? `A preparação dos dados não começou: ${d.preparacao.erro}`
     : operacao?.erro ? `A preparação dos dados falhou: ${operacao.erro}`
     : "Dados sem preparação: escolha a máquina e como preparar.";
@@ -254,7 +255,8 @@ function resumoDosDados(d: DadosDaAutomacao): { ok: boolean; texto: string } {
 function PassoDosDados({ id, d, trocar, recarregar }: {
   id: string; d: DadosDaAutomacao; trocar: (novo: DadosDaAutomacao | undefined) => void; recarregar: () => void;
 }) {
-  const esperando = Boolean(d.preparacao && !d.preparacao.erro) || d.operacoes.some((o) => o.estado === "em_andamento");
+  // A restauração acontece no envio às máquinas (ADR-078): aqui só relê enquanto uma operação dos dados anda.
+  const esperando = d.operacoes.some((o) => o.estado === "em_andamento");
   useEffect(() => {
     if (!esperando) return;
     const t = window.setInterval(recarregar, 4000);
@@ -263,10 +265,10 @@ function PassoDosDados({ id, d, trocar, recarregar }: {
   return (
     <div className="space-y-4">
       <p className="text-base text-muted-foreground">
-        A automação guarda dados entre execuções. Escolha a máquina que fica com eles e como prepará-los: quando a versão estiver
-        instalada lá, o Portal Biason dessa máquina prepara (o dump escolhido aqui sobe cifrado e é apagado depois de restaurado).
+        A automação guarda dados entre execuções. Escolha a máquina que fica com eles e envie o dump: as empresas entram no cadastro do
+        Portal na hora, e a máquina restaura e valida sozinha no envio da versão (passo Assinar e instalar).
       </p>
-      <PreparacaoDosDados id={id} d={d} podeMudar={Boolean(d.pode_mudar)} trocar={trocar} />
+      <PreparacaoDosDados id={id} d={d} podeMudar={Boolean(d.pode_mudar)} trocar={trocar} noAssistente />
     </div>
   );
 }
@@ -455,9 +457,10 @@ function InstalarChave({ onInstalada }: { onInstalada: () => void }) {
  * máquinas e o acompanhamento ao vivo de cada uma (download, ambiente, variáveis, dados e testes de prontidão) até
  * "Pronta para executar", com o Executar agora. Recarregar retoma a distribuição desta versão.
  */
-function Implantacao({ automacaoId, versaoId, versao, nome, r, d, etapas, ir }: {
+function Implantacao({ automacaoId, versaoId, versao, nome, r, d, etapas, ir, trocarDados }: {
   automacaoId: number; versaoId: number; versao: string; nome: string;
   r: RequisitosDaAutomacao; d: DadosDaAutomacao; etapas: Etapa[]; ir: (e: Etapa) => void;
+  trocarDados: (novo: DadosDaAutomacao | undefined) => void;
 }) {
   const { user } = useAuth();
   const [assinando, setAssinando] = useState<ModoDeAssinar | null>(null);
@@ -481,7 +484,6 @@ function Implantacao({ automacaoId, versaoId, versao, nome, r, d, etapas, ir }: 
   const prontas = (dist.data?.maquinas ?? []).filter((m) => m.estado === "pronta");
   // Instalada não basta: sem os dados validados na principal, a automação ainda não executa (e o Portal recusa).
   const comDados = dadosValidados(d);
-  const situacaoDosDados = resumoDosDados(d);
   const dados = publicacao.data;
   const assinaAqui = dados?.assinar_no_portal;
   const usaCofre = dados?.configurada && (dados.assinar_no_pc ?? dados.declaracao_valida);
@@ -500,10 +502,10 @@ function Implantacao({ automacaoId, versaoId, versao, nome, r, d, etapas, ir }: 
           <div className="min-w-0 flex-1">
             <p className="titulo-condensado text-xl">Instalada em {prontas.map((m) => m.nome).join(", ")}, mas os dados ainda não chegaram</p>
             <p className="text-sm text-muted-foreground">
-              {situacaoDosDados.texto} A automação só executa depois que os dados estiverem na máquina; esta tela libera sozinha quando terminar.
+              A máquina restaura e valida os dados agora, sozinha (o andamento está em Enviar e preparar nas máquinas, logo abaixo). A automação
+              só executa depois disso; esta tela libera sozinha quando terminar.
             </p>
           </div>
-          <Button variant="outline" onClick={() => ir("dados")} data-testid="ver-os-dados">Ver os dados</Button>
         </section>
       )}
       {prontas.length > 0 && comDados && (
@@ -567,7 +569,10 @@ function Implantacao({ automacaoId, versaoId, versao, nome, r, d, etapas, ir }: 
           ) : !gerenciaMaquinas ? (
             <p className="text-sm text-muted-foreground" data-testid="motivo-de-enviar">Só quem gerencia máquinas envia versões para as máquinas.</p>
           ) : distribuicaoId ? (
-            <AcompanharDistribuicao automationId={String(automacaoId)} distribuicaoId={distribuicaoId} embutido />
+            <div className="space-y-3">
+              <AcompanharDistribuicao automationId={String(automacaoId)} distribuicaoId={distribuicaoId} embutido />
+              <DadosNaMaquina id={String(automacaoId)} d={d} trocar={trocarDados} />
+            </div>
           ) : lista.loading ? (
             <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status"><Spinner /> Procurando envios desta versão…</p>
           ) : (

@@ -471,7 +471,11 @@ def _detalhe_da_mudanca(mudanca: Mapping[str, Any]) -> str | None:
     if mudanca["estado"] == dominio.NAO_ATENDE and mudanca["motivos"]:
         return "Não atende: " + "; ".join(m["requisito"] for m in mudanca["motivos"] if m["requisito"])
     if mudanca["estado"] == dominio.AGUARDANDO_CONFIGURACAO:
-        campos = [m["requisito"].removeprefix("configuracao:") for m in mudanca["motivos"] if m["requisito"]]
+        requisitos = [m["requisito"] for m in mudanca["motivos"] if m["requisito"]]
+        # 16/12/2026: "dados:..." é a máquina esperando os dados da automação (o Portal restaura e valida sozinho).
+        if requisitos and all(r.startswith("dados:") for r in requisitos):
+            return "Esperando os dados: o Portal restaura e valida nesta máquina."
+        campos = [r.removeprefix("configuracao:") for r in requisitos if not r.startswith("dados:")]
         return "Aguardando a configuração" + (f": {', '.join(campos)}." if campos else ".")
     if mudanca["estado"] == dominio.FALHOU:
         return mudanca["erro"]

@@ -387,20 +387,14 @@ test("Assistente de publicação: importar o .env com prévia, acrescentar vari�
   await page.getByTestId("prep-salvar").click();
   expect(pedidos.find((p) => p.caminho === "/automations/7/dados/preparacao")?.corpo)
     .toEqual({ maquina_id: "mch_65", tipo: "importar", caminho: "C:\\Dumps\\folha.db" });
-  // O motivo real da espera, e "Tentar agora" para conferir de novo sem enviar o dump outra vez.
-  await expect(page.getByTestId("espera-da-preparacao")).toContainText("Esperando: A versão 1.2.0 ainda está em dependencias em MAQ65");
-  // O motivo em destaque, pelo código: o título e o que fazer; na trilha, a preparação esperando.
-  await expect(page.getByTestId("espera-da-preparacao")).toHaveAttribute("data-codigo", "instalando");
-  await expect(page.getByTestId("espera-da-preparacao")).toContainText("Esperando a versão chegar à máquina");
-  await expect(page.getByTestId("trilha-dos-dados").locator("li").nth(2)).toHaveAttribute("data-estado", "esperando");
-  await expect(page.getByTestId("tentar-preparacao")).toBeVisible();
+  // ADR-078: a etapa termina com os dados recebidos; a restauração acontece no envio às máquinas, sem espera nem
+  // "Tentar agora" aqui (e sem precisar voltar a esta etapa).
+  await expect(page.getByTestId("dados-recebidos")).toContainText("Dados recebidos.");
+  await expect(page.getByTestId("dados-recebidos")).toContainText("Enviar e preparar nas máquinas");
+  await expect(page.getByTestId("espera-da-preparacao")).toHaveCount(0);
+  await expect(page.getByTestId("tentar-preparacao")).toHaveCount(0);
+  await expect(page.getByTestId("trilha-dos-dados").locator("li").nth(2)).toHaveAttribute("data-estado", "no_envio");
   await page.screenshot({ path: `${TELAS}/assistente-dados-escolhido-1440.png`, fullPage: true, animations: "disabled" });
-  const andamento = page.getByTestId("andamento-da-preparacao");
-  await expect(andamento).toContainText("Importar dump (pela escolha): em andamento", { timeout: 15_000 });
-  await expect(andamento).toContainText("Restaurar");
-  await expect(andamento).toContainText("conferindo");
-  await expect(andamento).toContainText("0 de 2 passos");
-  await page.screenshot({ path: `${TELAS}/assistente-dados-andamento-1440.png`, fullPage: true, animations: "disabled" });
 
   // Voltar ao ENV: o que foi configurado continua (está no Portal). Assinar e instalar; recarregar abre o mesmo passo.
   await page.getByTestId("etapa-anterior").click();
@@ -538,6 +532,8 @@ test("Assinar e instalar: o dump escolhido sobe em partes; sem chave, o admin in
   await expect(page.getByTestId("passo-enviar")).toHaveAttribute("data-feito", "sim");
   // Instalada, mas o dump ainda não foi importado: nada de "pronta para executar" nem de Executar.
   await expect(page.getByTestId("esperando-os-dados")).toContainText("Instalada em MAQ65, mas os dados ainda não chegaram");
+  await expect(page.getByTestId("ver-os-dados")).toHaveCount(0);  // nada de voltar de etapa
+  await expect(page.getByTestId("passo-enviar").getByTestId("dados-na-maquina")).toBeVisible();
   await expect(page.getByTestId("falta-os-dados")).toBeVisible();
   await expect(page.getByTestId("executar-agora")).toHaveCount(0);
   await expect(page.getByTestId("executar-agora-sucesso")).toHaveCount(0);
@@ -546,6 +542,7 @@ test("Assinar e instalar: o dump escolhido sobe em partes; sem chave, o admin in
   // A importação terminou na máquina (dados validados na principal): a tela libera sozinha, sem recarregar.
   dd = { ...dd, preparacao: null, conjunto: { ...(dd.conjunto as object), principal: "mch_65" }, maquinas: [semDados.maquinas[0]] };
   await expect(page.getByTestId("pronta")).toContainText("Pronta em MAQ65", { timeout: 15_000 });
+  await expect(page.getByTestId("dados-validados")).toContainText("Dados restaurados e validados em MAQ65");
   await expect(page.getByTestId("esperando-os-dados")).toHaveCount(0);
   // A confirmação no alto, com os atalhos: executar, abrir a automação ou ajustar as variáveis.
   await expect(page.getByTestId("sucesso")).toContainText("está pronta para executar");

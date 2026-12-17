@@ -97,6 +97,8 @@ export type PreparacaoDosDados = {
   /** Por que ainda não começou (máquina desconectada, versão instalando, outra operação aberta); vazio: começa já. */
   espera?: string | null;
   espera_codigo?: CodigoDaEspera | null;
+  /** ADR-078: as empresas do empresas.db do dump já entraram no cadastro do Portal na escolha (ou o porquê não). */
+  cadastro?: CadastroDoBanco | null;
   /** O dump que subiu pela tela (ADR-075): fica cifrado no Portal até o restaurar. */
   envio_id?: string; envio_nome?: string; envio_tamanho?: number;
 };

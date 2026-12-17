@@ -26,6 +26,7 @@ import {
   type PreparacaoDosDados as Preparacao,
 } from "@/lib/dados";
 import { relativo } from "@/lib/fila";
+import { esquecer } from "@/lib/memoria-da-sessao";
 import { cn, formatDateTime } from "@/lib/utils";
 import { montarZip } from "@/lib/zip-sem-compressao";
 
@@ -39,6 +40,9 @@ import { montarZip } from "@/lib/zip-sem-compressao";
  * 16/12/2026: uma trilha de três passos no alto (Máquina, Dados, Preparação); a máquina se escolhe num cartão que diz
  * se ela está conectada e se a versão já chegou lá (escolhida uma pronta, a preparação começa na hora); o motivo real
  * da espera aparece em destaque, com o que fazer; o andamento tem a barra dos passos feitos.
+ * ADR-078 (16/12/2026): no assistente (`noAssistente`), a etapa Dados termina quando o dump chega ao Portal: as empresas
+ * já entram no cadastro e a restauração na máquina acontece sozinha no passo Enviar e preparar nas máquinas, onde
+ * aparece o andamento (`DadosNaMaquina`). Aqui não há espera nem "Tentar agora".
  */
 
 const TIPOS: { valor: Preparacao["tipo"]; titulo: string; texto: string }[] = [
@@ -51,8 +55,10 @@ const TIPOS: { valor: Preparacao["tipo"]; titulo: string; texto: string }[] = [
 ];
 const DA_PREPARACAO = new Set(["inicializar", "importar", "restaurar"]);
 
-export function PreparacaoDosDados({ id, d, podeMudar, trocar }: {
+export function PreparacaoDosDados({ id, d, podeMudar, trocar, noAssistente = false }: {
   id: string; d: DadosDaAutomacao; podeMudar: boolean; trocar: (novo: DadosDaAutomacao | undefined) => void;
+  /** No assistente de publicação: a etapa termina com o dump recebido; a restauração aparece no envio às máquinas. */
+  noAssistente?: boolean;
 }) {
   const { token } = useAuth();
   const principal = d.maquinas.find((m) => m.papel === "principal") ?? null;
@@ -98,9 +104,11 @@ export function PreparacaoDosDados({ id, d, podeMudar, trocar }: {
     }
   }
 
-  // Enviado o dump: salva a escolha. As empresas do empresas.db entram no cadastro quando a máquina restaurar (ADR-076).
+  // Enviado o dump: salva a escolha, e as empresas do empresas.db já entram no cadastro (ADR-078). A lista de itens que
+  // a sessão guardou fica velha: esquece, para o Executar ler a nova.
   async function enviado(envio: EnvioDeDump) {
     await salvar({ envio_id: envio.id });
+    esquecer(`/automations/${id}/itens`);
   }
 
   async function tentar() {
@@ -131,8 +139,8 @@ export function PreparacaoDosDados({ id, d, podeMudar, trocar }: {
   const falhou = Boolean(escolhida?.erro) || (operacao && ["falhou", "cancelada"].includes(operacao.estado) && !prontos);
   const trilha: EstadoDaTrilha[] = prontos ? ["feito", "feito", "feito"]
     : andando ? ["feito", "feito", "atual"]
-    : escolhida && !editando ? ["feito", "feito", falhou ? "erro" : "esperando"]
-    : [maquina ? "feito" : "atual", maquina ? "atual" : "falta", falhou ? "erro" : "falta"];
+    : escolhida && !editando ? ["feito", "feito", falhou ? "erro" : noAssistente ? "no_envio" : "esperando"]
+    : [maquina ? "feito" : "atual", maquina ? "atual" : "falta", falhou ? "erro" : noAssistente ? "no_envio" : "falta"];
   return (
     <Cartao icone={Database} titulo="Banco de dados da automação" testid="preparacao">
       <p className="text-sm text-muted-foreground">
@@ -162,10 +170,20 @@ export function PreparacaoDosDados({ id, d, podeMudar, trocar }: {
               <span className="text-muted-foreground">Fica cifrado no Portal até a máquina restaurar; depois é apagado.</span>
             </p>
           )}
+          {escolhida.cadastro && <CadastroDaEscolha id={id} cadastro={escolhida.cadastro} />}
           {escolhida.erro ? (
             <p role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
               data-testid="erro-da-preparacao">
               <XCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> <span>{escolhida.erro} Corrija e clique em Tentar agora, ou troque a escolha.</span>
+            </p>
+          ) : noAssistente ? (
+            <p className="flex items-start gap-2 rounded-lg border border-success/40 bg-success/10 p-3 text-sm" role="status" data-testid="dados-recebidos">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden />
+              <span>
+                <b>Dados recebidos.</b> A restauração em <b>{escolhida.maquina_nome}</b> acontece sozinha em <b>Assinar e instalar › Enviar e
+                preparar nas máquinas</b>: a máquina recebe a versão, restaura e valida os dados, e só então fica pronta para executar. Não precisa
+                voltar aqui.
+              </span>
             </p>
           ) : (
             <Espera codigo={escolhida.espera_codigo ?? null} texto={escolhida.espera ?? null} id={id} />
@@ -173,7 +191,9 @@ export function PreparacaoDosDados({ id, d, podeMudar, trocar }: {
           {erro && !editando && <p role="alert" className="text-sm text-destructive">{erro}</p>}
           {podeMudar && (
             <div className="flex gap-2 pt-1">
-              <Button size="sm" onClick={() => void tentar()} disabled={salvando} data-testid="tentar-preparacao">Tentar agora</Button>
+              {(!noAssistente || escolhida.erro) && (
+                <Button size="sm" onClick={() => void tentar()} disabled={salvando} data-testid="tentar-preparacao">Tentar agora</Button>
+              )}
               <Button size="sm" variant="outline" onClick={() => setEditando(true)} disabled={salvando}>Trocar</Button>
               <Button size="sm" variant="ghost" onClick={() => void desfazer()} disabled={salvando}>Desfazer a escolha</Button>
             </div>
@@ -340,7 +360,7 @@ export function ImportarBancos({ id, arquivos, tecnologia, desabilitado, onEnvia
         <p className="text-sm text-muted-foreground">
           {declarados.length === 1 ? "Esta automação guarda 1 arquivo." : `Esta automação guarda ${declarados.length} arquivos.`} Solte ou escolha
           um ou mais de uma vez: cada um vai para o de mesmo nome. Sobem cifrados; a máquina confere e restaura, e o Portal apaga depois.
-          Restaurado na máquina, as empresas do empresas.db entram também no cadastro do Portal, para executar em seguida.
+          As empresas do empresas.db entram no cadastro do Portal assim que o envio termina; a máquina restaura no envio da versão.
         </p>
       </div>
       <ul className="space-y-2" data-testid="bancos-declarados">
@@ -409,7 +429,7 @@ function Dump({ caminho, tecnologia }: { caminho: string; tecnologia: string | n
   );
 }
 
-function Andamento({ id, operacao }: { id: string; operacao: DadosDaAutomacao["operacoes"][number] }) {
+export function Andamento({ id, operacao }: { id: string; operacao: DadosDaAutomacao["operacoes"][number] }) {
   const passos = operacao.passos.filter((p) => !p.recuperacao || p.estado !== "pendente");
   const feitos = passos.filter((p) => ["concluido", "pulado"].includes(p.estado)).length;
   const andando = ["em_andamento", "recuperando"].includes(operacao.estado);
@@ -461,7 +481,7 @@ function Andamento({ id, operacao }: { id: string; operacao: DadosDaAutomacao["o
   );
 }
 
-type EstadoDaTrilha = "feito" | "atual" | "esperando" | "erro" | "falta";
+type EstadoDaTrilha = "feito" | "atual" | "esperando" | "erro" | "falta" | "no_envio";
 const PASSOS_DA_TRILHA = ["Máquina", "Dados", "Preparação na máquina"];
 
 /** Onde a preparação está: a máquina, os dados (o dump ou outra forma) e a preparação na máquina. */
@@ -480,7 +500,7 @@ function Trilha({ estados }: { estados: EstadoDaTrilha[] }) {
                 : e === "esperando" ? <Clock className="h-3.5 w-3.5" /> : i + 1}
             </span>
             <span className={e === "atual" || e === "esperando" ? "font-medium text-foreground" : e === "feito" ? "text-foreground" : "text-muted-foreground"}>
-              {nome}{e === "esperando" ? " · esperando" : ""}
+              {nome}{e === "esperando" ? " · esperando" : e === "no_envio" ? " · no envio às máquinas" : ""}
             </span>
             {i < PASSOS_DA_TRILHA.length - 1 && <span className={cn("h-px w-6", e === "feito" ? "bg-success/50" : "bg-border")} aria-hidden />}
           </li>
@@ -506,7 +526,7 @@ const ESPERAS: Record<CodigoDaEspera, { titulo: string; dica: string; icone: typ
 };
 
 /** O motivo real da espera, em destaque, com o que fazer (o texto vem do Portal). */
-function Espera({ codigo, texto, id }: { codigo: CodigoDaEspera | null; texto: string | null; id: string }) {
+export function Espera({ codigo, texto, id }: { codigo: CodigoDaEspera | null; texto: string | null; id: string }) {
   const meta = codigo ? ESPERAS[codigo] : null;
   const Icone = meta?.icone ?? Loader2;
   return (
@@ -572,6 +592,71 @@ function EscolhaDaMaquina({ candidatas, escolhida, onEscolher, versao, principal
       )}
       {principal && <p className="text-sm text-muted-foreground">A principal já é {principal.nome}; para trocar, use a aba Dados.</p>}
     </fieldset>
+  );
+}
+
+/** ADR-078: as empresas que entraram no cadastro do Portal já na escolha do dump. */
+function CadastroDaEscolha({ id, cadastro }: { id: string; cadastro: NonNullable<Preparacao["cadastro"]> }) {
+  if ("erro" in cadastro) {
+    return (
+      <p role="alert" className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm" data-testid="cadastro-da-escolha">
+        As empresas não foram para o cadastro do Portal: {cadastro.erro}{" "}
+        <Link className="font-medium underline" href={`/automations/${id}/itens`}>Ver na aba Itens</Link>
+      </p>
+    );
+  }
+  return (
+    <p className="flex flex-wrap items-center gap-2 text-sm" data-testid="cadastro-da-escolha">
+      <CheckCircle2 className="h-4 w-4 text-success" aria-hidden />
+      Empresas no cadastro do Portal: {cadastro.criados} nova(s), {cadastro.alterados} alterada(s), {cadastro.iguais} igual(is).
+    </p>
+  );
+}
+
+/**
+ * Os dados na máquina, dentro de "Enviar e preparar nas máquinas" (ADR-078): o Portal começa a restauração sozinho
+ * quando a versão chega à configuração, e aqui aparece o porquê da espera, o andamento (restaurar e validar) e o fim.
+ * Sem botão de voltar de etapa; só "Tentar de novo" quando a escolha foi recusada.
+ */
+export function DadosNaMaquina({ id, d, trocar }: { id: string; d: DadosDaAutomacao; trocar: (novo: DadosDaAutomacao | undefined) => void }) {
+  const { token } = useAuth();
+  const [tentando, setTentando] = useState(false);
+  if (!d.declaracao || d.declaracao.tipo === "banco_externo") return null;
+  const principal = d.maquinas.find((m) => m.papel === "principal") ?? null;
+  const validados = Boolean(principal && principal.validacao === "ok");
+  const operacao = d.operacoes.find((o) => DA_PREPARACAO.has(o.tipo));
+  const escolhida = d.preparacao;
+  const andando = operacao && ["em_andamento", "recuperando"].includes(operacao.estado);
+  async function tentar() {
+    setTentando(true);
+    try {
+      trocar(await tentarPreparacao(token, id));
+    } finally {
+      setTentando(false);
+    }
+  }
+  return (
+    <div className="space-y-2 rounded-lg border border-border p-4" data-testid="dados-na-maquina">
+      <p className="flex items-center gap-2 text-sm font-semibold text-titulo"><Database className="h-4 w-4" aria-hidden /> Dados na máquina</p>
+      {validados && principal ? (
+        <p className="flex items-center gap-2 text-sm text-success" data-testid="dados-validados">
+          <CheckCircle2 className="h-4 w-4" aria-hidden /> Dados restaurados e validados em {principal.nome}.
+        </p>
+      ) : escolhida && !andando ? (
+        escolhida.erro ? (
+          <div className="space-y-2">
+            <p role="alert" className="text-sm text-destructive">{escolhida.erro}</p>
+            <Button size="sm" variant="outline" onClick={() => void tentar()} disabled={tentando} data-testid="tentar-dados-na-maquina">Tentar de novo</Button>
+          </div>
+        ) : (
+          <Espera codigo={escolhida.espera_codigo ?? null} texto={escolhida.espera ?? null} id={id} />
+        )
+      ) : operacao ? (
+        <Andamento id={id} operacao={operacao} />
+      ) : (
+        <p className="text-sm text-muted-foreground">Nenhum dado para restaurar: a máquina principal prepara o banco ao receber a versão.</p>
+      )}
+    </div>
   );
 }
 
