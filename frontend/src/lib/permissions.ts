@@ -62,3 +62,20 @@ export function isAdminOrManager(user: CurrentUser | null): boolean {
   if (!user) return false;
   return user.role === "admin" || user.role === "manager";
 }
+
+/**
+ * ADR-082: quem tem "Detalhes técnicos" vê máquinas, versões, repositórios, requisitos e o rastro do despacho.
+ * Sem ela (o Operator), as telas mostram só o trabalho: pedir, acompanhar, responder e receber o resultado.
+ * A API já manda as respostas cortadas; isto só decide o que a tela desenha.
+ */
+export function veDetalhesTecnicos(user: CurrentUser | null): boolean {
+  return podeVer(user, "detalhes_tecnicos");
+}
+
+/** As abas da visão simples, nesta ordem (ADR-082). */
+export const MENU_SIMPLES = ["/dashboard", "/automations", "/fila", "/historico", "/pendencias", "/schedules", "/storage"] as const;
+
+/** Na visão simples, só as abas de trabalho abrem (as técnicas ficam fora, mesmo pelo endereço). */
+export function abaDaVisaoSimples(href: string): boolean {
+  return (MENU_SIMPLES as readonly string[]).includes(href) || href === "/settings";
+}

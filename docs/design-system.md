@@ -287,7 +287,7 @@ De cima para baixo:
    âmbar, com "Decidir".
 5. **Últimas automações.**
 
-Seção vazia não aparece. Sem nada em andamento, fica só o aviso "Nada rodando agora". A faixa de
+Seção vazia não aparece. Sem nada em andamento, fica só o aviso "Nenhuma automação em execução no momento". A faixa de
 números e a seção "Máquinas" do pé saíram: o que elas mostravam está nas abas e nas seções.
 
 ## Telas de acesso (regra de tela, 13/11/2026)

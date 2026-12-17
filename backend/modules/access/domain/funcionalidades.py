@@ -47,6 +47,7 @@ class Funcionalidade:
     gerenciar_se: tuple[str, ...] = ()
     sempre_ver: bool = False  # aparecia para qualquer pessoa logada
     do_gestor: bool = False  # era liberada pelo nome do papel (admin ou manager)
+    exceto_papeis: tuple[str, ...] = ()  # papéis de antes que não a recebem pela dedução
 
     @property
     def niveis(self) -> tuple[str, ...]:
@@ -68,6 +69,10 @@ FUNCIONALIDADES: tuple[Funcionalidade, ...] = (
                    o_que_gerenciar="Cadastrar, editar e apagar máquinas; aprovar, pôr em quarentena e revogar Agents e automações diretas",
                    ver_se=("execution.read", "agent.read"), do_gestor=True),
     Funcionalidade("historico", "Histórico", "Monitorar", "/historico", ver_se=("execution.read", "flow.read")),
+    # ADR-082 (17/12/2026): não é aba do menu. Sem ela, as telas e a API não mostram máquinas, versões,
+    # repositórios, requisitos, configuração, dados e o rastro do despacho (a visão do Operator).
+    Funcionalidade("detalhes_tecnicos", "Detalhes técnicos", "Monitorar", "", ver_se=("agent.read",), do_gestor=True,
+                   exceto_papeis=("operator",)),
     # Operação
     Funcionalidade("execucoes", "Execuções", "Operação", "/executions", ver_da=("execution.read",), gerenciar_da=_EXEC,
                    o_que_gerenciar="Criar, cancelar e repetir execuções", ver_se=("execution.read", "flow.read"),
@@ -94,7 +99,7 @@ FUNCIONALIDADES: tuple[Funcionalidade, ...] = (
                    gerenciar_da=("agent.manage", "agent.update", "agent.disable", "agent.diagnose"),
                    o_que_gerenciar="Ligar, desligar, atualizar e diagnosticar Agents", ver_se=("agent.read",),
                    gerenciar_se=("agent.manage",)),
-    Funcionalidade("armazenamento", "Armazenamento", "Infraestrutura", "/storage", ver_da=("artifact.read", "artifact.download"),
+    Funcionalidade("armazenamento", "Artefatos", "Infraestrutura", "/storage", ver_da=("artifact.read", "artifact.download"),
                    ver_se=("artifact.read",)),
     # Segurança
     Funcionalidade("auditoria", "Auditoria", "Segurança", "/audit", ver_da=("audit.read",), ver_se=("audit.read",)),
@@ -176,6 +181,8 @@ def deduzir(slug: str | None, gravadas: Iterable[str], abas: list[str] | None = 
     saida: dict[str, str] = {}
     for f in FUNCIONALIDADES:
         if abas is not None and f.href in _ABAS_DE_ANTES and f.href not in abas:
+            continue
+        if slug in f.exceto_papeis:
             continue
         ve = f.sempre_ver or bool(tem & set(f.ver_se)) or (f.do_gestor and gestor)
         if not ve:

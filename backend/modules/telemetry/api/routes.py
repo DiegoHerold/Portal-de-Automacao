@@ -9,7 +9,7 @@ from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from infrastructure.database import get_db, get_session_factory
-from modules.access.api.authorization import ensure_automation_action
+from modules.access.api.authorization import ensure_automation_action, exige_visao_tecnica, visao_tecnica
 from modules.access.api.dependencies import get_current_user
 from modules.orchestration.application.use_cases import GetExecutionDetails
 from modules.orchestration.domain.errors import OrchestrationError
@@ -31,9 +31,11 @@ from modules.telemetry.infrastructure.repositories.sqlalchemy_steps import (
 )
 
 router = APIRouter(prefix="/executions")
+# ADR-082: eventos, logs, métricas e processos brutos só com "Detalhes técnicos".
+_TECNICA = [Depends(exige_visao_tecnica())]
 
 
-@router.get("/{execution_id}/events")
+@router.get("/{execution_id}/events", dependencies=_TECNICA)
 def get_execution_events(
     execution_id: str,
     db: Session = Depends(get_db),
@@ -55,7 +57,7 @@ def get_execution_events(
     return to_payload(page)
 
 
-@router.get("/{execution_id}/timeline")
+@router.get("/{execution_id}/timeline", dependencies=_TECNICA)
 def get_execution_timeline(
     execution_id: str,
     db: Session = Depends(get_db),
@@ -68,7 +70,7 @@ def get_execution_timeline(
     return to_payload(GetExecutionTimeline(adapters.events).execute(execution_id, limit=limit, cursor=cursor))
 
 
-@router.get("/{execution_id}/logs")
+@router.get("/{execution_id}/logs", dependencies=_TECNICA)
 def get_execution_logs(
     execution_id: str,
     db: Session = Depends(get_db),
@@ -82,7 +84,7 @@ def get_execution_logs(
     return to_payload(GetExecutionLogs(adapters.events).execute(execution_id, limit=limit, cursor=cursor, level=level))
 
 
-@router.get("/{execution_id}/metrics")
+@router.get("/{execution_id}/metrics", dependencies=_TECNICA)
 def get_execution_metrics(
     execution_id: str,
     db: Session = Depends(get_db),
@@ -95,7 +97,7 @@ def get_execution_metrics(
     return to_payload(GetExecutionMetrics(adapters.metrics).execute(execution_id, limit=limit, metric_name=metric_name))
 
 
-@router.get("/{execution_id}/progress")
+@router.get("/{execution_id}/progress", dependencies=_TECNICA)
 def get_execution_progress(
     execution_id: str,
     db: Session = Depends(get_db),
@@ -106,7 +108,7 @@ def get_execution_progress(
     return to_payload(GetExecutionProgress(adapters.events).execute(execution_id))
 
 
-@router.get("/{execution_id}/processes")
+@router.get("/{execution_id}/processes", dependencies=_TECNICA)
 def get_execution_processes(
     execution_id: str,
     db: Session = Depends(get_db),
@@ -139,6 +141,8 @@ async def stream_execution(
 
     with fabrica() as db:
         user = usuario_do_cabecalho(db, request)
+        if not visao_tecnica(db, user):
+            raise HTTPException(status_code=403, detail="O seu papel não inclui esta área do Portal.")
         details = _ensure_execution_view(db, user, execution_id)
         from modules.telemetry.api.acompanhar import _automation_id
         automation_id = _automation_id(details, db)
@@ -211,7 +215,7 @@ def _sse(event: str, payload: dict[str, Any], event_id: str | None = None) -> st
     return "\n".join(lines) + "\n\n"
 
 
-@router.get("/{execution_id}/estimativa")
+@router.get("/{execution_id}/estimativa", dependencies=_TECNICA)
 def get_execution_estimate(
     execution_id: str,
     db: Session = Depends(get_db),

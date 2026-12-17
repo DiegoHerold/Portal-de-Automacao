@@ -29,6 +29,7 @@ Regras:
 | Monitorar | Fila | `fila` | Ver, Gerenciar | Reordenar, cancelar na fila e decidir jobs perdidos |
 | Monitorar | Máquinas | `maquinas` | Ver, Gerenciar | Cadastrar e apagar máquinas, aprovar automações diretas |
 | Monitorar | Histórico | `historico` | Ver | — |
+| Monitorar | Detalhes técnicos | `detalhes_tecnicos` | Ver | — (sem aba: mostra máquinas, versões, despacho e as abas técnicas) |
 | Operação | Execuções | `execucoes` | Ver, Gerenciar | Criar, cancelar e repetir execuções |
 | Operação | Fluxos | `fluxos` | Ver, Gerenciar | Criar, editar, publicar e executar fluxos |
 | Operação | Webhooks | `webhooks` | Ver, Gerenciar | Criar e editar webhooks |
@@ -37,7 +38,7 @@ Regras:
 | Catálogo | Categorias | `categorias` | Ver, Gerenciar | Criar, editar e apagar categorias |
 | Catálogo | Runtimes | `runtimes` | Ver, Gerenciar | Cadastrar runtimes |
 | Infraestrutura | Agents | `agents` | Ver, Gerenciar | Ligar, desligar, atualizar e diagnosticar Agents |
-| Infraestrutura | Armazenamento | `armazenamento` | Ver | — |
+| Infraestrutura | Artefatos | `armazenamento` | Ver | — |
 | Segurança | Auditoria | `auditoria` | Ver | — |
 | Segurança | Segredos | `segredos` | Ver, Gerenciar | Criar e trocar segredos |
 | Segurança | Contas de serviço | `contas_de_servico` | Ver, Gerenciar | Criar, revogar e apagar contas de serviço |
@@ -50,6 +51,11 @@ Regras:
 | Governança | E-mails | `emails` | Ver, Gerenciar | Domínios permitidos, reenviar e mandar e-mail de teste |
 
 A página Pendências usa a funcionalidade do Painel.
+
+**Detalhes técnicos** (ADR-082) não tem aba: decide entre a visão completa e a visão simples. Vem para Admin,
+Manager e quem vê Agents, nunca para o papel `operator`; papel com tabela salva só tem se for marcada. Sem ela, o
+menu fica com Painel, Automações, Fila, Histórico, Pendências, Agendamentos e Artefatos, as outras abas não abrem e
+o servidor tira das respostas máquinas, versões, despacho e ids técnicos.
 
 ## O que aparece
 

@@ -148,6 +148,18 @@ class Pendencias:
                                                      and not self._impede_cancelar(execution_id, pendencias))
         return sorted(grupos.values(), key=lambda g: g["desde"], reverse=True)
 
+    def contar(self, ator: Any) -> int:
+        """Quantos itens aguardam esta pessoa: só das automações em que ela pode responder e continuar
+        (o número do menu Pendências, ADR-082)."""
+        self.sincronizar()
+        pode: dict[int, bool] = {}
+        total = 0
+        for p in self.repo.aguardando():
+            if p.automation_id not in pode:
+                pode[p.automation_id] = self.pode(ator, p.automation_id, "ver_execucoes") and self._resolve(ator, p.automation_id)
+            total += pode[p.automation_id]
+        return total
+
     def aviso(self, ator: Any, aviso_id: str) -> dict[str, Any]:
         self.sincronizar()
         aviso = self.repo.aviso(aviso_id)

@@ -129,6 +129,7 @@ export function AcompanharExecucao({ id, naJanela }: { id: string; naJanela?: { 
   const passou = Math.max(0, Math.floor((agoraMs - new Date(data.gerado_em).getTime()) / 1000));
   const situacao = SITUACOES[data.execucao.status] ?? { texto: data.execucao.status, tom: "neutral" as const };
   const titulo = data.automacao.nome ?? "Execução";
+  const tecnica = data.tecnica !== false;
 
   return (
     <div className="space-y-6">
@@ -152,7 +153,7 @@ export function AcompanharExecucao({ id, naJanela }: { id: string; naJanela?: { 
             {data.pode.controlar && !data.rodando && data.execucao.status === "cancelled" && !data.execucao.continuada_em && (
               <BotaoContinuar execucaoId={data.execucao.id} size="md" aoContinuar={naJanela?.abrir} />
             )}
-            {!naJanela && (
+            {!naJanela && tecnica && (
               <Button variant="outline" size="sm" asChild>
                 <Link href={`/executions/${data.execucao.id}`}>Detalhes técnicos</Link>
               </Button>
@@ -162,6 +163,15 @@ export function AcompanharExecucao({ id, naJanela }: { id: string; naJanela?: { 
       />
 
       <Faixa data={data} passou={passou} situacao={situacao} />
+
+      {!tecnica && !data.rodando && data.execucao.falha && (
+        <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-5 py-4" role="status" data-testid="falha-explicada">
+          <p className="flex items-center gap-2 font-semibold text-titulo">
+            <AlertTriangle className="h-5 w-5 text-destructive" /> {data.execucao.falha}
+          </p>
+          {data.execucao.o_que_fazer && <p className="mt-1 text-muted-foreground">{data.execucao.o_que_fazer}</p>}
+        </div>
+      )}
 
       {!data.rodando && !naJanela && <PendenciasDaExecucao execucaoId={data.execucao.id} />}
 
@@ -205,7 +215,8 @@ export function AcompanharExecucao({ id, naJanela }: { id: string; naJanela?: { 
       {data.pode.ver_telas_e_logs ? (
         <div className="grid gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
           <TelaAoVivo data={data} passou={passou} />
-          <LogAoVivo linhas={logs} mostrarEsperas={mostrarEsperas} alternar={() => setMostrarEsperas((v) => !v)} />
+          <LogAoVivo linhas={logs} mostrarEsperas={mostrarEsperas} alternar={() => setMostrarEsperas((v) => !v)}
+            titulo={tecnica ? "Log ao vivo" : "Detalhes da execução"} />
         </div>
       ) : (
         <div className="flex items-start gap-3 rounded-lg border border-dashed border-border bg-muted/40 px-5 py-6 text-sm">
@@ -221,7 +232,7 @@ export function AcompanharExecucao({ id, naJanela }: { id: string; naJanela?: { 
       )}
 
       <Etapas data={data} />
-      <Jobs data={data} />
+      {tecnica && <Jobs data={data} />}
     </div>
   );
 }
@@ -375,7 +386,9 @@ const CORES_NIVEL: Record<string, string> = {
   critico: "text-destructive font-semibold",
 };
 
-function LogAoVivo({ linhas, mostrarEsperas, alternar }: { linhas: LinhaDeLog[]; mostrarEsperas: boolean; alternar: () => void }) {
+function LogAoVivo({ linhas, mostrarEsperas, alternar, titulo }: {
+  linhas: LinhaDeLog[]; mostrarEsperas: boolean; alternar: () => void; titulo: string;
+}) {
   const caixa = useRef<HTMLDivElement>(null);
   const colado = useRef(true);
   useEffect(() => {
@@ -386,7 +399,7 @@ function LogAoVivo({ linhas, mostrarEsperas, alternar }: { linhas: LinhaDeLog[];
     <section className="flex min-h-[24rem] flex-col overflow-hidden rounded-lg border border-border bg-card shadow-sm xl:max-h-[38rem]">
       <header className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
         <p className="flex items-center gap-2 font-semibold text-titulo">
-          <ScrollText className="h-4 w-4 text-muted-foreground" /> Log ao vivo
+          <ScrollText className="h-4 w-4 text-muted-foreground" /> {titulo}
         </p>
         <Button size="sm" variant="ghost" onClick={alternar} aria-pressed={mostrarEsperas}>
           {mostrarEsperas ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
@@ -403,7 +416,7 @@ function LogAoVivo({ linhas, mostrarEsperas, alternar }: { linhas: LinhaDeLog[];
         data-testid="log-ao-vivo"
       >
         {linhas.length === 0 ? (
-          <p className="py-8 text-center font-sans text-sm text-muted-foreground">Nenhuma linha de log ainda.</p>
+          <p className="py-8 text-center font-sans text-sm text-muted-foreground">Nada registrado ainda.</p>
         ) : (
           linhas.map((l) => (
             <p key={l.id} className={cn("whitespace-pre-wrap break-words", CORES_NIVEL[l.nivel ?? "info"], l.espera && "opacity-60")}>

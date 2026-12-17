@@ -39,12 +39,14 @@ from starlette.concurrency import run_in_threadpool
 from api.errors import http_error
 from infrastructure.database import get_db
 from modules.access.api.authorization import ensure_automation_action
+from modules.access.api.authorization import exige_visao_tecnica
 from modules.access.api.dependencies import get_current_user
 from modules.storage.dados.dominio import DadosRecusados
 from modules.storage.dados.envios import PARTE_MAXIMA, EnvioForaDeOrdem, montar_envios
 from modules.storage.dados.repositorio import _estado_desejado, montar_dados
 
-router = APIRouter(prefix="/automations/{automation_id}/dados", tags=["storage"])
+# ADR-082: aba técnica; quem não tem "Detalhes técnicos" não lê nem grava.
+router = APIRouter(prefix="/automations/{automation_id}/dados", tags=["storage"], dependencies=[Depends(exige_visao_tecnica())])
 
 
 def _executar(db: Session, acao: Any) -> Any:

@@ -22,7 +22,9 @@ VIEWER = ["automation.read", "execution.read", "flow.read", "schedule.read", "ar
 
 
 def test_catalogo_tem_as_22_do_menu_agrupadas() -> None:
-    assert len(FUNCIONALIDADES) == 23 and len({f.chave for f in FUNCIONALIDADES}) == 23  # + E-mails (13/11/2026)
+    # + E-mails (13/11/2026) e Detalhes técnicos (ADR-082, a única sem aba no menu)
+    assert len(FUNCIONALIDADES) == 24 and len({f.chave for f in FUNCIONALIDADES}) == 24
+    assert [f.chave for f in FUNCIONALIDADES if not f.href] == ["detalhes_tecnicos"]
     grupos = [f.grupo for f in FUNCIONALIDADES]
     assert list(dict.fromkeys(grupos)) == ["Monitorar", "Operação", "Catálogo", "Infraestrutura", "Segurança",
                                            "Pessoas e acesso", "Governança"]
@@ -76,6 +78,19 @@ def test_abas_da_etapa_anterior_ainda_valem_no_papel_de_antes() -> None:
     assert "usuarios" not in gestor  # "/users" era aba configurável e ficou desligada
     assert gestor["times"] == "gerenciar"  # Times não era configurável: segue pelo nome do papel
     assert "audit.read" not in permissoes_efetivas("manager", ["audit.read"], ["/historico"], None)
+
+
+def test_detalhes_tecnicos_ficam_com_quem_ja_via_a_infraestrutura() -> None:
+    """ADR-082: Admin, Manager e Viewer continuam vendo máquinas e versões; o Operator não, nem o papel novo."""
+    assert deduzir("admin", [])["detalhes_tecnicos"] == "ver"
+    assert deduzir("manager", ["automation.read"])["detalhes_tecnicos"] == "ver"
+    assert deduzir("viewer", VIEWER)["detalhes_tecnicos"] == "ver"
+    assert "detalhes_tecnicos" not in deduzir("operator", OPERADOR)
+    assert "detalhes_tecnicos.ver" not in permissoes_efetivas("operator", OPERADOR, None, None)
+    assert "detalhes_tecnicos.ver" not in permissoes_efetivas("operator", OPERADOR, None, {"painel": "ver", "fila": "gerenciar"})
+    assert validar({"detalhes_tecnicos": "ver"}) == {"detalhes_tecnicos": "ver"}
+    with pytest.raises(FuncionalidadeInvalida):
+        validar({"detalhes_tecnicos": "gerenciar"})
 
 
 def test_slug() -> None:

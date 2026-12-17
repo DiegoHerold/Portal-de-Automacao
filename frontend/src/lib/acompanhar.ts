@@ -85,12 +85,16 @@ export type Acompanhamento = {
     iniciada_em: string | null;
     concluida_em: string | null;
     falha: string | null;
+    /** Sem "Detalhes técnicos" (ADR-082): a falha vem explicada e com o que fazer. */
+    o_que_fazer?: string | null;
     solicitante: string | null;
     continua_de?: string | null;
     continuada_em?: string | null;
   };
   situacao?: import("@/components/painel/controle-da-execucao").SituacaoDoAgora | null;
-  automacao: { id: number | null; nome: string | null; versao: string | null };
+  automacao: { id: number | null; nome: string | null; versao?: string | null };
+  /** Quem vê detalhes técnicos (máquina, versão, despacho). ADR-082. */
+  tecnica?: boolean;
   pode: { ver_telas_e_logs: boolean; controlar: boolean };
   rodando: boolean;
   decorrido_s: number | null;

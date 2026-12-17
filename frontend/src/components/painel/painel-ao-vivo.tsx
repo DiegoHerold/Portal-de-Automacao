@@ -6,6 +6,10 @@ import Link from "next/link";
 import { AlertTriangle, Clock3, LayoutGrid, MonitorPlay, Radio } from "lucide-react";
 
 import { useApi } from "@/hooks/use-api";
+import { useAuth } from "@/hooks/use-auth";
+import { podeVer, veDetalhesTecnicos } from "@/lib/permissions";
+import { ArquivosRecentes } from "@/components/artefatos/artefatos-view";
+import { ProximosAgendamentos } from "@/components/painel/proximos-agendamentos";
 import { useAvisos, useSegundosDesde } from "@/hooks/use-avisos";
 import { MOTIVOS_SEM_PREVISAO, nestaTela, relogio, semImagem } from "@/lib/acompanhar";
 import { duracao, horario, relativo } from "@/lib/fila";
@@ -32,6 +36,9 @@ function lembrar(chave: string, valor: string) {
 }
 
 export function PainelAoVivo() {
+  const { user } = useAuth();
+  // ADR-082: sem "Detalhes técnicos", o Painel geral não divide por máquina e mostra o trabalho todo junto.
+  const tecnica = veDetalhesTecnicos(user);
   const { data, error, refetch } = useApi<Painel>("/painel", { pollMs: 30000 });
   const aoVivo = useAvisos("/painel/avisos", () => void refetch(), 800);
   const passou = useSegundosDesde(data?.gerado_em, Boolean(data?.execucoes.length));
@@ -75,8 +82,8 @@ export function PainelAoVivo() {
       <AvisoDePendencias />
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="eyebrow">Monitorar</p>
-          <h1 className="titulo-condensado text-4xl">Agora</h1>
+          <p className="eyebrow">{tecnica ? "Monitorar" : "Painel geral"}</p>
+          <h1 className="titulo-condensado text-4xl">{tecnica ? "Agora" : "O seu trabalho agora"}</h1>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <span className="flex items-center gap-1.5 text-sm text-muted-foreground" title={aoVivo ? "Atualiza sozinho" : "Sem conexão ao vivo: relendo a cada 30 s"}>
@@ -127,7 +134,7 @@ export function PainelAoVivo() {
         </div>
       </div>
 
-      {!central && data.maquinas.length > 0 && (
+      {!central && tecnica && data.maquinas.length > 0 && (
         <AbasDeMaquina maquinas={data.maquinas} execucoes={data.execucoes} escolhida={filtro} escolher={escolher} />
       )}
 
@@ -137,7 +144,7 @@ export function PainelAoVivo() {
         <>
           {nada && <NadaRodando maquinas={data.maquinas.filter((m) => daMaquina(m.id))} filtrada={Boolean(filtro)} />}
           {rodando.length > 0 && (
-            <Secao titulo="Rodando agora" total={rodando.length} id="rodando">
+            <Secao titulo={tecnica ? "Rodando agora" : "Em execução"} total={rodando.length} id="rodando">
               <div className="grid gap-6 xl:grid-cols-2 min-[1800px]:grid-cols-3">
                 {rodando.map((e) => <Monitor key={e.execucao_id} e={e} passou={passou} aoMudar={() => void refetch()} />)}
               </div>
@@ -152,12 +159,14 @@ export function PainelAoVivo() {
             </Secao>
           )}
           {fila.length + perdidos.length > 0 && (
-            <Secao titulo="Esperando para começar" total={fila.length + perdidos.length} id="esperando"
+            <Secao titulo={tecnica ? "Esperando para começar" : "Aguardando execução"} total={fila.length + perdidos.length} id="esperando"
               acao={<Link href="/fila" className="text-sm font-medium text-primary hover:underline">Abrir a Fila</Link>}>
-              <Esperando fila={fila} perdidos={perdidos} />
+              <Esperando fila={fila} perdidos={perdidos} tecnica={tecnica} />
             </Secao>
           )}
           <UltimasAutomacoes disparar={disparar} atualizar={pedidos} maquina={filtro} />
+          {!tecnica && podeVer(user, "agendamentos") && <ProximosAgendamentos />}
+          {!tecnica && podeVer(user, "armazenamento") && <ArquivosRecentes />}
         </>
       )}
 
@@ -222,7 +231,7 @@ function AbasDeMaquina({ maquinas, execucoes, escolhida, escolher }: {
 }
 
 /** Na fila esperando máquina e perdidos esperando decisão, uma linha cada. */
-function Esperando({ fila, perdidos }: { fila: JobEsperando[]; perdidos: JobEsperando[] }) {
+function Esperando({ fila, perdidos, tecnica }: { fila: JobEsperando[]; perdidos: JobEsperando[]; tecnica: boolean }) {
   const itens = (j: JobEsperando) => (j.itens.length === 0 ? "" : j.itens.length <= 3 ? j.itens.join(", ") : `${j.itens.length} itens`);
   return (
     <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card shadow-sm" data-testid="esperando">
@@ -234,7 +243,7 @@ function Esperando({ fila, perdidos }: { fila: JobEsperando[]; perdidos: JobEspe
             {itens(j) && <span className="text-muted-foreground"> · {itens(j)}</span>}
           </Link>
           <span className="text-sm text-warning">
-            Perdida{j.maquina ? ` em ${j.maquina}` : ""}{j.perdido_em ? ` ${relativo(j.perdido_em)}` : ""}: esperando uma decisão
+            {tecnica ? "Perdida" : "Interrompida"}{j.maquina ? ` em ${j.maquina}` : ""}{j.perdido_em ? ` ${relativo(j.perdido_em)}` : ""}: esperando uma decisão
           </span>
           <Link href="/fila" className="text-sm font-medium text-primary hover:underline">Decidir</Link>
         </li>
@@ -333,7 +342,12 @@ export function Monitor({ e, passou, aoMudar }: { e: ExecucaoAoVivo; passou: num
           <div className="min-w-0">
             <p className="truncate text-xl font-semibold text-titulo group-hover:underline">{e.automacao ?? "Automação"}</p>
             <p className="text-sm text-muted-foreground">
-              {e.maquina ?? "Máquina"} {e.itens.length > 0 && `· ${e.itens.length === 1 ? e.itens[0].chave : `${e.itens.length} itens`}`}
+              {[
+                e.maquina,
+                e.itens.length === 0 ? null : e.itens.length === 1 ? (e.itens[0].rotulo ?? e.itens[0].chave) : `${e.itens.length} itens`,
+                e.competencia ? `Competência ${e.competencia}` : null,
+                !e.maquina && e.desde ? `desde ${horario(e.desde)}` : null,
+              ].filter(Boolean).join(" · ")}
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
@@ -446,10 +460,10 @@ function NadaRodando({ maquinas, filtrada }: { maquinas: MaquinaNoPainel[]; filt
     <div className="flex items-center gap-4 rounded-xl border border-dashed border-border bg-card/60 px-6 py-5" data-testid="nada-rodando">
       <MonitorPlay className="h-8 w-8 shrink-0 text-muted-foreground" />
       <div>
-        <p className="titulo-condensado text-xl">{filtrada ? "Nada rodando nesta máquina" : "Nada rodando agora"}</p>
+        <p className="titulo-condensado text-xl">{filtrada ? "Nada rodando nesta máquina" : "Nenhuma automação em execução no momento"}</p>
         <p className="text-muted-foreground">
-          {proximo ? `O próximo job começa ${relativo(proximo.inicio_previsto)}, às ${horario(proximo.inicio_previsto)}.`
-            : filtrada ? "Nada na fila para esta máquina." : "A fila está vazia."}
+          {proximo ? `A próxima execução começa ${relativo(proximo.inicio_previsto)}, às ${horario(proximo.inicio_previsto)}.`
+            : filtrada ? "Nada na fila para esta máquina." : "Nenhuma automação aguardando execução."}
         </p>
       </div>
     </div>

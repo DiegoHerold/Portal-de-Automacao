@@ -5,8 +5,8 @@ import { AlertTriangle, ArrowDownUp, Plus, Search, Workflow, X } from "lucide-re
 
 import { AutomationCard, AutomationCardSkeleton, type UltimaExecucao } from "@/components/automations/automation-card";
 import { useDisparo } from "@/components/painel/disparo-rapido";
-import { podeGerenciar } from "@/lib/permissions";
-import type { VisaoFila } from "@/lib/fila";
+import { podeGerenciar, veDetalhesTecnicos } from "@/lib/permissions";
+import { jobsVisiveis, type VisaoFila } from "@/lib/fila";
 import { AutomationForm, emptyAutomationForm, type AutomationFormState } from "@/components/automations/automation-form";
 import { NewAutomationDialog } from "@/components/automations/new-automation-dialog";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -83,7 +83,7 @@ export function AutomationsManager() {
   const ultimaPor = new Map<number, UltimaExecucao>();
   for (const r of Array.isArray(recentes.data?.automacoes) ? recentes.data.automacoes : []) ultimaPor.set(r.automation_id, r.ultima);
   const naFilaPor = new Map<number, number>();
-  for (const j of Array.isArray(fila.data?.jobs) ? fila.data.jobs : []) {
+  for (const j of jobsVisiveis(fila.data)) {
     if (j.automation_id != null) naFilaPor.set(j.automation_id, (naFilaPor.get(j.automation_id) ?? 0) + 1);
   }
   const podeExecutar = new Set((Array.isArray(executaveis.data?.automacoes) ? executaveis.data.automacoes : []).map((a) => a.id));
@@ -265,7 +265,7 @@ export function AutomationsManager() {
             <div className="relative w-full sm:w-52">
               <ArrowDownUp className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Select value={ordem} onChange={(e) => setOrdem(e.target.value as Ordem)} className="pl-9" aria-label="Ordenar por">
-                {ORDENS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                {ORDENS.filter((o) => o.value !== "publicada" || veDetalhesTecnicos(user)).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
               </Select>
             </div>
             <div className="inline-flex items-center gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Catálogo ou arquivadas">
@@ -304,7 +304,8 @@ export function AutomationsManager() {
           icon={Workflow}
           title={verArquivadas && !comFiltro ? "Nenhuma automação arquivada" : comFiltro ? "Nada com este filtro" : "Nenhuma automação ainda"}
           description={verArquivadas && !comFiltro ? "Arquivar tira a automação do Catálogo sem apagar o histórico; ela aparece aqui para restaurar."
-            : comFiltro ? "Tente outro termo ou limpe os filtros." : "Publique a primeira automação a partir do GitHub ou de uma pasta deste PC."}
+            : comFiltro ? "Tente outro termo ou limpe os filtros."
+            : gerencia ? "Publique a primeira automação a partir do GitHub ou de uma pasta deste PC." : "Nenhuma automação foi liberada para você ainda."}
           action={
             comFiltro ? (
               <Button variant="outline" onClick={() => { setQuery(""); setCategoryFilter(""); }}>Limpar filtros</Button>

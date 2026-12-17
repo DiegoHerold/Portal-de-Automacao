@@ -21,27 +21,55 @@ def ensure_automation_action(db: Session, user: Any, automation_id: int, action:
         raise http_error(status.HTTP_403_FORBIDDEN, "PERMISSION_DENIED", str(exc)) from exc
 
 
+def tem_alguma(db: Session, user: Any, *chaves: str) -> bool:
+    """O papel da pessoa inclui alguma destas funcionalidades? Admin tem todas."""
+    access = build_access_adapters(db).access
+    checker = PermissionChecker(access)
+    if any(checker.has_permission(user, chave) for chave in chaves):
+        return True
+    # Usuário montado só com o nome do papel (sem role_id): as funcionalidades vêm do papel pelo nome.
+    papel = getattr(user, "role", None)
+    slug = getattr(papel, "slug", papel)
+    if getattr(user, "role_id", None) is None and getattr(papel, "id", None) is None and isinstance(slug, str):
+        registro = access.get_role_by_slug(slug)
+        if registro is not None and set(chaves) & set(access.list_permissions_for_role(registro.id)):
+            return True
+    return False
+
+
 def precisa(*chaves: str) -> Any:
     """Dependência de rota: o papel da pessoa inclui alguma destas funcionalidades
     (``historico.ver``, ``usuarios.gerenciar``...). Admin passa sempre."""
     from modules.access.api.dependencies import get_current_user
-    from modules.access.infrastructure.adapters import build_access_adapters as _adapters
 
     def _conferir(db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> None:
-        access = _adapters(db).access
-        checker = PermissionChecker(access)
-        if any(checker.has_permission(user, chave) for chave in chaves):
-            return
-        # Usuário montado só com o nome do papel (sem role_id): as funcionalidades vêm do papel pelo nome.
-        papel = getattr(user, "role", None)
-        slug = getattr(papel, "slug", papel)
-        if getattr(user, "role_id", None) is None and getattr(papel, "id", None) is None and isinstance(slug, str):
-            registro = access.get_role_by_slug(slug)
-            if registro is not None and set(chaves) & set(access.list_permissions_for_role(registro.id)):
-                return
-        raise http_error(status.HTTP_403_FORBIDDEN, "PERMISSION_DENIED", "O seu papel não inclui esta área do Portal.")
+        if not tem_alguma(db, user, *chaves):
+            raise http_error(status.HTTP_403_FORBIDDEN, "PERMISSION_DENIED", "O seu papel não inclui esta área do Portal.")
 
     return _conferir
+
+
+DETALHES_TECNICOS = "detalhes_tecnicos.ver"
+
+
+def visao_tecnica(db: Session, user: Any) -> bool:
+    """ADR-082: quem tem "Detalhes técnicos" vê máquinas, versões, repositórios, requisitos e o rastro do
+    despacho. Sem ela (o Operator, por padrão), as respostas da API saem sem isso."""
+    return tem_alguma(db, user, DETALHES_TECNICOS)
+
+
+def exige_visao_tecnica() -> Any:
+    """Dependência de rota para o que só existe na visão técnica (abas Técnico, Requisitos, Dados...)."""
+    return precisa(DETALHES_TECNICOS)
+
+
+def sem_chaves(dado: Any, chaves: frozenset[str] | set[str]) -> Any:
+    """Cópia do dado sem as chaves pedidas, em qualquer nível (dicionários e listas)."""
+    if isinstance(dado, dict):
+        return {k: sem_chaves(v, chaves) for k, v in dado.items() if k not in chaves}
+    if isinstance(dado, list):
+        return [sem_chaves(v, chaves) for v in dado]
+    return dado
 
 
 def acesso_por_automacao(db: Session) -> Any:

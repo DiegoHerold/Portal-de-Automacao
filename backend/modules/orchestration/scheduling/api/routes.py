@@ -44,6 +44,27 @@ router = APIRouter()
 schedule_executions_router = APIRouter()
 
 
+def _visiveis_sem_detalhes(db: Session, user: Any) -> set[int] | None:
+    """ADR-082: sem "Detalhes técnicos", os agendamentos são só das automações em que a pessoa vê as execuções
+    (nada de fluxos). ``None``: visão técnica, sem esse corte."""
+    from sqlalchemy import select
+
+    from modules.access.api.authorization import acesso_por_automacao, visao_tecnica
+    from modules.catalog.infrastructure.orm.models import CatalogAutomationRecord
+
+    if visao_tecnica(db, user):
+        return None
+    acesso = acesso_por_automacao(db)
+    ids = db.scalars(select(CatalogAutomationRecord.id).where(CatalogAutomationRecord.apagada_em.is_(None)))
+    return {i for i in ids if acesso.pode(user, i, "ver_execucoes")}
+
+
+def _garantir_visivel(db: Session, user: Any, schedule: Any) -> None:
+    visiveis = _visiveis_sem_detalhes(db, user)
+    if visiveis is not None and (schedule.target_type != "automation" or schedule.automation_id not in visiveis):
+        raise HTTPException(status_code=404, detail="Agendamento não encontrado.")
+
+
 def _split_csv(value: str | None) -> list[str] | None:
     if not value:
         return None
@@ -71,6 +92,9 @@ def list_schedules(
     schedules = ListSchedules(build_schedule_adapters(db).schedules).execute(limit=500, offset=0)
     if target_type != "all":
         schedules = [item for item in schedules if item.target_type == target_type]
+    visiveis = _visiveis_sem_detalhes(db, user)
+    if visiveis is not None:
+        schedules = [item for item in schedules if item.target_type == "automation" and item.automation_id in visiveis]
     return [ScheduleResponse.model_validate(to_payload(item)) for item in schedules]
 
 
@@ -90,6 +114,12 @@ def get_schedule_calendar(
     user: Any = Depends(get_current_user),
 ) -> ScheduleCalendarResponse:
     ensure_permission(db, user, "schedule.read")
+    pedidas = _split_csv_int(automation_ids)
+    visiveis = _visiveis_sem_detalhes(db, user)
+    if visiveis is not None:
+        # Só as automações que a pessoa vê; o -1 garante lista vazia (nenhum id) em vez de "sem filtro".
+        target_type = "automation"
+        pedidas = sorted((set(pedidas) if pedidas else visiveis) & visiveis) or [-1]
     try:
         result = build_schedule_calendar(
             db,
@@ -98,7 +128,7 @@ def get_schedule_calendar(
             display_timezone=timezone,
             view=view,
             target_type=target_type,
-            automation_ids=_split_csv_int(automation_ids),
+            automation_ids=pedidas,
             flow_ids=_split_csv(flow_ids),
             statuses=_split_csv(statuses),
             owners=_split_csv(owners),
@@ -107,7 +137,10 @@ def get_schedule_calendar(
         )
     except CalendarQueryError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return ScheduleCalendarResponse.model_validate(to_payload(result))
+    resposta = ScheduleCalendarResponse.model_validate(to_payload(result))
+    if visiveis is not None:
+        resposta.items = [item.model_copy(update={"agent": None, "target_version": None}) for item in resposta.items]
+    return resposta
 
 
 @router.post("/preview", response_model=SchedulePreviewResponse)
@@ -202,6 +235,7 @@ def get_schedule(
         schedule = GetSchedule(build_schedule_adapters(db).schedules).execute(schedule_id)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    _garantir_visivel(db, user, schedule)
     return ScheduleResponse.model_validate(to_payload(schedule))
 
 
@@ -311,6 +345,11 @@ def get_schedule_history(
 ) -> list[ScheduleExecutionResponse]:
     ensure_permission(db, user, "schedule.read")
     adapters = build_schedule_adapters(db)
+    if _visiveis_sem_detalhes(db, user) is not None:
+        try:
+            _garantir_visivel(db, user, GetSchedule(adapters.schedules).execute(schedule_id))
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
     return [ScheduleExecutionResponse.model_validate(to_payload(item)) for item in GetScheduleHistory(adapters.executions).execute(schedule_id)]
 
 

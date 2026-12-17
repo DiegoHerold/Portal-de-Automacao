@@ -183,7 +183,7 @@ function Execucoes() {
           </select>
           <label className="relative min-w-[16rem] flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
-            <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar automação ou item (ex.: 5081)"
+            <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar automação, empresa ou item (ex.: 5081)"
               className="h-11 w-full rounded-lg border border-input bg-background pl-11 pr-3 text-base" aria-label="Buscar" />
           </label>
         </div>
@@ -243,7 +243,9 @@ export function LinhaDoHistorico({ h }: { h: ExecucaoNoHistorico }) {
         className="grid gap-x-4 gap-y-1.5 px-5 py-4 transition-colors hover:bg-muted md:grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)_minmax(0,1.2fr)_9rem] md:items-center">
         <div className="min-w-0">
           <p className="truncate text-base font-semibold text-titulo">{h.automacao ?? "Automação"}</p>
-          <p className="truncate text-sm text-muted-foreground">{itens}{h.maquinas ? ` · ${h.maquinas}` : ""}</p>
+          <p className="truncate text-sm text-muted-foreground">
+            {itens}{h.competencia ? ` · Competência ${h.competencia}` : ""}{h.maquinas ? ` · ${h.maquinas}` : ""}
+          </p>
           {h.falha && <p className="mt-1 truncate text-sm text-destructive" title={h.falha}>{h.falha}</p>}
         </div>
         <p className="flex items-center gap-1.5 text-sm tabular-nums text-muted-foreground">

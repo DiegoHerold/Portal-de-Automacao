@@ -27,7 +27,7 @@ tela do grupo Monitorar (título "Agora").
 - **Esperando para começar**: jobs na fila (com "Começa às HH:MM em MÁQUINA" ou o motivo da
   espera) e jobs perdidos aguardando decisão (com link "Decidir", que leva à Fila). Link "Abrir a
   Fila".
-- **Nada rodando agora**: aparece quando não há nada, com o horário do próximo job previsto.
+- **Nenhuma automação em execução no momento**: aparece quando não há nada, com o horário da próxima execução prevista.
 - **Últimas automações**: até 3 cartões, um por automação, com a situação da última execução,
   quando, em qual máquina e quais itens. Relê a cada 60 s. Link para o Histórico.
 - **Central de telas** (só para quem gerencia o Painel): botão "Monitores / Central de telas" e
@@ -38,6 +38,14 @@ tela do grupo Monitorar (título "Agora").
 
 Os relógios andam a cada segundo entre uma atualização e outra. A tela relê quando chega um aviso
 de mudança (execução ou fila), com 0,8 s de espera para juntar avisos seguidos.
+
+## Visão simples (sem Detalhes técnicos)
+
+Quem não tem a funcionalidade **Detalhes técnicos** (o Operator; ver Papéis, ADR-082) vê o Painel geral sem máquinas: "O seu trabalho agora", com **Em execução** (tela ao vivo,
+etapa, progresso, item, competência, início e término previsto), **Aguardando execução**, as pendências, as
+últimas execuções, os **Próximos agendamentos** (7 dias) e os **Arquivos recentes**. Sem nada rodando:
+"Nenhuma automação em execução no momento". A resposta de `GET /painel` vem com `tecnica: false`, `maquinas`
+vazio e as execuções sem máquina; `GET /painel/linha-do-tempo` responde 403.
 
 ## O que dá para fazer
 

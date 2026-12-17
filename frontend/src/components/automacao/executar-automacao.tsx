@@ -6,6 +6,7 @@ import { ArrowDown, ArrowUp, CornerDownRight, Play, Search } from "lucide-react"
 import { useApi } from "@/hooks/use-api";
 import { useAuth } from "@/hooks/use-auth";
 import { ErroComCampos, enviar, valoresIniciais, type Formulario } from "@/lib/campos";
+import { veDetalhesTecnicos } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { CampoDeEntrada } from "@/components/campos/campo-de-entrada";
 import { Button } from "@/components/ui/button";
@@ -35,11 +36,13 @@ export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = []
    */
   confirmarLocal?: () => Promise<boolean>;
 }) {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const { toast } = useToast();
   const form = useApi<Formulario>(aberto ? `/automations/${id}/formulario` : null);
+  // ADR-082: escolher máquina é detalhe técnico; sem ele o pedido segue a ordem da automação.
+  const escolheMaquina = !maquinaId && !confirmarLocal && veDetalhesTecnicos(user);
   const destinos = useApi<Array<{ id: string; nome: string; tem_a_automacao?: boolean }>>(
-    aberto && !maquinaId && !confirmarLocal ? `/automations/${id}/itens/destinos` : null);
+    aberto && escolheMaquina ? `/automations/${id}/itens/destinos` : null);
   // As máquinas deste pedido, em ordem de prioridade (17/12/2026): vazio = a ordem da automação (Técnico › Como roda).
   const [ordem, setOrdem] = useState<string[]>([]);
   const temItens = !!form.data?.item;
@@ -210,7 +213,7 @@ export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = []
               </div>
             )}
           </section>
-          {!maquinaId && !confirmarLocal && (
+          {escolheMaquina && (
             // Opcional e fechada: normalmente o pedido segue a ordem de máquinas da automação (Técnico › Como roda).
             <details className="group rounded-lg border border-border px-4 py-3" data-testid="maquina-opcional">
               <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 text-sm">

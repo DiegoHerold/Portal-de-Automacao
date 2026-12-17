@@ -8,10 +8,13 @@ export type ExecucaoAoVivo = {
   job_id: string;
   automation_id: number | null;
   automacao: string | null;
-  maquina_id: string | null;
-  maquina: string | null;
+  /** Ausentes para quem não tem "Detalhes técnicos" (ADR-082). */
+  maquina_id?: string | null;
+  maquina?: string | null;
   modo: string | null;
   itens: Array<{ chave: string; rotulo: string | null }>;
+  /** A competência pedida, quando a automação tem esse campo. */
+  competencia?: string | null;
   tentativa: number;
   desde: string | null;
   decorrido_s: number | null;
@@ -55,8 +58,8 @@ export type JobEsperando = {
   automation_id: number | null;
   automacao: string | null;
   itens: string[];
-  maquina_id: string | null;
-  maquina: string | null;
+  maquina_id?: string | null;
+  maquina?: string | null;
   inicio_previsto?: string | null;
   enfileirado_em?: string;
   motivos?: string[];
@@ -66,6 +69,8 @@ export type JobEsperando = {
 export type Painel = {
   gerado_em: string;
   central: boolean;
+  /** ADR-082: false para quem não tem "Detalhes técnicos" (sem máquinas na resposta). */
+  tecnica?: boolean;
   execucoes: ExecucaoAoVivo[];
   maquinas: MaquinaNoPainel[];
   aguardando?: { fila: JobEsperando[]; perdidos: JobEsperando[] };
@@ -104,7 +109,9 @@ export type ExecucaoNoHistorico = {
   automacao: string | null;
   itens: string[];
   total_itens: number;
-  maquinas: string | null;
+  /** Só com "Detalhes técnicos" (ADR-082). */
+  maquinas?: string | null;
+  competencia?: string | null;
   iniciada_em: string | null;
   concluida_em: string | null;
   duracao_s: number | null;

@@ -65,12 +65,49 @@ export type MaquinaNaFila = {
   vagas_tela: number;
 };
 
+/** ADR-082: execução de automação que a pessoa não vê. Só o lugar na fila e as previsões; nada de nome, item,
+ * pessoa, id ou link. */
+export type JobAnonimo = {
+  posicao: number;
+  anonima: true;
+  situacao: "aguardando";
+  inicio_previsto: string | null;
+  termino_previsto: string | null;
+};
+
+/** O que roda agora (`em_execucao`). A de automação que a pessoa não vê vem com `anonima: true`. */
+export type EmExecucao = {
+  anonima?: boolean;
+  execucao_id?: string;
+  job_id?: string;
+  automation_id?: number | null;
+  automacao?: string | null;
+  itens?: string[];
+  situacao: "rodando";
+  desde?: string | null;
+  termino_previsto: string | null;
+  maquina?: string | null;
+};
+
 export type VisaoFila = {
   gerado_em: string;
-  jobs: JobNaFila[];
+  /** Na visão simples (`simples: true`), os jobs vêm sem máquina, pool e ordem de máquinas, e o motivo só com o texto. */
+  jobs: Array<JobNaFila | JobAnonimo>;
   perdidos: JobPerdido[];
   maquinas: MaquinaNaFila[];
+  em_execucao?: EmExecucao[];
+  /** ADR-082: a resposta para quem não tem "Detalhes técnicos". */
+  simples?: boolean;
 };
+
+export function ehAnonimo(job: JobNaFila | JobAnonimo): job is JobAnonimo {
+  return "anonima" in job && job.anonima === true;
+}
+
+/** Só os jobs que a pessoa vê (os anonimizados ficam de fora). */
+export function jobsVisiveis(visao: VisaoFila | null | undefined): JobNaFila[] {
+  return (Array.isArray(visao?.jobs) ? visao.jobs : []).filter((j): j is JobNaFila => !ehAnonimo(j));
+}
 
 export const POOLS: Record<string, string> = {
   interactive: "Tela",

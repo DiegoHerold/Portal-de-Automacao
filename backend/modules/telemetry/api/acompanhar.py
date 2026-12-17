@@ -184,7 +184,7 @@ def acompanhar(execution_id: str, db: Session = Depends(get_db), user: Any = Dep
     falta_total = (max(j["falta_s"] for j in rodando_jobs)
                    if rodando_jobs and all(j["falta_s"] is not None for j in rodando_jobs) else None)
     t = build_telemetry_adapters(db)
-    return {
+    resposta = {
         "gerado_em": agora.isoformat(),
         "execucao": {"id": execucao.id, "status": execucao.status, "criada_em": execucao.created_at.isoformat(),
                      "iniciada_em": execucao.started_at.isoformat() if execucao.started_at else None,
@@ -205,6 +205,26 @@ def acompanhar(execution_id: str, db: Session = Depends(get_db), user: Any = Dep
         "agora": agora_da_tela,
         "estimativa": GetExecutionEstimate(SqlAlchemyExecutionJobsReader(db), t.manifests, t.steps, t.items).execute(execution_id),
     }
+    from modules.access.api.authorization import visao_tecnica
+
+    resposta["tecnica"] = visao_tecnica(db, user)
+    return resposta if resposta["tecnica"] else _simples(resposta)
+
+
+def _simples(resposta: dict[str, Any]) -> dict[str, Any]:
+    """ADR-082: sem "Detalhes técnicos", sem máquina, versão, modo, rastro do despacho e erro interno; a falha
+    vira o que aconteceu e o que a pessoa pode fazer."""
+    from modules.access.api.authorization import sem_chaves
+    from modules.telemetry.application.visao_simples import CHAVES_TECNICAS, falha_para_pessoa
+
+    saida = sem_chaves(resposta, CHAVES_TECNICAS)
+    execucao = saida["execucao"]
+    explicada = falha_para_pessoa(execucao["status"], execucao.get("falha"))
+    execucao["falha"] = explicada["o_que_aconteceu"] if explicada else None
+    execucao["o_que_fazer"] = explicada["o_que_fazer"] if explicada else None
+    for job in saida["jobs"]:
+        job["falha"] = (falha_para_pessoa(job["status"], job.get("falha")) or {}).get("o_que_aconteceu")
+    return saida
 
 
 @router.get("/{execution_id}/logs")

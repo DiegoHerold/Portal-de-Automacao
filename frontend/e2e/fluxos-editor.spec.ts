@@ -49,7 +49,7 @@ async function preparar(page: Page, { leitura = false } = {}) {
     if (r.method() !== "GET") pedidos.push({ metodo: r.method(), caminho, corpo });
     if (caminho === "/auth/me") {
       return json({ id: 1, email: "ti@teste.invalid", name: "TI Biason", role: leitura ? "viewer" : "admin", permissions: [],
-                    rbac_permissions: leitura ? ["fluxos.ver"] : [] });
+                    rbac_permissions: leitura ? ["fluxos.ver", "detalhes_tecnicos.ver"] : [] });
     }
     if (caminho.endsWith("/avisos")) return route.fulfill({ status: 200, contentType: "text/event-stream", body: "event: pronto\ndata: {}\n\n" });
     if (caminho === "/notificacoes") return json({ avisos: [], nao_lidas: 0 });

@@ -45,7 +45,7 @@ async function preparar(page: Page, vazio = false) {
     const caminho = url.pathname.replace("/api/v1", "");
     pedidos.push(caminho + url.search);
     const json = (b: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(b) });
-    if (caminho === "/auth/me") return json({ id: 1, email: "ti@teste.invalid", name: "TI Biason", role: "operator", permissions: [], rbac_permissions: ["painel.ver", "fila.ver", "fila.gerenciar", "maquinas.ver", "historico.ver", "execucoes.ver", "automacoes.ver", "categorias.ver"] });
+    if (caminho === "/auth/me") return json({ id: 1, email: "ti@teste.invalid", name: "TI Biason", role: "operator", permissions: [], rbac_permissions: ["painel.ver", "fila.ver", "fila.gerenciar", "maquinas.ver", "detalhes_tecnicos.ver", "historico.ver", "execucoes.ver", "automacoes.ver", "categorias.ver"] });
     if (caminho.endsWith("/avisos")) return route.fulfill({ status: 200, contentType: "text/event-stream", body: "event: pronto\ndata: {}\n\n" });
     if (caminho === "/painel") return json({
       gerado_em: em(0), central: false, fila: { esperando: 1, perdidos: 1, termina_em: null, sem_previsao: 0 },
@@ -124,7 +124,7 @@ test("painel: nada em andamento mostra só o aviso e as últimas automações", 
   await page.setViewportSize({ width: 1920, height: 1080 });
   const { erros } = await preparar(page, true);
   await abrir(page);
-  await expect(page.getByTestId("nada-rodando")).toContainText("Nada rodando agora");
+  await expect(page.getByTestId("nada-rodando")).toContainText("Nenhuma automação em execução no momento");
   await expect(page.locator("[data-testid^='secao-']")).toHaveCount(0);
   await expect(page.getByTestId("ultimas-automacoes").locator("[data-automacao]")).toHaveCount(1);
   expect(erros).toEqual([]);

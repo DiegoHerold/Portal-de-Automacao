@@ -9,8 +9,9 @@ import { useAuth } from "@/hooks/use-auth";
 import { apiRequest } from "@/lib/api";
 import { useAvisos, useSegundosDesde } from "@/hooks/use-avisos";
 import type { Formulario } from "@/lib/campos";
-import { duracao, horario, type VisaoFila } from "@/lib/fila";
+import { duracao, horario, jobsVisiveis, type JobNaFila, type VisaoFila } from "@/lib/fila";
 import type { ExecucaoNoHistorico, Painel } from "@/lib/painel";
+import { veDetalhesTecnicos } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { TecnicoDaAutomacao } from "@/components/automacao/tecnico-da-automacao";
 import { ArquivosDaAutomacao } from "@/components/automacao/arquivos-da-automacao";
@@ -38,6 +39,8 @@ const ABAS = [
   { id: "tecnico", rotulo: "Técnico", icone: Wrench },
 ] as const;
 type Aba = (typeof ABAS)[number]["id"];
+/** ADR-082: sem "Detalhes técnicos", a automação mostra só o que acompanha o trabalho. */
+const ABAS_SIMPLES: readonly Aba[] = ["geral", "itens", "historico", "arquivos"];
 
 type Historico = { cursor: string | null; execucoes: ExecucaoNoHistorico[] };
 
@@ -49,18 +52,22 @@ export function AutomacaoView({ id }: { id: string }) {
   const aoVivo = useAvisos("/painel/avisos", () => { void painel.refetch(); void fila.refetch(); }, 800);
   const [aba, setAba] = useState<Aba>("geral");
   const [executando, setExecutando] = useState(false);
-  const { token } = useAuth();
+  const { token, user } = useAuth();
+  const tecnica = veDetalhesTecnicos(user);
+  const abas = tecnica ? ABAS : ABAS.filter((a) => ABAS_SIMPLES.includes(a.id));
 
   useEffect(() => {
     const ler = () => {
       // "#tecnico&assinatura=..." (volta da publicação assinada): a aba é a primeira parte.
       const hash = window.location.hash.replace("#", "").split("&")[0];
-      if (ABAS.some((a) => a.id === hash)) setAba(hash as Aba);
+      if (!ABAS.some((a) => a.id === hash)) return;
+      // Aba técnica num link guardado: quem não vê detalhes técnicos fica na visão geral.
+      setAba(tecnica || ABAS_SIMPLES.includes(hash as Aba) ? (hash as Aba) : "geral");
     };
     ler();
     window.addEventListener("hashchange", ler);
     return () => window.removeEventListener("hashchange", ler);
-  }, []);
+  }, [tecnica]);
 
   function abrir(nova: Aba) {
     setAba(nova);
@@ -70,7 +77,7 @@ export function AutomacaoView({ id }: { id: string }) {
   if (automacao.error && !automacao.data) return <ErrorState message={automacao.error} onRetry={() => void automacao.refetch()} />;
   const numero = Number(id);
   const rodando = (painel.data?.execucoes ?? []).filter((e) => e.automation_id === numero);
-  const naFila = (fila.data?.jobs ?? []).filter((j) => j.automation_id === numero);
+  const naFila = jobsVisiveis(fila.data).filter((j) => j.automation_id === numero);
   const nome = automacao.data?.name ?? "Automação";
   const arquivada = automacao.data?.status === "archived";
 
@@ -106,7 +113,7 @@ export function AutomacaoView({ id }: { id: string }) {
       )}
 
       <nav aria-label="Seções da automação" className="flex gap-1 overflow-x-auto border-b border-border">
-        {ABAS.map(({ id: aid, rotulo, icone: Icone }) => (
+        {abas.map(({ id: aid, rotulo, icone: Icone }) => (
           <button key={aid} onClick={() => abrir(aid)} aria-current={aba === aid ? "page" : undefined}
             className={cn("-mb-px flex shrink-0 items-center gap-2 border-b-2 px-4 py-2.5 font-medium transition-colors",
               aba === aid ? "border-primary text-titulo" : "border-transparent text-muted-foreground hover:text-foreground")}>
@@ -116,15 +123,15 @@ export function AutomacaoView({ id }: { id: string }) {
       </nav>
 
       {aba === "geral" && <VisaoGeral id={id} rodando={rodando} naFila={naFila} painel={painel.data} aoVivo={aoVivo}
-        verHistorico={() => abrir("historico")} verEntradas={() => abrir("campos")} />}
+        verHistorico={() => abrir("historico")} verEntradas={tecnica ? () => abrir("campos") : undefined} />}
       {aba === "itens" && <ItensDaAutomacao id={id} embutido nome={nome} />}
-      {aba === "campos" && <EditorDeCampos id={id} />}
-      {aba === "configuracao" && <ConfiguracaoDaAutomacaoView id={id} />}
-      {aba === "requisitos" && <RequisitosDaAutomacaoView id={id} />}
-      {aba === "dados" && <DadosDaAutomacaoView id={id} />}
+      {tecnica && aba === "campos" && <EditorDeCampos id={id} />}
+      {tecnica && aba === "configuracao" && <ConfiguracaoDaAutomacaoView id={id} />}
+      {tecnica && aba === "requisitos" && <RequisitosDaAutomacaoView id={id} />}
+      {tecnica && aba === "dados" && <DadosDaAutomacaoView id={id} />}
       {aba === "arquivos" && <ArquivosDaAutomacao id={id} />}
       {aba === "historico" && <HistoricoDaAutomacao id={id} />}
-      {aba === "tecnico" && <TecnicoDaAutomacao id={id} />}
+      {tecnica && aba === "tecnico" && <TecnicoDaAutomacao id={id} />}
 
       <ExecutarAutomacao id={id} nome={nome} aberto={executando} fechar={() => setExecutando(false)}
         pedido={() => { void fila.refetch(); abrir("geral"); }} />
@@ -135,11 +142,11 @@ export function AutomacaoView({ id }: { id: string }) {
 function VisaoGeral({ id, rodando, naFila, painel, aoVivo, verHistorico, verEntradas }: {
   id: string;
   rodando: Painel["execucoes"];
-  naFila: VisaoFila["jobs"];
+  naFila: JobNaFila[];
   painel: Painel | null;
   aoVivo: boolean;
   verHistorico: () => void;
-  verEntradas: () => void;
+  verEntradas?: () => void;
 }) {
   const passou = useSegundosDesde(painel?.gerado_em, rodando.length > 0);
   const ultimas = useApi<Historico>(`/historico?automacao=${id}&limite=5`);
@@ -167,7 +174,7 @@ function VisaoGeral({ id, rodando, naFila, painel, aoVivo, verHistorico, verEntr
         <section className="space-y-2" data-testid="o-que-pede">
           <div className="flex items-center justify-between">
             <h2 className="titulo-condensado text-2xl">Para executar</h2>
-            <button onClick={verEntradas} className="text-sm font-medium text-primary hover:underline">Ver as entradas</button>
+            {verEntradas && <button onClick={verEntradas} className="text-sm font-medium text-primary hover:underline">Ver as entradas</button>}
           </div>
           <p className="flex flex-wrap items-center gap-2 text-muted-foreground">
             {form.data.item && <span className="rounded-md border border-border bg-card px-2.5 py-1 font-medium text-foreground">{form.data.item.nome}s</span>}

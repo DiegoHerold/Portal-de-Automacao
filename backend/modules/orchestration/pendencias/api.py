@@ -151,6 +151,12 @@ def listar(db: Session = Depends(get_db), user: Any = Depends(get_current_user))
     return {"execucoes": _fazer(db, lambda: pendencias(db).listar(user))}
 
 
+@router.get("/contagem")
+def contagem(db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> dict[str, int]:
+    """O número do menu: itens aguardando que a pessoa pode resolver."""
+    return {"total": _fazer(db, lambda: pendencias(db).contar(user))}
+
+
 @router.get("/avisos/{aviso_id}")
 def ver_aviso(aviso_id: str, db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> Any:
     return _fazer(db, lambda: pendencias(db).aviso(user, aviso_id))

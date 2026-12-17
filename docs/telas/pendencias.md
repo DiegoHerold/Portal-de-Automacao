@@ -97,6 +97,11 @@ como mudança do item, com a pendência de origem.
   página.
 - Decisões de fluxo vão para as pessoas que o bloco "Perguntar a uma pessoa" escolheu.
 
+## Contador no menu
+
+Na visão simples (ADR-082), o item Pendências do menu mostra quantos itens aguardam uma pessoa nas automações
+que ela vê.
+
 ## Quem pode
 
 - A tela usa a funcionalidade `painel` no menu (todo papel tem). A API não pede funcionalidade:
@@ -124,6 +129,7 @@ como mudança do item, com a pendência de origem.
   `frontend/src/components/pendencias/decisoes-de-fluxo.tsx`
 - API:
   - `GET /pendencias` — itens aguardando, por execução.
+  - `GET /pendencias/contagem` — `{"total": n}`, o número ao lado de Pendências no menu (relido a cada minuto).
   - `GET /pendencias/avisos/{id}`, `POST /pendencias/avisos/{id}/continuar` — pelo aviso do
     e-mail.
   - `GET /pendencias/execucoes/{id}`, `POST /pendencias/execucoes/{id}/continuar` — pela execução

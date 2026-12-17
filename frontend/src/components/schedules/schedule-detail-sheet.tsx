@@ -20,6 +20,7 @@ import { archiveSchedule, disableSchedule, enableSchedule, pauseSchedule, trigge
 import { maxCatchUpRunsLabel, misfireGraceLabel, misfirePolicyMeta, overlapPolicyMeta } from "@/lib/schedule-policies";
 import { durationSummary, plannedRangeLabel } from "@/lib/schedule-duration";
 import { scheduleStatusMeta, temporalStatusMeta } from "@/lib/status";
+import { veDetalhesTecnicos } from "@/lib/permissions";
 import { formatDateTime } from "@/lib/utils";
 import type { Automation } from "@/types/automation";
 import type { FluxoAgendavel as Flow } from "@/types/schedule";
@@ -191,10 +192,15 @@ export function ScheduleDetailSheet({
   );
 }
 
+/** Linhas que só quem vê "Detalhes técnicos" recebe (ADR-082). */
+const LINHAS_TECNICAS = new Set(["Versão", "Agent", "Expressão cron"]);
+
 function DetailGrid({ items }: { items: [string, string][] }) {
+  const { user } = useAuth();
+  const tecnica = veDetalhesTecnicos(user);
   return (
     <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-      {items.map(([label, value]) => (
+      {items.filter(([label]) => tecnica || !LINHAS_TECNICAS.has(label)).map(([label, value]) => (
         <div key={label}>
           <dt className="text-xs text-muted-foreground">{label}</dt>
           <dd className="tabular font-medium">{value}</dd>
@@ -278,10 +284,12 @@ function ScheduleTab({ schedule }: { schedule: Schedule }) {
 }
 
 function ExecutionTab({ item }: { item: ScheduleCalendarItem | null }) {
+  const { user } = useAuth();
   if (!item || !item.execution_id) {
     return <p className="text-sm text-muted-foreground">Esta ocorrência ainda não criou uma execução.</p>;
   }
-  const href = `/executions/${item.execution_id}`;
+  // Sem "Detalhes técnicos" (ADR-082), a execução abre no Acompanhar.
+  const href = veDetalhesTecnicos(user) ? `/executions/${item.execution_id}` : `/execucoes/${item.execution_id}`;
   return (
     <div className="space-y-4">
       <DetailGrid

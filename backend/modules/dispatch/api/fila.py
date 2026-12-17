@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
@@ -11,7 +11,8 @@ from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from infrastructure.database import get_db, get_session_factory
-from modules.access.api.authorization import ensure_automation_action, precisa
+from modules.access.api.authorization import acesso_por_automacao, ensure_automation_action, precisa
+from modules.access.domain.concessao import VER_EXECUCOES
 from modules.access.api.dependencies import get_current_user
 from modules.access.application.use_cases import PermissionChecker
 from modules.access.domain import AuthorizationDenied
@@ -56,19 +57,55 @@ def _job_da_fila(db: Session, fila: Any, job_id: str, user: Any, acao: str) -> A
 
 @router.get("", dependencies=[Depends(precisa("fila.ver", "automacoes.ver"))])
 def ver_fila(db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> dict[str, Any]:
-    """Jobs esperando, na ordem: posição, máquina prevista, início e término previstos e por que esperam."""
-    visao = build_fila(db).ver.execute(_agora())
-    visao["jobs"] = [j for j in visao["jobs"] if _pode(db, user, j["automation_id"], "can_view")]
-    visao["perdidos"] = [j for j in visao["perdidos"] if _pode(db, user, j["automation_id"], "can_view")]
+    """Jobs esperando, na ordem: posição, máquina prevista, início e término previstos e por que esperam.
+
+    ADR-082: o job de automação que a pessoa não vê vem anonimizado (só posição, situação e previsões), e
+    ``em_execucao`` diz o que roda agora. Sem "Detalhes técnicos", a resposta sai sem máquinas, sem ordem de
+    máquinas e com o motivo em linguagem de quem usa (``simples: true``)."""
+    from modules.access.api.authorization import visao_tecnica
+    from modules.dispatch.application import visao_simples as vs
+    from modules.telemetry.infrastructure.repositories.sqlalchemy_painel import SqlAlchemyPainelReader
+
+    agora = _agora()
+    visao = build_fila(db).ver.execute(agora)
+    tecnica = visao_tecnica(db, user)
+    acesso = acesso_por_automacao(db)
+    cache: dict[int, bool] = {}
+
+    def ve(automation_id: int | None) -> bool:
+        """A mesma regra do Painel e do Histórico: a categoria ou uma concessão na automação."""
+        if automation_id is None:
+            return False
+        if automation_id not in cache:
+            cache[automation_id] = (_admin(user) or _pode(db, user, automation_id, "can_view")
+                                    or acesso.pode(user, automation_id, VER_EXECUCOES))
+        return cache[automation_id]
+
+    restantes = {r["job_id"]: r["restante_s"] for m in visao["maquinas"] for r in m["rodando"] if r.get("job_id")}
+
+    def termino(r: dict[str, Any]) -> str | None:
+        falta = restantes.get(r["job_id"])
+        return (agora + timedelta(seconds=falta)).isoformat() if falta is not None else None
+
+    visao["em_execucao"] = vs.em_execucao(SqlAlchemyPainelReader(db).rodando(), ve, termino, tecnica)
+    visao["perdidos"] = [j for j in visao["perdidos"] if ve(j["automation_id"])]
     for job in visao["jobs"]:
         for motivo in job["motivos"]:
             outra = motivo.pop("automation_id", None)
-            if outra is not None and not _admin(user) and not _pode(db, user, outra, "can_view"):
+            if outra is not None and not ve(outra):
                 motivo["texto"] = TEXTOS.get(motivo["codigo"], motivo["codigo"])  # sem o nome da automação alheia
+    if not tecnica:
+        visao["jobs"] = [vs.job_simples(j) if ve(j["automation_id"]) else vs.job_anonimo(j) for j in visao["jobs"]]
+        visao["perdidos"] = [vs.perdido_simples(p) for p in visao["perdidos"]]
+        visao["maquinas"] = []
+        visao["simples"] = True
+        return visao
+    visao["jobs"] = [j if ve(j["automation_id"]) else vs.job_anonimo(j) for j in visao["jobs"]]
     if not _admin(user):
         # A ocupação da máquina explica a espera; qual job a ocupa só o admin vê.
         for maquina in visao["maquinas"]:
             maquina["rodando"] = [{**r, "job_id": None} for r in maquina["rodando"]]
+    visao["simples"] = False
     return visao
 
 

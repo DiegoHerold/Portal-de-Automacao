@@ -15,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from infrastructure.database import get_db
-from modules.access.api.authorization import acesso_por_automacao, ensure_automation_grant
+from modules.access.api.authorization import acesso_por_automacao, ensure_automation_grant, visao_tecnica
 from modules.access.api.dependencies import get_current_user
 from modules.access.domain.concessao import EDITAR_ITENS, EXECUTAR
 from modules.catalog.application.itens_importados import ItensComErro, gravar_itens
@@ -225,6 +225,8 @@ def destinos(automation_id: int, db: Session = Depends(get_db),
     from modules.telemetry.api.janela import destinos_da_automacao
 
     ensure_automation_grant(db, user, automation_id, EXECUTAR)
+    if not visao_tecnica(db, user):
+        return []  # ADR-082: escolher máquina é detalhe técnico; o pedido segue a ordem da automação
     consulta = destinos_da_automacao(db, automation_id).order_by(MachineRecord.name, MachineRecord.id)
     com_ela = set(maquinas_da_automacao(db, automation_id)) | set(db.scalars(select(DirectInstanceRecord.machine_id).where(
         DirectInstanceRecord.automation_id == automation_id, DirectInstanceRecord.status == "aprovada")))
@@ -243,6 +245,9 @@ def pedir_execucao(automation_id: int, corpo: dict[str, Any] = Body(...), db: Se
 
         if corpo.get("maquina_id") != maquina_do_agent(db, janela):
             raise HTTPException(status_code=403, detail="Pela janela, só dá para executar nesta máquina.")
+    elif not visao_tecnica(db, user):
+        # ADR-082: sem "Detalhes técnicos", o pedido não escolhe máquina; vale a ordem da automação.
+        corpo = {k: v for k, v in corpo.items() if k not in ("maquina_id", "maquinas")}
     return pedir_execucao_da_automacao(db, automation_id, corpo, solicitante=_quem(user))
 
 

@@ -117,7 +117,7 @@ test("papéis: a tabela de funcionalidades; cada célula salva na hora", async (
 
 test("papéis: quem não é admin vê a tabela sem poder mudar", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  const { erros } = await preparar(page, { role: "manager", rbac_permissions: ["papeis.ver", "painel.ver"] });
+  const { erros } = await preparar(page, { role: "manager", rbac_permissions: ["papeis.ver", "painel.ver", "detalhes_tecnicos.ver"] });
   await abrir(page, "/roles");
   await expect(page.getByTestId("tabela-de-papeis").locator("tr[data-funcionalidade]")).toHaveCount(8);
   await expect(page.getByTestId("tabela-de-papeis").locator("select")).toHaveCount(0);

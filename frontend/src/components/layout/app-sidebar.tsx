@@ -10,7 +10,8 @@ import { CONFIGURACOES, NAV_GROUPS, type NavItem } from "@/lib/navigation";
 import { completar, itensEmOrdem, mover, salvarOrdem, useMenuOrdem, useMenuVisivel, type OrdemDoMenu } from "@/lib/menu";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/use-auth";
-import { hasPermission, itemVisivel } from "@/lib/permissions";
+import { abaDaVisaoSimples, hasPermission, itemVisivel, MENU_SIMPLES, veDetalhesTecnicos } from "@/lib/permissions";
+import { useApi } from "@/hooks/use-api";
 
 const COLLAPSE_STORAGE_KEY = "portal.sidebar.collapsed";
 
@@ -64,9 +65,17 @@ export function SidebarContent({
   const [rascunho, setRascunho] = useState<OrdemDoMenu | null>(null);
   const [arrastando, setArrastando] = useState<string | null>(null);
   const ordem = completar(rascunho ?? ordemSalva);
+  // ADR-082: sem "Detalhes técnicos", só as sete abas de trabalho, todas à mostra e, sem ordem escolhida,
+  // na ordem do trabalho (Painel, Automações, Fila, Histórico, Pendências, Agendamentos, Artefatos).
+  const simples = Boolean(user) && !veDetalhesTecnicos(user);
+  const todos = NAV_GROUPS.flatMap((g) => g.items);
+  const naOrdem = simples && !(rascunho ?? ordemSalva).plana
+    ? [...todos].sort((a, b) => posicaoSimples(a.href) - posicaoSimples(b.href))
+    : itensEmOrdem(todos, ordem);
   // Uma lista só (12/11/2026): sem títulos de categoria, na ordem que a pessoa escolheu.
-  const itens = itensEmOrdem(NAV_GROUPS.flatMap((g) => g.items), ordem)
-    .filter((item) => isItemVisible(item, user) && (visivel(item) || isActive(pathname, item.href)));
+  const itens = naOrdem.filter((item) => isItemVisible(item, user) && (simples
+    ? abaDaVisaoSimples(item.href)
+    : visivel(item) || isActive(pathname, item.href)));
   const configuracoes = isItemVisible(CONFIGURACOES, user) ? CONFIGURACOES : null;
 
   function sobreItem(e: React.DragEvent, href: string) {
@@ -148,6 +157,25 @@ export function SidebarContent({
   );
 }
 
+function posicaoSimples(href: string): number {
+  const i = (MENU_SIMPLES as readonly string[]).indexOf(href);
+  return i < 0 ? 99 : i;
+}
+
+/** Quantos itens esperam a pessoa (só os que ela pode resolver), relido a cada minuto. */
+function ContadorDePendencias({ collapsed }: { collapsed: boolean }) {
+  const { data } = useApi<{ total: number }>("/pendencias/contagem", { pollMs: 60_000 });
+  const total = data?.total ?? 0;
+  if (!total) return null;
+  return (
+    <span data-testid="contador-pendencias" aria-label={`${total} pendência(s) esperando você`}
+      className={cn("inline-flex min-w-6 items-center justify-center rounded-full bg-sidebar-primary px-1.5 text-xs font-bold text-sidebar",
+        collapsed && "absolute right-1 top-0.5 min-w-5 px-1 text-[11px]")}>
+      {total > 99 ? "99+" : total}
+    </span>
+  );
+}
+
 /** Aberto ou recolhido, o ícone tem o mesmo tamanho e fica no mesmo lugar: só o nome some. */
 function ItemDoMenu({ item, ativo, collapsed, onNavigate }: { item: NavItem; ativo: boolean; collapsed: boolean; onNavigate?: () => void }) {
   const Icon = item.icon;
@@ -169,6 +197,7 @@ function ItemDoMenu({ item, ativo, collapsed, onNavigate }: { item: NavItem; ati
         className={cn("h-6 w-6 shrink-0", ativo ? "text-sidebar-primary" : "text-sidebar-foreground group-hover:text-white")}
       />
       <span className={cn("flex-1 truncate whitespace-nowrap", collapsed && "sr-only")}>{item.label}</span>
+      {item.href === "/pendencias" && <ContadorDePendencias collapsed={collapsed} />}
     </Link>
   );
 }

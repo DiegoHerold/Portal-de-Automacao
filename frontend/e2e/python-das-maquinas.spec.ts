@@ -159,7 +159,7 @@ test("Runtimes › Python das máquinas: quem só vê não prepara nem assina; a
         detalhe: "a assinatura não confere", erro_explicado: { codigo: "ASSINATURA_INVALIDA", titulo: "Assinatura inválida",
           o_que_fazer: "Prepare e assine de novo.", quem_resolve: "ti", tenta_de_novo: false } })] });
     return undefined;
-  }, { role: "operador", rbac_permissions: ["runtimes.ver"] });
+  }, { role: "operador", rbac_permissions: ["runtimes.ver", "detalhes_tecnicos.ver"] });
   await page.goto("/runtimes#python");
   const tela = page.getByTestId("python-das-maquinas");
   await expect(tela.locator('[data-python="3.12.10"]').getByTestId("recusa-do-python")).toContainText("a assinatura não confere (ASSINATURA_INVALIDA)");

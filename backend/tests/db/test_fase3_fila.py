@@ -402,9 +402,12 @@ def test_usuario_sem_permissao_nao_ve_job_alheio_nem_quem_ocupa_a_maquina(sessao
         visao = _fila(cliente)
     finally:
         cliente.app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=1, role=SimpleNamespace(slug="admin"))
-    assert not meus & {j["job_id"] for j in visao["jobs"]}
+    # O Viewer vê Agents, então tem "Detalhes técnicos" (ADR-082): vê as máquinas, mas não o job alheio, que vem
+    # anonimizado na fila (sem job_id) e como "outra automação" no que roda.
+    assert not meus & {j.get("job_id") for j in visao["jobs"]}
     maquina_vista = next(m for m in visao["maquinas"] if m["id"] == mch)
     assert [r["job_id"] for r in maquina_vista["rodando"]] == [None]  # vê que está ocupada, não por qual job
+    assert all(r.get("anonima") for r in visao["em_execucao"])
 
 
 def test_motivo_nomeia_etapas_sem_historico_e_quem_segura_a_fila(sessao, cliente, monkeypatch) -> None:

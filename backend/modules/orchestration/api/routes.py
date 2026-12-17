@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from infrastructure.database import get_db
 from modules.access.api.dependencies import get_current_user
-from modules.access.api.authorization import ensure_automation_action
+from modules.access.api.authorization import ensure_automation_action, exige_visao_tecnica
 from modules.dispatch.application.use_cases import ScheduleTaskExecution
 from modules.dispatch.domain.errors import AgentSelectionError, DispatchError
 from modules.dispatch.infrastructure.adapters import build_dispatch_adapters
@@ -32,6 +32,9 @@ from modules.telemetry.application.use_cases import GetTelemetrySummary
 from modules.telemetry.infrastructure.adapters import build_telemetry_adapters
 
 router = APIRouter(prefix="/executions")
+# ADR-082: o detalhe técnico da execução (tarefas, tentativas, máquina) só com "Detalhes técnicos";
+# quem não tem acompanha por /execucoes/{id}/acompanhar.
+_TECNICA = [Depends(exige_visao_tecnica())]
 
 
 @router.post("", response_model=ExecutionDetailsResponse, status_code=status.HTTP_201_CREATED)
@@ -112,7 +115,7 @@ def create_execution(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
-@router.get("", response_model=list[ExecutionSummaryResponse])
+@router.get("", response_model=list[ExecutionSummaryResponse], dependencies=_TECNICA)
 def list_executions(
     db: Session = Depends(get_db),
     user: Any = Depends(get_current_user),
@@ -145,7 +148,7 @@ def list_executions(
     return responses
 
 
-@router.get("/{execution_id}/tasks")
+@router.get("/{execution_id}/tasks", dependencies=_TECNICA)
 def list_execution_tasks(
     execution_id: str,
     db: Session = Depends(get_db),
@@ -155,7 +158,7 @@ def list_execution_tasks(
     return [_jsonable(asdict(item)) for item in details.tasks]
 
 
-@router.get("/{execution_id}/attempts")
+@router.get("/{execution_id}/attempts", dependencies=_TECNICA)
 def list_execution_attempts(
     execution_id: str,
     db: Session = Depends(get_db),
@@ -200,7 +203,7 @@ def cancel_execution(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
-@router.get("/{execution_id}", response_model=ExecutionDetailsResponse)
+@router.get("/{execution_id}", response_model=ExecutionDetailsResponse, dependencies=_TECNICA)
 def get_execution(
     execution_id: str,
     db: Session = Depends(get_db),

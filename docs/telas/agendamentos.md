@@ -76,6 +76,12 @@ Toda criação, alteração, mudança de situação e disparo manual vai para a 
 - Agendamento de **data específica** passa para concluído depois de disparar.
 - **Fluxo como alvo está desligado**: o formulário só oferece Automação e a API recusa `target_type: "flow"` com 422 ("Fluxos estão sendo refeitos..."). O disparo de um agendamento antigo de fluxo também falha com essa mesma mensagem.
 
+## Visão simples (sem Detalhes técnicos)
+
+Quem não tem a funcionalidade **Detalhes técnicos** (o Operator; ver Papéis, ADR-082) vê só os agendamentos de automações em que pode ver execuções (lista, calendário, detalhe e
+histórico; os outros respondem 404). O calendário não traz fluxos, Agent nem versão, e o detalhe não mostra as
+linhas Versão, Agent e Expressão cron.
+
 ## Quem pode
 
 - **Ver** (`agendamentos.ver`, que dá `schedule.read`): abre o calendário, o cartão, os detalhes, o histórico e a prévia. Mostra todos os agendamentos não arquivados.

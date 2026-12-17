@@ -21,7 +21,7 @@ from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from infrastructure.database import get_db, get_session_factory
-from modules.access.api.authorization import acesso_por_automacao, precisa
+from modules.access.api.authorization import acesso_por_automacao, precisa, visao_tecnica
 from modules.access.api.dependencies import get_current_user
 from modules.access.application.use_cases import PermissionChecker
 from modules.access.domain.concessao import CENTRAL_DE_TELAS, CONTROLAR, EXECUTAR, VER_EXECUCOES, VER_TELAS_E_LOGS
@@ -51,6 +51,7 @@ class _Permissoes:
         self.user = user
         self.acesso = acesso_por_automacao(db)
         self.central = PermissionChecker(build_access_adapters(db).access).has_permission(user, CENTRAL_DE_TELAS)
+        self.tecnica = visao_tecnica(db, user)  # ADR-082: sem ela, nada de máquinas na resposta
         self._cache: dict[tuple[int, str], bool] = {}
 
     def pode(self, automation_id: int | None, acao: str) -> bool:
@@ -83,12 +84,16 @@ def _aguardando(jobs: list[dict[str, Any]], perdidos: list[dict[str, Any]], perm
     from modules.dispatch.application.use_cases.queue import TEXTOS
 
     def motivo(m: dict[str, Any]) -> str:
+        if not permissoes.tecnica:
+            from modules.dispatch.application.visao_simples import motivo_simples
+
+            return motivo_simples(m.get("codigo"))
         outra = m.get("automation_id")
         if outra is not None and not permissoes.central and not permissoes.pode(outra, VER_EXECUCOES):
             return TEXTOS.get(m["codigo"], m["codigo"])
         return m.get("texto") or TEXTOS.get(m["codigo"], m["codigo"])
 
-    return {
+    saida = {
         "fila": [{"job_id": j["job_id"], "execucao_id": j["execution_id"], "automation_id": j["automation_id"],
                   "automacao": j["automacao"], "itens": j["itens"], "maquina_id": j["maquina_prevista"],
                   "maquina": j["maquina_prevista_nome"], "inicio_previsto": j["inicio_previsto"],
@@ -99,6 +104,12 @@ def _aguardando(jobs: list[dict[str, Any]], perdidos: list[dict[str, Any]], perm
                       "maquina_id": p["maquina_id"], "maquina": p["maquina_nome"], "perdido_em": p["perdido_em"]}
                      for p in perdidos if permissoes.pode(p["automation_id"], VER_EXECUCOES)],
     }
+    if not permissoes.tecnica:
+        for linha in (*saida["fila"], *saida["perdidos"]):
+            linha.pop("maquina_id"), linha.pop("maquina")
+        for linha in saida["fila"]:
+            linha["motivos"] = list(dict.fromkeys(linha["motivos"]))
+    return saida
 
 
 def _fila(db: Session, agora: datetime) -> dict[str, Any]:
@@ -132,8 +143,9 @@ def painel(db: Session = Depends(get_db), user: Any = Depends(get_current_user))
             tela["imagem"] = imagens.situacoes(r["execucao_id"]).get(tela["imagem_id"])
         execucoes.append({
             "execucao_id": r["execucao_id"], "job_id": r["job_id"], "automation_id": r["automation_id"],
-            "automacao": r["automacao"], "maquina_id": r["maquina_id"], "maquina": r["maquina_nome"], "modo": r["modo"],
-            "itens": r["itens"], "tentativa": r["tentativa"],
+            "automacao": r["automacao"], "modo": r["modo"],  # o modo decide as opções do Parar
+            **({"maquina_id": r["maquina_id"], "maquina": r["maquina_nome"]} if permissoes.tecnica else {}),
+            "itens": r["itens"], "tentativa": r["tentativa"], "competencia": r.get("competencia"),
             "desde": r["desde"].isoformat() if r["desde"] else None,
             "decorrido_s": (agora - r["desde"]).total_seconds() if r["desde"] else None,
             "falta_s": falta, "motivo_sem_previsao": motivo,
@@ -161,11 +173,11 @@ def painel(db: Session = Depends(get_db), user: Any = Depends(get_current_user))
         "id": m["id"], "nome": m["nome"], "online": m["online"], "sessao_bloqueada": m["sessao_bloqueada"],
         "job_perdido": m["job_perdido"], "ocupada": bool(m["rodando"]) or m["id"] in ocupadas,
         "rodando": ocupadas.get(m["id"]), "proximo": proximos.get(m["id"]),
-    } for m in visao["maquinas"]]
+    } for m in visao["maquinas"]] if permissoes.tecnica else []
     visiveis = [j for j in visao["jobs"] if permissoes.pode(j["automation_id"], VER_EXECUCOES)]
     terminos = [j["termino_previsto"] for j in visiveis]
     return {
-        "gerado_em": agora.isoformat(), "central": permissoes.central,
+        "gerado_em": agora.isoformat(), "central": permissoes.central, "tecnica": permissoes.tecnica,
         "execucoes": execucoes, "maquinas": maquinas,
         "aguardando": _aguardando(visiveis, visao["perdidos"], permissoes),
         "fila": {"esperando": len(visiveis), "perdidos": len(visao["perdidos"]),
@@ -180,6 +192,8 @@ def linha_do_tempo(horas_antes: int = Query(default=6, ge=1, le=48), horas_depoi
     agora = _agora()
     inicio, fim = agora - timedelta(hours=horas_antes), agora + timedelta(hours=horas_depois)
     permissoes = _Permissoes(db, user)
+    if not permissoes.tecnica:
+        raise HTTPException(status_code=403, detail="A linha do tempo das máquinas faz parte dos detalhes técnicos.")
     leitor = SqlAlchemyPainelReader(db)
     rodando = {r["job_id"]: r for r in leitor.rodando()}
     blocos: list[Bloco] = []
@@ -221,7 +235,12 @@ def historico(busca: str | None = Query(default=None, max_length=120), automacao
     permissoes = _Permissoes(db, user)
     linhas, cursor = SqlAlchemyPainelReader(db).historico(busca=busca, automation_id=automacao, situacao=situacao,
                                                           antes_de=antes_de, limite=limite, desde=_desde(dias))
-    return {"execucoes": [l for l in linhas if permissoes.pode(l["automation_id"], VER_EXECUCOES)], "cursor": cursor}
+    linhas = [l for l in linhas if permissoes.pode(l["automation_id"], VER_EXECUCOES)]
+    if not permissoes.tecnica:
+        from modules.telemetry.application.visao_simples import linha_simples
+
+        linhas = [linha_simples(l) for l in linhas]
+    return {"execucoes": linhas, "cursor": cursor}
 
 
 @router.get("/painel/recentes", dependencies=[Depends(precisa("painel.ver"))])
@@ -231,6 +250,8 @@ def recentes(maquina: str | None = Query(default=None, max_length=80), limite: i
     o Catálogo pede todas (até 200) para mostrar a última execução em cada cartão."""
     permissoes = _Permissoes(db, user)
     leitor = SqlAlchemyPainelReader(db)
+    if not permissoes.tecnica:
+        maquina = None  # sem "Detalhes técnicos" não há filtro por máquina
     automacoes: list[dict[str, Any]] = []
     vistas: set[int] = set()
     for e in leitor.ultimas_execucoes(machine_id=maquina, varredura=max(300, limite * 25)):
@@ -241,10 +262,11 @@ def recentes(maquina: str | None = Query(default=None, max_length=80), limite: i
                            "pode_executar": permissoes.acesso.pode(user, e["automation_id"], EXECUTAR),
                            "pode_controlar": permissoes.acesso.pode(user, e["automation_id"], CONTROLAR),
                            "ultima": {k: e[k] for k in ("execucao_id", "status", "quando", "maquinas", "itens",
-                                                        "continuada_em")}})
+                                                        "continuada_em") if permissoes.tecnica or k != "maquinas"}})
         if len(automacoes) >= limite:
             break
-    return {"automacoes": automacoes, "maquinas": [{"id": i, "nome": n} for i, n in leitor.maquinas()]}
+    return {"automacoes": automacoes,
+            "maquinas": [{"id": i, "nome": n} for i, n in leitor.maquinas()] if permissoes.tecnica else []}
 
 
 @router.get("/painel/executaveis", dependencies=[Depends(precisa("painel.ver"))])

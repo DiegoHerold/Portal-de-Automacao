@@ -22,11 +22,13 @@ from sqlalchemy.orm import Session
 from api.errors import http_error
 from infrastructure.database import get_db
 from modules.access.api.authorization import ensure_automation_action, ensure_permission
+from modules.access.api.authorization import exige_visao_tecnica
 from modules.access.api.dependencies import get_current_user
 from modules.catalog.application.configuracao import ConfiguracaoRecusada
 from modules.catalog.infrastructure.configuracoes import atualizar_estado_desejado, montar_configuracoes
 
-router = APIRouter(prefix="/automations/{automation_id}/configuracao", tags=["catalog"])
+# ADR-082: aba técnica; quem não tem "Detalhes técnicos" não lê nem grava.
+router = APIRouter(prefix="/automations/{automation_id}/configuracao", tags=["catalog"], dependencies=[Depends(exige_visao_tecnica())])
 
 
 def _pode_mudar(db: Session, user: Any, automation_id: int) -> None:

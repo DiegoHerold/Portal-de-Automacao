@@ -1,6 +1,9 @@
-import { StorageManager } from "@/components/storage/storage-manager";
-import { PageTitle } from "@/components/shared/page-title";
+import type { Metadata } from "next";
+
+import { PaginaDeArtefatos } from "@/components/artefatos/pagina-de-artefatos";
+
+export const metadata: Metadata = { title: "Artefatos" };
 
 export default function StoragePage() {
-  return <div className="space-y-6"><PageTitle eyebrow="Infraestrutura" title="Armazenamento" description="Localize, inspecione e baixe artefatos gerados pelas execuções autorizadas." /><StorageManager /></div>;
+  return <PaginaDeArtefatos />;
 }

@@ -9,6 +9,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from modules.fleet.infrastructure.orm.models import AgentRecord, MachineRecord
+from modules.orchestration.domain.parametros import competencia
 from modules.orchestration.infrastructure.orm.models import (
     ExecutionAttemptRecord,
     ExecutionItemRecord,
@@ -59,7 +60,7 @@ class SqlAlchemyPainelReader:
         maquina = func.coalesce(ExecutionAttemptRecord.machine_id, AgentRecord.machine_id)
         linhas = self.db.execute(
             select(TaskExecutionRecord, ExecutionAttemptRecord, maquina, MachineRecord.name, OrchestrationExecutionRecord.created_at,
-                   DirectInstanceRecord.last_seen_at)
+                   DirectInstanceRecord.last_seen_at, OrchestrationExecutionRecord.input)
             .join(ExecutionAttemptRecord, (ExecutionAttemptRecord.task_execution_id == TaskExecutionRecord.id)
                   & (ExecutionAttemptRecord.attempt_number == TaskExecutionRecord.current_attempt_number))
             .join(OrchestrationExecutionRecord, OrchestrationExecutionRecord.id == TaskExecutionRecord.execution_id)
@@ -80,7 +81,8 @@ class SqlAlchemyPainelReader:
             "desde": a.started_at or a.committed_at or a.created_at, "pedida_em": criada, "job_status": t.status,
             # Modo direto: o último pedido da instância. Antes da tentativa existir não conta.
             "sinal_da_instancia": max(sinal or a.created_at, a.created_at) if a.executor_type == "direct" else None,
-        } for t, a, m, nome, criada, sinal in linhas]
+            "competencia": competencia(entrada),
+        } for t, a, m, nome, criada, sinal, entrada in linhas]
 
     def tentativas_desde(self, inicio: datetime) -> list[dict[str, Any]]:
         """Tentativas com máquina que tocam a janela: terminaram depois de ``inicio`` ou seguem ativas."""
@@ -240,7 +242,7 @@ class SqlAlchemyPainelReader:
                 "maquinas": maquinas.get(e.id), "iniciada_em": inicio.isoformat() if inicio else None,
                 "concluida_em": fim.isoformat() if fim else None,
                 "duracao_s": (fim - inicio).total_seconds() if fim and inicio else None,
-                "previsto_s": previsto, "falha": e.failure_summary,
+                "previsto_s": previsto, "falha": e.failure_summary, "competencia": competencia(e.input),
             })
             if len(saida) >= limite:
                 break

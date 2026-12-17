@@ -20,7 +20,8 @@ type Recente = {
   automacao: string;
   pode_executar: boolean;
   pode_controlar?: boolean;
-  ultima: { execucao_id: string; status: string; quando: string | null; maquinas: string[]; itens: string[];
+  /** `maquinas` só vem para quem tem "Detalhes técnicos" (ADR-082). */
+  ultima: { execucao_id: string; status: string; quando: string | null; maquinas?: string[]; itens: string[];
             continuada_em?: string | null };
 };
 type Recentes = { automacoes: Recente[]; maquinas: Array<{ id: string; nome: string }> };
@@ -170,7 +171,7 @@ function CartaoRecente({ a, disparar }: { a: Recente; disparar: (d: Disparo) => 
       </div>
       <p className="text-sm text-muted-foreground">
         <Link href={`/execucoes/${a.ultima.execucao_id}`} className="hover:underline">{a.ultima.quando ? relativo(a.ultima.quando) : "—"}</Link>
-        {a.ultima.maquinas.length > 0 && ` · ${a.ultima.maquinas.join(", ")}`}
+        {(a.ultima.maquinas ?? []).length > 0 && ` · ${(a.ultima.maquinas ?? []).join(", ")}`}
       </p>
       <p className="truncate text-sm" title={itens.join(", ")}>
         {itens.length === 0 ? "sem itens" : `${itens.slice(0, 4).join(", ")}${itens.length > 4 ? ` e mais ${itens.length - 4}` : ""}`}

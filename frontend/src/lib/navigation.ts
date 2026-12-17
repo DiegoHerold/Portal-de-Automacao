@@ -10,7 +10,7 @@ import {
   Package,
   Layers,
   Server,
-  Database,
+  FileText,
   ScrollText,
   KeyRound,
   Gauge,
@@ -83,7 +83,8 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Infraestrutura",
     items: [
       { href: "/workers", funcionalidade: "agents", label: "Agents", icon: Server },
-      { href: "/storage", funcionalidade: "armazenamento", label: "Armazenamento", icon: Database, padrao: false },
+      // ADR-082: "Armazenamento" virou "Artefatos" (os arquivos que as automações entregaram).
+      { href: "/storage", funcionalidade: "armazenamento", label: "Artefatos", icon: FileText, padrao: false },
     ],
   },
   {

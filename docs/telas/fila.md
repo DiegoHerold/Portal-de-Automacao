@@ -33,6 +33,20 @@ ainda não começou. Também é onde se decide o que fazer com jobs perdidos.
 
 Motivos que citam uma automação que a pessoa não vê aparecem sem o nome dela.
 
+## Visão simples (sem Detalhes técnicos)
+
+Quem não tem a funcionalidade **Detalhes técnicos** (o Operator; ver Papéis, ADR-082) vê outra fila, montada pelo servidor (`simples: true` em `GET /fila`):
+
+- **Resumo**: Em execução, Aguardando e "A fila termina".
+- **Em execução**: o que roda agora, com automação, itens, desde quando e o término previsto; abre o Acompanhar.
+- **Aguardando execução**: na ordem da fila, com posição, automação e itens, previsão de início e de término e por
+  que espera, em texto simples ("aguardando a vez", "aguardando o ambiente de execução ficar disponível").
+- Execução de uma automação que a pessoa não vê aparece como **Outra automação em execução** ou **Outra automação
+  aguardando execução**: só a posição e a previsão, sem nome, itens, solicitante, link ou ação. A resposta da API
+  não traz nada disso (`anonima: true`), para ninguém.
+- Sem máquinas, ordem de máquinas, tipo de execução, prioridade efetiva nem rastro do despacho.
+- Com `fila.gerenciar`: prioridade e cancelar nas próprias execuções, e Continuar / Recomeçar nas interrompidas.
+
 ## Como a fila escolhe o próximo
 
 - Ordem: prioridade maior primeiro; depois quem tem posição manual; depois a ordem de chegada do
@@ -96,15 +110,19 @@ execução com erro e liberam a máquina.
   precisa poder executar a automação daquele job.
 - Os botões aparecem para todos; sem a permissão, a API recusa e a tela mostra o erro.
 - Admin vê qual job ocupa cada máquina e pode tudo.
+- Jobs de automações que a pessoa não vê aparecem anonimizados (posição e previsão), sem cancelar nem abrir.
 
 ## Por dentro
 
 - Tela: `frontend/src/app/(dashboard)/fila/page.tsx`,
-  `frontend/src/components/fila/fila-manager.tsx`, `frontend/src/lib/fila.ts`
+  `frontend/src/components/fila/fila-manager.tsx`, `frontend/src/components/fila/fila-simples.tsx` (visão simples),
+  `frontend/src/lib/fila.ts`
 - API:
   - `GET /fila` — jobs, perdidos e máquinas com previsões e motivos (relida a cada 30 s). Cada job
     traz `prioridade` (a pedida, a que as setas mudam), `prioridade_efetiva` (com o envelhecimento),
-    `maquinas_em_ordem [{id, nome}]`, `ordem_do_pedido` e `aguardar_preferida`.
+    `maquinas_em_ordem [{id, nome}]`, `ordem_do_pedido` e `aguardar_preferida`. Traz `em_execucao` (o que roda,
+    anonimizado quando a pessoa não vê a automação) e `simples`; na visão simples, os jobs vêm por
+    `backend/modules/dispatch/application/visao_simples.py` e `maquinas` vem vazio.
   - `GET /fila/avisos` — SSE que avisa "mudou" quando a fila muda.
   - `PATCH /fila/jobs/{job_id}` — prioridade (e posição manual).
   - `POST /fila/jobs/{job_id}/cancelar` — cancela job que não começou.

@@ -221,7 +221,7 @@ def list_artifacts(
                 continue
             raise
         visible.append(artifact)
-    return to_payload(visible)
+    return _para_quem_ve(db, user, to_payload(visible))
 
 
 @router.get("/artifacts/{artifact_id}")
@@ -232,7 +232,7 @@ def get_artifact(
 ) -> dict[str, Any]:
     adapters = build_storage_adapters(db)
     artifact = _artifact_for_user(db, user, adapters, artifact_id)
-    return to_payload(artifact)
+    return _para_quem_ve(db, user, to_payload(artifact))
 
 
 @router.get("/artifacts/{artifact_id}/download")
@@ -264,7 +264,18 @@ def list_execution_artifacts(
 ) -> list[dict[str, Any]]:
     _ensure_execution_view(db, user, execution_id)
     adapters = build_storage_adapters(db)
-    return to_payload(ListExecutionArtifacts(adapters.artifacts).execute(execution_id))
+    return _para_quem_ve(db, user, to_payload(ListExecutionArtifacts(adapters.artifacts).execute(execution_id)))
+
+
+# ADR-082: o que um artefato tem de interno (objeto guardado, sessão de envio, hash, metadados da automação).
+_CHAVES_DO_ARMAZENAMENTO = frozenset({"stored_object_id", "upload_session_id", "sha256", "execution_attempt_id",
+                                      "task_execution_id", "metadata", "failure_reason"})
+
+
+def _para_quem_ve(db: Session, user: Any, dado: Any) -> Any:
+    from modules.access.api.authorization import sem_chaves, visao_tecnica
+
+    return dado if visao_tecnica(db, user) else sem_chaves(dado, _CHAVES_DO_ARMAZENAMENTO)
 
 
 def _artifact_for_user(db: Session, user: Any, adapters, artifact_id: str):

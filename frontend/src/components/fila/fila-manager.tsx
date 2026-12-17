@@ -22,12 +22,16 @@ import { useApi } from "@/hooks/use-api";
 import { useAuth } from "@/hooks/use-auth";
 import { apiRequest } from "@/lib/api";
 import { abrirStream } from "@/lib/stream";
+import { podeGerenciar } from "@/lib/permissions";
+import { FilaSimples } from "@/components/fila/fila-simples";
 import {
   duracao,
+  ehAnonimo,
   horario,
   relativo,
   rotuloItem,
   POOLS,
+  type JobAnonimo,
   type JobNaFila,
   type JobPerdido,
   type MaquinaNaFila,
@@ -54,7 +58,7 @@ type Confirmacao = {
 };
 
 export function FilaManager() {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const { data, loading, error, refetch } = useApi<VisaoFila>("/fila", { pollMs: RELEITURA_MS });
   const [aoVivo, setAoVivo] = useState(false);
   const releitura = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -98,13 +102,35 @@ export function FilaManager() {
   }
 
   const agora = data ? new Date(data.gerado_em) : new Date();
+  const simples = Boolean(data?.simples);
+  const decidir = (job: JobPerdido, decisao: "continuar" | "recomecar") =>
+    setConfirmacao(confirmarDecisao(job, decisao, simples, () =>
+      agir(job.job_id, `/fila/jobs/${job.job_id}/decisao`, "POST", { decisao },
+        decisao === "continuar" ? "Execução devolvida à fila para continuar" : "Execução devolvida à fila do início"),
+    ));
+  const pedirCancelamento = (job: JobNaFila) =>
+    setConfirmacao({
+      titulo: simples ? "Cancelar esta execução?" : "Cancelar este job?",
+      efeito: [
+        `${job.automacao ?? "A automação"} não vai rodar para ${job.itens.length === 1 ? "o item" : "os itens"} ${job.itens.join(", ")}.`,
+        simples ? "A execução ainda não começou, então nada é desfeito." : "O job ainda não começou, então nada é desfeito em nenhuma máquina.",
+        "Para rodar depois, é preciso pedir a execução de novo.",
+      ],
+      botao: simples ? "Cancelar execução" : "Cancelar job",
+      perigo: true,
+      executar: () => agir(job.job_id, `/fila/jobs/${job.job_id}/cancelar`, "POST", {}, simples ? "Execução cancelada" : "Job cancelado"),
+    });
+  const mudarPrioridade = (job: JobNaFila, valor: number) =>
+    void agir(job.job_id, `/fila/jobs/${job.job_id}`, "PATCH", { prioridade: valor }, `Prioridade ajustada para ${valor}`);
 
   return (
     <div className="space-y-6">
       <PageTitle
         eyebrow="Operação"
         title="Fila"
-        description="Quem espera, em qual máquina deve rodar, quando começa, quando termina e por que ainda não começou."
+        description={simples
+          ? "O que está rodando, o que aguarda execução, em que ordem, quando começa, quando termina e por que ainda não começou."
+          : "Quem espera, em qual máquina deve rodar, quando começa, quando termina e por que ainda não começou."}
         actions={
           <div className="flex items-center gap-3">
             {data && (
@@ -127,42 +153,22 @@ export function FilaManager() {
         <ErrorState message={error} onRetry={() => void refetch()} />
       ) : !data ? (
         <CarregandoFila />
+      ) : simples ? (
+        <FilaSimples visao={data} agora={agora} ocupado={ocupado} podeMexer={podeGerenciar(user, "fila")}
+          prioridade={mudarPrioridade} cancelar={pedirCancelamento} decidir={decidir} />
       ) : (
         <>
           <Resumo visao={data} agora={agora} />
           {data.perdidos.length > 0 && (
-            <Perdidos
-              perdidos={data.perdidos}
-              ocupado={ocupado}
-              pedir={(job, decisao) =>
-                setConfirmacao(confirmarDecisao(job, decisao, () =>
-                  agir(job.job_id, `/fila/jobs/${job.job_id}/decisao`, "POST", { decisao },
-                    decisao === "continuar" ? "Job devolvido à fila para continuar" : "Job devolvido à fila do início"),
-                ))
-              }
-            />
+            <Perdidos perdidos={data.perdidos} ocupado={ocupado} pedir={decidir} />
           )}
           <Maquinas maquinas={data.maquinas} />
           <ListaDeJobs
             jobs={data.jobs}
             agora={agora}
             ocupado={ocupado}
-            prioridade={(job, valor) =>
-              void agir(job.job_id, `/fila/jobs/${job.job_id}`, "PATCH", { prioridade: valor }, `Prioridade ajustada para ${valor}`)
-            }
-            cancelar={(job) =>
-              setConfirmacao({
-                titulo: "Cancelar este job?",
-                efeito: [
-                  `${job.automacao ?? "A automação"} não vai rodar para ${job.itens.length === 1 ? "o item" : "os itens"} ${job.itens.join(", ")}.`,
-                  "O job ainda não começou, então nada é desfeito em nenhuma máquina.",
-                  "Para rodar depois, é preciso pedir a execução de novo.",
-                ],
-                botao: "Cancelar job",
-                perigo: true,
-                executar: () => agir(job.job_id, `/fila/jobs/${job.job_id}/cancelar`, "POST", {}, "Job cancelado"),
-              })
-            }
+            prioridade={mudarPrioridade}
+            cancelar={pedirCancelamento}
           />
         </>
       )}
@@ -203,8 +209,19 @@ export function FilaManager() {
   );
 }
 
-function confirmarDecisao(job: JobPerdido, decisao: "continuar" | "recomecar", executar: () => Promise<void>): Confirmacao {
+function confirmarDecisao(job: JobPerdido, decisao: "continuar" | "recomecar", simples: boolean,
+                          executar: () => Promise<void>): Confirmacao {
   const maquina = job.maquina_nome ?? "a mesma máquina";
+  if (simples) {
+    // ADR-082: o mesmo efeito, sem falar de máquinas.
+    return decisao === "continuar"
+      ? { titulo: "Continuar de onde parou?", botao: "Continuar", executar, efeito: [
+        "A execução volta para a fila e retoma do último ponto registrado.",
+        "Os itens que já tinham terminado não são feitos de novo." ] }
+      : { titulo: "Recomeçar do zero?", botao: "Recomeçar do zero", perigo: true, executar, efeito: [
+        "O progresso desta execução é descartado e ela volta para a fila desde o início.",
+        "Itens que já tinham sido feitos serão feitos de novo. Confira se isso não duplica lançamentos." ] };
+  }
   if (decisao === "continuar") {
     return {
       titulo: "Continuar de onde parou?",
@@ -417,7 +434,7 @@ function ListaDeJobs({
   prioridade,
   cancelar,
 }: {
-  jobs: JobNaFila[];
+  jobs: Array<JobNaFila | JobAnonimo>;
   agora: Date;
   ocupado: string | null;
   prioridade: (job: JobNaFila, valor: number) => void;
@@ -444,7 +461,16 @@ function ListaDeJobs({
             <span className="sr-only">Ações</span>
           </div>
           <ol className="divide-y divide-border">
-            {jobs.map((job) => (
+            {jobs.map((job) => ehAnonimo(job) ? (
+              // ADR-082: execução de automação que a pessoa não vê; só ocupa o lugar na fila.
+              <li key={`outra-${job.posicao}`} className="flex flex-wrap items-center gap-4 px-4 py-3.5 text-muted-foreground" data-testid="job-anonimo">
+                <span className="titulo-condensado flex h-9 w-9 items-center justify-center rounded-md bg-muted text-lg">{job.posicao}</span>
+                <span className="flex-1 font-medium">Outra automação aguardando execução</span>
+                <span className="tabular text-xs">
+                  {job.inicio_previsto ? `${horario(job.inicio_previsto, agora)} → ${job.termino_previsto ? horario(job.termino_previsto, agora) : "?"}` : "Sem previsão"}
+                </span>
+              </li>
+            ) : (
               <LinhaJob
                 key={job.job_id}
                 job={job}

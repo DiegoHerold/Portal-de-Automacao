@@ -61,10 +61,11 @@ def test_concessao_na_automacao_mostra_ela_no_catalogo_sem_permissao_na_categori
     with com_login(cliente, email) as cab:
         ids = [a["id"] for a in cliente.get("/api/v1/automations", headers=cab).json()]
         assert automation_id in ids and outra not in ids
-        assert automation_id in [c["automation_id"] for c in cliente.get("/api/v1/automations/catalogo", headers=cab).json()]
         assert cliente.get(base, headers=cab).status_code == 200
-        assert cliente.get(f"{base}/versions", headers=cab).status_code == 200
-        assert cliente.get(f"{base}/sources", headers=cab).status_code == 200
+        # ADR-082: sem "Detalhes técnicos", origem, versões e fontes ficam de fora (o cartão sai sem essa linha).
+        assert cliente.get("/api/v1/automations/catalogo", headers=cab).json() == []
+        assert cliente.get(f"{base}/versions", headers=cab).status_code == 403
+        assert cliente.get(f"{base}/sources", headers=cab).status_code == 403
         assert cliente.get(f"/api/v1/automations/{outra}", headers=cab).status_code == 403
 
 

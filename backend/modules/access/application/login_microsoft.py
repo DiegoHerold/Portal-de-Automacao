@@ -146,7 +146,7 @@ class Retorno:
 
 # -- destino depois de entrar: só telas do Portal --------------------------------------------------
 _RAIZES_EXTRAS = {"settings", "pendencias", "execucoes", "jobs", "dispatch", "triggers", "governance"}
-RAIZES_DO_PORTAL = frozenset({f.href.strip("/").split("/")[0] for f in FUNCIONALIDADES} | _RAIZES_EXTRAS)
+RAIZES_DO_PORTAL = frozenset({f.href.strip("/").split("/")[0] for f in FUNCIONALIDADES if f.href} | _RAIZES_EXTRAS)
 _DESTINO = re.compile(r"/[A-Za-z0-9/_-]*(\?[A-Za-z0-9_.~%&=+,:-]*)?(#[A-Za-z0-9_-]*)?")
 
 

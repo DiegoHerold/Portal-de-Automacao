@@ -246,7 +246,7 @@ test("Dados: automação sem persistência não tem nada a cuidar", async ({ pag
     if (caminho === "/automations/7/dados") return resposta({ automacao: { id: 7, nome: "Integração Contábil" }, versao: { id: 30, versao: "0.3.4" },
       declaracao: null, conjunto: null, maquinas: [], operacoes: [], backups: [], pendencias: [], pode_mudar: false });
     return undefined;
-  }, { role: "viewer", rbac_permissions: ["automacoes.ver"] });
+  }, { role: "viewer", rbac_permissions: ["automacoes.ver", "detalhes_tecnicos.ver"] });
   await abrir(page, "/automations/7#dados");
   await expect(page.getByTestId("dados")).toContainText("Esta automação não guarda dados entre execuções");
   expect(erros).toEqual([]);

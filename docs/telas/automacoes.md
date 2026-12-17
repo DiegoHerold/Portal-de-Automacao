@@ -364,6 +364,19 @@ O caminho recomendado para automação que o Agent roda é **Publicar automaçã
 
 Na criação pelo ZIP ou por Publicar automação, a categoria é obrigatória. Pelo ZIP, a primeira versão já entra publicada se a versão de runtime pedida estiver publicada; senão (e nas versões seguintes), fica para publicar na aba Técnico.
 
+## Visão simples (sem Detalhes técnicos)
+
+Quem não tem a funcionalidade **Detalhes técnicos** (o Operator; ver Papéis, ADR-082):
+
+- Catálogo: cartões sem origem, repositório, ramo, versão nem aviso de atualização (`GET /automations/catalogo`
+  volta vazio; `key`, `package_url` e `package_sha256` vêm nulos). Sem a ordem "Versão mais recente".
+- Página da automação: só as abas **Visão geral**, **Itens**, **Histórico** e **Arquivos**. Endereço com outra aba
+  (`#tecnico`, `#campos`...) abre a Visão geral. Sem o atalho "Ver as entradas".
+- As APIs das abas técnicas respondem 403: requisitos, configuração, dados da automação, fontes, versões,
+  pacotes e preferências de máquina.
+- Executar: sem a escolha de máquinas; o pedido segue a ordem da automação (o servidor ignora `maquinas` e
+  `maquina_id`, e `GET .../itens/destinos` volta vazio). Os campos do pedido continuam no formulário.
+
 ## Quem pode
 
 - **Ver** (`automacoes.ver`, que dá `automation.read`): abre a lista e as páginas. A lista e a página mostram as automações das categorias em que a pessoa pode ver (pelos times dela ou permissões próprias) e, desde 17/12/2026, também as em que ela tem alguma concessão na própria automação (Acesso da automação › Quem pode o quê, direto ou pelo time; qualquer concessão dá "Ver execuções"). Abrir a página, a origem e as versões seguem a mesma regra. Abas que dependem da categoria (por exemplo Configuração, Requisitos e Dados) continuam pedindo a categoria.

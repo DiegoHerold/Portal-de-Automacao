@@ -15,7 +15,13 @@ from sqlalchemy.orm import Session
 from infrastructure.github import GithubApiError, GithubAppClient, GithubAppNotConfiguredError
 from infrastructure.config import get_settings
 from infrastructure.database import get_db
-from modules.access.api.authorization import acesso_por_automacao, ensure_automation_action, ensure_automation_grant
+from modules.access.api.authorization import (
+    acesso_por_automacao,
+    ensure_automation_action,
+    ensure_automation_grant,
+    exige_visao_tecnica,
+    visao_tecnica,
+)
 from modules.access.domain.concessao import VER_EXECUCOES
 from modules.access.api.dependencies import get_current_user
 from modules.access.application.use_cases import PermissionChecker
@@ -93,6 +99,8 @@ from modules.storage.domain.stored_object import StoredObject, StoredObjectStatu
 from modules.storage.domain.upload_session import UploadSession, UploadSessionStatus
 
 router = APIRouter()
+# ADR-082: versões, origens, pacotes e máquinas preferidas só para quem tem "Detalhes técnicos".
+_TECNICA = [Depends(exige_visao_tecnica())]
 
 
 @router.get("/categories", response_model=list[CategoryResponse])
@@ -187,13 +195,17 @@ def list_automations(
 ) -> list[AutomationResponse]:
     adapters = build_catalog_adapters(db)
     automations = ListAutomations(adapters.catalog).execute()
-    return [AutomationResponse.model_validate(item, from_attributes=True) for item in _visiveis(db, user, automations)]
+    tecnica = visao_tecnica(db, user)
+    return [_para_quem_ve(AutomationResponse.model_validate(item, from_attributes=True), tecnica)
+            for item in _visiveis(db, user, automations)]
 
 
 @router.get("/automations/catalogo")
 def resumo_do_catalogo(db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> list[dict[str, Any]]:
     """Para os cartões do Catálogo (16/12/2026): origem, repositório e ramo, versão publicada e se a última
     verificação achou atualização, das automações que a pessoa vê. Não pergunta nada ao GitHub."""
+    if not visao_tecnica(db, user):
+        return []  # ADR-082: origem, repositório, ramo e versão são detalhes técnicos
     automations = _visiveis(db, user, ListAutomations(build_catalog_adapters(db).catalog).execute())
     return resumo_do_catalogo_de(db, [item.id for item in automations])
 
@@ -211,7 +223,7 @@ def get_automation(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     if not _is_admin(user):
         ensure_automation_grant(db, user, automation_id, VER_EXECUCOES)
-    return AutomationResponse.model_validate(automation, from_attributes=True)
+    return _para_quem_ve(AutomationResponse.model_validate(automation, from_attributes=True), visao_tecnica(db, user))
 
 
 @router.post("/automations", response_model=AutomationResponse, status_code=status.HTTP_201_CREATED)
@@ -363,7 +375,7 @@ def restore_automation(
     return AutomationResponse.model_validate(result, from_attributes=True)
 
 
-@router.get("/automations/{automation_id}/sources", response_model=list[AutomationSourceResponse])
+@router.get("/automations/{automation_id}/sources", response_model=list[AutomationSourceResponse], dependencies=_TECNICA)
 def list_automation_sources(
     automation_id: int,
     db: Session = Depends(get_db),
@@ -377,7 +389,7 @@ def list_automation_sources(
     ]
 
 
-@router.get("/automations/{automation_id}/versions", response_model=list[AutomationVersionResponse])
+@router.get("/automations/{automation_id}/versions", response_model=list[AutomationVersionResponse], dependencies=_TECNICA)
 def list_automation_versions(
     automation_id: int,
     db: Session = Depends(get_db),
@@ -391,7 +403,7 @@ def list_automation_versions(
     ]
 
 
-@router.get("/automations/{automation_id}/worker-preferences", response_model=list[WorkerPreferenceResponse])
+@router.get("/automations/{automation_id}/worker-preferences", response_model=list[WorkerPreferenceResponse], dependencies=_TECNICA)
 def get_worker_preferences(
     automation_id: int,
     db: Session = Depends(get_db),
@@ -550,7 +562,7 @@ def create_automation_version(
     return response
 
 
-@router.get("/automation-versions/{version_id}", response_model=AutomationVersionResponse)
+@router.get("/automation-versions/{version_id}", response_model=AutomationVersionResponse, dependencies=_TECNICA)
 def get_automation_version(
     version_id: int,
     db: Session = Depends(get_db),
@@ -752,7 +764,7 @@ def abort_package_upload(
     AbortPackageUpload(adapters.upload_sessions, adapters.audit, adapters.transaction).execute(upload_session_id, _actor(user))
 
 
-@router.get("/packages/{package_id}", response_model=PackageResponse)
+@router.get("/packages/{package_id}", response_model=PackageResponse, dependencies=_TECNICA)
 def get_package(
     package_id: str,
     db: Session = Depends(get_db),
@@ -763,7 +775,7 @@ def get_package(
     return PackageResponse.model_validate(result, from_attributes=True)
 
 
-@router.get("/packages/{package_id}/validation")
+@router.get("/packages/{package_id}/validation", dependencies=_TECNICA)
 def get_package_validation(
     package_id: str,
     db: Session = Depends(get_db),
@@ -904,6 +916,13 @@ def _runtime_response(runtime: RuntimeDTO, versions: list[RuntimeVersionDTO]) ->
             ]
         }
     )
+
+
+def _para_quem_ve(resposta: AutomationResponse, tecnica: bool) -> AutomationResponse:
+    """ADR-082: sem "Detalhes técnicos", a automação sai sem a chave técnica e sem o pacote."""
+    if tecnica:
+        return resposta
+    return resposta.model_copy(update={"key": None, "package_url": None, "package_sha256": None})
 
 
 def _is_admin(user: Any) -> bool:

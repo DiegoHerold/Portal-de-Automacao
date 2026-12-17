@@ -80,6 +80,8 @@ quando chega aviso pelo WebSocket.
 - `execucoes.gerenciar`: dá as permissões técnicas de criar, cancelar e repetir execuções.
 - Na API, o detalhe, as abas e os artefatos pedem "ver execuções" na automação; disparar e
   cancelar pedem "executar" na automação. Os botões aparecem para todos.
+- Sem **Detalhes técnicos** (ADR-082), a tela não abre nem pelo endereço e o botão "Detalhes técnicos" some do
+  Acompanhar: a pessoa acompanha pelo Histórico (`/execucoes/{id}`).
 
 ## Por dentro
 

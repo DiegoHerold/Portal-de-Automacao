@@ -20,7 +20,7 @@ type Pedido = { metodo: string; caminho: string; corpo: unknown };
 
 const ADMIN: Usuario = { id: 1, email: "admin@teste.invalid", name: "Admin de Teste", role: "admin", permissions: [], rbac_permissions: [] };
 const SO_VE_AGENTS: Usuario = { id: 2, email: "ana@teste.invalid", name: "Ana de Teste", role: "operator", permissions: [],
-  rbac_permissions: ["agents.ver", "agent.read"] };
+  rbac_permissions: ["agents.ver", "agent.read", "detalhes_tecnicos.ver"] };
 const COMMIT = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 
 type Versao = {

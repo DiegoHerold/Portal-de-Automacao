@@ -19,7 +19,7 @@ type Pedido = { metodo: string; caminho: string; corpo: unknown };
 
 const ADMIN: Usuario = { id: 1, email: "admin@teste.invalid", name: "Admin de Teste", role: "admin", permissions: [], rbac_permissions: [] };
 const SO_VE_AGENTS: Usuario = { id: 2, email: "ana@teste.invalid", name: "Ana de Teste", role: "operator", permissions: [],
-  rbac_permissions: ["agents.ver", "agent.read"] };
+  rbac_permissions: ["agents.ver", "agent.read", "detalhes_tecnicos.ver"] };
 const SETUP = Buffer.concat([Buffer.from("MZ"), Buffer.alloc(200)]);
 
 async function preparar(page: Page, { usuario = ADMIN, vinculosProibidos = false }: { usuario?: Usuario; vinculosProibidos?: boolean } = {}) {

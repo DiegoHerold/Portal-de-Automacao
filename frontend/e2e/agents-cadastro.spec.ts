@@ -17,7 +17,7 @@ type Pedido = { metodo: string; caminho: string; corpo: unknown };
 
 const ADMIN = { id: 1, email: "admin@teste.invalid", name: "Admin de Teste", role: "admin", permissions: [], rbac_permissions: [] };
 const SO_VE = { id: 2, email: "ana@teste.invalid", name: "Ana de Teste", role: "operator", permissions: [],
-  rbac_permissions: ["maquinas.ver", "execution.read", "agents.ver", "agent.read"] };
+  rbac_permissions: ["maquinas.ver", "execution.read", "agents.ver", "agent.read", "detalhes_tecnicos.ver"] };
 
 async function preparar(page: Page, usuario: Record<string, unknown> = ADMIN, comCadastroDeNovo = false) {
   const pedidos: Pedido[] = [];

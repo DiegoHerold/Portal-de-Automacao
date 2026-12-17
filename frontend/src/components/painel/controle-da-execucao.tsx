@@ -146,7 +146,7 @@ export function BotaoParar({ execucaoId, modo, situacao, aoParar, grande = false
     { valor: "apos_item" as const, titulo: "Parar depois do item atual",
       texto: "Termina o item que está rodando e não começa outro. Nada fica pela metade.", some: jaParando },
     { valor: "agora" as const, titulo: "Cancelar agora",
-      texto: doAgent ? "O Agent pede para a automação parar e, se ela não parar a tempo, encerra. O item em andamento fica interrompido."
+      texto: doAgent ? "O Portal pede para a automação parar e, se ela não parar a tempo, ela é encerrada. O item em andamento fica interrompido."
         : "A automação interrompe o quanto antes. O item em andamento fica interrompido e pode ser refeito ao continuar.",
       some: false },
   ].filter((o) => !o.some);

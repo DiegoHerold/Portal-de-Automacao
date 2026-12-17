@@ -203,7 +203,7 @@ test("Requisitos: quem só vê não tem campos; a senha nunca aparece", async ({
     if (caminho === "/automations/7") return resposta(AUTOMACAO_7);
     if (caminho === "/automations/7/requisitos") return resposta(requisitos({ proprio: ["ambiente", "email_admin"], dominio: ["usuario", "senha", "banco"] }));
     return undefined;
-  }, { role: "viewer", rbac_permissions: ["automacoes.ver"] });
+  }, { role: "viewer", rbac_permissions: ["automacoes.ver", "detalhes_tecnicos.ver"] });
   await abrir(page, "/automations/7#requisitos");
   const tela = page.getByTestId("requisitos");
   await expect(tela).toHaveAttribute("data-pode-editar", "nao");

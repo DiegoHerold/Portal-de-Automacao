@@ -83,6 +83,13 @@ linha do tempo de Máquinas e das Pendências.
 - Ampliar uma imagem fica registrado na auditoria; ver telas e miniaturas também, uma vez a cada
   10 min por pessoa e execução. Imagem apagada pela retenção não abre.
 
+## Visão simples (sem Detalhes técnicos)
+
+Quem não tem a funcionalidade **Detalhes técnicos** (o Operator; ver Papéis, ADR-082): as linhas trazem a competência e não trazem máquina, versão nem ids técnicos; a falha vem em
+texto simples (o que aconteceu). No Acompanhar, a falha aparece com **o que fazer**, o log chama-se
+"Detalhes da execução" e não aparecem "Onde roda", o rastro do despacho, a versão nem o botão Detalhes
+técnicos. O corte é no servidor (`backend/modules/telemetry/application/visao_simples.py`).
+
 ## Quem pode
 
 - Histórico: `historico.ver` (ou `automacoes.ver`). Só aparecem execuções das automações em que a

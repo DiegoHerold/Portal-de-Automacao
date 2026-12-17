@@ -601,7 +601,7 @@ test("Máquinas: quem só vê abre o inventário pelo nome na linha do tempo", a
       marcas: [], maquinas: [{ maquina_id: "mch_01", nome: "MAQ-01", blocos: [] }] });
     if (caminho === "/maquinas/mch_01/inventario") return resposta({ ...INVENTARIO, desatualizado: false, observado_em: em(-600) });
     return undefined;
-  }, { role: "viewer", rbac_permissions: ["maquinas.ver"] });
+  }, { role: "viewer", rbac_permissions: ["maquinas.ver", "detalhes_tecnicos.ver"] });
   await abrir(page, "/maquinas");
   await page.getByTestId("linha-do-tempo").getByRole("button", { name: "MAQ-01" }).click();
   await expect(page.getByTestId("inventario").getByTestId("sistema")).toContainText("Windows 11 Pro");
@@ -892,7 +892,7 @@ test("Configuração da automação: quem não distribui só vê; sem versão pu
     if (caminho === "/historico") return resposta({ cursor: null, execucoes: [] });
     if (caminho === "/automations/7/configuracao") return resposta(versao ? CONFIGURACAO : { ...CONFIGURACAO, versao: null, campos: [] });
     return undefined;
-  }, { role: "viewer", rbac_permissions: ["automacoes.ver", "maquinas.ver"] });
+  }, { role: "viewer", rbac_permissions: ["automacoes.ver", "maquinas.ver", "detalhes_tecnicos.ver"] });
   await abrir(page, "/automations/7#configuracao");
   const tela = page.getByTestId("configuracao");
   await expect(tela).toHaveAttribute("data-pode-editar", "nao");
@@ -925,7 +925,7 @@ test("Máquinas: o detalhe mostra as implantações da máquina, com a situaçã
     ]);
     if (caminho === "/maquinas/mch_01/inventario") return recusa("Esta máquina ainda não mandou o inventário.", 404);
     return undefined;
-  }, { role: "viewer", rbac_permissions: ["maquinas.ver"] });
+  }, { role: "viewer", rbac_permissions: ["maquinas.ver", "detalhes_tecnicos.ver"] });
   await abrir(page, "/maquinas");
   await page.getByTestId("linha-do-tempo").getByRole("button", { name: "MAQ-01" }).click();
   const lista = page.getByTestId("implantacoes");
@@ -1058,7 +1058,7 @@ test("Runtimes › Componentes: quem só vê não cadastra nem muda", async ({ p
   const { erros } = await preparar(page, (_r, caminho) => {
     if (caminho === "/componentes") return resposta([componente("excel", { nome: "Microsoft Excel", regras: [{ tipo: "executavel", padrao: "excel.exe" }] })]);
     return undefined;
-  }, { role: "viewer", rbac_permissions: ["runtimes.ver"] });
+  }, { role: "viewer", rbac_permissions: ["runtimes.ver", "detalhes_tecnicos.ver"] });
   await abrir(page, "/runtimes#componentes");
   await expect(page.locator("tr[data-componente='excel']")).toContainText("Executável excel.exe");
   await expect(page.getByTestId("novo-componente")).toHaveCount(0);
