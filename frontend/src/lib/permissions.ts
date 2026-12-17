@@ -79,3 +79,9 @@ export const MENU_SIMPLES = ["/dashboard", "/automations", "/fila", "/historico"
 export function abaDaVisaoSimples(href: string): boolean {
   return (MENU_SIMPLES as readonly string[]).includes(href) || href === "/settings";
 }
+
+/** A aba abre para esta pessoa: o papel inclui a funcionalidade e, sem "Detalhes técnicos", é uma das abas de
+ * trabalho (ADR-082). Vale para a guarda das rotas, a busca e as Configurações. */
+export function abaAcessivel(item: { href: string; funcionalidade?: string }, user: CurrentUser | null): boolean {
+  return itemVisivel(item, user) && (veDetalhesTecnicos(user) || abaDaVisaoSimples(item.href));
+}

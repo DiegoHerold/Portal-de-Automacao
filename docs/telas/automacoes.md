@@ -139,6 +139,8 @@ Onde ficam os dados que a automação guarda entre execuções (ADR-071, `contra
 
 O que a automação entregou (planilhas, TXT, o resultado de cada lote), do mais novo ao mais antigo, 50 por vez, com busca por parte do nome ou pelo código exato do item e **Carregar mais**. Só entram arquivos na situação "disponível". Cada arquivo mostra o item (ou "do lote"), quando e o tamanho, e o botão **Baixar**. As imagens dos passos não entram aqui. Cada download vai para a auditoria.
 
+A aba só aparece para quem tem "ver telas e logs" na automação (`GET /automations/{id}/acessos/minhas`); sem isso, um link para `#arquivos` abre a Visão geral.
+
 ### Aba Histórico
 
 Todas as execuções desta automação, 30 por vez, com **Carregar mais**. Cada linha leva à execução.

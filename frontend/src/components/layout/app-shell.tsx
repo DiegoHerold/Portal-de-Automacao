@@ -12,7 +12,7 @@ import { BotaoVoltar } from "@/components/layout/botao-voltar";
 import { RealtimeStatusProvider } from "@/components/layout/realtime-provider";
 import { useAuth } from "@/hooks/use-auth";
 import { ALL_NAV_ITEMS } from "@/lib/navigation";
-import { abaDaVisaoSimples, itemVisivel, veDetalhesTecnicos } from "@/lib/permissions";
+import { abaAcessivel, itemVisivel } from "@/lib/permissions";
 
 /** Telas de trabalho em quadro (editor de fluxo e execução ao vivo): ocupam a área toda, sem margem nem "Voltar". */
 export function ehAreaDeTrabalho(caminho: string): boolean {
@@ -54,10 +54,10 @@ function GuardaDaAba({ children }: PropsWithChildren) {
   const aba = [...ALL_NAV_ITEMS].sort((a, b) => b.href.length - a.href.length)
     .find((i) => pathname === i.href || pathname.startsWith(`${i.href}/`));
   // ADR-082: na visão simples, as abas técnicas (Máquinas, Agents, Execuções...) não abrem nem pelo endereço.
-  const liberada = !user || !aba || (itemVisivel(aba, user) && (veDetalhesTecnicos(user) || abaDaVisaoSimples(aba.href)));
+  const liberada = !user || !aba || abaAcessivel(aba, user);
   // Quem não tem o Painel (a tela de entrada) vai para a primeira tela que o papel dá.
   const primeira = user && !liberada && pathname === "/dashboard"
-    ? ALL_NAV_ITEMS.find((i) => i.funcionalidade && itemVisivel(i, user))?.href : undefined;
+    ? ALL_NAV_ITEMS.find((i) => i.funcionalidade && abaAcessivel(i, user))?.href : undefined;
   useEffect(() => { if (primeira) router.replace(primeira); }, [primeira, router]);
   if (liberada) return <>{children}</>;
   return (

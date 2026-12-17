@@ -13,6 +13,7 @@ import { SenhaEAcesso } from "@/components/settings/senha-e-acesso";
 import { useTheme } from "@/components/theme/theme-provider";
 import { useAuth } from "@/hooks/use-auth";
 import { API_BASE_URL } from "@/lib/constants";
+import { veDetalhesTecnicos } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 
 const ABAS = [
@@ -38,8 +39,10 @@ export function SettingsPanel() {
   const [aba, setAba] = useState<Aba>("menu");
   const conteudo = useRef<HTMLDivElement>(null);
   const admin = user?.role === "admin";
-  const abas = ABAS.filter((a) => a.id !== "publicacao" || admin);
-  const atual: Aba = aba === "publicacao" && !admin ? "menu" : aba;
+  // ADR-082: Sistema (API, autenticação, GitHub App) é detalhe técnico.
+  const tecnica = veDetalhesTecnicos(user);
+  const abas = ABAS.filter((a) => (a.id !== "publicacao" || admin) && (a.id !== "sistema" || tecnica));
+  const atual: Aba = (aba === "publicacao" && !admin) || (aba === "sistema" && !tecnica) ? "menu" : aba;
 
   useEffect(() => {
     const ler = () => setAba(abaDoEndereco());

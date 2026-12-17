@@ -36,7 +36,7 @@ function filaSimples() {
   };
 }
 
-async function preparar(page: Page) {
+async function preparar(page: Page, acoes = ["ver_execucoes", "ver_telas_e_logs", "executar"]) {
   const erros: string[] = [];
   page.on("pageerror", (err) => erros.push(String(err)));
   await page.addInitScript(() => window.localStorage.setItem("portal_token", "token-de-teste"));
@@ -52,6 +52,7 @@ async function preparar(page: Page) {
     if (caminho === "/historico") return json({ cursor: null, execucoes: [] });
     if (caminho === "/automations/7") return json({ id: 7, name: "Integração Contábil", slug: "integracao-contabil", status: "active", is_active: true, description: null });
     if (caminho === "/automations/7/formulario") return json({ entrada: [], item: null });
+    if (caminho === "/automations/7/acessos/minhas") return json({ acoes });
     return json([]);
   });
   return { erros };
@@ -96,5 +97,30 @@ test("aba técnica não abre pelo endereço, e a automação mostra só as quatr
   await expect(abas).toHaveText(["Visão geral", "Itens", "Arquivos", "Histórico"]);
   await expect(page.getByRole("button", { name: "Visão geral" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByText("Ver as entradas")).toHaveCount(0);
+  expect(erros).toEqual([]);
+});
+
+test("sem 'ver telas e logs' na automação, a aba Arquivos não aparece e o link dela abre a visão geral", async ({ page }) => {
+  const { erros } = await preparar(page, ["ver_execucoes", "executar"]);
+  await page.goto("/automations/7#arquivos");
+  const abas = page.getByRole("navigation", { name: "Seções da automação" }).getByRole("button");
+  await expect(abas).toHaveText(["Visão geral", "Itens", "Histórico"]);
+  await expect(page.getByRole("button", { name: "Visão geral" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByText("Não foi possível carregar")).toHaveCount(0);
+  expect(erros).toEqual([]);
+});
+
+test("Configurações do Operator: só as abas de trabalho, sempre no menu, e sem a aba Sistema", async ({ page }) => {
+  const { erros } = await preparar(page);
+  await page.goto("/settings");
+  const areas = page.getByTestId("areas-do-portal");
+  await expect(areas.getByRole("link", { name: "Artefatos" })).toBeVisible();
+  for (const tecnica of ["Execuções", "Fluxos", "Webhooks", "Agents", "Máquinas"]) {
+    await expect(areas.getByRole("link", { name: tecnica, exact: true })).toHaveCount(0);
+  }
+  await expect(areas.getByRole("checkbox")).toHaveCount(0);
+  await expect(areas.getByText("Sempre no menu", { exact: true })).toHaveCount(7);
+  await expect(areas).not.toContainText(/máquina/i);
+  await expect(page.getByRole("button", { name: "Sistema" })).toHaveCount(0);
   expect(erros).toEqual([]);
 });

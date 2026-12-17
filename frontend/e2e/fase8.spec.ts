@@ -81,6 +81,7 @@ async function preparar(page: Page, tema: "light" | "dark" = "light") {
       proposta = null;
       return json({ criados: chaves.filter((c) => c !== "5081").length, alterados: chaves.includes("5081") ? 1 : 0, iguais: 0 });
     }
+    if (caminho === "/automations/7/acessos/minhas") return json({ acoes: ["ver_execucoes", "ver_telas_e_logs", "executar"] });
     if (caminho === "/automations/7/arquivos") {
       const busca = url.searchParams.get("busca");
       const todos = [

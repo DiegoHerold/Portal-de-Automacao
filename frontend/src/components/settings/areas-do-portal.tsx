@@ -6,7 +6,7 @@ import { ArrowUpRight, GripVertical, RotateCcw } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { aplicarOrdem, restaurarMenu, salvarMenu, useMenuItens, useMenuOrdem } from "@/lib/menu";
 import { NAV_GROUPS, type NavItem } from "@/lib/navigation";
-import { itemVisivel } from "@/lib/permissions";
+import { abaAcessivel, veDetalhesTecnicos } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
@@ -24,7 +24,7 @@ const DESCRICOES: Record<string, string> = {
   "/categories": "Agrupamento das automações e permissões.",
   "/runtimes": "Ambientes que o Agent usa para rodar pacotes.",
   "/workers": "Agents instalados nas máquinas.",
-  "/storage": "Arquivos guardados pelo portal.",
+  "/storage": "Os arquivos que as automações geraram, para ver e baixar.",
   "/audit": "Quem fez o quê, e quando.",
   "/secrets": "Senhas e chaves usadas pelas automações.",
   "/service-accounts": "Acessos de sistemas que falam com o portal.",
@@ -38,8 +38,15 @@ const DESCRICOES: Record<string, string> = {
   "/emails": "O que o Portal enviou por e-mail e para quais domínios as automações podem mandar.",
 };
 
-export function podeVer(item: NavItem, user: Parameters<typeof itemVisivel>[1]): boolean {
-  return itemVisivel(item, user);
+/** Na visão simples (ADR-082), as mesmas áreas sem falar de máquinas, versões ou cadastro técnico. */
+const DESCRICOES_SIMPLES: Record<string, string> = {
+  "/dashboard": "O que está rodando agora, o que aguarda, pendências e próximos agendamentos.",
+  "/fila": "O que está rodando, o que aguarda execução e quando começa.",
+  "/automations": "As automações que você pode executar e acompanhar.",
+};
+
+export function podeVer(item: NavItem, user: Parameters<typeof abaAcessivel>[1]): boolean {
+  return abaAcessivel(item, user);
 }
 
 /**
@@ -49,8 +56,11 @@ export function podeVer(item: NavItem, user: Parameters<typeof itemVisivel>[1]):
  */
 export function AreasDoPortal() {
   const { user } = useAuth();
-  const noMenu = useMenuItens();
+  const menuSalvo = useMenuItens();
   const ordem = useMenuOrdem();
+  // Na visão simples, as sete abas de trabalho ficam sempre no menu (só a ordem muda).
+  const simples = Boolean(user) && !veDetalhesTecnicos(user);
+  const noMenu = simples ? new Set(NAV_GROUPS.flatMap((g) => g.items.map((i) => i.href))) : menuSalvo;
   const categorias = aplicarOrdem(NAV_GROUPS, ordem)
     .map((g) => ({ ...g, items: g.items.filter((i) => podeVer(i, user)) }))
     .filter((g) => g.items.length > 0);
@@ -70,7 +80,9 @@ export function AreasDoPortal() {
         <div>
           <h2 className="titulo-condensado text-2xl">Menu e atalhos</h2>
           <p className="max-w-2xl text-muted-foreground">
-            Tudo o que você pode abrir no portal. Ligue o que quer à mão no menu lateral; o resto continua aqui.
+            {simples
+              ? "Tudo o que você pode abrir no portal. As abas de trabalho ficam sempre no menu lateral."
+              : "Tudo o que você pode abrir no portal. Ligue o que quer à mão no menu lateral; o resto continua aqui."}
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -105,13 +117,19 @@ export function AreasDoPortal() {
                         {item.label}
                         <ArrowUpRight className="h-3.5 w-3.5 opacity-0 transition-opacity group-hover:opacity-100" />
                       </Link>
-                      {DESCRICOES[item.href] && <p className="text-sm text-muted-foreground">{DESCRICOES[item.href]}</p>}
+                      {(simples ? DESCRICOES_SIMPLES[item.href] ?? DESCRICOES[item.href] : DESCRICOES[item.href]) && (
+                        <p className="text-sm text-muted-foreground">{simples ? DESCRICOES_SIMPLES[item.href] ?? DESCRICOES[item.href] : DESCRICOES[item.href]}</p>
+                      )}
                     </div>
+                    {simples ? (
+                      <span className="shrink-0 text-sm font-medium text-titulo">Sempre no menu</span>
+                    ) : (
                     <label className="flex shrink-0 cursor-pointer items-center gap-2 text-sm">
                       <span className={ligado ? "font-medium text-titulo" : "text-muted-foreground"}>{ligado ? "No menu" : "Fora do menu"}</span>
                       <input type="checkbox" className="h-5 w-5 cursor-pointer accent-[hsl(var(--primary))]" checked={ligado}
                         onChange={(e) => alternar(item.href, e.target.checked)} aria-label={`Mostrar ${item.label} no menu`} />
                     </label>
+                    )}
                   </li>
                 );
               })}

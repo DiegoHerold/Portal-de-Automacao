@@ -8,7 +8,7 @@ import { Portal } from "@/components/ui/portal";
 import { ALL_NAV_ITEMS } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/use-auth";
-import { itemVisivel } from "@/lib/permissions";
+import { abaAcessivel } from "@/lib/permissions";
 
 export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const router = useRouter();
@@ -18,7 +18,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
 
   const visibleItems = useMemo(
     () =>
-      ALL_NAV_ITEMS.filter((item) => itemVisivel(item, user)),
+      ALL_NAV_ITEMS.filter((item) => abaAcessivel(item, user)),
     [user],
   );
 

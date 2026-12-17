@@ -16,6 +16,8 @@ Em tela larga, o título e as abas ficam parados: só o conteúdo da aba rola, e
 - Em cada tela, a chave **No menu / Fora do menu**.
 - A contagem "N de M no menu" e o botão **Restaurar padrão**.
 - A dica de que a ordem se muda arrastando no próprio menu (ou Alt+seta no item).
+- Sem **Detalhes técnicos** (ADR-082): só as sete abas de trabalho, cada uma com "Sempre no menu" (sem a chave) e
+  frases sem máquinas nem versões. A busca (⌘K) também só acha essas abas.
 
 ### Notificações
 
@@ -43,6 +45,7 @@ Em tela larga, o título e as abas ficam parados: só o conteúdo da aba rola, e
 ### Sistema
 
 - Endereço da API, o modo de autenticação (token JWT no cabeçalho) e o link **Gerenciar integração** do GitHub App (abre `/settings/integrations`).
+- Só para quem tem **Detalhes técnicos**; para os outros a aba não aparece e `#sistema` abre Menu e atalhos.
 
 ### Publicação (só administrador)
 
@@ -143,7 +146,8 @@ Detalhes que o código confirma:
 
 - **Configurações** não tem funcionalidade: qualquer pessoa logada abre e muda as próprias preferências, a senha e os navegadores.
 - **Conta Microsoft**: qualquer pessoa ativa liga a própria (usuário de conta de serviço não). Desligar é em Usuários, com `usuarios.gerenciar`.
-- **Menu e atalhos** mostra só as telas que o papel da pessoa abre.
+- **Menu e atalhos** mostra só as telas que o papel da pessoa abre (na visão simples, só as abas de trabalho; regra
+  `abaAcessivel` em `frontend/src/lib/permissions.ts`, a mesma da guarda das rotas e da busca).
 - Os avisos **Máquina offline** e **Fila parada** só aparecem para os papéis `admin` e `manager`.
 - **Integrações**: a página abre para qualquer pessoa logada, mas listar, conectar, testar, trocar o token, desativar, reativar e apagar exigem `automacoes.gerenciar` (sem ela, a lista mostra o erro do backend).
 - **Publicação**: só o papel `admin` vê a aba e usa as rotas (`403` para os outros). Preparar a declaração exige também a conta Microsoft do publicador.

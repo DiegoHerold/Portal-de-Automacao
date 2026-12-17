@@ -54,7 +54,11 @@ export function AutomacaoView({ id }: { id: string }) {
   const [executando, setExecutando] = useState(false);
   const { token, user } = useAuth();
   const tecnica = veDetalhesTecnicos(user);
-  const abas = tecnica ? ABAS : ABAS.filter((a) => ABAS_SIMPLES.includes(a.id));
+  // Os arquivos têm dados de clientes: a aba só aparece para quem tem "ver telas e logs" nesta automação.
+  const minhas = useApi<{ acoes: string[] }>(`/automations/${id}/acessos/minhas`);
+  const veArquivos = minhas.data?.acoes?.includes("ver_telas_e_logs") ?? false;
+  const abas = (tecnica ? ABAS : ABAS.filter((a) => ABAS_SIMPLES.includes(a.id)))
+    .filter((a) => a.id !== "arquivos" || veArquivos);
 
   useEffect(() => {
     const ler = () => {
@@ -73,6 +77,11 @@ export function AutomacaoView({ id }: { id: string }) {
     setAba(nova);
     window.history.replaceState(null, "", `#${nova}`);
   }
+
+  // Link guardado para #arquivos sem a permissão: fica na visão geral.
+  useEffect(() => {
+    if (aba === "arquivos" && minhas.data && !veArquivos) abrir("geral");
+  }, [aba, minhas.data, veArquivos]);
 
   if (automacao.error && !automacao.data) return <ErrorState message={automacao.error} onRetry={() => void automacao.refetch()} />;
   const numero = Number(id);
@@ -129,7 +138,7 @@ export function AutomacaoView({ id }: { id: string }) {
       {tecnica && aba === "configuracao" && <ConfiguracaoDaAutomacaoView id={id} />}
       {tecnica && aba === "requisitos" && <RequisitosDaAutomacaoView id={id} />}
       {tecnica && aba === "dados" && <DadosDaAutomacaoView id={id} />}
-      {aba === "arquivos" && <ArquivosDaAutomacao id={id} />}
+      {aba === "arquivos" && veArquivos && <ArquivosDaAutomacao id={id} />}
       {aba === "historico" && <HistoricoDaAutomacao id={id} />}
       {tecnica && aba === "tecnico" && <TecnicoDaAutomacao id={id} />}
 
