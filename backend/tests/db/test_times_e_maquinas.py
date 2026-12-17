@@ -46,6 +46,28 @@ def _auditoria(sessao, acao: str) -> list[str]:
     return [r for (r,) in sessao.execute(text("SELECT resource_id FROM audit_events WHERE action = :a ORDER BY occurred_at"), {"a": acao})]
 
 
+def test_concessao_na_automacao_mostra_ela_no_catalogo_sem_permissao_na_categoria(cliente, sessao) -> None:
+    """17/12/2026: quem só tem concessão na automação (Acesso › Quem pode o quê) a vê no Catálogo e abre a página;
+    a outra automação da mesma categoria, sem concessão, continua escondida."""
+    automation_id, _ = automacao(sessao)
+    outra, _ = automacao(sessao)
+    uid, email = _pessoa(sessao)
+    base = f"/api/v1/automations/{automation_id}"
+    with com_login(cliente, email) as cab:
+        assert automation_id not in [a["id"] for a in cliente.get("/api/v1/automations", headers=cab).json()]
+        assert cliente.get(base, headers=cab).status_code == 403
+
+    assert cliente.put(f"{base}/acessos", json={"user_id": uid, "acoes": ["executar"]}).status_code == 200
+    with com_login(cliente, email) as cab:
+        ids = [a["id"] for a in cliente.get("/api/v1/automations", headers=cab).json()]
+        assert automation_id in ids and outra not in ids
+        assert automation_id in [c["automation_id"] for c in cliente.get("/api/v1/automations/catalogo", headers=cab).json()]
+        assert cliente.get(base, headers=cab).status_code == 200
+        assert cliente.get(f"{base}/versions", headers=cab).status_code == 200
+        assert cliente.get(f"{base}/sources", headers=cab).status_code == 200
+        assert cliente.get(f"/api/v1/automations/{outra}", headers=cab).status_code == 403
+
+
 def test_time_da_permissoes_por_categoria_e_por_automacao_aos_membros(cliente, sessao) -> None:
     automation_id, _ = automacao(sessao)
     categoria = sessao.execute(text("SELECT category_id FROM automations WHERE id = :a"), {"a": automation_id}).scalar_one()

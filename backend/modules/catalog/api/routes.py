@@ -15,7 +15,8 @@ from sqlalchemy.orm import Session
 from infrastructure.github import GithubApiError, GithubAppClient, GithubAppNotConfiguredError
 from infrastructure.config import get_settings
 from infrastructure.database import get_db
-from modules.access.api.authorization import ensure_automation_action
+from modules.access.api.authorization import acesso_por_automacao, ensure_automation_action, ensure_automation_grant
+from modules.access.domain.concessao import VER_EXECUCOES
 from modules.access.api.dependencies import get_current_user
 from modules.access.application.use_cases import PermissionChecker
 from modules.access.domain.times import efetivas
@@ -186,24 +187,14 @@ def list_automations(
 ) -> list[AutomationResponse]:
     adapters = build_catalog_adapters(db)
     automations = ListAutomations(adapters.catalog).execute()
-    if _is_admin(user):
-        return [AutomationResponse.model_validate(item, from_attributes=True) for item in automations]
-    allowed_category_ids = _allowed_category_ids(user, "can_view")
-    return [
-        AutomationResponse.model_validate(item, from_attributes=True)
-        for item in automations
-        if item.category_id in allowed_category_ids
-    ]
+    return [AutomationResponse.model_validate(item, from_attributes=True) for item in _visiveis(db, user, automations)]
 
 
 @router.get("/automations/catalogo")
 def resumo_do_catalogo(db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> list[dict[str, Any]]:
     """Para os cartões do Catálogo (16/12/2026): origem, repositório e ramo, versão publicada e se a última
     verificação achou atualização, das automações que a pessoa vê. Não pergunta nada ao GitHub."""
-    automations = ListAutomations(build_catalog_adapters(db).catalog).execute()
-    if not _is_admin(user):
-        permitidas = _allowed_category_ids(user, "can_view")
-        automations = [item for item in automations if item.category_id in permitidas]
+    automations = _visiveis(db, user, ListAutomations(build_catalog_adapters(db).catalog).execute())
     return resumo_do_catalogo_de(db, [item.id for item in automations])
 
 
@@ -219,7 +210,7 @@ def get_automation(
     except CatalogError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     if not _is_admin(user):
-        ensure_automation_action(db, user, automation_id, "can_view")
+        ensure_automation_grant(db, user, automation_id, VER_EXECUCOES)
     return AutomationResponse.model_validate(automation, from_attributes=True)
 
 
@@ -378,7 +369,7 @@ def list_automation_sources(
     db: Session = Depends(get_db),
     user: Any = Depends(get_current_user),
 ) -> list[AutomationSourceResponse]:
-    ensure_automation_action(db, user, automation_id, "can_view")
+    ensure_automation_grant(db, user, automation_id, VER_EXECUCOES)
     adapters = build_catalog_adapters(db)
     return [
         AutomationSourceResponse.model_validate(item, from_attributes=True)
@@ -392,7 +383,7 @@ def list_automation_versions(
     db: Session = Depends(get_db),
     user: Any = Depends(get_current_user),
 ) -> list[AutomationVersionResponse]:
-    ensure_automation_action(db, user, automation_id, "can_view")
+    ensure_automation_grant(db, user, automation_id, VER_EXECUCOES)
     adapters = build_catalog_adapters(db)
     return [
         AutomationVersionResponse.model_validate(item, from_attributes=True)
@@ -918,6 +909,17 @@ def _runtime_response(runtime: RuntimeDTO, versions: list[RuntimeVersionDTO]) ->
 def _is_admin(user: Any) -> bool:
     role = getattr(user, "role", None)
     return getattr(role, "slug", None) == RoleSlug.ADMIN.value
+
+
+def _visiveis(db: Session, user: Any, automations: list[Any]) -> list[Any]:
+    """As automações que a pessoa vê no Catálogo: pela categoria (``can_view``) ou por concessão na própria
+    automação (Acesso › Quem pode o quê; qualquer concessão dá "Ver execuções"). A mesma regra do Histórico."""
+    if _is_admin(user):
+        return list(automations)
+    pela_categoria = _allowed_category_ids(user, "can_view")
+    acesso = acesso_por_automacao(db)
+    return [item for item in automations
+            if item.category_id in pela_categoria or acesso.pode(user, int(item.id), VER_EXECUCOES)]
 
 
 def _allowed_category_ids(user: Any, action: str) -> set[int]:

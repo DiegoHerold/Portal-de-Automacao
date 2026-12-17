@@ -366,7 +366,7 @@ Na criação pelo ZIP ou por Publicar automação, a categoria é obrigatória. 
 
 ## Quem pode
 
-- **Ver** (`automacoes.ver`, que dá `automation.read`): abre a lista e as páginas. A lista e a página mostram só automações das categorias em que a pessoa pode ver (pelos times dela ou permissões próprias).
+- **Ver** (`automacoes.ver`, que dá `automation.read`): abre a lista e as páginas. A lista e a página mostram as automações das categorias em que a pessoa pode ver (pelos times dela ou permissões próprias) e, desde 17/12/2026, também as em que ela tem alguma concessão na própria automação (Acesso da automação › Quem pode o quê, direto ou pelo time; qualquer concessão dá "Ver execuções"). Abrir a página, a origem e as versões seguem a mesma regra. Abas que dependem da categoria (por exemplo Configuração, Requisitos e Dados) continuam pedindo a categoria.
 - **Gerenciar** (`automacoes.gerenciar`, que dá `automation.create`, `automation.update`, `automation.publish` e `automation.block`): mostra Nova automação, Editar, Arquivar, Restaurar e Apagar na lista; libera publicar (GitHub ou pasta), enviar o ZIP e as Exceções de acesso.
 - Publicar automação: `automacoes.gerenciar` (a tela, o botão Publicar nova versão do Técnico e todas as rotas de `/publicacao/rascunhos`; sem ela, a tela diz "Só quem gerencia automações publica"). As conexões do GitHub pedem a mesma permissão.
 - Instalada numa máquina: criar pede "criar" na categoria escolhida; gerar o código e a lista de ligação pedem `maquinas.gerenciar` (sem ela, a automação é criada e a tela avisa que o código não saiu).
