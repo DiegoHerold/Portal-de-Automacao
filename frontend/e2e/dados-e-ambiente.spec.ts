@@ -405,7 +405,6 @@ test("Assistente de publicação: importar o .env com prévia, acrescentar vari�
   await expect(page.getByTestId("proxima-etapa")).toContainText("Assinar e instalar");
   await page.getByTestId("proxima-etapa-topo").click();
   await expect(page).toHaveURL(/etapa=implantacao$/);
-  await expect(page.getByTestId("antes-dados")).toContainText("Importar dump em MAQ65: em andamento");
   await expect(page.getByTestId("passo-assinar")).toHaveAttribute("data-feito", "nao");
   await page.reload();
   await expect(page.getByTestId("configurar")).toHaveAttribute("data-etapa", "implantacao");
@@ -449,6 +448,7 @@ test("Assinar e instalar: o dump escolhido sobe em partes; sem chave, o admin in
     if (caminho === "/automations/7/dados/envios/den_1/concluir") {
       return resposta({ id: "den_1", nome: "dados.zip", tamanho: tamanhoDoEnvio, recebido: tamanhoDoEnvio, sha256: "c".repeat(64), concluido: true, expira_em: em(86400) });
     }
+    if (caminho === "/automations/7/dados/preparacao/tentar") return resposta(dd);
     if (caminho === "/automations/7/dados/preparacao" && r.method() === "PUT") {
       dd = { ...dd, preparacao: { maquina_id: "mch_65", maquina_nome: "MAQ65", tipo: "importar", envio_id: "den_1", envio_nome: "dados.zip",
         envio_tamanho: conteudo.length, escolhida_em: em(0) } };
@@ -506,11 +506,8 @@ test("Assinar e instalar: o dump escolhido sobe em partes; sem chave, o admin in
   await page.getByTestId("proxima-etapa-topo").click();
   await expect(page).toHaveURL(/etapa=implantacao$/);
   // A revisão do que vai ser instalado: de onde vem, o commit e o pacote, e o que falta.
-  const revisao = page.getByTestId("revisao");
-  await expect(revisao.getByTestId("rev-origem")).toContainText("biason/robos @ main");
-  await expect(revisao.getByTestId("rev-commit")).toContainText("c0ffee1");
-  await expect(revisao.getByTestId("rev-pacote")).toContainText("MB");
-  await expect(page.getByTestId("antes-dados")).toHaveAttribute("data-ok", "sim");
+  await expect(page.getByTestId("revisao")).toHaveCount(0);  // 17/12/2026: as três etapas logo no alto
+  await expect(page.getByTestId("passo-assinar")).toBeVisible();
   // Servidor novo, sem declaração de chaves: primeiro a declaração, ali mesmo; depois a chave.
   await expect(page.getByTestId("enviar-declaracao")).toContainText("SEM_DECLARACAO");
   await page.getByTestId("declaracao-arquivo").setInputFiles({ name: "declaracao-de-chaves-seq2.json", mimeType: "application/json",
@@ -531,23 +528,20 @@ test("Assinar e instalar: o dump escolhido sobe em partes; sem chave, o admin in
   await expect(page.getByTestId("assinada")).toBeVisible();
   await expect(page.getByTestId("passo-enviar")).toHaveAttribute("data-feito", "sim");
   // Instalada, mas o dump ainda não foi importado: nada de "pronta para executar" nem de Executar.
-  await expect(page.getByTestId("esperando-os-dados")).toContainText("Instalada em MAQ65, mas os dados ainda não chegaram");
-  await expect(page.getByTestId("ver-os-dados")).toHaveCount(0);  // nada de voltar de etapa
-  await expect(page.getByTestId("passo-enviar").getByTestId("dados-na-maquina")).toBeVisible();
-  await expect(page.getByTestId("falta-os-dados")).toBeVisible();
+  await expect(page.getByTestId("falta-os-dados")).toContainText("falta preparar os dados");
   await expect(page.getByTestId("executar-agora")).toHaveCount(0);
-  await expect(page.getByTestId("executar-agora-sucesso")).toHaveCount(0);
+  // Os dados na linha da própria máquina; nada segura a importação, então a tela pede ao Portal para começar, sozinha.
+  await expect(page.locator("[data-maquina=MAQ65]").getByTestId("dados-da-maquina")).toBeVisible();
+  await expect.poll(() => pedidos.filter((p) => p.caminho === "/automations/7/dados/preparacao/tentar").length, { timeout: 10_000 })
+    .toBeGreaterThan(0);
   await expect(page.getByTestId("passo-pronta")).toHaveAttribute("data-feito", "nao");
   await page.screenshot({ path: `${TELAS}/assistente-esperando-os-dados-1440.png`, fullPage: true, animations: "disabled" });
   // A importação terminou na máquina (dados validados na principal): a tela libera sozinha, sem recarregar.
   dd = { ...dd, preparacao: null, conjunto: { ...(dd.conjunto as object), principal: "mch_65" }, maquinas: [semDados.maquinas[0]] };
   await expect(page.getByTestId("pronta")).toContainText("Pronta em MAQ65", { timeout: 15_000 });
-  await expect(page.getByTestId("dados-validados")).toContainText("Dados restaurados e validados em MAQ65");
-  await expect(page.getByTestId("esperando-os-dados")).toHaveCount(0);
-  // A confirmação no alto, com os atalhos: executar, abrir a automação ou ajustar as variáveis.
+  await expect(page.getByTestId("dados-validados")).toContainText("Dados restaurados e validados nesta máquina");
+  // A confirmação na etapa 3, com os atalhos: executar, abrir a automação ou ajustar as variáveis.
   await expect(page.getByTestId("sucesso")).toContainText("está pronta para executar");
-  await expect(page.getByTestId("sucesso")).toContainText("Em MAQ65");
-  await expect(page.getByTestId("executar-agora-sucesso")).toBeVisible();
   await page.screenshot({ path: `${TELAS}/assistente-pronta-1440.png`, fullPage: true, animations: "disabled" });
   await page.getByTestId("executar-agora").click();
   await expect(page.getByRole("dialog")).toBeVisible();

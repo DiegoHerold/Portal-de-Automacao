@@ -89,7 +89,7 @@ export type CandidataDosDados = {
 };
 
 /** Por que a preparação escolhida ainda não começou (16/12/2026), para a tela mostrar o estado certo. */
-export type CodigoDaEspera = "nao_enviada" | "nao_principal" | "desconectada" | "outra_operacao" | "sem_versao" | "instalando";
+export type CodigoDaEspera = "nao_enviada" | "nao_principal" | "desconectada" | "outra_operacao" | "sem_versao" | "instalando" | "falha";
 
 export type PreparacaoDosDados = {
   maquina_id: string; maquina_nome: string; tipo: "inicializar" | "importar" | "restaurar";

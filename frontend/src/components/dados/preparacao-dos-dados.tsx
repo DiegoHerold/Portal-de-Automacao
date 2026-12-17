@@ -521,6 +521,8 @@ const ESPERAS: Record<CodigoDaEspera, { titulo: string; dica: string; icone: typ
     dica: "Assine e envie a versão para ela em Assinar e instalar: a preparação começa quando a versão estiver instalada." },
   outra_operacao: { titulo: "Outra operação nos dados está aberta", icone: Clock,
     dica: "A preparação começa quando ela terminar. Se estiver parada há muito tempo, cancele na aba Dados." },
+  falha: { titulo: "A última tentativa não começou", icone: AlertTriangle,
+    dica: "O Portal tenta de novo sozinho em poucos segundos; se continuar, o motivo fica no registro do servidor (dados)." },
   nao_principal: { titulo: "Essa máquina não é a principal dos dados", icone: AlertTriangle,
     dica: "Troque a escolha para a principal, ou troque a principal na aba Dados." },
 };
@@ -535,7 +537,7 @@ export function Espera({ codigo, texto, id }: { codigo: CodigoDaEspera | null; t
       <Icone className={cn("mt-0.5 h-5 w-5 shrink-0", meta ? "text-warning" : "animate-spin text-primary motion-reduce:animate-none")} aria-hidden />
       <div className="min-w-0 space-y-1">
         <p className="text-base font-medium text-foreground">{meta?.titulo ?? "Começando"}</p>
-        <p className="text-sm text-foreground/90">{texto ? `Esperando: ${texto}` : "Começando: esperando o próximo aviso da máquina."}</p>
+        <p className="text-sm text-foreground/90">{texto ? `Esperando: ${texto}` : "Começando: o Portal está pedindo à máquina para restaurar e validar agora."}</p>
         {meta && <p className="text-sm text-muted-foreground">{meta.dica}</p>}
         {codigo === "outra_operacao" && (
           <Link className="text-sm font-medium text-primary underline-offset-4 hover:underline" href={`/automations/${id}#dados`}>Abrir a aba Dados</Link>
@@ -614,19 +616,43 @@ function CadastroDaEscolha({ id, cadastro }: { id: string; cadastro: NonNullable
 }
 
 /**
- * Os dados na máquina, dentro de "Enviar e preparar nas máquinas" (ADR-078): o Portal começa a restauração sozinho
- * quando a versão chega à configuração, e aqui aparece o porquê da espera, o andamento (restaurar e validar) e o fim.
- * Sem botão de voltar de etapa; só "Tentar de novo" quando a escolha foi recusada.
+ * Os dados de uma máquina, na linha dela em "Enviar e preparar nas máquinas" (ADR-078; 17/12/2026: por máquina). Na
+ * principal: o porquê da espera, o andamento (gerar backup, restaurar, validar) e o fim. Nas outras: que ela não fica
+ * com os dados. Enquanto nada segura a importação escolhida e ela ainda não começou, a tela pede ao Portal para começar
+ * (o mesmo caminho de "Tentar agora"), sem clique, de poucos em poucos segundos.
  */
-export function DadosNaMaquina({ id, d, trocar }: { id: string; d: DadosDaAutomacao; trocar: (novo: DadosDaAutomacao | undefined) => void }) {
+export function DadosDaMaquina({ id, d, machineId, trocar }: {
+  id: string; d: DadosDaAutomacao; machineId: string; trocar: (novo: DadosDaAutomacao | undefined) => void;
+}) {
   const { token } = useAuth();
   const [tentando, setTentando] = useState(false);
-  if (!d.declaracao || d.declaracao.tipo === "banco_externo") return null;
   const principal = d.maquinas.find((m) => m.papel === "principal") ?? null;
-  const validados = Boolean(principal && principal.validacao === "ok");
-  const operacao = d.operacoes.find((o) => DA_PREPARACAO.has(o.tipo));
   const escolhida = d.preparacao;
+  const alvo = escolhida?.maquina_id ?? principal?.id ?? null;
+  const operacao = d.operacoes.find((o) => DA_PREPARACAO.has(o.tipo) && (o.origem === machineId || !o.origem));
   const andando = operacao && ["em_andamento", "recuperando"].includes(operacao.estado);
+  const daqui = alvo === machineId;
+  // Pronta para começar (nada a segura, ou a última tentativa estourou): pede ao Portal, sem a pessoa clicar.
+  const podeComecar = Boolean(daqui && escolhida && !escolhida.erro && !andando
+    && (!escolhida.espera_codigo || escolhida.espera_codigo === "falha"));
+  const trocarRef = useRef(trocar);
+  trocarRef.current = trocar;
+  useEffect(() => {
+    if (!podeComecar || !token) return;
+    let vivo = true;
+    const pedir = () => {
+      void tentarPreparacao(token, id)
+        .then((novo) => { if (vivo && novo && Array.isArray(novo.maquinas)) trocarRef.current(novo); })
+        .catch(() => undefined);
+    };
+    const primeiro = window.setTimeout(pedir, 3000);
+    const depois = window.setInterval(pedir, 10000);
+    return () => { vivo = false; window.clearTimeout(primeiro); window.clearInterval(depois); };
+  }, [podeComecar, token, id]);
+  if (!d.declaracao || d.declaracao.tipo === "banco_externo") return null;
+  const membro = d.maquinas.find((m) => m.id === machineId);
+  const validados = Boolean(membro && membro.papel === "principal" && membro.validacao === "ok");
+
   async function tentar() {
     setTentando(true);
     try {
@@ -635,27 +661,39 @@ export function DadosNaMaquina({ id, d, trocar }: { id: string; d: DadosDaAutoma
       setTentando(false);
     }
   }
+
+  let conteudo: React.ReactNode;
+  if (!daqui && !(membro?.papel === "principal")) {
+    const nomeDaPrincipal = principal?.nome ?? escolhida?.maquina_nome;
+    conteudo = (
+      <p className="text-sm text-muted-foreground">
+        Não fica com os dados{nomeDaPrincipal ? `: esta automação executa na principal (${nomeDaPrincipal})` : ""}.
+      </p>
+    );
+  } else if (validados) {
+    conteudo = (
+      <p className="flex items-center gap-2 text-sm text-success" data-testid="dados-validados">
+        <CheckCircle2 className="h-4 w-4" aria-hidden /> Dados restaurados e validados nesta máquina.
+      </p>
+    );
+  } else if (operacao && (andando || !escolhida)) {
+    conteudo = <Andamento id={id} operacao={operacao} />;
+  } else if (escolhida) {
+    conteudo = escolhida.erro ? (
+      <div className="space-y-2">
+        <p role="alert" className="text-sm text-destructive">{escolhida.erro}</p>
+        <Button size="sm" variant="outline" onClick={() => void tentar()} disabled={tentando} data-testid="tentar-dados-na-maquina">Tentar de novo</Button>
+      </div>
+    ) : (
+      <Espera codigo={escolhida.espera_codigo ?? null} texto={escolhida.espera ?? null} id={id} />
+    );
+  } else {
+    conteudo = <p className="text-sm text-muted-foreground">Sem dados para restaurar: a máquina prepara o banco ao receber a versão.</p>;
+  }
   return (
-    <div className="space-y-2 rounded-lg border border-border p-4" data-testid="dados-na-maquina">
-      <p className="flex items-center gap-2 text-sm font-semibold text-titulo"><Database className="h-4 w-4" aria-hidden /> Dados na máquina</p>
-      {validados && principal ? (
-        <p className="flex items-center gap-2 text-sm text-success" data-testid="dados-validados">
-          <CheckCircle2 className="h-4 w-4" aria-hidden /> Dados restaurados e validados em {principal.nome}.
-        </p>
-      ) : escolhida && !andando ? (
-        escolhida.erro ? (
-          <div className="space-y-2">
-            <p role="alert" className="text-sm text-destructive">{escolhida.erro}</p>
-            <Button size="sm" variant="outline" onClick={() => void tentar()} disabled={tentando} data-testid="tentar-dados-na-maquina">Tentar de novo</Button>
-          </div>
-        ) : (
-          <Espera codigo={escolhida.espera_codigo ?? null} texto={escolhida.espera ?? null} id={id} />
-        )
-      ) : operacao ? (
-        <Andamento id={id} operacao={operacao} />
-      ) : (
-        <p className="text-sm text-muted-foreground">Nenhum dado para restaurar: a máquina principal prepara o banco ao receber a versão.</p>
-      )}
+    <div className="space-y-2 rounded-lg border border-border bg-background/40 p-3" data-testid="dados-da-maquina" data-maquina-dos-dados={machineId}>
+      <p className="flex items-center gap-2 text-sm font-semibold text-titulo"><Database className="h-4 w-4" aria-hidden /> Dados</p>
+      {conteudo}
     </div>
   );
 }

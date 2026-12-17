@@ -4,12 +4,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  AlertTriangle, ArrowLeft, ArrowRight, Check, CheckCircle2, Database, FolderOpen, GitCommitHorizontal, Github, KeyRound, Package, Play, RotateCw, Settings2,
+  ArrowLeft, ArrowRight, Check, CheckCircle2, KeyRound, Play, RotateCw,
 } from "lucide-react";
 
 import { ExecutarAutomacao } from "@/components/automacao/executar-automacao";
 import { AssinarVersao } from "@/components/automations/assinar-versao";
-import { DadosNaMaquina, PreparacaoDosDados } from "@/components/dados/preparacao-dos-dados";
+import { DadosDaMaquina, PreparacaoDosDados } from "@/components/dados/preparacao-dos-dados";
 import { AcompanharDistribuicao } from "@/components/distribuicao/acompanhar-distribuicao";
 import { DistribuirVersao } from "@/components/distribuicao/distribuir-versao";
 import { GuardaDeSaidaContext, type Alteracoes, type GuardaDeSaida } from "@/components/publicar/guarda-de-saida";
@@ -27,10 +27,8 @@ import { caminhoDosDados, NOMES_DAS_OPERACOES, type DadosDaAutomacao } from "@/l
 import { caminhoDaDistribuicao, caminhoDasDistribuicoes, type Distribuicao, type DistribuicaoResumo } from "@/lib/distribuicao";
 import { podeGerenciar } from "@/lib/permissions";
 import { enviarDeclaracao, type PublicacaoDaAutomacao } from "@/lib/publicacao";
-import { caminhoDosRequisitos, frasesDoQueFalta, type RequisitosDaAutomacao } from "@/lib/requisitos";
-import { tamanho } from "@/lib/publicar";
+import { caminhoDosRequisitos, type RequisitosDaAutomacao } from "@/lib/requisitos";
 import { cn, formatDate } from "@/lib/utils";
-import type { AutomationSource } from "@/types/automation-import";
 
 /*
  * Depois de a versão entrar no catálogo (12/12/2026; refeito em 15/12/2026): o resto do assistente de Publicar automação,
@@ -288,79 +286,6 @@ function explicarImpedimento(dados: PublicacaoDaAutomacao): string {
   }
 }
 
-/** O que falta antes de instalar (o resumo que era a Revisão): cada linha leva ao passo que resolve. */
-function AntesDeInstalar({ r, d, etapas, ir }: { r: RequisitosDaAutomacao; d: DadosDaAutomacao; etapas: Etapa[]; ir: (e: Etapa) => void }) {
-  const faltaNasMaquinas = r.maquinas.filter((m) => m.faltando.length);
-  const dadosDaMaquina = resumoDosDados(d);
-  const linhas: { ok: boolean; texto: string; etapa: Etapa; testid: string }[] = [
-    { ok: r.pronto, etapa: "env", testid: "antes-env",
-      texto: r.pronto ? "Variáveis e segredos preenchidos."
-        : `Falta preencher: ${[frasesDoQueFalta(r.faltando), ...faltaNasMaquinas.map((m) => `em ${m.nome}, ${frasesDoQueFalta(m.faltando)}`)].filter(Boolean).join("; ")}.` },
-    ...(etapas.includes("dados") ? [{ ok: dadosDaMaquina.ok, etapa: "dados" as const, testid: "antes-dados", texto: dadosDaMaquina.texto }] : []),
-  ];
-  return (
-    <ul className="space-y-2" data-testid="antes-de-instalar">
-      {linhas.map((l) => (
-        <li key={l.testid} className={cn("flex items-start gap-2 rounded-lg border p-3 text-sm", l.ok ? "border-border" : "border-warning/40 bg-warning/5")}
-          data-testid={l.testid} data-ok={l.ok ? "sim" : "nao"}>
-          {l.ok ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden />
-            : <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />}
-          <span className="min-w-0 flex-1">{l.texto}</span>
-          {!l.ok && <Button size="sm" variant="ghost" onClick={() => ir(l.etapa)} data-testid={`resolver-${l.etapa}`}>Resolver</Button>}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** A revisão final: o que vai ser instalado (de onde vem, o commit, a versão, o pacote e o que ela leva) e o que falta. */
-function Revisao({ automacaoId, versaoId, r, d, etapas, ir }: {
-  automacaoId: number; versaoId: number; r: RequisitosDaAutomacao; d: DadosDaAutomacao; etapas: Etapa[]; ir: (e: Etapa) => void;
-}) {
-  const origens = useApi<AutomationSource[]>(`/automations/${automacaoId}/sources`);
-  const versao = useApi<{ source_commit_sha?: string | null; artifact_size?: number; runtime_id?: string; runtime_version?: string | null;
-    source_path?: string | null }>(`/automation-versions/${versaoId}`);
-  const origem = (Array.isArray(origens.data) ? origens.data : [])[0];
-  const v = versao.data;
-  const segredos = r.plano.segredos.filter((x) => x.usar).length;
-  const variaveis = r.plano.variaveis.filter((x) => x.usar).length;
-  const linhas: { rotulo: string; valor: ReactNode; icone?: ReactNode; testid: string }[] = [
-    { rotulo: "Automação", testid: "rev-automacao", valor: <><b className="text-foreground">{r.automacao.nome}</b> · versão <span className="tabular">{r.versao?.versao}</span></> },
-    { rotulo: "Origem", testid: "rev-origem", icone: origem?.type === "github" ? <Github className="h-4 w-4" /> : <FolderOpen className="h-4 w-4" />,
-      valor: !origens.data ? <Skeleton className="h-4 w-48" /> : origem?.type === "github"
-        ? <>{origem.owner}/{origem.repository}{origem.branch ? <span className="text-muted-foreground"> @ {origem.branch}</span> : null}{v?.source_path ? <span className="text-muted-foreground"> · pasta {v.source_path}</span> : null}</>
-        : origem?.type === "pasta" ? "Pasta deste PC" : origem ? origem.type : "—" },
-    { rotulo: "Commit", testid: "rev-commit", icone: <GitCommitHorizontal className="h-4 w-4" />,
-      valor: !v ? <Skeleton className="h-4 w-24" /> : v.source_commit_sha ? <span className="tabular" title={v.source_commit_sha}>{v.source_commit_sha.slice(0, 7)}</span> : "—" },
-    { rotulo: "Pacote", testid: "rev-pacote", icone: <Package className="h-4 w-4" />,
-      valor: !v ? <Skeleton className="h-4 w-40" /> : <>{v.artifact_size ? tamanho(v.artifact_size) : "—"}{r.python?.exata ? ` · Python ${r.python.exata}` : ""}{r.python?.dependencias ? ` · ${r.python.dependencias} dependências` : ""}</> },
-    { rotulo: "Configuração", testid: "rev-configuracao", icone: <Settings2 className="h-4 w-4" />,
-      valor: <>{variaveis === 1 ? "1 variável" : `${variaveis} variáveis`} · {segredos === 1 ? "1 segredo" : `${segredos} segredos`}{etapas.includes("dados") ? " · banco de dados" : ""}</> },
-  ];
-  return (
-    <section className="rounded-xl border border-border bg-card shadow-sm" data-testid="revisao">
-      <div className="border-b border-border px-5 py-3">
-        <h3 className="titulo-condensado text-xl">Revisão</h3>
-        <p className="text-sm text-muted-foreground">O que vai para as máquinas, e o que ainda falta antes de instalar.</p>
-      </div>
-      <div className="grid gap-5 p-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
-        <dl className="divide-y divide-border">
-          {linhas.map((l) => (
-            <div key={l.rotulo} className="grid grid-cols-[8rem_1fr] gap-2 py-2 text-sm" data-testid={l.testid}>
-              <dt className="flex items-center gap-1.5 text-muted-foreground">{l.icone}{l.rotulo}</dt>
-              <dd className="min-w-0 break-words">{l.valor}</dd>
-            </div>
-          ))}
-        </dl>
-        <div className="space-y-2">
-          <p className="text-sm font-medium text-titulo">Antes de instalar</p>
-          <AntesDeInstalar r={r} d={d} etapas={etapas} ir={ir} />
-        </div>
-      </div>
-    </section>
-  );
-}
-
 /** Admin: sem declaração de chaves válida (servidor novo), envia o arquivo da declaração assinada pela raiz aqui mesmo. */
 function EnviarDeclaracao({ codigo, onEnviada }: { codigo: string | null; onEnviada: () => void }) {
   const { token } = useAuth();
@@ -495,35 +420,6 @@ function Implantacao({ automacaoId, versaoId, versao, nome, r, d, etapas, ir, tr
   }
   return (
     <div className="space-y-4">
-      <Revisao automacaoId={automacaoId} versaoId={versaoId} r={r} d={d} etapas={etapas} ir={ir} />
-      {prontas.length > 0 && !comDados && (
-        <section className="flex flex-wrap items-center gap-4 rounded-xl border border-warning/40 bg-warning/5 p-5" data-testid="esperando-os-dados">
-          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-warning/15 text-warning"><Database className="h-6 w-6" /></span>
-          <div className="min-w-0 flex-1">
-            <p className="titulo-condensado text-xl">Instalada em {prontas.map((m) => m.nome).join(", ")}, mas os dados ainda não chegaram</p>
-            <p className="text-sm text-muted-foreground">
-              A máquina restaura e valida os dados agora, sozinha (o andamento está em Enviar e preparar nas máquinas, logo abaixo). A automação
-              só executa depois disso; esta tela libera sozinha quando terminar.
-            </p>
-          </div>
-        </section>
-      )}
-      {prontas.length > 0 && comDados && (
-        <section className="animar-entrada flex flex-wrap items-center gap-4 rounded-xl border border-success/40 bg-success/10 p-5" data-testid="sucesso">
-          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-success/20 text-success"><CheckCircle2 className="h-7 w-7" /></span>
-          <div className="min-w-0 flex-1">
-            <p className="titulo-condensado text-xl">{nome} v{versao} está pronta para executar</p>
-            <p className="text-sm text-muted-foreground">
-              Em {prontas.map((m) => m.nome).join(", ")}.{dist.data?.situacao === "em_andamento" ? " As outras máquinas continuam preparando aqui embaixo." : ""}
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button onClick={() => setExecutando(true)} data-testid="executar-agora-sucesso"><Play className="h-4 w-4" /> Executar agora</Button>
-            <Button variant="outline" asChild><Link href={`/automations/${automacaoId}`}>Abrir a automação</Link></Button>
-            <Button variant="ghost" onClick={() => ir("env")}>Ajustar variáveis</Button>
-          </div>
-        </section>
-      )}
       <ol className="space-y-3">
         <Etapa numero={1} titulo="Assinar" feito={assinada} testid="passo-assinar">
           {assinada ? (
@@ -569,10 +465,10 @@ function Implantacao({ automacaoId, versaoId, versao, nome, r, d, etapas, ir, tr
           ) : !gerenciaMaquinas ? (
             <p className="text-sm text-muted-foreground" data-testid="motivo-de-enviar">Só quem gerencia máquinas envia versões para as máquinas.</p>
           ) : distribuicaoId ? (
-            <div className="space-y-3">
-              <AcompanharDistribuicao automationId={String(automacaoId)} distribuicaoId={distribuicaoId} embutido />
-              <DadosNaMaquina id={String(automacaoId)} d={d} trocar={trocarDados} />
-            </div>
+            <AcompanharDistribuicao automationId={String(automacaoId)} distribuicaoId={distribuicaoId} embutido
+              extraDaMaquina={d.declaracao && d.declaracao.tipo !== "banco_externo"
+                ? (machineId) => <DadosDaMaquina id={String(automacaoId)} d={d} machineId={machineId} trocar={trocarDados} />
+                : undefined} />
           ) : lista.loading ? (
             <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status"><Spinner /> Procurando envios desta versão…</p>
           ) : (
@@ -591,11 +487,19 @@ function Implantacao({ automacaoId, versaoId, versao, nome, r, d, etapas, ir, tr
               Instalada em {prontas.map((m) => m.nome).join(", ")}; falta preparar os dados. Executar fica liberado quando eles chegarem à máquina.
             </p>
           ) : prontas.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-3" data-testid="pronta">
-              <p className="text-base text-success">
-                Pronta em {prontas.map((m) => m.nome).join(", ")}.{dist.data?.situacao === "em_andamento" ? " As outras máquinas continuam preparando." : ""}
-              </p>
-              <Button onClick={() => setExecutando(true)} data-testid="executar-agora">Executar agora</Button>
+            <div className="animar-entrada flex flex-wrap items-center gap-4 rounded-lg border border-success/40 bg-success/10 p-4" data-testid="sucesso">
+              <CheckCircle2 className="h-7 w-7 shrink-0 text-success" aria-hidden />
+              <div className="min-w-0 flex-1" data-testid="pronta">
+                <p className="text-base font-semibold text-titulo">{nome} v{versao} está pronta para executar</p>
+                <p className="text-sm text-success">
+                  Pronta em {prontas.map((m) => m.nome).join(", ")}.{dist.data?.situacao === "em_andamento" ? " As outras máquinas continuam preparando." : ""}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={() => setExecutando(true)} data-testid="executar-agora"><Play className="h-4 w-4" /> Executar agora</Button>
+                <Button variant="outline" asChild><Link href={`/automations/${automacaoId}`}>Abrir a automação</Link></Button>
+                <Button variant="ghost" onClick={() => ir("env")}>Ajustar variáveis</Button>
+              </div>
             </div>
           ) : (
             <p className="text-sm text-muted-foreground">Aparece aqui quando uma máquina passar nos testes de prontidão.</p>

@@ -60,17 +60,21 @@ import { cn } from "@/lib/utils";
 /** Dentro do assistente de publicação (12/12/2026): sem o título da página e, criada a distribuição, sem sair da tela. */
 const Embutida = createContext<{ embutido: boolean; onCriada?: (distribuicaoId: string) => void }>({ embutido: false });
 
-export function DistribuirVersao({ automationId, versaoId, embutido = false, onCriada }: {
+export function DistribuirVersao({ automationId, versaoId, embutido = false, onCriada, maquinasIniciais = [] }: {
   automationId: string; versaoId: string; embutido?: boolean; onCriada?: (distribuicaoId: string) => void;
+  /** Já marcadas ao abrir (Técnico › Como roda › Adicionar, 17/12/2026: ``?maquina=``). */
+  maquinasIniciais?: string[];
 }) {
   return (
     <Embutida.Provider value={{ embutido, onCriada }}>
-      <DistribuirVersaoDaPagina automationId={automationId} versaoId={versaoId} />
+      <DistribuirVersaoDaPagina automationId={automationId} versaoId={versaoId} maquinasIniciais={maquinasIniciais} />
     </Embutida.Provider>
   );
 }
 
-function DistribuirVersaoDaPagina({ automationId, versaoId }: { automationId: string; versaoId: string }) {
+function DistribuirVersaoDaPagina({ automationId, versaoId, maquinasIniciais }: {
+  automationId: string; versaoId: string; maquinasIniciais: string[];
+}) {
   const { user } = useAuth();
   const gestor = podeGerenciar(user, "maquinas");
   const previa = useApi<PreviaDaDistribuicao>(gestor ? caminhoDaPrevia(versaoId) : null);
@@ -103,7 +107,7 @@ function DistribuirVersaoDaPagina({ automationId, versaoId }: { automationId: st
     );
   }
   return (
-    <Previa previa={previa.data} automationId={automationId}
+    <Previa previa={previa.data} automationId={automationId} maquinasIniciais={maquinasIniciais}
       recentes={Array.isArray(recentes.data) ? recentes.data : []} />
   );
 }
@@ -129,9 +133,12 @@ function Cabecalho({ automationId, previa }: { automationId: string; previa?: Pr
   );
 }
 
-function Previa({ previa, automationId, recentes }: { previa: PreviaDaDistribuicao; automationId: string; recentes: DistribuicaoResumo[] }) {
+function Previa({ previa, automationId, recentes, maquinasIniciais = [] }: {
+  previa: PreviaDaDistribuicao; automationId: string; recentes: DistribuicaoResumo[]; maquinasIniciais?: string[];
+}) {
   const [filtros, setFiltros] = useState<FiltrosDaPrevia>(FILTROS_VAZIOS);
-  const [escolhidas, setEscolhidas] = useState<Set<string>>(() => new Set());
+  const [escolhidas, setEscolhidas] = useState<Set<string>>(
+    () => new Set(previa.maquinas.filter((m) => maquinasIniciais.includes(m.id) && podeEscolher(m)).map((m) => m.id)));
   const [confirmando, setConfirmando] = useState(false);
   const opcoes = useMemo(() => opcoesDosFiltros(previa.maquinas), [previa.maquinas]);
   const visiveis = useMemo(() => filtrarPrevia(previa.maquinas, filtros), [previa.maquinas, filtros]);

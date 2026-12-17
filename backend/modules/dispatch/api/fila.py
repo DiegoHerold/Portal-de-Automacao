@@ -97,7 +97,8 @@ def pedir_execucao(corpo: dict[str, Any] = Body(...), db: Session = Depends(get_
     try:
         resultado = fila.enfileirar.execute(
             automation_version_id=versao, itens=itens, parametros=corpo.get("parametros") or {},
-            prioridade=int(corpo.get("prioridade") or 0), solicitante=str(getattr(user, "id", "") or ""), now=_agora())
+            prioridade=int(corpo["prioridade"]) if corpo.get("prioridade") is not None else None,
+            solicitante=str(getattr(user, "id", "") or ""), now=_agora())
     except FilaError as exc:
         db.rollback()
         raise HTTPException(status_code=422, detail=str(exc)) from exc

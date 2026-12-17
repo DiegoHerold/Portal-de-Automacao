@@ -221,6 +221,20 @@ def gravar_destinos(db: Session, version_id: int, destinos: list[str], python: s
     return anterior
 
 
+def retirar_automacao_da_maquina(db: Session, automation_id: int, machine_id: str) -> list[int]:
+    """Tira todas as versões da automação do estado desejado da máquina (Técnico › Como roda › Remover,
+    17/12/2026). Devolve os ids das versões retiradas. A transação que chamou recalcula o estado da máquina,
+    avisa o Agent e guarda a auditoria. A instância direta (modo direto) não muda: ela é do Fleet › Máquinas."""
+    versoes = select(CatalogAutomationVersionRecord.id).where(CatalogAutomationVersionRecord.automation_id == automation_id)
+    retiradas = sorted(int(v) for v in db.scalars(
+        select(PreparoDeAutomacaoRecord.automation_version_id)
+        .where(PreparoDeAutomacaoRecord.machine_id == machine_id, PreparoDeAutomacaoRecord.automation_version_id.in_(versoes))))
+    if retiradas:
+        db.execute(delete(PreparoDeAutomacaoRecord).where(PreparoDeAutomacaoRecord.machine_id == machine_id,
+                                                        PreparoDeAutomacaoRecord.automation_version_id.in_(retiradas)))
+    return retiradas
+
+
 def visao_dos_destinos(db: Session, version_id: int) -> list[dict[str, Any]]:
     publicacao = db.scalar(select(PublicacaoRecord).where(PublicacaoRecord.automation_version_id == version_id))
     vinculo = exists().where(PreparoDeAutomacaoRecord.machine_id == MachineRecord.id,

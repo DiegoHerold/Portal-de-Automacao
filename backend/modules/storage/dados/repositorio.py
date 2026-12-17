@@ -33,6 +33,10 @@ class SqlAlchemyDados:
     def __init__(self, db: Session) -> None:
         self.db = db
 
+    def ponto_de_retorno(self) -> Any:
+        """Um savepoint: o que der errado dentro dele é desfeito sem levar o resto da transação."""
+        return self.db.begin_nested()
+
     # -- Catalog e Fleet (leitura) ---------------------------------------------------------------------------------
     def automacao(self, automation_id: int) -> tuple[str, str] | None:
         from modules.catalog.infrastructure.orm.models import CatalogAutomationRecord

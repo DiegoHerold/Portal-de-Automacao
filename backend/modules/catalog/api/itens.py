@@ -217,13 +217,19 @@ def descartar_proposta(automation_id: int, db: Session = Depends(get_db), user: 
 
 @router.get("/destinos")
 def destinos(automation_id: int, db: Session = Depends(get_db),
-             user: Any = Depends(get_current_user)) -> list[dict[str, str]]:
-    from modules.fleet.infrastructure.orm.models import MachineRecord
+             user: Any = Depends(get_current_user)) -> list[dict[str, Any]]:
+    """As máquinas para onde o Executar pode mandar o pedido. ``tem_a_automacao``: a automação já está ligada a ela
+    (alguma versão no estado desejado da máquina, ou a instância direta aprovada); essas vêm primeiro."""
+    from modules.fleet.infrastructure.orm.models import DirectInstanceRecord, MachineRecord
+    from modules.fleet.infrastructure.preparos import maquinas_da_automacao
     from modules.telemetry.api.janela import destinos_da_automacao
 
     ensure_automation_grant(db, user, automation_id, EXECUTAR)
     consulta = destinos_da_automacao(db, automation_id).order_by(MachineRecord.name, MachineRecord.id)
-    return [{"id": chave, "nome": nome} for chave, nome in db.execute(consulta)]
+    com_ela = set(maquinas_da_automacao(db, automation_id)) | set(db.scalars(select(DirectInstanceRecord.machine_id).where(
+        DirectInstanceRecord.automation_id == automation_id, DirectInstanceRecord.status == "aprovada")))
+    linhas = [{"id": chave, "nome": nome, "tem_a_automacao": chave in com_ela} for chave, nome in db.execute(consulta)]
+    return sorted(linhas, key=lambda m: not m["tem_a_automacao"])  # estável: dentro de cada grupo, pelo nome
 
 
 @router.post("/pedir-execucao", status_code=201)
@@ -244,8 +250,11 @@ def pedir_execucao_da_automacao(db: Session, automation_id: int, corpo: dict[str
                                 origem: str = "manual") -> dict[str, Any]:
     """O pedido do Executar, sem a checagem de quem pede (a rota confere a pessoa; o webhook, o token).
 
-    ``corpo``: ``{"chaves": [...], "com_filiais": bool, "parametros": {...}, "prioridade": int, "maquina_id": str}``.
+    ``corpo``: ``{"chaves": [...], "com_filiais": bool, "parametros": {...}, "prioridade": int, "maquina_id": str,
+    "maquinas": [str]}``.
     ``maquina_id`` (a janela da máquina): cada job só roda naquela máquina, que precisa poder rodar a automação.
+    ``maquinas`` (17/12/2026, o Executar): as máquinas em ordem de prioridade; o job vai à primeira livre da lista
+    e a nenhuma outra. Cada uma precisa poder rodar a automação e ter o que ela pede (valores e dados).
     Recusa com HTTPException 422 (``detail`` em texto ou ``{"campos": {...}}``)."""
     from modules.catalog.infrastructure.orm.models import CatalogAutomationRecord
     from modules.dispatch.api.fila import _mudou
@@ -285,7 +294,17 @@ def pedir_execucao_da_automacao(db: Session, automation_id: int, corpo: dict[str
     if versao is None:
         raise HTTPException(status_code=422, detail="A automação não tem versão publicada.")
     maquina = corpo.get("maquina_id")
+    em_ordem = corpo.get("maquinas") or []
+    if not isinstance(em_ordem, list) or len(em_ordem) > 20 or any(not isinstance(m, str) or not m for m in em_ordem) \
+            or len(set(em_ordem)) != len(em_ordem):
+        raise HTTPException(status_code=422, detail="maquinas: envie até 20 máquinas diferentes, em ordem de prioridade.")
+    if em_ordem and maquina is not None:
+        raise HTTPException(status_code=422, detail="Escolha maquina_id ou maquinas, não os dois.")
+    if len(em_ordem) == 1:
+        maquina, em_ordem = em_ordem[0], []
     local = corpo.get("local") is True
+    if local and em_ordem:
+        raise HTTPException(status_code=422, detail="Pasta local roda só na máquina dela.")
     if local and origem != "manual":
         # Webhook e pendência nunca rodam pasta local: só a pessoa, na janela da máquina.
         raise HTTPException(status_code=422, detail="Pasta local roda só pelo Rodar da janela da máquina.")
@@ -295,32 +314,41 @@ def pedir_execucao_da_automacao(db: Session, automation_id: int, corpo: dict[str
 
         if not isinstance(maquina, str) or not roda_local_na_maquina(db, maquina, automation_id):
             raise HTTPException(status_code=422, detail="Esta pasta local não é desta máquina, ou a máquina não executa agora.")
-    elif maquina is not None:
+    elif maquina is not None or em_ordem:
+        from modules.fleet.infrastructure.preparos import nomes_das_maquinas
         from modules.telemetry.api.janela import roda_na_maquina
 
-        if not isinstance(maquina, str) or not roda_na_maquina(db, str(maquina), automation_id):
+        if maquina is not None and (not isinstance(maquina, str) or not roda_na_maquina(db, str(maquina), automation_id)):
             raise HTTPException(status_code=422, detail="Esta máquina não roda esta automação agora.")
+        nomes = nomes_das_maquinas(db, em_ordem)
+        fora = [nomes.get(m, m) for m in em_ordem if not roda_na_maquina(db, m, automation_id)]
+        if fora:
+            raise HTTPException(status_code=422, detail=f"Não roda esta automação agora: {', '.join(fora)}.")
     if not local:
         # Agent 0.5.0: sem os valores das variáveis e dos segredos obrigatórios, nem enfileira (o erro seria no meio).
+        # ADR-071: nem com os dados indisponíveis (sem principal, desconectada, estrutura incompatível, transferência).
+        # Com máquinas em ordem, vale para cada uma: a que pegar o job precisa ter tudo.
         from modules.catalog.infrastructure.requisitos import conferir_para_executar
-
-        falta = conferir_para_executar(db, versao, maquina if isinstance(maquina, str) else None)
-        if falta:
-            raise HTTPException(status_code=422, detail=falta)
-        # ADR-071: dados indisponíveis (sem principal, principal desconectada, estrutura incompatível, transferência).
+        from modules.fleet.infrastructure.preparos import nomes_das_maquinas
         from modules.storage.dados.repositorio import conferir_dados_para_executar
 
-        bloqueio = conferir_dados_para_executar(db, versao, maquina if isinstance(maquina, str) else None)
-        if bloqueio:
-            raise HTTPException(status_code=422, detail=bloqueio)
+        alvos = em_ordem or [maquina if isinstance(maquina, str) else None]
+        nomes = nomes_das_maquinas(db, em_ordem) if em_ordem else {}
+        for alvo in alvos:
+            impedimento = conferir_para_executar(db, versao, alvo) or conferir_dados_para_executar(db, versao, alvo)
+            if impedimento:
+                raise HTTPException(status_code=422,
+                                    detail=f"{nomes.get(alvo, alvo)}: {impedimento}" if em_ordem else impedimento)
     itens = [{"chave": r.chave, "rotulo": r.rotulo, "grupo": r.grupo_chave or r.chave, "atributos": dict(r.atributos or {}),
               "configuracao": configuracao_de_trabalho(spec, dict(r.atributos or {}))} for r in escolhidos]
     fila = build_fila(db)
     try:
         resultado = fila.enfileirar.execute(automation_version_id=versao, itens=itens,
                                             parametros=parametros,
-                                            prioridade=int(corpo.get("prioridade") or 0), solicitante=solicitante, now=_agora(),
-                                            origem="local" if local else origem, maquina=maquina, local=local)
+                                            prioridade=int(corpo["prioridade"]) if corpo.get("prioridade") is not None else None,
+                                            solicitante=solicitante, now=_agora(),
+                                            origem="local" if local else origem, maquina=maquina, local=local,
+                                            maquinas=em_ordem or None)
     except FilaError as exc:
         db.rollback()
         raise HTTPException(status_code=422, detail=str(exc)) from exc

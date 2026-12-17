@@ -504,6 +504,14 @@ function LinhaJob({
                 </Badge>
               )}
             </span>
+            {!job.maquina_obrigatoria && (job.maquinas_em_ordem?.length ?? 0) > 0 && (
+              <span className="mt-0.5 block truncate text-xs text-muted-foreground" data-testid="ordem-das-maquinas"
+                title={job.ordem_do_pedido ? "Ordem escolhida no pedido" : "Ordem da automação (Técnico › Como roda)"}>
+                {job.aguardar_preferida ? "só " : "ordem: "}
+                {(job.aguardar_preferida ? job.maquinas_em_ordem!.slice(0, 1) : job.maquinas_em_ordem!)
+                  .map((m) => m.nome ?? m.id).join(" › ")}
+              </span>
+            )}
           </Campo>
           <Campo rotulo="Início → término">
             {job.inicio_previsto ? (
@@ -538,7 +546,11 @@ function LinhaJob({
               >
                 <ChevronDown className="h-4 w-4" />
               </button>
-              <span className="tabular min-w-[2ch] text-center text-sm">{job.prioridade}</span>
+              <span className="tabular min-w-[2ch] text-center text-sm"
+                title={job.prioridade_efetiva != null && job.prioridade_efetiva !== job.prioridade
+                  ? `Subiu para ${job.prioridade_efetiva} esperando na fila (um nível a cada 30 min, até Alta)` : undefined}>
+                {job.prioridade}{job.prioridade_efetiva != null && job.prioridade_efetiva !== job.prioridade ? ` → ${job.prioridade_efetiva}` : ""}
+              </span>
               <button
                 className="px-1.5 py-1 text-muted-foreground hover:text-foreground disabled:opacity-40"
                 onClick={() => prioridade(job, job.prioridade + 1)}

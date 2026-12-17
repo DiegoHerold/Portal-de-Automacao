@@ -19,7 +19,11 @@ from modules.dispatch.domain.fila import (
     EmExecucao,
     JobNaFila,
     Maquina,
+    disponivel,
+    motivo_do_desvio,
+    preferencial,
     prever,
+    prioridade_efetiva,
     pronto_para_entregar,
     proximo_job,
     requisitos_sem_destino,
@@ -34,8 +38,16 @@ TEXTOS = {
     "maquina_sem_sinal": "máquina sem sinal",
     "sessao_bloqueada": "sessão do Windows bloqueada",
     "sem_maquina_compativel": "nenhuma máquina tem esta automação",
+    "nenhuma_maquina_habilitada": "nenhuma máquina habilitada para esta automação (Técnico › Como roda)",
     "job_perdido_na_maquina": "a máquina tem um job perdido aguardando decisão",
     "versao_sem_assinatura": "a versão não tem assinatura válida: não vai a um Agent até ser assinada em Automações > Técnico",
+    # Por que o job foi para uma alternativa (o rastro do despacho, 17/12/2026).
+    "preferencial_ocupada": "a máquina preferencial estava ocupada",
+    "preferencial_sem_sinal": "a máquina preferencial estava sem sinal",
+    "preferencial_sessao_bloqueada": "a sessão do Windows da máquina preferencial estava bloqueada",
+    "preferencial_com_job_perdido": "a máquina preferencial tinha um job perdido aguardando decisão",
+    "preferencial_nao_apta": "a máquina preferencial não estava apta a executar (Agent desabilitado ou em manutenção, ou sem os dados)",
+    "preferencial_indisponivel": "a máquina preferencial não pôde receber o job",
 }
 SEM_ASSINATURA = "versao_sem_assinatura"
 
@@ -47,6 +59,12 @@ def sem_assinatura(conferir: Callable[[int], str | None] | None, tarefa: Any) ->
         return None
     return conferir(int(tarefa.automation_version_id))
 VALIDADE_TRAVA = timedelta(hours=24)
+
+
+def maquinas_em_ordem(tarefa: Any) -> tuple[str, ...]:
+    """As máquinas que a pessoa escolheu no Executar, na ordem de prioridade (17/12/2026)."""
+    lista = (tarefa.requirements_snapshot or {}).get("maquinas_em_ordem") or ()
+    return tuple(str(m) for m in lista if m)
 
 
 def _maquina_do_dominio(m: Any, restantes: dict[str, tuple[float | None, str | None]]) -> Maquina:
@@ -67,6 +85,28 @@ def _compativeis(maquinas: list[Any], automation_id: int | None) -> frozenset[st
     )
 
 
+def situacao_da_maquina(lida: Any | None, pool: str, automation_id: int | None) -> tuple[str, str]:
+    """A situação de uma máquina para uma automação (Técnico › Como roda): ``disponivel``, ``ocupada``, ``offline``,
+    ``manutencao`` ou ``indisponivel``, com o detalhe em texto. ``lida``: a máquina como o leitor da fila a lê
+    (``None``: desativada ou apagada)."""
+    if lida is None:
+        return "indisponivel", "máquina desativada ou apagada"
+    if any(a.get("manutencao") for a in lida.agentes):
+        return "manutencao", "Agent em manutenção"
+    maquina = _maquina_do_dominio(lida, {})
+    diretas = [d for d in lida.diretas if d["automation_id"] == automation_id and d["status"] == "aprovada"]
+    if not maquina.online and not any(d["com_sinal"] for d in diretas):
+        return "offline", "sem sinal do Agent" if lida.agentes else "sem sinal da automação"
+    if maquina.sessao_bloqueada:
+        return "indisponivel", TEXTOS["sessao_bloqueada"]
+    if maquina.job_perdido:
+        return "indisponivel", TEXTOS["job_perdido_na_maquina"]
+    if vagas_livres(maquina, pool) <= 0:
+        rodando = len(maquina.rodando)
+        return "ocupada", f"{rodando} execução(ões) em andamento" if rodando else "sem vaga para este modo"
+    return "disponivel", "livre agora"
+
+
 class MontarFila:
     """Estado da fila e das máquinas no formato das regras."""
 
@@ -82,8 +122,19 @@ class MontarFila:
         ler = getattr(self.reader, "maquinas_sem_os_dados", None)
         return ler(automation_id) if ler is not None else frozenset()
 
+    def _politica(self, automation_id: int | None,
+                  cache: dict[Any, tuple[tuple[str, ...] | None, str]]) -> tuple[tuple[str, ...] | None, str]:
+        """As máquinas da automação em ordem e o modo (17/12/2026). ``None``: a automação não tem lista (qualquer
+        máquina que sirva); ``()``: tem lista, mas nenhuma habilitada (o job espera). Sem a leitura (testes antigos):
+        sem lista."""
+        if automation_id not in cache:
+            ler = getattr(self.reader, "politica_de_despacho", None)
+            cache[automation_id] = ler(automation_id) if ler is not None else (None, "proxima")
+        return cache[automation_id]
+
     def execute(self, agora: datetime) -> tuple[list[JobNaFila], list[Maquina], dict[str, Any], list[Any]]:
         lidas = self.reader.maquinas(agora)
+        politicas: dict[Any, tuple[tuple[str, ...] | None, str]] = {}
         restantes = {r["job_id"]: self.restante_rodando(r["execution_id"], r["job_id"], r["desde"], agora)
                      for m in lidas for r in m.rodando}
         maquinas = [_maquina_do_dominio(m, restantes) for m in lidas]
@@ -95,13 +146,20 @@ class MontarFila:
             soma = self.estimar_job(tarefa.automation_version_id, linha["itens"], agora, tarefa.id)
             motivos = tuple(dict.fromkeys(
                 p.motivo for p in getattr(soma, "partes", ()) if getattr(p, "motivo", None))) if not soma.completa else ()
+            # A ordem do pedido (o Executar) vale sobre a da automação; o modo é sempre o da automação.
+            da_automacao, modo = self._politica(automation_id, politicas)
+            pedidas = maquinas_em_ordem(tarefa)
+            enfileirado = tarefa.enqueued_at or tarefa.created_at
+            base = int(tarefa.priority or 0)
             jobs.append(JobNaFila(
-                id=tarefa.id, pool=tarefa.pool or "background", prioridade=int(tarefa.priority or 0),
-                lote=tarefa.enqueue_batch_id or tarefa.execution_id, enfileirado_em=tarefa.enqueued_at or tarefa.created_at,
+                id=tarefa.id, pool=tarefa.pool or "background", prioridade=prioridade_efetiva(base, enfileirado, agora),
+                lote=tarefa.enqueue_batch_id or tarefa.execution_id, enfileirado_em=enfileirado,
                 estimativa_s=soma.segundos if soma.completa else None,
                 maquinas_compativeis=_compativeis(lidas, automation_id) - self._sem_os_dados(automation_id),
                 posicao_manual=tarefa.manual_position,
-                maquina_obrigatoria=tarefa.required_machine_id, motivos_estimativa=motivos))
+                maquina_obrigatoria=tarefa.required_machine_id, motivos_estimativa=motivos,
+                maquinas_em_ordem=pedidas or da_automacao or (), restrita=bool(pedidas) or da_automacao is not None,
+                aguardar_preferida=modo == "aguardar", prioridade_base=base))
             detalhes[tarefa.id] = {"tarefa": tarefa, "itens": linha["itens"], "automation_id": automation_id,
                                    "estimativa": soma}
         return jobs, maquinas, detalhes, lidas
@@ -165,9 +223,11 @@ class VerFila:
         jobs, maquinas, detalhes, lidas = self.montar.execute(agora)
         nomes = {m.id: m.nome for m in lidas}
         previsoes = prever(jobs, maquinas, agora)
+        por_job = {job.id: job for job in jobs}
         linhas = []
         for previsao in previsoes:
             d = detalhes[previsao.job_id]
+            job = por_job[previsao.job_id]
             tarefa, soma = d["tarefa"], d["estimativa"]
             linhas.append({
                 "posicao": previsao.posicao,
@@ -178,10 +238,15 @@ class VerFila:
                 "pool": tarefa.pool,
                 "itens": [i["chave"] for i in d["itens"]],
                 "prioridade": tarefa.priority,
+                "prioridade_efetiva": job.prioridade,  # com o envelhecimento (um nível a cada 30 min, até Alta)
                 "posicao_manual": tarefa.manual_position,
                 "maquina_prevista": previsao.maquina_id,
                 "maquina_prevista_nome": nomes.get(previsao.maquina_id),
                 "maquina_obrigatoria": tarefa.required_machine_id,
+                # A ordem que vale para o job: a do pedido (Executar) ou a da automação (Técnico › Como roda).
+                "maquinas_em_ordem": [{"id": m, "nome": nomes.get(m)} for m in job.maquinas_em_ordem],
+                "ordem_do_pedido": bool(maquinas_em_ordem(tarefa)),
+                "aguardar_preferida": job.aguardar_preferida and bool(job.maquinas_em_ordem),
                 "inicio_previsto": previsao.inicio.isoformat() if previsao.inicio else None,
                 "termino_previsto": previsao.fim.isoformat() if previsao.fim else None,
                 "estimativa_s": soma.segundos if soma.completa else None,
@@ -223,6 +288,27 @@ class VerFila:
         return [{"codigo": SEM_ASSINATURA, "texto": f"{TEXTOS[SEM_ASSINATURA]} ({codigo})", "publicacao": codigo}]
 
 
+def rastro_do_despacho(job: JobNaFila, usada: str, maquinas: dict[str, Maquina], tarefa: Any,
+                       agora: datetime, nomes: dict[str, str] | None = None) -> dict[str, Any]:
+    """O que fica no job para o histórico (17/12/2026): a preferencial, a usada, o motivo do desvio, a prioridade
+    pedida e a aplicada (com o envelhecimento) e quanto esperou na fila. A última entrega vale. Os nomes das
+    máquinas e o texto do motivo ficam junto: o histórico não depende de a máquina ainda existir."""
+    nomes = nomes or {}
+    enfileirado = tarefa.enqueued_at or tarefa.created_at
+    espera = (agora - (enfileirado if enfileirado.tzinfo else enfileirado.replace(tzinfo=agora.tzinfo))).total_seconds() \
+        if enfileirado else None
+    escolhida = preferencial(job)
+    motivo = motivo_do_desvio(job, usada, maquinas)
+    return {"preferencial": escolhida, "preferencial_nome": nomes.get(escolhida) if escolhida else None,
+            "usada": usada, "usada_nome": nomes.get(usada, usada),
+            "motivo": motivo, "motivo_texto": TEXTOS.get(motivo) if motivo else None,
+            "ordem": list(job.maquinas_em_ordem), "ordem_nomes": [nomes.get(m, m) for m in job.maquinas_em_ordem],
+            "modo": "aguardar" if job.aguardar_preferida else "proxima",
+            "prioridade_pedida": job.prioridade_base if job.prioridade_base is not None else job.prioridade,
+            "prioridade_aplicada": job.prioridade,
+            "espera_s": int(max(espera, 0)) if espera is not None else None, "em": agora.isoformat()}
+
+
 class DespacharFila:
     """Cada máquina com vaga pega o primeiro job compatível, na mesma ordem da previsão.
 
@@ -245,6 +331,11 @@ class DespacharFila:
         self.limite_simultaneas = limite_simultaneas
 
     def execute(self, agora: datetime) -> list[dict[str, Any]]:
+        # Reserva atômica: um despacho por vez (a trava solta no commit do fim). Sem ela, duas rodadas juntas
+        # poderiam ver a mesma vaga livre e entregar dois jobs à mesma máquina.
+        travar = getattr(self.reader, "travar_despacho", None)
+        if travar is not None:
+            travar()
         # Oferta recusada não é falha: o job volta para a fila e é planejado de novo.
         for parado in self.reader.ready_sem_tentativa():
             tarefa = self.tasks.get(parado.id)
@@ -256,22 +347,48 @@ class DespacharFila:
         restantes = [job for job in jobs if pronto_para_entregar(detalhes[job.id]["tarefa"].available_at, agora)]
         entregues: list[dict[str, Any]] = []
         vagas = None if self.limite_simultaneas is None else self.limite_simultaneas() - self.reader.em_andamento()
-        for maquina in sorted(maquinas, key=lambda m: m.id):
-            for pool in sorted(maquina.capacidade):
-                while restantes and (vagas is None or len(entregues) < vagas):
-                    job = proximo_job(maquina, pool, restantes)
-                    if job is None:
-                        break
-                    restantes.remove(job)
-                    destino = self._entregar(job, maquina, lidas_por_id[maquina.id], detalhes[job.id], agora)
-                    if destino is None:
-                        continue
-                    entregues.append(destino)
-                    maquina = replace(maquina, rodando=(*maquina.rodando, EmExecucao(job.id, job.pool, None)))
+        # O estado de cada máquina neste despacho: quem pega um job deixa de estar livre para os seguintes
+        # (as máquinas em ordem de prioridade de um job dependem de quais estão livres agora).
+        estado = {m.id: m for m in maquinas}
+
+        def livres(pool: str) -> set[str]:
+            return {i for i, m in estado.items() if disponivel(m) and vagas_livres(m, pool) > 0}
+
+        originais = {job.id: job for job in restantes}  # o rastro usa a lista do pedido, sem os cortes abaixo
+        nomes = {m.id: m.nome for m in lidas}
+        # Várias passadas: a máquina preferencial pode vir depois (pelo id) de uma alternativa que pulou o job
+        # esperando por ela; cada passada vê quem ficou ocupado na anterior. Para quando nada mais sai.
+        andou = True
+        while andou and restantes and (vagas is None or len(entregues) < vagas):
+            andou = False
+            for maquina_id in sorted(estado):
+                for pool in sorted(estado[maquina_id].capacidade):
+                    while restantes and (vagas is None or len(entregues) < vagas):
+                        maquina = estado[maquina_id]
+                        job = proximo_job(maquina, pool, restantes, livres(pool))
+                        if job is None:
+                            break
+                        restantes.remove(job)
+                        rastro = rastro_do_despacho(originais[job.id], maquina.id, estado, detalhes[job.id]["tarefa"],
+                                                    agora, nomes)
+                        destino = self._entregar(job, maquina, lidas_por_id[maquina.id], detalhes[job.id], agora, rastro)
+                        andou = True
+                        if destino is None:
+                            # Não deu para entregar nesta máquina (ex.: a automação direta dela sem sinal): nesta
+                            # rodada o job segue para a próxima da lista, sem ela (no modo "aguardar", espera).
+                            if not job.maquina_obrigatoria and not (job.aguardar_preferida and job.maquinas_em_ordem):
+                                restantes.append(replace(
+                                    job, maquinas_em_ordem=tuple(m for m in job.maquinas_em_ordem if m != maquina.id),
+                                    maquinas_compativeis=job.maquinas_compativeis - {maquina.id},
+                                    restrita=job.restrita or bool(job.maquinas_em_ordem)))
+                            continue
+                        entregues.append(destino)
+                        estado[maquina_id] = replace(maquina, rodando=(*maquina.rodando, EmExecucao(job.id, job.pool, None)))
         self.transaction.commit()
         return entregues
 
-    def _entregar(self, job: JobNaFila, maquina: Maquina, lida: Any, detalhe: dict[str, Any], agora: datetime):
+    def _entregar(self, job: JobNaFila, maquina: Maquina, lida: Any, detalhe: dict[str, Any], agora: datetime,
+                  rastro: dict[str, Any] | None = None):
         tarefa = self.tasks.get(job.id)
         # Automação externa roda só na instância direta dela: um Agent na máquina não a recebe.
         # Pasta local (Fase 5b): sem pacote; vai ao Agent da máquina, que só aceita com a confirmação da janela.
@@ -286,6 +403,8 @@ class DespacharFila:
             requisitos = dict(tarefa.requirements_snapshot or {})
             requisitos["dispatch"] = {**(requisitos.get("dispatch") or {}), "required_agent_id": agente["id"],
                                       "machine_id": maquina.id}
+            if rastro is not None:
+                requisitos["rastro_do_despacho"] = rastro
             if job.pool == TELA:
                 travas = [r for r in requisitos.get("exclusive_resources") or []
                           if not (isinstance(r, dict) and r.get("scope") == "maquina_tela")]
@@ -307,4 +426,8 @@ class DespacharFila:
             ponto.rollback()
             return None
         ponto.commit()
+        if rastro is not None:
+            atual = self.tasks.get(job.id)
+            self.tasks.save(replace(atual, requirements_snapshot={**(atual.requirements_snapshot or {}),
+                                                                  "rastro_do_despacho": rastro}))
         return {"job_id": job.id, "maquina_id": maquina.id, "modo": "direto", "executor": direta["id"]}

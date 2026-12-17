@@ -15,6 +15,7 @@ devolvidas (``Efeito.maquinas``).
 
 from __future__ import annotations
 
+import logging
 import secrets
 from dataclasses import dataclass, field
 from types import SimpleNamespace
@@ -40,6 +41,9 @@ from modules.storage.dados.dominio import (
     resumo_do_passo,
     validar_caminho_de_dump,
 )
+
+
+log = logging.getLogger("portal.dados")
 
 
 @dataclass
@@ -80,6 +84,7 @@ class RepositorioDeDados(Protocol):
     def maquinas_com_agent(self) -> dict[str, str]: ...
     def conjuntos_com_preparacao(self, machine_id: str) -> list[Any]: ...
     def conjuntos_com_preparacao_pendente(self) -> list[Any]: ...
+    def ponto_de_retorno(self) -> Any: ...
     def operacoes_esperando_prontidao(self, machine_id: str) -> list[Any]: ...
     def auditar(self, ator: Any, acao: str, recurso: str, depois: dict[str, Any] | None = None) -> None: ...
     def novo_id(self, prefixo: str) -> str: ...
@@ -800,7 +805,7 @@ class ServicoDeDados:
             return ("instalando", f"A versão {versao} ainda está em {item.get('etapa') or item.get('state') or 'instalação'} "
                                   f"em {nome}: começa quando chegar à configuração.")
         aguardando = preparacao.get("aguardando")
-        if isinstance(aguardando, dict) and aguardando.get("codigo") in ("desconectada", "outra_operacao"):
+        if isinstance(aguardando, dict) and aguardando.get("codigo") in ("desconectada", "outra_operacao", "falha"):
             # Nada a segura agora, mas a última tentativa foi recusada: o Portal tenta de novo em até 30 s.
             return (str(aguardando["codigo"]),
                     f"{aguardando.get('mensagem') or 'A última tentativa não começou.'} O Portal tenta de novo em até 30 s.")
@@ -853,8 +858,9 @@ class ServicoDeDados:
             backup = self.repo.backup(preparacao["backup_id"])
             corpo["backup_id"] = backup.id if backup is not None else ""
         ator = SimpleNamespace(id=preparacao.get("escolhida_por"))
-        try:  # iniciar só recusa antes de criar a operação: nada fica pela metade
-            vista, efeito_da_operacao = self.iniciar(conjunto.automation_id, corpo, ator, automatica=True)
+        try:  # iniciar só recusa antes de criar a operação; um erro fora do previsto desfaz só esta tentativa
+            with self.repo.ponto_de_retorno():
+                vista, efeito_da_operacao = self.iniciar(conjunto.automation_id, corpo, ator, automatica=True)
         except DadosRecusados as exc:
             if exc.codigo in ("MAQUINA_DESCONECTADA", "OPERACAO_EM_ANDAMENTO"):
                 # Espera, e guarda o porquê (16/12/2026): a tela mostra em vez de "Começando", e a retomada periódica
@@ -865,6 +871,13 @@ class ServicoDeDados:
                     conjunto.preparacao = {**preparacao, "aguardando": aguardando}
                 return
             conjunto.preparacao = {**preparacao, "erro": exc.mensagem}
+            return
+        except Exception as exc:  # noqa: BLE001 - 17/12/2026: antes, isto desfazia tudo e a tela ficava em "Começando"
+            log.exception("dados: a preparação escolhida do conjunto %s não começou", conjunto.id)
+            aguardando = {"codigo": "falha", "mensagem": f"O Portal não conseguiu começar ({type(exc).__name__}): "
+                                                         "tenta de novo sozinho."}
+            if preparacao.get("aguardando") != aguardando:
+                conjunto.preparacao = {**preparacao, "aguardando": aguardando}
             return
         efeito.maquinas |= efeito_da_operacao.maquinas
         if preparacao.get("cadastro") is not None:

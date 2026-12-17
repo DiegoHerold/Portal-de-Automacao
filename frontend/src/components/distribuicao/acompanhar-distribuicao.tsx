@@ -50,8 +50,10 @@ import { cn } from "@/lib/utils";
 
 const RELER_MS = 5000;
 
-export function AcompanharDistribuicao({ automationId, distribuicaoId, embutido = false }: {
+export function AcompanharDistribuicao({ automationId, distribuicaoId, embutido = false, extraDaMaquina }: {
   automationId: string; distribuicaoId: string; /** No assistente de publicação: sem o título da página. */ embutido?: boolean;
+  /** O que mais mostrar na linha de cada máquina (no assistente: os dados daquela máquina). */
+  extraDaMaquina?: (machineId: string) => React.ReactNode;
 }) {
   const { user } = useAuth();
   const gestor = podeGerenciar(user, "maquinas");
@@ -79,11 +81,13 @@ export function AcompanharDistribuicao({ automationId, distribuicaoId, embutido 
       </div>
     );
   }
-  return <VistaDaDistribuicao d={d} automationId={automationId} emAndamento={emAndamento} trocar={(nova) => dist.mutate(nova)} embutido={embutido} />;
+  return <VistaDaDistribuicao d={d} automationId={automationId} emAndamento={emAndamento} trocar={(nova) => dist.mutate(nova)} embutido={embutido}
+    extraDaMaquina={extraDaMaquina} />;
 }
 
-function VistaDaDistribuicao({ d, automationId, emAndamento, trocar, embutido = false }: {
+function VistaDaDistribuicao({ d, automationId, emAndamento, trocar, embutido = false, extraDaMaquina }: {
   d: Distribuicao; automationId: string; emAndamento: boolean; trocar: (d: Distribuicao) => void; embutido?: boolean;
+  extraDaMaquina?: (machineId: string) => React.ReactNode;
 }) {
   const [cancelando, setCancelando] = useState(false);
   const contagem = contarEstados(d);
@@ -131,7 +135,7 @@ function VistaDaDistribuicao({ d, automationId, emAndamento, trocar, embutido = 
           <ul className="divide-y divide-border rounded-xl border border-border bg-card shadow-sm" data-testid="maquinas-da-distribuicao">
             {maquinas.map((m) => (
               <LinhaDaMaquina key={String(m.id)} m={m} distribuicaoId={d.id} limite={d.limite_simultaneas} trocar={trocar}
-                automationId={idDaAutomacao} emAndamento={emAndamento} rotuloDoCampo={rotuloDoCampo} />
+                automationId={idDaAutomacao} emAndamento={emAndamento} rotuloDoCampo={rotuloDoCampo} extra={extraDaMaquina?.(m.maquina_id)} />
             ))}
           </ul>
         )}
@@ -216,9 +220,9 @@ function etapaNaLinha(m: MaquinaNaDistribuicao): string | null {
   return `${parou ? "Parou em" : "Etapa"}: ${nomeDaEtapa(m.etapa)}`;
 }
 
-function LinhaDaMaquina({ m, distribuicaoId, limite, trocar, automationId, emAndamento, rotuloDoCampo }: {
+function LinhaDaMaquina({ m, distribuicaoId, limite, trocar, automationId, emAndamento, rotuloDoCampo, extra }: {
   m: MaquinaNaDistribuicao; distribuicaoId: string | number; limite: number; trocar: (d: Distribuicao) => void;
-  automationId: string | number; emAndamento: boolean; rotuloDoCampo: (chave: string) => string;
+  automationId: string | number; emAndamento: boolean; rotuloDoCampo: (chave: string) => string; extra?: React.ReactNode;
 }) {
   const { token } = useAuth();
   const { toast } = useToast();
@@ -273,6 +277,7 @@ function LinhaDaMaquina({ m, distribuicaoId, limite, trocar, automationId, emAnd
       </div>
       {motivo && <p className={cn("text-sm", m.estado === "falhou" ? "text-destructive" : "text-muted-foreground")}
         data-testid="por-que">{motivo}</p>}
+      {extra}
       {m.estado === "falhou" && m.erro_explicado?.o_que_fazer && <OQueFazer erro={m.erro_explicado} />}
       {(m.estado === "nao_atende" || m.estado === "bloqueada") && (
         <MotivosDaMaquina motivos={m.motivos ?? []} tom={m.estado === "bloqueada" ? "destructive" : "warning"} />

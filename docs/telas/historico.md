@@ -71,7 +71,9 @@ linha do tempo de Máquinas e das Pendências.
 - **Etapas: estimativa e tempo real**: por etapa e item, a situação (A fazer, Fazendo, Feita,
   Erro, Interrompida), a estimativa, o tempo real e de onde veio a estimativa.
 - **Onde roda**: um cartão por job com máquina, modo (direto ou Agent), tentativa, situação,
-  itens, quanto falta e a falha.
+  itens, quanto falta e a falha. Embaixo (desde 17/12/2026), como a fila escolheu a máquina: a
+  **Preferencial**, "Foi para a alternativa X:" com o motivo, a **Prioridade** (a pedida → a
+  aplicada, quando subiu esperando) e quanto **Esperou na fila**.
 - Sem "ver telas e logs", tela, passos e log são trocados por um aviso de conteúdo restrito.
 
 **O que dá para fazer**
@@ -104,7 +106,9 @@ linha do tempo de Máquinas e das Pendências.
   - `GET /automations` — lista para os filtros.
   - `GET /automations/{id}/itens?limite=500`, `GET /automations/{id}/tempos?item=` — aba
     "Quanto tempo leva".
-  - `GET /execucoes/{id}/acompanhar` — tudo da tela Acompanhar.
+  - `GET /execucoes/{id}/acompanhar` — tudo da tela Acompanhar. Cada job traz `despacho`
+    (`{preferencial, usada, alternativa, motivo, ordem, modo, prioridade_pedida, prioridade_aplicada,
+    espera_s, em}`, ou `null` em job de antes de 17/12/2026; ADR-079).
   - `GET /execucoes/{id}/logs?depois=&limite=300&esconder_espera=` — log ao vivo.
   - `GET /execucoes/{id}/imagens/{imagem_id}?tamanho=miniatura|media|cheia` — imagens.
   - `GET /execucoes/{id}/avisos` — SSE de mudança.
