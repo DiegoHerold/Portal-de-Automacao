@@ -13,14 +13,13 @@ import { SenhaEAcesso } from "@/components/settings/senha-e-acesso";
 import { useTheme } from "@/components/theme/theme-provider";
 import { useAuth } from "@/hooks/use-auth";
 import { API_BASE_URL } from "@/lib/constants";
-import { veDetalhesTecnicos } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 
 const ABAS = [
   { id: "menu", rotulo: "Menu e atalhos", icone: LayoutList },
   { id: "notificacoes", rotulo: "Notificações", icone: Bell },
   { id: "conta", rotulo: "Conta e aparência", icone: UserRound },
-  { id: "sistema", rotulo: "Sistema", icone: Server },
+  { id: "sistema", rotulo: "Sistema", icone: Server },  // só administrador
   { id: "publicacao", rotulo: "Publicação", icone: KeyRound },  // só administrador
 ] as const;
 type Aba = (typeof ABAS)[number]["id"];
@@ -39,10 +38,10 @@ export function SettingsPanel() {
   const [aba, setAba] = useState<Aba>("menu");
   const conteudo = useRef<HTMLDivElement>(null);
   const admin = user?.role === "admin";
-  // ADR-082: Sistema (API, autenticação, GitHub App) é detalhe técnico.
-  const tecnica = veDetalhesTecnicos(user);
-  const abas = ABAS.filter((a) => (a.id !== "publicacao" || admin) && (a.id !== "sistema" || tecnica));
-  const atual: Aba = (aba === "publicacao" && !admin) || (aba === "sistema" && !tecnica) ? "menu" : aba;
+  // Sistema (API, autenticação, GitHub App) e Publicação são só do administrador.
+  const soDoAdmin = (id: Aba) => id === "publicacao" || id === "sistema";
+  const abas = ABAS.filter((a) => !soDoAdmin(a.id) || admin);
+  const atual: Aba = soDoAdmin(aba) && !admin ? "menu" : aba;
 
   useEffect(() => {
     const ler = () => setAba(abaDoEndereco());

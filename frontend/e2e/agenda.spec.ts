@@ -175,6 +175,22 @@ test("clicar numa ocorrência abre o cartão; Editar abre o agendamento", async 
   expect(erros).toEqual([]);
 });
 
+test("mês: cabe na tela sem rolar, em telas de vários tamanhos", async ({ page }) => {
+  const { erros } = await preparar(page);
+  for (const [width, height] of [[1920, 1080], [1680, 980], [1366, 768]]) {
+    await page.setViewportSize({ width, height });
+    await abrir(page, `/schedules?visao=mes&data=${DIAS[0]}`);
+    await expect(page.getByTestId("grade-do-mes").locator(`[data-dia="${DIAS[1]}"] [data-ocorrencia]`).first()).toBeVisible();
+    const sobra = await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
+    expect(sobra, `rolagem em ${width}x${height}`).toBeLessThanOrEqual(1);
+    // Nenhum dia corta ocorrência: o que não cabe vira "+ N mais".
+    const cortados = await page.getByTestId("grade-do-mes").locator("[data-dia]")
+      .evaluateAll((dias) => dias.filter((d) => d.scrollHeight > d.clientHeight + 1).length);
+    expect(cortados, `dias cortados em ${width}x${height}`).toBe(0);
+  }
+  expect(erros).toEqual([]);
+});
+
 test("mês: ocorrências em cada dia, clicar no vazio cria e arrastar muda o dia", async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   const { pedidos, erros } = await preparar(page);

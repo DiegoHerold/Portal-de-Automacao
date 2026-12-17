@@ -13,7 +13,7 @@ Agenda das automações que rodam sozinhas em dia e hora marcados. A tela é um 
   - O tamanho do bloco é a duração real (se já rodou) ou a estimada pelo histórico (mínimo de 30 min na tela).
   - Botões **+** e **−** no rodapé (ou Ctrl + roda do mouse) esticam ou encolhem as horas.
   - Clicar no dia do cabeçalho abre a visão Dia; na visão Dia há setas para o dia anterior e o seguinte.
-- **Mês**: um quadro por dia com as 3 primeiras ocorrências (hora e nome) e "+ N mais", que abre o dia.
+- **Mês**: cabe inteiro na tela, sem rolar (as semanas dividem a altura que sobra). Cada dia mostra as ocorrências que cabem na altura dele (hora e nome) e "+ N mais", que abre o dia.
 - **Cor de cada ocorrência**:
   - azul: programada para o futuro, em preparação ou em andamento;
   - cinza: futura com o agendamento pausado ou desabilitado; pulada; cancelada; resultado desconhecido;

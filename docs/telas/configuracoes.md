@@ -42,10 +42,10 @@ Em tela larga, o título e as abas ficam parados: só o conteúdo da aba rola, e
   - na volta da Microsoft: o aviso "Conta Microsoft ligada" ou o motivo da recusa (conta já ligada a outra pessoa, conta já ligada a outra conta Microsoft, conta de outra organização, venceu, Microsoft fora do ar).
 - **Aparência**: Claro ou Escuro.
 
-### Sistema
+### Sistema (só administrador)
 
 - Endereço da API, o modo de autenticação (token JWT no cabeçalho) e o link **Gerenciar integração** do GitHub App (abre `/settings/integrations`).
-- Só para quem tem **Detalhes técnicos**; para os outros a aba não aparece e `#sistema` abre Menu e atalhos.
+- Só para o papel `admin` (como Publicação); para os outros a aba não aparece e `#sistema` abre Menu e atalhos.
 
 ### Publicação (só administrador)
 

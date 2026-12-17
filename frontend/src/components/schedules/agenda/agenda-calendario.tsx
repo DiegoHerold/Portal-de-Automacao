@@ -227,22 +227,41 @@ function GradeDoMes({ ancora, dias, porDia, carregando, podeEscrever, arraste, a
   criar: (dia: string) => void;
   verDia: (d: Date) => void;
 }) {
-  const MAXIMO = 3;
   const clique = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // O mês cabe na tela, sem rolar: as semanas dividem a altura que sobra e cada dia mostra as ocorrências que
+  // cabem na altura dele (o resto vira "+ N mais").
+  const corpo = useRef<HTMLDivElement>(null);
+  const [alturaDoDia, setAlturaDoDia] = useState(0);
+  const semanas = Math.max(1, Math.ceil(dias.length / 7));
+  useEffect(() => {
+    const el = corpo.current;
+    if (!el) return;
+    const medir = () => setAlturaDoDia(el.clientHeight / semanas);
+    medir();
+    const observador = new ResizeObserver(medir);
+    observador.observe(el);
+    return () => observador.disconnect();
+  }, [semanas]);
+  const rem = typeof window === "undefined" ? 16 : parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  // Dia: 1 rem de margem, 2 rem do número; cada ocorrência ~1,75 rem; "+ N mais" ~1,5 rem.
+  const cabem = alturaDoDia ? Math.max(0, Math.floor((alturaDoDia / rem - 3) / 1.75)) : 3;
   return (
     <section className="overflow-hidden rounded-xl border border-border bg-card shadow-sm" data-testid="grade-do-mes">
       <div className="grid grid-cols-7 border-b border-border">
         {SEMANA.map((s) => <span key={s} className="py-3 text-center text-xs font-semibold tracking-wider text-muted-foreground">{s}</span>)}
       </div>
-      <div className="grid grid-cols-7" style={{ gridAutoRows: "minmax(8.5rem, 1fr)" }}>
+      <div ref={corpo} className="grid grid-cols-7"
+        style={{ gridTemplateRows: `repeat(${semanas}, minmax(0, 1fr))`, height: "calc(100dvh - 17rem)", minHeight: "24rem" }}>
         {dias.map((d, i) => {
           const dia = toDateKey(d);
           const lista = [...(porDia.get(dia) ?? [])].sort((a, b) => a.inicio - b.inicio);
+          // Com mais do que cabe, uma linha fica para o "+ N mais".
+          const MAXIMO = lista.length > cabem ? Math.max(0, Math.floor((alturaDoDia / rem - 4.5) / 1.75)) : cabem;
           const doMes = d.getMonth() === ancora.getMonth();
           const hoje = isSameDay(d, new Date());
           return (
             <div key={dia} data-dia={dia}
-              className={cn("flex min-w-0 flex-col gap-1 border-border p-2", i % 7 !== 0 && "border-l", i >= 7 && "border-t",
+              className={cn("flex min-h-0 min-w-0 flex-col gap-1 overflow-hidden border-border p-2", i % 7 !== 0 && "border-l", i >= 7 && "border-t",
                 !doMes && "bg-muted/40", podeEscrever && "cursor-cell", alvo?.dia === dia && arraste && "bg-primary/10 ring-2 ring-inset ring-primary")}
               onClick={(ev) => {
                 if (ev.target !== ev.currentTarget) return;
@@ -264,7 +283,7 @@ function GradeDoMes({ ancora, dias, porDia, carregando, podeEscrever, arraste, a
               }}
               onDrop={(ev) => { ev.preventDefault(); if (alvo) soltar(alvo.dia, alvo.minutos); }}>
               <button type="button" onClick={() => verDia(d)}
-                className={cn("flex h-8 w-8 items-center justify-center self-center rounded-full text-sm font-semibold hover:bg-accent",
+                className={cn("flex h-8 w-8 shrink-0 items-center justify-center self-center rounded-full text-sm font-semibold hover:bg-accent",
                   hoje ? "bg-primary text-primary-foreground hover:bg-primary" : doMes ? "text-titulo" : "text-muted-foreground")}>
                 {d.getDate()}
               </button>
