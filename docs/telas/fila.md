@@ -22,10 +22,11 @@ ainda não começou. Também é onde se decide o que fazer com jobs perdidos.
   máquina está ocupada, mas não por qual job.
 - **Esperando**: a lista de jobs, na ordem da fila, com:
   - posição; automação, tipo (Tela, Navegador, Segundo plano) e itens (até 4, depois "+N");
-  - máquina prevista (selo "fixa" quando o job só pode rodar naquela máquina);
+  - máquina prevista (selo "fixa" quando o job só pode rodar naquela máquina) e, embaixo, a ordem de
+    máquinas que vale para o job ("ordem: A › B", a do pedido ou a da automação; "só A" no modo aguardar);
   - início → término previstos e "começa em ...";
   - estimativa (ou "pelo menos N" quando só parte das etapas tem histórico, ou "Sem previsão");
-  - prioridade, com setas para subir e baixar;
+  - prioridade, com setas para subir e baixar ("0 → 50" quando subiu esperando na fila);
   - os motivos da espera, em amarelo (por exemplo: rodando pela primeira vez, máquina sem sinal,
     sessão do Windows bloqueada, nenhuma máquina tem esta automação, job atual da máquina já
     passou da estimativa, versão sem assinatura válida) e as etapas sem histórico.
@@ -36,6 +37,22 @@ Motivos que citam uma automação que a pessoa não vê aparecem sem o nome dela
 
 - Ordem: prioridade maior primeiro; depois quem tem posição manual; depois a ordem de chegada do
   pedido; dentro do mesmo pedido, os jobs mais longos primeiro (sem estimativa vai por último).
+- Prioridade (17/12/2026, ADR-079): o pedido sem prioridade usa a prioridade padrão da automação
+  (Técnico › Como roda). Na fila, sobe um nível a cada 30 minutos de espera (Baixa → Normal → Alta),
+  até Alta; Crítica e Alta não mudam. Um job rodando nunca é interrompido por outro.
+- Máquinas em ordem (ADR-079): com a lista da automação (Técnico › Como roda) ou a do pedido
+  (Executar, que vale sobre a da automação), o job só vai às máquinas da lista, habilitadas, e à
+  primeira livre na ordem: uma máquina livre deixa o job para a que vem antes na lista quando esta
+  também está livre. No modo "aguardar", só a preferencial (a primeira habilitada). A máquina que
+  recebe a automação depois entra no fim da lista. Com a lista e nenhuma habilitada, o job espera
+  com "nenhuma máquina habilitada para esta automação". Sem lista, como abaixo.
+- O despacho é atômico: uma rodada por vez no Portal (trava do PostgreSQL até o commit), então
+  duas rodadas não entregam o mesmo job nem a mesma vaga. A rodada repassa as máquinas até nada mais
+  sair; entrega que não dá numa máquina (ex.: a automação direta dela sem sinal) segue para a
+  próxima da lista naquela rodada (no modo aguardar, espera).
+- Cada entrega grava no job o rastro: a preferencial, a usada, o motivo de ter ido para uma
+  alternativa (ocupada, sem sinal, sessão bloqueada, job perdido, não apta), a ordem, o modo, a
+  prioridade pedida e a aplicada e quanto esperou. O Acompanhar da execução mostra isso.
 - Cada job vai para a máquina compatível que fica livre antes. Compatível é a máquina com Agent
   habilitado ou com instância direta aprovada daquela automação. Automação com dados (aba Dados, ADR-071): a máquina
   com os dados bloqueados (transferência, migração, manutenção), a antiga principal e a cópia independente ficam fora
@@ -85,7 +102,9 @@ execução com erro e liberam a máquina.
 - Tela: `frontend/src/app/(dashboard)/fila/page.tsx`,
   `frontend/src/components/fila/fila-manager.tsx`, `frontend/src/lib/fila.ts`
 - API:
-  - `GET /fila` — jobs, perdidos e máquinas com previsões e motivos (relida a cada 30 s).
+  - `GET /fila` — jobs, perdidos e máquinas com previsões e motivos (relida a cada 30 s). Cada job
+    traz `prioridade` (a pedida, a que as setas mudam), `prioridade_efetiva` (com o envelhecimento),
+    `maquinas_em_ordem [{id, nome}]`, `ordem_do_pedido` e `aguardar_preferida`.
   - `GET /fila/avisos` — SSE que avisa "mudou" quando a fila muda.
   - `PATCH /fila/jobs/{job_id}` — prioridade (e posição manual).
   - `POST /fila/jobs/{job_id}/cancelar` — cancela job que não começou.
@@ -94,4 +113,6 @@ execução com erro e liberam a máquina.
   `backend/modules/dispatch/domain/fila.py` (ordem, previsão, escolha de máquina),
   `backend/modules/dispatch/application/use_cases/queue.py` (`VerFila`, `DespacharFila`, textos
   dos motivos), `backend/modules/orchestration/application/use_cases/queue.py`
-  (`DecidirJobPerdido`), `backend/workers/tasks/dispatch_tasks.py` (despacho a cada 5 s).
+  (`DecidirJobPerdido`), `backend/workers/tasks/dispatch_tasks.py` (despacho a cada 5 s),
+  `backend/modules/dispatch/infrastructure/repositories/sqlalchemy_queue_view.py`
+  (`politica_de_despacho`, `travar_despacho`).

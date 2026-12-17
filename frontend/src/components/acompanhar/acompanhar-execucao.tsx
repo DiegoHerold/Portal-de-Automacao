@@ -26,6 +26,7 @@ import {
   relogio,
   semImagem,
   type Acompanhamento,
+  type DespachoDoJob,
   type LinhaDeLog,
   type Passo,
 } from "@/lib/acompanhar";
@@ -467,6 +468,27 @@ function Etapas({ data }: { data: Acompanhamento }) {
   );
 }
 
+/** O rastro do despacho (17/12/2026): preferencial, usada, por que foi para outra, prioridade e quanto esperou. */
+function ComoFoiEscolhida({ d }: { d: DespachoDoJob }) {
+  const prioridade = d.prioridade_pedida && d.prioridade_aplicada && d.prioridade_pedida !== d.prioridade_aplicada
+    ? `${d.prioridade_pedida} → ${d.prioridade_aplicada} (subiu esperando)` : d.prioridade_aplicada;
+  return (
+    <dl className="mt-3 space-y-1 border-t border-border pt-2 text-xs text-muted-foreground" data-testid="rastro-do-despacho">
+      {d.preferencial && (
+        <div className="flex gap-1">
+          <dt>Preferencial:</dt>
+          <dd className="font-medium text-foreground">{d.preferencial}{d.alternativa ? "" : " (usada)"}</dd>
+        </div>
+      )}
+      {d.alternativa && (
+        <div><dt className="inline">Foi para a alternativa {d.usada}:</dt> <dd className="inline">{d.motivo ?? "sem motivo registrado"}</dd></div>
+      )}
+      {prioridade && <div className="flex gap-1"><dt>Prioridade:</dt><dd>{prioridade}</dd></div>}
+      {d.espera_s != null && <div className="flex gap-1"><dt>Esperou na fila:</dt><dd>{d.espera_s < 60 ? "menos de 1 min" : duracao(d.espera_s)}</dd></div>}
+    </dl>
+  );
+}
+
 function Jobs({ data }: { data: Acompanhamento }) {
   return (
     <section className="space-y-3">
@@ -497,6 +519,7 @@ function Jobs({ data }: { data: Acompanhamento }) {
                 </p>
               )}
               {j.falha && <p className="mt-2 text-xs text-destructive">{j.falha}</p>}
+              {j.despacho && <ComoFoiEscolhida d={j.despacho} />}
             </article>
           );
         })}

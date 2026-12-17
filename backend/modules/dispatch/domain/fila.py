@@ -8,6 +8,11 @@ para o que a tela mostra não divergir do que acontece:
   longos primeiro). Job sem estimativa vai depois dos que têm, dentro do lote.
 - Cada job vai para a máquina compatível que fica livre antes. Job que precisa voltar para
   uma máquina (continuar de onde parou) só vai para ela.
+- Máquinas em ordem de prioridade (17/12/2026, o Executar): o job só vai às máquinas da lista. Vai à
+  primeira livre na ordem da pessoa; com todas ocupadas, espera e vai à que liberar antes (empate: a
+  que vem antes na lista). No modo "aguardar a preferencial", só vai à primeira da lista.
+- Prioridade (Crítica, Alta, Normal, Baixa) com envelhecimento: quem espera sobe um nível a cada 30 minutos,
+  no máximo até Alta (nunca passa uma Crítica). Nada interrompe o que já está rodando.
 - Tela: no máximo um job por máquina, somando agente e modo direto.
 - Nada é inventado: sem estimativa, a previsão fica vazia e diz o motivo.
 """
@@ -18,9 +23,15 @@ import hashlib
 import json
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any, Iterable, Sequence
+from typing import Any, Collection, Iterable, Mapping, Sequence
 
 TELA = "interactive"
+
+# Prioridade padrão da automação (Catalog: ``default_priority``) e o número que a fila ordena.
+NIVEIS = {"critical": 100, "high": 50, "normal": 0, "low": -10}
+NIVEIS_EM_ORDEM = (-10, 0, 50, 100)
+ALTA = NIVEIS["high"]
+ENVELHECER_A_CADA = timedelta(minutes=30)
 
 # Motivos de "sem previsão" e de espera (texto na tela fica no Portal, com nomes).
 SEM_HISTORICO = "sem_historico_etapa"
@@ -31,6 +42,7 @@ SESSAO_BLOQUEADA = "sessao_bloqueada"
 SEM_MAQUINA_COMPATIVEL = "sem_maquina_compativel"
 JOB_PERDIDO_NA_MAQUINA = "job_perdido_na_maquina"
 MAQUINA_OCUPADA = "maquina_ocupada"
+NENHUMA_HABILITADA = "nenhuma_maquina_habilitada"
 
 
 @dataclass(frozen=True)
@@ -45,6 +57,10 @@ class JobNaFila:
     posicao_manual: int | None = None
     maquina_obrigatoria: str | None = None
     motivos_estimativa: tuple[str, ...] = ()
+    maquinas_em_ordem: tuple[str, ...] = ()   # a escolha da pessoa, a primeira é a preferida
+    aguardar_preferida: bool = False          # modo "aguardar": só a primeira da lista
+    prioridade_base: int | None = None        # a do pedido, antes do envelhecimento (``prioridade`` já é a efetiva)
+    restrita: bool = False                    # há lista gravada: fora dela (ou com todas desabilitadas), não vai
 
 
 @dataclass(frozen=True)
@@ -102,6 +118,41 @@ def ordenar(jobs: Iterable[JobNaFila]) -> list[JobNaFila]:
     return sorted(jobs, key=chave)
 
 
+def nivel(prioridade_padrao: str | None) -> int:
+    """O número da prioridade padrão (``critical``, ``high``, ``normal``, ``low``); desconhecida vale Normal."""
+    return NIVEIS.get(str(prioridade_padrao or "normal"), 0)
+
+
+def prioridade_efetiva(prioridade: int, enfileirado_em: datetime | None, agora: datetime) -> int:
+    """Envelhecimento: um nível a cada 30 minutos na fila, até Alta. Alta e Crítica não mudam."""
+    if prioridade >= ALTA or enfileirado_em is None:
+        return prioridade
+    desde = enfileirado_em if enfileirado_em.tzinfo is not None else enfileirado_em.replace(tzinfo=agora.tzinfo)
+    passos = int(max((agora - desde).total_seconds(), 0) // ENVELHECER_A_CADA.total_seconds())
+    if passos <= 0:
+        return prioridade
+    abaixo = [i for i, n in enumerate(NIVEIS_EM_ORDEM) if n <= prioridade]
+    indice = (abaixo[-1] if abaixo else -1) + passos
+    return max(prioridade, NIVEIS_EM_ORDEM[min(indice, NIVEIS_EM_ORDEM.index(ALTA))])
+
+
+def alvos(job: JobNaFila) -> set[str]:
+    """Para onde o job pode ir: a máquina obrigatória; senão as da lista que servem (no modo "aguardar", só a
+    primeira); senão as compatíveis."""
+    if job.maquina_obrigatoria:
+        return {job.maquina_obrigatoria}
+    if job.maquinas_em_ordem and job.aguardar_preferida:
+        return {job.maquinas_em_ordem[0]} & set(job.maquinas_compativeis)
+    if job.maquinas_em_ordem or job.restrita:
+        return set(job.maquinas_em_ordem) & set(job.maquinas_compativeis)
+    return set(job.maquinas_compativeis)
+
+
+def _ordem(job: JobNaFila, maquina_id: str) -> int:
+    """A posição da máquina na lista da pessoa (fora da lista, ou sem lista: depois de todas)."""
+    return job.maquinas_em_ordem.index(maquina_id) if maquina_id in job.maquinas_em_ordem else len(job.maquinas_em_ordem)
+
+
 def disponivel(maquina: Maquina) -> bool:
     return maquina.online and not maquina.sessao_bloqueada and not maquina.job_perdido
 
@@ -146,18 +197,19 @@ def prever(jobs: Iterable[JobNaFila], maquinas: Sequence[Maquina], agora: dateti
     vagas = _vagas(maquinas, agora)
     previsoes: list[Previsao] = []
     for posicao, job in enumerate(ordenar(jobs), 1):
-        alvos = {job.maquina_obrigatoria} if job.maquina_obrigatoria else set(job.maquinas_compativeis)
-        candidatas = [v for m in sorted(alvos) for v in vagas.get(f"{m}|{job.pool}", [])]
+        destinos = alvos(job)
+        candidatas = [v for m in sorted(destinos) for v in vagas.get(f"{m}|{job.pool}", [])]
         if not candidatas:
-            existentes = [por_id[m] for m in sorted(alvos) if m in por_id]
-            motivos = tuple(dict.fromkeys(x for m in existentes for x in motivos_da_maquina(m))) or (SEM_MAQUINA_COMPATIVEL,)
+            existentes = [por_id[m] for m in sorted(destinos) if m in por_id]
+            motivos = tuple(dict.fromkeys(x for m in existentes for x in motivos_da_maquina(m))) or (
+                (NENHUMA_HABILITADA,) if job.restrita and not job.maquinas_em_ordem else (SEM_MAQUINA_COMPATIVEL,))
             previsoes.append(Previsao(job.id, posicao, None, None, None, motivos))
             continue
         conhecidas = [v for v in candidatas if v.livre_em is not None]
         if conhecidas:
-            vaga = min(conhecidas, key=lambda v: (v.livre_em, v.maquina))
+            vaga = min(conhecidas, key=lambda v: (v.livre_em, _ordem(job, v.maquina), v.maquina))
         else:
-            vaga = min(candidatas, key=lambda v: v.maquina)
+            vaga = min(candidatas, key=lambda v: (_ordem(job, v.maquina), v.maquina))
         inicio = vaga.livre_em
         motivos = tuple(dict.fromkeys((*vaga.motivos, *job.motivos_estimativa)))
         fim = inicio + timedelta(seconds=job.estimativa_s) if inicio is not None and job.estimativa_s is not None else None
@@ -170,19 +222,47 @@ def prever(jobs: Iterable[JobNaFila], maquinas: Sequence[Maquina], agora: dateti
     return previsoes
 
 
-def proximo_job(maquina: Maquina, pool: str, jobs: Iterable[JobNaFila]) -> JobNaFila | None:
-    """O despacho: a máquina com vaga livre pega o primeiro job compatível na ordem da fila."""
+def proximo_job(maquina: Maquina, pool: str, jobs: Iterable[JobNaFila],
+                livres: Collection[str] = ()) -> JobNaFila | None:
+    """O despacho: a máquina com vaga livre pega o primeiro job compatível na ordem da fila.
+
+    ``livres``: as máquinas com vaga livre neste pool agora. Job com máquinas em ordem fica para a que
+    vem antes na lista quando ela também está livre (esta máquina o pega quando as anteriores estão ocupadas)."""
     if not disponivel(maquina) or vagas_livres(maquina, pool) <= 0:
         return None
     for job in ordenar(jobs):
-        if job.pool != pool:
+        if job.pool != pool or maquina.id not in alvos(job):
             continue
-        if job.maquina_obrigatoria is not None and job.maquina_obrigatoria != maquina.id:
-            continue
-        if job.maquina_obrigatoria is None and maquina.id not in job.maquinas_compativeis:
-            continue
+        if job.maquinas_em_ordem and not job.maquina_obrigatoria:
+            antes = job.maquinas_em_ordem[:_ordem(job, maquina.id)]
+            if any(m in livres and m in job.maquinas_compativeis for m in antes):
+                continue
         return job
     return None
+
+
+def preferencial(job: JobNaFila) -> str | None:
+    """A máquina preferencial do job: a primeira da lista (sem lista, nenhuma)."""
+    return job.maquinas_em_ordem[0] if job.maquinas_em_ordem and not job.maquina_obrigatoria else None
+
+
+def motivo_do_desvio(job: JobNaFila, usada: str, maquinas: Mapping[str, Maquina]) -> str | None:
+    """Por que o job foi para uma alternativa e não para a preferencial (``None``: foi para ela, ou não há lista)."""
+    escolhida = preferencial(job)
+    if escolhida is None or escolhida == usada:
+        return None
+    maquina = maquinas.get(escolhida)
+    if maquina is None or escolhida not in job.maquinas_compativeis:
+        return "preferencial_nao_apta"
+    if not maquina.online:
+        return "preferencial_sem_sinal"
+    if maquina.sessao_bloqueada:
+        return "preferencial_sessao_bloqueada"
+    if maquina.job_perdido:
+        return "preferencial_com_job_perdido"
+    if vagas_livres(maquina, job.pool) <= 0:
+        return "preferencial_ocupada"
+    return "preferencial_indisponivel"
 
 
 def vagas_livres(maquina: Maquina, pool: str) -> int:

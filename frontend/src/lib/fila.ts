@@ -11,10 +11,16 @@ export type JobNaFila = {
   pool: string;
   itens: string[];
   prioridade: number;
+  /** A que a fila usa: sobe um nível a cada 30 minutos de espera, até Alta (17/12/2026). */
+  prioridade_efetiva?: number;
   posicao_manual: number | null;
   maquina_prevista: string | null;
   maquina_prevista_nome: string | null;
   maquina_obrigatoria: string | null;
+  /** A ordem que vale para o job: a do pedido (``ordem_do_pedido``) ou a da automação (Técnico › Como roda). */
+  maquinas_em_ordem?: Array<{ id: string; nome: string | null }>;
+  ordem_do_pedido?: boolean;
+  aguardar_preferida?: boolean;
   inicio_previsto: string | null;
   termino_previsto: string | null;
   /** Soma das etapas quando todas têm base; senão null. */

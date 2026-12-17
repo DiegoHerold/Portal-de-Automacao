@@ -103,7 +103,7 @@ class EfeitosDoPortal:
 
         try:
             return build_fila(self.db).enfileirar.execute(
-                automation_version_id=versao_id, itens=itens, parametros=parametros, prioridade=0,
+                automation_version_id=versao_id, itens=itens, parametros=parametros, prioridade=None,
                 solicitante=self.execucao.disparado_por, now=self.agora(), origem="flow", agrupamento=agrupamento)
         except FilaError as exc:
             raise FalhaDoFluxo(str(exc)) from exc

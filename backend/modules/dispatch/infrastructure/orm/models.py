@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func, text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -221,3 +221,26 @@ class DirectCommandRecord(Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="pendente")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PoliticaDeDespachoRecord(Base):
+    """Como a fila escolhe a máquina de uma automação (17/12/2026): o modo quando a preferencial está indisponível.
+    As máquinas, em ordem, ficam em ``despacho_maquinas``. Sem linha aqui: "proxima"."""
+
+    __tablename__ = "despacho_automacoes"
+
+    automation_id: Mapped[int] = mapped_column(ForeignKey("automations.id", ondelete="CASCADE"), primary_key=True)
+    quando_indisponivel: Mapped[str] = mapped_column(String(20), nullable=False, default="proxima")
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    atualizado_por: Mapped[str | None] = mapped_column(String(80))
+
+
+class MaquinaDoDespachoRecord(Base):
+    """Uma máquina na lista de uma automação, com a posição (0 = a preferencial) e se está habilitada para ela."""
+
+    __tablename__ = "despacho_maquinas"
+
+    automation_id: Mapped[int] = mapped_column(ForeignKey("automations.id", ondelete="CASCADE"), primary_key=True)
+    machine_id: Mapped[str] = mapped_column(ForeignKey("machines.id", ondelete="CASCADE"), primary_key=True)
+    ordem: Mapped[int] = mapped_column(Integer, nullable=False)
+    habilitada: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)

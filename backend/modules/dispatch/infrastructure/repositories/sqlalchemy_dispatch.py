@@ -240,6 +240,7 @@ class SqlAlchemyAutomationVersionReader:
             local=local,
             pasta_assinada=local and self._pasta_assinada(version.id),
             maquina_da_pasta=self._maquina_da_pasta(automation.id) if local else None,
+            default_priority=str(getattr(automation, "default_priority", None) or "normal"),
             manifest=manifest,
             execution_mode=mode,
             timeout_seconds=timeout_seconds,

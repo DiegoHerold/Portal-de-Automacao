@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Any, Protocol
 from uuid import uuid4
 
-from modules.dispatch.domain.fila import agrupar, chave_de_duplicata, maquina_da_retomada
+from modules.dispatch.domain.fila import agrupar, chave_de_duplicata, maquina_da_retomada, nivel
 from modules.orchestration.application.dto import ExecutionDTO, TaskExecutionDTO
 from modules.orchestration.application.use_cases.conclusao import (  # noqa: F401 - reexportados (fila, painel)
     SITUACAO_PARA_STATUS,
@@ -70,24 +70,34 @@ class EnfileirarExecucao:
         self.store = store
 
     def execute(self, *, automation_version_id: int, itens: list[dict[str, Any]], parametros: dict[str, Any],
-                prioridade: int, solicitante: str | None, now: datetime, continua_de: str | None = None,
+                prioridade: int | None, solicitante: str | None, now: datetime, continua_de: str | None = None,
                 origem: str = "manual", agrupamento: list[list[str]] | None = None,
-                maquina: str | None = None, local: bool = False) -> dict[str, Any]:
+                maquina: str | None = None, local: bool = False,
+                maquinas: list[str] | None = None) -> dict[str, Any]:
         """``agrupamento`` (fluxos, "Dividir automação" por itens): as chaves de cada job, no lugar do
         agrupamento padrão (um job por grupo). Cada item entra em exatamente um job. ``maquina``: cada job só
         roda nela (a janela da máquina, ADR-033). ``local`` (Fase 5b): o Rodar de uma pasta local, pela janela da
-        máquina dela; vai ao Agent de lá, que só aceita se a pessoa confirmou na janela."""
+        máquina dela; vai ao Agent de lá, que só aceita se a pessoa confirmou na janela. ``maquinas`` (17/12/2026,
+        o Executar): duas ou mais máquinas em ordem de prioridade; o job só vai a elas, à primeira livre."""
+        em_ordem = list(dict.fromkeys(str(m) for m in maquinas or [] if m))
+        if len(em_ordem) == 1 and maquina is None:
+            maquina, em_ordem = em_ordem[0], []
+        if em_ordem and maquina is not None:
+            raise FilaError("Escolha uma máquina só ou uma lista em ordem de prioridade, não as duas.")
         versao = self.versions.get_published_snapshot(automation_version_id)
         if versao is None:
             raise FilaError("A versão não está publicada com pacote e runtime: não pode entrar na fila.")
+        if prioridade is None:
+            # Sem prioridade no pedido: a padrão da automação (Crítica, Alta, Normal, Baixa; 17/12/2026).
+            prioridade = nivel(getattr(versao, "default_priority", None))
         entrada = (versao.manifest or {}).get("entrypoint") if isinstance(versao.manifest, dict) else None
         e_local = isinstance(entrada, dict) and entrada.get("type") == "local"
         if e_local and not local and getattr(versao, "pasta_assinada", False):
             # Pasta assinada (Fase 5c): o Portal pode pedir, mas só na máquina da pasta (o Agent confere cada arquivo).
             da_pasta = getattr(versao, "maquina_da_pasta", None)
-            if maquina is not None and maquina != da_pasta:
+            if (maquina is not None and maquina != da_pasta) or (em_ordem and da_pasta not in em_ordem):
                 raise FilaError("Esta pasta assinada roda só na máquina dela.")
-            maquina = da_pasta
+            maquina, em_ordem = da_pasta, []
         elif e_local and not (local and maquina):
             # Pasta local (Fase 5b, S1): o Portal nunca manda rodar código sem assinatura.
             raise FilaError("Esta automação é uma pasta local: roda só pela janela da máquina dela (Rodar). "
@@ -113,7 +123,8 @@ class EnfileirarExecucao:
         execucao_criada = False
         for grupo in grupos:
             chaves_grupo = [str(i["chave"]) for i in grupo]
-            dedup = chave_de_duplicata(versao.automation_id, chaves_grupo, parametros, maquina=maquina)
+            dedup = chave_de_duplicata(versao.automation_id, chaves_grupo, parametros,
+                                       maquina=maquina if not em_ordem else ">".join(em_ordem))
             if not execucao_criada:
                 self.executions.add(ExecutionDTO(
                     id=execution_id, type="automation", origin=origem, status="queued", requested_by=solicitante,
@@ -132,7 +143,8 @@ class EnfileirarExecucao:
                 result=None, retry_policy=_retry_policy(versao),
                 timeout_policy=versao.timeout_policy or _default_timeout_policy(versao.timeout_seconds),
                 created_at=now, queued_at=now,
-                requirements_snapshot=_requirements_snapshot(versao, execution_id, prioridade, None),
+                requirements_snapshot={**_requirements_snapshot(versao, execution_id, prioridade, None),
+                                       **({"maquinas_em_ordem": em_ordem} if em_ordem else {})},
                 group_key=str(grupo[0].get("grupo") or grupo[0]["chave"]) if grupo else None,
                 dedup_key=dedup, enqueue_batch_id=execution_id, enqueued_at=now, pool=versao.execution_mode,
                 required_machine_id=maquina,

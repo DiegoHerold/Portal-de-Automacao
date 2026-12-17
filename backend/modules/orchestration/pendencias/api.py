@@ -68,7 +68,7 @@ def enfileirar_continuacao(db: Session) -> Any:
             raise HTTPException(status_code=422, detail="A automação não tem versão publicada.")
         fila = build_fila(db)
         try:
-            resultado = fila.enfileirar.execute(automation_version_id=versao, itens=itens, parametros=parametros, prioridade=0,
+            resultado = fila.enfileirar.execute(automation_version_id=versao, itens=itens, parametros=parametros, prioridade=None,
                                                 solicitante=solicitante, now=datetime.now(UTC), origem="pendencia")
         except FilaError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
