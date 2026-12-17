@@ -48,6 +48,12 @@ As abas ficam no endereço (`#geral`, `#itens`, `#campos`, `#configuracao`, `#re
 
 - Se a automação tem itens (os do manifesto ou, sem eles, os que ela declarou no `automation.yaml`; o pedido exige de 1 a 2000): lista dos itens **ativos** com busca, **Marcar todos / os achados**, **Limpar** e **Incluir as filiais de cada matriz escolhida** (marcado por padrão; a filial aparece como "vai com a matriz"). O botão mostra quantos vão: "Executar 12 empresa(s)".
 - **Informações do pedido**: os campos de entrada da automação (aba Entradas), já com os valores padrão. Campo com erro fica marcado com o motivo.
+  - Campo **Mês/ano** (ex.: competência):
+    - vazio, o **Tab** põe o mês anterior (só nos obrigatórios);
+    - a barra entra sozinha: "102026" vira 10/2026;
+    - só o mês e Tab completa o ano: o atual, ou o anterior se o mês ainda não chegou;
+    - o clique abre a lista dos meses, do atual para trás (24 meses).
+  - Vale igual nos campos de mês/ano dos itens.
 - **Máquinas (opcional)**, no fim e fechada: sem escolher, o pedido segue a ordem de máquinas da automação (Técnico › Como roda). **Escolher outras** abre a lista das máquinas elegíveis (as que já têm a automação primeiro): marca-se na ordem de prioridade (1º, 2º…; as setas trocam a ordem) e o pedido vai à primeira livre da lista e a nenhuma fora dela; com todas ocupadas, espera a que liberar antes. Cada uma precisa poder rodar a automação e ter os valores e dados que ela pede. O início depende da disponibilidade e da admissão pelo Agent. Pela Janela da Máquina, a máquina já vem definida e o campo não aparece. Veja os [pacotes de teste do Agent](../../agent/exemplos/README.md).
 - O Portal confere tudo antes de pôr na fila: automação arquivada ou inativa é recusada; precisa haver versão publicada; de 1 a 2000 itens (automação sem itens roda sem escolher nada); parâmetros até 64 KB; e, no modo agente, os valores obrigatórios da aba Requisitos (faltando, `422` "Faltam valores para executar: …", com o que falta).
 - Ao pedir, a execução vai para a Fila com a última versão publicada. Pedido igual que já estava na fila não é repetido (o aviso diz quantos).

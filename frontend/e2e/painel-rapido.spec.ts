@@ -141,6 +141,54 @@ test("executar: escolher máquinas em ordem manda o pedido só para elas, na ord
   expect(erros).toEqual([]);
 });
 
+test("competência: Tab põe o mês anterior, a barra entra sozinha, só o mês pega o ano e o clique lista os meses", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-12-17T10:00:00"));
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const { pedidos, erros } = await preparar(page);
+  await abrir(page, "/dashboard");
+  await page.getByRole("button", { name: "Executar automação" }).click();
+  await page.getByTestId("busca-executar").getByLabel("Buscar automação para executar").fill("folha");
+  await page.keyboard.press("Enter");
+  const janela = page.getByTestId("executar");
+  await janela.getByLabel("Escolher Empresa fiscal de teste").check();
+  const competencia = janela.getByRole("combobox", { name: "Competência" });
+  await expect(competencia).toHaveAttribute("placeholder", "11/2026 · Tab para usar");
+
+  await competencia.focus();
+  await page.keyboard.press("Tab");
+  await expect(competencia).toHaveValue("11/2026");
+
+  await competencia.fill("");
+  await competencia.pressSequentially("102026");
+  await expect(competencia).toHaveValue("10/2026");
+
+  await competencia.fill("");
+  await competencia.pressSequentially("3");
+  await expect(competencia).toHaveValue("03/");
+  await competencia.pressSequentially("2025");
+  await expect(competencia).toHaveValue("03/2025");
+
+  await competencia.fill("");
+  await competencia.pressSequentially("8");
+  await page.keyboard.press("Tab");
+  await expect(competencia).toHaveValue("08/2026");
+
+  await competencia.click();
+  const meses = janela.getByRole("listbox", { name: "Escolher o mês" });
+  await expect(meses.getByRole("option").first()).toContainText("Dezembro de 2026");
+  await expect(meses.getByRole("option").nth(1)).toContainText("Novembro de 2026");
+  await page.screenshot({ path: `${TELAS}/competencia-meses.png`, animations: "disabled" });
+  await meses.getByRole("option", { name: /Setembro de 2026/ }).click();
+  await expect(meses).toHaveCount(0);
+  await expect(competencia).toHaveValue("09/2026");
+
+  await page.getByRole("button", { name: /Executar 1 empresa/ }).click();
+  await expect(janela).toHaveCount(0);
+  expect(pedidos.filter((p) => p.caminho === "/automations/7/itens/pedir-execucao").map((p) => p.corpo)).toEqual([
+    { chaves: ["7310"], com_filiais: true, parametros: { competencia: "09/2026" } }]);
+  expect(erros).toEqual([]);
+});
+
 test("atalho E abre a busca; setas e Enter escolhem", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const { erros } = await preparar(page);

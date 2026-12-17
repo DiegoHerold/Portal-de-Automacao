@@ -6,6 +6,7 @@ import { Plus, X } from "lucide-react";
 import { registros, type Campo, type Subcampo } from "@/lib/campos";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { CampoMesAno } from "@/components/campos/campo-mes-ano";
 
 const CAIXA = "h-11 w-full rounded-md border border-input bg-background px-3 text-base";
 
@@ -60,11 +61,14 @@ export function CampoDeEntrada({ campo, valor, mudar, erro }: {
   } else if (campo.tipo === "texto_longo") {
     controle = <textarea id={id} rows={4} className={cn(CAIXA, "h-auto py-2", borda)} value={texto}
       onChange={(e) => mudar(e.target.value)} aria-label={campo.rotulo} />;
+  } else if (campo.tipo === "mes_ano") {
+    controle = <CampoMesAno id={id} rotulo={campo.rotulo} valor={texto} mudar={mudar} classe={cn(CAIXA, borda)}
+      sugerir={campo.obrigatorio} />;
   } else {
     const tipoHtml = { numero: "text", inteiro: "number", data: "date", email: "email" }[campo.tipo as string] ?? "text";
-    const dica = { mes_ano: "MM/AAAA", numero: "ex.: 1,5", pasta: "C:\\pasta\\destino" }[campo.tipo as string];
+    const dica = { numero: "ex.: 1,5", pasta: "C:\\pasta\\destino" }[campo.tipo as string];
     controle = <input id={id} type={tipoHtml} className={cn(CAIXA, borda)} value={texto} placeholder={dica}
-      inputMode={campo.tipo === "numero" || campo.tipo === "mes_ano" ? "decimal" : undefined}
+      inputMode={campo.tipo === "numero" ? "decimal" : undefined}
       onChange={(e) => mudar(e.target.value)} aria-label={campo.rotulo} />;
   }
   return (
