@@ -286,6 +286,17 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--configuracao", type=Path, help="JSON com a configuração da máquina (padrão: PORTAL_CONFIGURACAO_ARQUIVO)")
     s.add_argument("--evidencias", type=Path, help="pasta onde guardar as evidências (padrão: uma pasta temporária)")
 
+    s = sub.add_parser("conferir", help="tudo o que o Portal exige, de uma vez: validar, testes, rodada sem o Portal, "
+                                        "prontidão e pacote, por seção dos critérios (sai com 1 se algo impede publicar)")
+    s.add_argument("pasta", nargs="?", type=Path, default=Path("."), help="pasta da automação (padrão: a atual)")
+    s.add_argument("--job", type=Path, help="JSON do job de exemplo (padrão: tests/job_exemplo.json)")
+    rodada = s.add_mutually_exclusive_group()
+    rodada.add_argument("--rodar", action="store_true", help="roda também a automação de tela (abre o programa)")
+    rodada.add_argument("--sem-rodar", action="store_true", help="não roda a automação")
+    s.add_argument("--sem-prontidao", action="store_true", help="não roda os testes de prontidão")
+    s.add_argument("--sem-pytest", action="store_true", help="não roda os testes do projeto")
+    s.add_argument("--json", action="store_true", help="relatório em JSON")
+
     from .manutencao import adicionar_comando as manutencao
 
     manutencao(sub)
@@ -310,6 +321,11 @@ def main(argv: list[str] | None = None) -> int:
         from .prontidao import main as prontidao
 
         return prontidao(a.pasta, em_json=a.json, so=a.so, configuracao=a.configuracao, evidencias=a.evidencias)
+    if a.comando_cli == "conferir":
+        from .conferir import main as conferir
+
+        return conferir(a.pasta, arquivo_job=a.job, rodar=True if a.rodar else False if a.sem_rodar else None,
+                        prontidao=not a.sem_prontidao, pytest=not a.sem_pytest, em_json=a.json)
     if a.comando_cli == "validar":
         return validar_pasta(a.pasta, corrigir=a.corrigir, em_json=a.json, completo=a.completo)
     if a.comando_cli == "nova":

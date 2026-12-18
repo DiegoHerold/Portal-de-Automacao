@@ -68,7 +68,8 @@ def executar(a: Automacao):
 | `ErroFatal("motivo")` | não adianta seguir (programa não abre, senha errada) | o lote para; execução com erro |
 | qualquer outra exceção | bug ou caso não previsto | erro do item, com o lugar no código no log; o lote segue |
 
-Nenhum item deu certo: `ErroDoLote` e a execução termina com erro.
+Nenhum item deu certo: `ErroDoLote` e a execução termina com erro. Todos os erros acima herdam de
+`ErroDaAutomacao` (use para capturar só os erros da automação, nunca para engolir um bug).
 
 `a.tentar(funcao, *, vezes=3, espera_s=5.0, erros=(ErroTemporario,), rotulo=None)` roda `funcao()` e repete nos
 `erros` listados, esperando mais a cada vez; cada falha vai ao log como aviso.
@@ -81,7 +82,11 @@ Nenhum item deu certo: `ErroDoLote` e a execução termina com erro.
   gerando...".
 - `a.passo("rótulo", tipo="acao", imagem=None)`: um passo da trajetória (`tipo`: `acao`, `abriu`, `fechou` ou
   `falha`); `imagem` é uma imagem do Pillow ou os bytes de um arquivo de imagem (a tela do momento). Sem imagem, entra
-  só o texto.
+  só o texto. Imagem recusada (`ImagemRecusada`: corrompida, sem o Pillow) ou Portal fora do ar não derrubam nada: o
+  passo entra só com o texto e o motivo vai ao log como aviso. A imagem é a tela com dados de clientes: no Portal, só
+  quem tem **Ver telas e logs** na automação vê.
+- `a.espera("Gerando o relatório", desde=inicio_iso)`: ainda na mesma tela, sem imagem nova (o Portal mostra há
+  quanto tempo); `desde` em ISO 8601 com fuso.
 - `a.progresso(atual, total, rotulo=None)`: o lote padrão já faz por item.
 - `a.resumo("texto curto")`: resumo do item atual (sem valor sensível).
 - `a.atencao("motivo", colunas=(), linhas=(), acoes=())`: o item precisa de uma pessoa (ex.: rubricas a
@@ -98,7 +103,10 @@ Nenhum item deu certo: `ErroDoLote` e a execução termina com erro.
   `destino="lista_do_item"`: as respostas vão para o cadastro do item e chegam nas próximas execuções pelos
   atributos. `{"tipo": "resposta"}` (o padrão): só na continuação; leia com `a.respostas_da_pendencia(item)`. As
   opções vêm da automação (o Portal não consulta sistemas externos) e o evento inteiro cabe em 64 KB.
-- `with a.pausa("motivo"):` tempo fora do controle da automação (reinício, espera externa): fica fora da estimativa.
+- `with a.pausa("motivo", detalhe=None):` tempo fora do controle da automação (reinício, espera externa): fica fora
+  da estimativa. Quando início e fim ficam em lugares diferentes: `a.iniciar_pausa("motivo")` e
+  `a.concluir_pausa("motivo")`.
+- `a.item_com_atencao`: o item aberto já pediu atenção (ele vai terminar como atenção, não como ok).
 - `logging` do Python para o Portal: `logging.getLogger().addHandler(a.handler_de_log())`.
 
 ## 5. Parar, cancelar e esperar
@@ -108,7 +116,18 @@ Nenhum item deu certo: `ErroDoLote` e a execução termina com erro.
   Feche no `ao_cancelar` o que precisa (ex.: o programa travado).
 - `a.dormir(segundos)`: espera que atende o cancelamento na hora. Use no lugar de `time.sleep`.
 - `a.deve_parar()` / `a.verificar_parada()`: entre passos longos, para atender o pedido sem esperar o item acabar.
+  `a.verificar_parada()` levanta `ParadaSolicitada`, que o lote padrão e o `with Automacao.conectar()` tratam (a
+  execução fica **interrompida**, com o motivo em `a.motivo_da_parada`). Não capture `ParadaSolicitada`.
+- `a.cancelamento_pedido()`: só o cancelar (não o "parar depois do item"); para decidir se fecha tudo na hora.
+- `@a.ao_parar`: chamada assim que chega o "parar depois do item atual" (ex.: avisar no log que vai parar ao fim da
+  empresa). O item atual continua.
 - Etapa que não pode ser cortada no meio (gravar, transmitir): não consulte a parada dentro dela.
+
+```python
+@a.ao_cancelar
+def fechar_tudo() -> None:
+    navegador.close()          # roda numa thread do SDK: só feche, não abra etapa nem item daqui
+```
 
 ## 6. Arquivos, configuração, segredos e e-mail
 
@@ -121,7 +140,14 @@ Nenhum item deu certo: `ErroDoLote` e a execução termina com erro.
   um campo. Os valores nunca vão para log nem evento (viram `***`). Senha nunca no código nem em variável de
   ambiente da máquina. Segredo que não vier (não ligado, desativado, Portal fora do ar) levanta `SegredoIndisponivel`
   e já fica como aviso no log da execução, com a chave e o motivo (0.11.2): não precisa repetir com `print`.
-- `a.email(para, assunto, html=..., texto=..., anexos=...)`: o Portal manda o e-mail.
+- `a.segredos("dominio", "ecac")`: vários segredos num pedido só (`{chave: Segredo}`).
+- `a.email(para, assunto, html=..., texto=..., cc=..., cco=..., anexos=..., chave=..., continuar=...)`: o Portal manda
+  o e-mail e devolve `{"email_id", "situacao"}` (`enviado` ou `na_fila`, que o Portal tenta de novo sozinho).
+  `chave`: a mesma chave na mesma execução não manda de novo. `continuar`: chaves de itens em atenção; o e-mail leva o
+  botão "Continuar processo". Recusado pelo Portal (domínio não permitido, anexo proibido): `EmailRecusado`; sem
+  Portal: `EmailIndisponivel`. E-mail é aviso: capture os dois e siga, sem derrubar o item.
+- `a.email_enviado_pela_maquina(para, assunto, meio="outlook", anexos=...)`: a automação já mandou pela máquina
+  (Outlook, SMTP) e o Portal só registra. Prefira `a.email`.
 
 ## 7. Laço próprio (sem o lote padrão)
 
@@ -140,8 +166,10 @@ execução: `a.marcar_atencao()` e `a.resumo_da_execucao("texto")`.
 ## 8. Testar sem o Portal
 
 `PORTAL_MODO=desligado` (o padrão sem Portal nem Agent): os eventos são conferidos contra o contrato e descartados; com
-`PORTAL_REGISTRO_ARQUIVO`, gravados num arquivo (uma linha JSON por evento). É o que `portal-automacoes testar --rodar`
-usa, com o job de `tests/job_exemplo.json`. Nos testes do projeto:
+`PORTAL_REGISTRO_ARQUIVO`, gravados num arquivo (uma linha JSON por evento). O que vai por fora dos eventos
+(arquivos de `a.arquivo`, imagens dos passos, e-mails) fica anotado em `<registro>.entregas.jsonl` (0.15.0), para o
+teste conferir o que a automação entregou. É o que `portal-automacoes testar --rodar` e `portal-automacoes conferir`
+usam, com o job de `tests/job_exemplo.json`. Nos testes do projeto:
 
 ```python
 a = Automacao.conectar(ambiente={"PORTAL_MODO": "desligado", "PORTAL_JOB_ARQUIVO": str(job),
@@ -151,7 +179,14 @@ a = Automacao.conectar(ambiente={"PORTAL_MODO": "desligado", "PORTAL_JOB_ARQUIVO
 Testes de prontidão (a máquina de destino tem o que a automação precisa) são outra coisa: veja `prontidao.md`.
 
 Outros: `job_atual()` (parâmetros e itens fora da `Automacao`), `parte_do_trabalho(job_atual())` (quando o Portal
-divide o trabalho entre máquinas).
+divide o trabalho entre máquinas: devolve uma `Parte` com `indice`, `total` e `fatias`, ou `None`).
+
+Para diagnóstico (a automação raramente precisa):
+
+- `a.modo`: `agente`, `direto` ou `desligado`; `a.pendentes` e `a.arquivos_pendentes`: eventos e arquivos ainda não
+  confirmados pelo Portal; `a.fechar()`: o `with` já chama.
+- `VERSAO_SDK`: a versão do SDK instalado.
+- `EventoInvalido`: um evento fora do contrato (erro de programação; o teste do projeto pega antes do Portal).
 
 ## 9. Dados entre execuções e rotinas de manutenção
 

@@ -18,6 +18,7 @@ pip install .\sdk\python[imagens]   # com imagens dos passos (Pillow)
 
 ```powershell
 portal-automacoes nova minha_automacao --nome "Minha automação" --item Empresa --modo tela
+portal-automacoes conferir [pasta] [--job ARQ] [--rodar | --sem-rodar] [--sem-prontidao] [--sem-pytest] [--json]
 portal-automacoes validar [pasta] [--corrigir] [--json]
 portal-automacoes testar [pasta] [--rodar] [--job tests/job_exemplo.json]
 portal-automacoes prontidao [pasta] [--json] [--so CHAVE] [--configuracao maquina.json]
@@ -28,6 +29,14 @@ portal-automacoes manutencao <acao> [pasta] [--json] [--arquivo F] [--identidade
 - `nova` cria o projeto já no padrão: `automation.yaml` (contrato 1.3), o código no lote padrão, um teste de
   prontidão, `pyproject.toml` com o SDK, `.python-version` com a versão exata (`--python 3.12.10`; com `3.12`, a
   deste Python quando é a mesma), testes que rodam sem o Portal, `tests/job_exemplo.json` e `docs/etapas.md`.
+- `conferir` (0.15.0) faz tudo de uma vez e mostra o que falta para publicar: o `validar`, os testes do projeto, a
+  automação sem o Portal (menos a de tela, que abre o programa: essa só com `--rodar`), os testes de prontidão e o
+  pacote, num relatório organizado pelas seções da lista de critérios
+  ([`skills/portal-automacao/references/criterios.md`](../../skills/portal-automacao/references/criterios.md)). Cada
+  linha é **ok**, **ERRO** (impede publicar), **AVISO** (fora do padrão), **REVISAR** (só uma pessoa garante: pendência,
+  cancelar, continuação, arquivos entregues) ou **FAZER** (o que configurar no Portal depois de publicar). Sai com 1 se
+  algo impede publicar. Rode com o Python da pasta do projeto (o `.venv` dele): é com ele que os testes e a
+  prontidão rodam.
 - `validar` confere o projeto: o `automation.yaml` contra o contrato
   ([`contracts/manifests`](../../contracts/manifests/README.md)), a entrada, o uso do SDK, as etapas do código contra
   as declaradas, `.python-version`, dependências, segredos e caminhos fixos. Cada achado traz código, arquivo, linha
@@ -35,7 +44,8 @@ portal-automacoes manutencao <acao> [pasta] [--json] [--arquivo F] [--identidade
   `--corrigir` aplica só o que não tem risco. Sai com 1 se houver erro.
 - `testar` valida, roda os testes do projeto e, com `--rodar`, a automação de verdade com o Portal desligado
   (`PORTAL_MODO=desligado`; os eventos vão para o arquivo de `PORTAL_REGISTRO_ARQUIVO`), conferindo que a execução
-  terminou bem, que cada item do job foi feito e que as etapas usadas estão declaradas.
+  terminou bem, que cada item do job foi feito e que as etapas usadas estão declaradas. Desde a 0.15.0, o que vai por
+  fora dos eventos (arquivos, imagens, e-mails) fica anotado em `<registro>.entregas.jsonl` e aparece no resumo.
 - `prontidao` (0.11.0) roda os testes de prontidão: os do padrão (Python do `.python-version`, dependências
   instaladas, SDK mínimo, entrada encontrada, configuração obrigatória com valor, endereços de `requisitos.acessos`)
   e os de `testes.prontidao` do `automation.yaml`, cada um num processo próprio com tempo limite. Teste que não

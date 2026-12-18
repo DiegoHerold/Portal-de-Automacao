@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from .manifesto import ARQUIVO, ManifestoInvalido, comando_do_manifesto, ler_manifesto
+from .transporte import TransporteDesligado
 
 JOBS_DE_EXEMPLO = ("tests/job_exemplo.json", "job_exemplo.json")
 TEMPO_PADRAO_S = 30 * 60
@@ -40,6 +41,7 @@ class Rodada:
     codigo_de_saida: int
     eventos: list[dict[str, Any]]
     conferencias: list[Conferencia] = field(default_factory=list)
+    entregas: list[dict[str, Any]] = field(default_factory=list)  # arquivos, imagens e e-mails (0.15.0)
 
     @property
     def ok(self) -> bool:
@@ -77,11 +79,17 @@ def rodar(pasta: Path, job: dict[str, Any], tempo_limite_s: float = TEMPO_PADRAO
                                     check=False).returncode
         except subprocess.TimeoutExpired:
             codigo = -1
-        eventos = [json.loads(linha) for linha in registro.read_text(encoding="utf-8").splitlines() if linha.strip()] \
-            if registro.is_file() else []
-    rodada = Rodada(codigo, eventos)
+        eventos = _linhas_json(registro)
+        entregas = _linhas_json(TransporteDesligado.arquivo_de_entregas(registro))
+    rodada = Rodada(codigo, eventos, entregas=entregas)
     rodada.conferencias = conferir(dados, job, rodada)
     return rodada
+
+
+def _linhas_json(arquivo: Path) -> list[dict[str, Any]]:
+    if not arquivo.is_file():
+        return []
+    return [json.loads(linha) for linha in arquivo.read_text(encoding="utf-8").splitlines() if linha.strip()]
 
 
 def conferir(dados: dict[str, Any], job: dict[str, Any], rodada: Rodada) -> list[Conferencia]:
@@ -149,5 +157,10 @@ def main(pasta: Path, rodar_tambem: bool = False, arquivo_job: Path | None = Non
     for evento in rodada.eventos:
         contagem[evento.get("type", "?")] = contagem.get(evento.get("type", "?"), 0) + 1
     print("  Eventos: " + ", ".join(f"{tipo} {n}" for tipo, n in sorted(contagem.items())))
+    entregas: dict[str, int] = {}
+    for entrega in rodada.entregas:
+        entregas[entrega.get("tipo", "?")] = entregas.get(entrega.get("tipo", "?"), 0) + 1
+    if entregas:
+        print("  Entregas: " + ", ".join(f"{tipo} {n}" for tipo, n in sorted(entregas.items())))
     print("Tudo certo: pode publicar." if rodada.ok else "Corrija o que falhou antes de publicar.")
     return 0 if rodada.ok else 1

@@ -131,8 +131,7 @@ def main(pasta: Path, **opcoes: str | None) -> int:
         print(f"  {arquivo.relative_to(raiz).as_posix()}")
     print("\nPróximos passos:\n"
           f"  cd {raiz}\n"
-          "  portal-automacoes validar\n"
-          "  portal-automacoes testar --rodar\n"
+          "  portal-automacoes conferir      (tudo o que o Portal exige, de uma vez)\n"
           f"Depois, troque o miolo de processar() em {nome_do_pacote(raiz.resolve().name)}/principal.py e declare as "
           "etapas de verdade no automation.yaml.")
     return 0

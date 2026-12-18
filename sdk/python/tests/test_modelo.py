@@ -96,7 +96,7 @@ def test_nome_da_pasta_vira_pacote_valido() -> None:
 
 def test_comando_nova(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["nova", str(tmp_path / "pelo_comando"), "--nome", "Pelo comando", "--item", "Empresa"]) == 0
-    assert "portal-automacoes validar" in capsys.readouterr().out
+    assert "portal-automacoes conferir" in capsys.readouterr().out
     assert json.loads((tmp_path / "pelo_comando" / "tests" / "job_exemplo.json").read_text(encoding="utf-8"))["itens"]
     assert main(["nova", str(tmp_path / "pelo_comando")]) == 2
 

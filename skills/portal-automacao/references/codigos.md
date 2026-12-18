@@ -53,6 +53,7 @@ falta ou acrescenta bloco que não existe no fim do `automation.yaml`). Fonte: `
 | `ETAPA_NAO_DECLARADA` | aviso | uma etapa do código não está em `etapas:` | declare, ou use uma declarada |
 | `ETAPA_SEM_USO` | aviso | etapa declarada que o código não usa | apague a declaração ou use a etapa |
 | `ITENS_NAO_DECLARADOS` | aviso | o código trabalha por item e o yaml não diz o que é um item | `itens: {nome: ..., chave: ...}` |
+| `COMPETENCIA_COM_OUTRO_NOME` | aviso | um parâmetro `mes_ano` sem "competencia" na chave: o Painel, o Histórico e os Arquivos não mostram a competência da execução | se ele é a competência, chave `competencia` (e o código que a lê) |
 | `SEM_PARADA` | aviso | o código não trata parar nem cancelar | `a.rodar_lote`, `a.dormir`, `@a.ao_cancelar` ou `a.deve_parar()` |
 | `SEM_TESTES` | aviso | o projeto não tem `tests/test_*.py` | o `portal-automacoes nova` traz um modelo |
 

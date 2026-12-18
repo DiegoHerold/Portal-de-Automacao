@@ -47,12 +47,23 @@ class Transporte(Protocol):
 class TransporteDesligado:
     """Sem Portal nem Agent (desenvolvimento): os eventos são validados e descartados. Com ``registro`` (o
     ``PORTAL_REGISTRO_ARQUIVO``), cada evento vai, uma linha JSON por evento, para esse arquivo: é o que o
-    ``portal-automacoes testar`` confere."""
+    ``portal-automacoes testar`` confere. O que vai por fora do canal (arquivos, imagens, e-mails) fica anotado ao lado,
+    em ``<registro>.entregas.jsonl`` (0.15.0), para o ``testar`` e o ``conferir`` dizerem o que a automação entregou."""
 
     nome = "desligado"
 
     def __init__(self, registro: str | Path | None = None) -> None:
         self._registro = Path(registro) if registro else None
+
+    @staticmethod
+    def arquivo_de_entregas(registro: str | Path) -> Path:
+        return Path(f"{registro}.entregas.jsonl")
+
+    def _anotar(self, entrega: dict[str, Any]) -> None:
+        if self._registro is None:
+            return
+        with self.arquivo_de_entregas(self._registro).open("a", encoding="utf-8") as arquivo:
+            arquivo.write(json.dumps(entrega, ensure_ascii=False) + "\n")
 
     def conectar(self) -> int:
         return 0
@@ -68,18 +79,23 @@ class TransporteDesligado:
         return []
 
     def enviar_imagem(self, imagem_id: str, jpeg: bytes) -> None:
-        return None
+        self._anotar({"tipo": "imagem", "imagem_id": imagem_id, "tamanho": len(jpeg)})
 
     def enviar_arquivo(self, caminho: Path, nome: str, item: str | None, tipo: str) -> None:
-        return None
+        self._anotar({"tipo": "arquivo", "nome": nome, "item": item, "conteudo": tipo,
+                      "tamanho": Path(caminho).stat().st_size})
 
     def fechar(self) -> None:
         return None
 
     def email(self, dados: dict[str, Any]) -> dict[str, Any]:
-        return {"email_id": None, "situacao": "simulado"}  # desenvolvimento: não manda nada
+        # Desenvolvimento: não manda nada; só o assunto e quantos destinatários (o resto pode ter dado de cliente).
+        self._anotar({"tipo": "email", "assunto": dados.get("assunto"), "para": len(dados.get("para") or [])})
+        return {"email_id": None, "situacao": "simulado"}
 
     def registrar_email(self, dados: dict[str, Any]) -> dict[str, Any]:
+        self._anotar({"tipo": "email_pela_maquina", "assunto": dados.get("assunto"),
+                      "para": len(dados.get("para") or [])})
         return {"email_id": None, "situacao": "simulado"}
 
     def segredos(self, chaves: list[str]) -> dict[str, Any]:

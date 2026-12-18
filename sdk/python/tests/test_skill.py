@@ -1,4 +1,5 @@
-"""A skill ``skills/portal-automacao`` não inventa: todo método, código, campo e comando que ela cita existe."""
+"""A skill ``skills/portal-automacao`` não inventa nem esquece: todo método, código, campo e comando que ela cita
+existe, e o que o SDK oferece à automação está nela."""
 
 from __future__ import annotations
 
@@ -60,9 +61,34 @@ def test_todo_comando_citado_existe() -> None:
         assert saida.value.code == 0, comando
 
 
+def codigos_do_validador() -> set[str]:
+    return {codigo for fonte in (REGRAS, EMPACOTADOR, DEPENDENCIAS)
+            for codigo in re.findall(r'Achado\(\s*"([A-Z_]+)"', fonte.read_text(encoding="utf-8"))}
+
+
+def test_todo_metodo_publico_do_sdk_esta_no_guia() -> None:
+    """A skill não esquece: o que a automação pode chamar na ``Automacao`` está em references/sdk.md."""
+    guia = (SKILL / "references" / "sdk.md").read_text(encoding="utf-8")
+    publicos = [nome for nome in vars(Automacao) if not nome.startswith("_")]
+    faltam = [nome for nome in publicos if not re.search(rf"\b(a|Automacao)\.{nome}\b", guia)]
+    assert not faltam, f"métodos da Automacao fora de references/sdk.md: {faltam}"
+
+
+def test_todo_nome_exportado_pelo_sdk_esta_na_skill() -> None:
+    tudo = "\n".join(textos().values())
+    faltam = [nome for nome in portal_automacoes.__all__ if not re.search(rf"\b{nome}\b", tudo)]
+    assert not faltam, f"nomes exportados pelo SDK que a skill não cita: {faltam}"
+
+
+def test_codigos_da_lista_de_criterios_existem() -> None:
+    criterios = (SKILL / "references" / "criterios.md").read_text(encoding="utf-8")
+    citados = set(re.findall(r"`([A-Z][A-Z_]{3,})`", criterios))
+    assert citados, "a lista de critérios aponta os códigos do validador"
+    assert citados <= codigos_do_validador(), citados - codigos_do_validador()
+
+
 def test_codigos_do_validador_e_da_skill_sao_os_mesmos() -> None:
-    do_validador = {codigo for fonte in (REGRAS, EMPACOTADOR, DEPENDENCIAS)
-                    for codigo in re.findall(r'Achado\(\s*"([A-Z_]+)"', fonte.read_text(encoding="utf-8"))}
+    do_validador = codigos_do_validador()
     documentados = set(re.findall(r"^\| `([A-Z_]+)` \|", (SKILL / "references" / "codigos.md").read_text(encoding="utf-8"),
                                   re.MULTILINE))
     assert do_validador == documentados, {"sem documentação": do_validador - documentados,

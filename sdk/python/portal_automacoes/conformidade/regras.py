@@ -355,6 +355,26 @@ def itens_e_parada(projeto: Projeto, codigo: LeituraDoCodigo) -> Iterable[Achado
                      "consulte a.deve_parar() entre os passos (ou use a.rodar_lote)")
 
 
+def competencia(projeto: Projeto, _: LeituraDoCodigo) -> Iterable[Achado]:
+    """O Portal mostra a competência de cada execução (Painel, Histórico, Arquivos) pelo parâmetro com ``competencia``
+    no nome. Um mês/ano com outro nome fica fora dessas telas."""
+    dados = projeto.manifesto or {}
+    nome = "parametros" if "parametros" in dados else "parameters"
+    campos = dados.get(nome)
+    if not isinstance(campos, list):
+        return
+    chaves = [str(c.get("chave") or "") for c in campos if isinstance(c, dict)]
+    if any("competencia" in chave.lower() for chave in chaves):
+        return
+    for indice, campo in enumerate(campos):
+        if isinstance(campo, dict) and campo.get("tipo") == "mes_ano":
+            yield Achado("COMPETENCIA_COM_OUTRO_NOME", AVISO, f"o parâmetro {campo.get('chave')!r} é um mês/ano, mas o "
+                         "Portal só mostra a competência da execução (Painel, Histórico, Arquivos) quando a chave tem "
+                         "'competencia'", MANIFESTO, projeto.linha(nome, indice),
+                         sugestao="se ele é a competência, troque a chave para competencia (e o código que a lê)")
+            return
+
+
 def tempo_limite(projeto: Projeto, _: LeituraDoCodigo) -> Iterable[Achado]:
     execucao = (projeto.manifesto or {}).get("execution")
     if isinstance(execucao, dict) and "timeout_seconds" not in execucao:
@@ -795,7 +815,7 @@ def limitar(achados: list[Achado]) -> list[Achado]:
 
 
 REGRAS: list[Callable[[Projeto, LeituraDoCodigo], Iterable[Achado]]] = [
-    manifesto, contrato, entrada, python, sdk, comunicacao, etapas, itens_e_parada, tempo_limite, testes, prontidao,
-    dependencias, maquina_instala, compila, segredos, segredos_declarados, configuracao_declarada, requisitos, caminhos_e_enderecos,
-    ambiente_declarado, persistencia,
+    manifesto, contrato, entrada, python, sdk, comunicacao, etapas, itens_e_parada, competencia, tempo_limite, testes,
+    prontidao, dependencias, maquina_instala, compila, segredos, segredos_declarados, configuracao_declarada,
+    requisitos, caminhos_e_enderecos, ambiente_declarado, persistencia,
 ]

@@ -19,10 +19,9 @@ Criada com `portal-automacoes nova`, no padrão do Portal de Automações.
 python -m venv .venv
 .venv\Scripts\activate
 pip install -e .[dev]           # o SDK do Portal precisa estar instalado antes (ver o guia do Portal)
-portal-automacoes validar       # confere o padrão (arquivo, linha, problema e como resolver)
-portal-automacoes testar --rodar  # testes + a automação de verdade, sem o Portal
+portal-automacoes conferir      # tudo o que o Portal exige: padrão, testes, rodada sem o Portal, prontidão e pacote
 ```
 
 ## Publicar
 
-Com `validar` e `testar` sem erro, publique a pasta (ZIP, GitHub ou pasta local) pela tela Automações do Portal.
+Com o `conferir` em "Pode publicar", publique a pasta (ZIP, GitHub ou pasta local) pela tela Automações do Portal.

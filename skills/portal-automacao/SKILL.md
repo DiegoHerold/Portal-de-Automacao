@@ -1,15 +1,16 @@
 ---
 name: portal-automacao
-description: Cria ou leva ao padrão uma automação (robô, RPA) da Biason para o Portal de Automações, em programa Windows (como a Domínio) ou site (eCAC, DET, Portal NFS-e). O padrão inclui o automation.yaml do contrato oficial, o SDK portal_automacoes (lote por item, etapas, parar e cancelar, continuar de onde parou, prints, arquivos, segredos e e-mail pelo Portal), testes sem o Portal e o validador portal-automacoes validar, que confere tudo com arquivo, linha e correção. Use sempre que pedirem para criar, começar, estruturar, planejar, corrigir ou publicar uma automação, automatizar um processo num programa ou site, ou "fazer igual à integração contábil", mesmo sem citar o Portal. Também vale para acrescentar etapas ou levar ao padrão uma automação que já existe.
+description: Cria ou leva ao padrão uma automação (robô, RPA) da Biason para o Portal de Automações, em programa Windows (como a Domínio) ou site (eCAC, DET, Portal NFS-e). O padrão inclui o automation.yaml do contrato oficial, o SDK portal_automacoes (lote por item, etapas, parar e cancelar, continuar de onde parou, prints, arquivos, segredos e e-mail pelo Portal), testes sem o Portal e o portal-automacoes conferir, que confere de uma vez tudo o que o Portal exige, com arquivo, linha e correção. Use sempre que pedirem para criar, começar, estruturar, planejar, corrigir ou publicar uma automação, automatizar um processo num programa ou site, ou "fazer igual à integração contábil", mesmo sem citar o Portal. Também vale para acrescentar etapas ou levar ao padrão uma automação que já existe.
 ---
 
 # Automação no padrão do Portal
 
-O padrão é verificável por máquina: `portal-automacoes validar` diz o que está fora (arquivo, linha, problema e
-como resolver), `portal-automacoes testar --rodar` roda a automação sem o Portal e confere os eventos e
-`portal-automacoes prontidao` roda os testes de prontidão. **A automação só está pronta quando `validar` e `testar`
-passam sem erro** e os testes de prontidão passam nesta máquina ou têm o motivo de não passar aqui dito no relatório. Não declare pronto pelo que parece certo: rode os dois e
-mostre a saída.
+O padrão é verificável por máquina: `portal-automacoes conferir` (SDK 0.15.0) roda tudo de uma vez (o `validar`, os
+testes do projeto, a automação sem o Portal, os testes de prontidão e o pacote) e mostra o resultado pelas seções de
+`references/criterios.md`: **ok**, **ERRO** (impede publicar), **AVISO** (fora do padrão), **REVISAR** (só você
+garante) e **FAZER** (o que configurar no Portal depois). **A automação só está pronta quando o `conferir` termina em
+"Pode publicar"**, cada REVISAR foi decidido e cada prontidão que não passou aqui tem o motivo no relatório. Não
+declare pronto pelo que parece certo: rode e mostre a saída.
 
 A fonte da verdade é o código do SDK (`sdk/python/portal_automacoes` no repositório do Portal) e o contrato
 (`contracts/manifests/automation-manifest.schema.json`). Os arquivos de `references/` resumem os dois e um teste do
@@ -17,14 +18,16 @@ Portal confere que eles não inventam método nem campo. Havendo diferença, val
 
 ## O que ler
 
-1. `references/sdk.md`: a API do SDK que a automação usa. Leia sempre.
-2. `references/manifesto.md`: o `automation.yaml`, campo a campo. Leia sempre.
-3. Conforme o tipo, **um** destes (os dois, se a automação mistura):
+1. `references/criterios.md`: tudo o que o Portal usa da automação, onde se declara e quem confere. Leia sempre,
+   antes do plano: é a lista que o plano cobre e que a entrega marca.
+2. `references/sdk.md`: a API do SDK que a automação usa. Leia sempre.
+3. `references/manifesto.md`: o `automation.yaml`, campo a campo. Leia sempre.
+4. Conforme o tipo, **um** destes (os dois, se a automação mistura):
    - `references/desktop.md`: programas Windows (Domínio, Excel, sistemas próprios);
    - `references/web.md`: sites (eCAC, DET, Portal NFS-e, prefeituras).
-4. `references/prontidao.md`: os testes de prontidão, que o Agent roda na máquina de destino. Leia ao chegar ao
+5. `references/prontidao.md`: os testes de prontidão, que o Agent roda na máquina de destino. Leia ao chegar ao
    passo 5.
-5. `references/codigos.md`: quando o `validar` apontar um código e a correção não for óbvia.
+6. `references/codigos.md`: quando o `validar` apontar um código e a correção não for óbvia.
 
 **Referência real:** a Integração Contábil da Domínio Folha (`C:\Users\diego\Desktop\Projetos\Integração contabil`)
 é a automação mais completa que já roda pelo Portal. Use para ver como um problema de tela foi resolvido; o núcleo
@@ -46,13 +49,16 @@ Pergunte o que não estiver claro, numa rodada só:
 |---|---|
 | Qual programa ou site? Tem ambiente ou empresa de teste? | desktop ou web, e onde validar sem risco |
 | Qual é o **item**: empresa, CNPJ, funcionário, nota? | é a unidade do lote, do progresso e da continuação (`itens` no yaml) |
-| O que se informa ao pedir (competência, período, modo)? | vira `parametros` no yaml; nunca vem de planilha |
+| O que se informa ao pedir (competência, período, modo)? | vira `parametros` no yaml; nunca vem de planilha. A competência se chama `competencia` (`mes_ano`): é por ela que o Portal mostra a competência de cada execução |
 | De onde vêm os itens e os dados deles? | itens e `atributos` vêm do Portal; cadastro local só com `direto.cadastro` |
 | Qual é o passo a passo manual hoje? Há prints ou vídeo? | vira a lista de etapas |
 | O que identifica o item na tela (empresa ativa, CNPJ logado)? | identidade é conferida sempre: errar o item é o pior erro |
 | O que sai no fim (arquivos, onde, com que nome)? | `a.arquivo(...)` e o que conta como "concluído" |
 | Alguma etapa não pode ser cortada no meio (gravar, transmitir)? | `a.ao_cancelar` e onde consultar `a.deve_parar()` |
 | Quem recebe aviso, e de quê? | `a.email(...)` pelo Portal |
+| Em que ponto a automação precisa de uma pessoa decidir (conta, cadastro, divergência)? E o que a pessoa responde? | pendência com `a.atencao(...)`; com `campos` e `destino`, a pessoa resolve no próprio Portal |
+| O que precisa durar entre execuções (cadastro, progresso, banco)? | `persistencia` e as rotinas de `manutencao`; os dados ficam só na máquina principal |
+| Qual login ou certificado a automação usa? | `segredos` no cofre do Portal; certificado vira teste de prontidão |
 | Usa a tela da máquina, um navegador ou nada visível? | `execution.mode`: tela, navegador ou segundo_plano |
 
 ### 2. Planejar e pedir aprovação
@@ -63,7 +69,9 @@ Antes de criar arquivos, mostre um plano curto:
   confere);
 - os **parâmetros** e o que é um **item** (com os atributos);
 - o que vem da biason-packs, o que é novo;
-- os **riscos** (telas instáveis, avisos, captcha, certificado digital).
+- os **riscos** (telas instáveis, avisos, captcha, certificado digital);
+- cada seção de `references/criterios.md` com a decisão tomada, em uma linha (ex.: "Pessoa: pendência com a conta de
+  cada rubrica, vai para o cadastro do item"; "Dados: nenhum"). Seção que não se aplica fica dita, não esquecida.
 
 Espere a aprovação.
 
@@ -114,14 +122,17 @@ Seja honesto no status: etapa testada só na simulação fica como "não validad
   responde, o certificado está instalado), um teste em `testes.prontidao` que confere com `t.conferir`. Sem operação
   real. Veja `references/prontidao.md`.
 
-### 6. Validar até zerar os erros
+### 6. Conferir até zerar os erros
 
 ```powershell
 portal-automacoes validar --corrigir   # aplica o que não tem risco (python-version, sdk.minimo, etapas usadas)
-portal-automacoes validar              # o resto: cada achado diz arquivo, linha e como resolver
-portal-automacoes testar --rodar       # testes do projeto + a automação de verdade, sem o Portal
-portal-automacoes prontidao            # os testes de prontidão nesta máquina
+portal-automacoes conferir             # tudo de uma vez, pelas seções dos critérios; sai com 1 se algo impede publicar
+portal-automacoes conferir --rodar     # automação de tela: roda também (abre o programa de verdade)
 ```
+
+Rode com o Python do projeto (o `.venv` da pasta): os testes e a prontidão usam as bibliotecas dele. Para olhar uma
+parte só: `portal-automacoes validar`, `portal-automacoes testar --rodar`, `portal-automacoes prontidao`,
+`portal-automacoes pacote`.
 
 **Erro** impede publicar; **aviso** é fora do padrão e se resolve ou se justifica no relatório. Não silencie um achado
 mudando o código só para enganar a regra (ex.: montar a senha em pedaços): resolva a causa.
@@ -132,14 +143,17 @@ mudando o código só para enganar a regra (ex.: montar a senha em pedaços): re
 - Nos pontos críticos (identidade do item, cancelar, retomar, etapa só concluída com resultado conferido), quebre o
   código de propósito e confira que algum teste falha.
 - `README.md` e `docs/etapas.md` em português simples, para quem opera.
-- No relatório: a saída do `validar`, do `testar` e do `prontidao`, o que foi validado no real, o que foi só simulado,
+- No relatório: a saída do `conferir` (com `--rodar` na de tela, se a máquina permitir), o que foi validado no real, o
+  que foi só simulado,
   o que ficou pendente, os testes de prontidão que só a máquina de destino consegue conferir e os avisos que ficaram
   (com o porquê).
+- No relatório também: a decisão de cada REVISAR do `conferir` (ex.: "sem pendência: nada pede decisão") e as linhas
+  FAZER, que são o que configurar no Portal depois de publicar (seção 8 de `references/criterios.md`).
 
 ## Publicar
 
-Com `validar` e `testar` sem erro, rode `portal-automacoes pacote`: ele mostra o que entra, o que fica fora e por
-quê, e as pendências que impedem publicar (lista em `references/codigos.md`). Não monte ZIP à mão. Um repositório é
+Com o `conferir` em "Pode publicar", o pacote já foi conferido (para ver o que entra e o que fica fora, arquivo a
+arquivo, e por quê: `portal-automacoes pacote`; os códigos ficam em `references/codigos.md`). Não monte ZIP à mão. Um repositório é
 uma automação: publique pela tela Automações do Portal > Publicar automação, do GitHub (ramo, tag ou commit) ou da
 pasta do projeto; o Portal usa o mesmo empacotador e o mesmo contrato, e a versão só roda depois de assinada na janela
 do Portal Biason. No modo agente, o pacote leva o Python exato (`.python-version` com `3.N.M`) e as dependências do
