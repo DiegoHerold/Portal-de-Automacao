@@ -745,3 +745,34 @@ def test_dump_escolhido_poe_as_empresas_do_empresas_db_no_cadastro_do_portal_na_
     assert {i["chave"] for i in lista["itens"]} == {"5081", "5076", "5066"}
     assert sessao.execute(text("SELECT count(*) FROM audit_events WHERE action = 'automacao.item.importado' "
                                "AND resource_id LIKE :r"), {"r": f"{versao.automation_id}:%"}).scalar_one() == 3
+
+
+def test_dump_com_o_banco_de_outra_automacao_segue_as_colunas_do_item_dela(cliente, sessao, tmp_path) -> None:
+    """O empresas.db do DET (cnpj, razao_social, ativo) não tem o código da Integração Contábil."""
+    import sqlite3
+
+    arquivo = tmp_path / "empresas.db"
+    con = sqlite3.connect(arquivo)
+    con.execute("CREATE TABLE empresas (id INTEGER PRIMARY KEY, cnpj TEXT, razao_social TEXT, ativo INTEGER)")
+    con.execute("INSERT INTO empresas VALUES (1, '00123456000101', 'Padaria Sol', 1), (2, '00123456000202', 'Oficina', 0)")
+    con.commit()
+    con.close()
+    versao = _versao(sessao)
+    _persistencia(sessao, versao)
+    sessao.execute(text("UPDATE automation_versions SET manifest = manifest || CAST(:m AS jsonb) WHERE id = :v"),
+                   {"v": versao.version_id, "m": json.dumps({"items": {
+                       "key": "cnpj", "label": "Empresa", "label_attribute": "razao_social"}})})
+    sessao.commit()
+    ag, _ = _maquina(cliente, sessao)
+    _inventario(sessao, ag)
+    base = f"{API}/automations/{versao.automation_id}/dados"
+    conteudo = arquivo.read_bytes()
+    envio_id = cliente.post(f"{base}/envios", json={"nome": "empresas.db", "tamanho": len(conteudo)}).json()["id"]
+    cliente.put(f"{base}/envios/{envio_id}?inicio=0", content=conteudo, headers={"Content-Type": "application/octet-stream"})
+    assert cliente.post(f"{base}/envios/{envio_id}/concluir").status_code == 200
+    escolha = cliente.put(f"{base}/preparacao", json={"maquina_id": ag.machine_id, "tipo": "importar", "envio_id": envio_id})
+    assert escolha.json()["preparacao"]["cadastro"] == {"criados": 2, "alterados": 0, "iguais": 0}
+    itens = f"{API}/automations/{versao.automation_id}/itens"
+    assert {i["chave"] for i in cliente.get(itens).json()["itens"]} >= {"00123456000101"}
+    previa = cliente.post(f"{itens}/importar/previa", files={"arquivo": ("empresas.db", conteudo)})  # o mesmo, pela aba Itens
+    assert previa.status_code == 200 and previa.json()["iguais"] == 2 and not previa.json()["erros"]

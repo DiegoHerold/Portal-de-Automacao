@@ -36,7 +36,7 @@ falta ou acrescenta bloco que não existe no fim do `automation.yaml`). Fonte: `
 | `SDK_NAO_USADO` | erro | o código não usa o SDK: o Portal não vê nada | `with Automacao.conectar() as a:` |
 | `SDK_SEM_VERSAO_MINIMA` | aviso, corrigível | o yaml não diz a versão mínima do SDK | `--corrigir` acrescenta `sdk: {minimo: ...}` |
 | `SDK_DESATUALIZADO` | erro | a automação pede um SDK mais novo que o desta máquina | atualize o SDK |
-| `SDK_FORA_DAS_DEPENDENCIAS` | aviso | o `portal-automacoes-sdk` não está nas dependências | acrescente com `>=` a versão mínima |
+| `SDK_FORA_DAS_DEPENDENCIAS` | aviso | o `portal-automacoes-sdk` não está nas dependências | acrescente ao `pyproject.toml` com `>=` a versão mínima |
 | `SDK_SEM_VERSAO` | aviso | o SDK está nas dependências sem versão (ou pelo GitHub) | use `portal-automacoes-sdk>=X.Y.Z` |
 | `SEM_DEPENDENCIAS` | erro | o código usa bibliotecas de fora e o projeto não declara nenhuma | `[project] dependencies` no `pyproject.toml` |
 | `DEPENDENCIA_NAO_DECLARADA` | aviso | uma biblioteca importada não está nas dependências | acrescente (o aviso diz o nome do pacote, ex.: `pywin32`) |
@@ -133,7 +133,8 @@ no Git) → entra. `portal-automacoes pacote` mostra o relatório e monta o ZIP;
 
 Publicando pelo Portal (GitHub ou pasta), basta `nome==versão` em cada linha do `requirements.txt`: o Portal busca a
 wheel de cada uma para Windows 64 bits no PyPI, confere o hash e o que cada uma pede, e põe as wheels e o
-`requirements.txt` com hash no pacote. O `portal-automacoes-sdk` vem do próprio Portal, na versão dele.
+`requirements.txt` com hash no pacote. O `portal-automacoes-sdk` vem do próprio Portal, na versão dele,
+mesmo sem linha no `requirements.txt`: deixe-o só no `pyproject.toml`, com `>=`.
 
 | Código | Gravidade | O que é | Como resolver |
 |---|---|---|---|
@@ -146,7 +147,7 @@ wheel de cada uma para Windows 64 bits no PyPI, confere o hash e o que cada uma 
 | `DEPENDENCIAS_DEMAIS` | erro | mais de 300 dependências | tire o que a automação não usa na máquina |
 | `WHEEL_INVALIDA` | erro | a wheel não tem um `METADATA` legível | escolha outra versão |
 | `WHEEL_PARA_OUTRA_MAQUINA` | erro | uma wheel do `wheels/` do repositório não instala em Windows 64 bits com este Python | tire do repositório: o Portal busca a certa |
-| `SDK_EM_OUTRA_VERSAO` | erro | o `requirements.txt` pede um SDK diferente do que o Portal tem | use a versão do SDK do Portal (`portal-automacoes-sdk==<versão>`) |
+| `SDK_EM_OUTRA_VERSAO` | erro | o `requirements.txt` pede um SDK diferente do que o Portal tem | tire a linha do `requirements.txt`: o Portal põe o SDK dele |
 | `SDK_INDISPONIVEL` | erro | o Portal não tem a pasta do SDK para montar a wheel | avise quem cuida do Portal |
 | `INDICE_INDISPONIVEL` | erro | o Portal não alcançou o PyPI, ou um arquivo chegou com hash diferente do publicado | prepare de novo; se repetir, confira a internet do servidor do Portal |
 

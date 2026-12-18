@@ -285,7 +285,7 @@ function Importar({ id, aberto, fechar, importado }: { id: string; aberto: boole
   const mudancas = previa ? previa.novos.length + previa.alterados.length : 0;
   return (
     <Modal open={aberto} onClose={() => { setPrevia(null); fechar(); }} title="Importar cadastro" className="max-w-2xl"
-      description="Escolha o empresas.db da Integração Contábil (pasta dados). Nada é gravado antes de você confirmar."
+      description="Escolha o empresas.db da automação (na pasta de dados dela). Nada é gravado antes de você confirmar."
       footer={previa ? <><Button variant="ghost" onClick={() => setPrevia(null)}>Trocar arquivo</Button>
         <Button onClick={() => void gravar()} disabled={mudancas === 0 || previa.erros.length > 0}>Gravar {mudancas}</Button></> : undefined}>
       {!previa ? (

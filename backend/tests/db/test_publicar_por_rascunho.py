@@ -308,6 +308,16 @@ class _IndiceSimulado:
         return contextlib.closing(io.BytesIO(corpo))
 
 
+@pytest.fixture(autouse=True)
+def _indice_com_o_que_o_sdk_pede(monkeypatch) -> None:
+    """Todo pacote Python leva o SDK do Portal, que pede o jsonschema. Quem testa dependências troca o índice."""
+    from modules.catalog.infrastructure import rascunhos
+
+    indice = _IndiceSimulado()
+    indice.wheel("jsonschema", "4.26.0")
+    monkeypatch.setattr(rascunhos, "ABRIR_INDICE", indice)
+
+
 def test_publica_do_github_com_as_wheels_que_o_portal_busca(cliente, github, sessao, administrador, tmp_path,
                                                              monkeypatch) -> None:
     from modules.catalog.infrastructure import rascunhos
@@ -359,6 +369,32 @@ def test_publica_do_github_com_as_wheels_que_o_portal_busca(cliente, github, ses
     assert not ruins and {(nome, versao) for nome, versao, _ in boas} == {
         ("pyyaml", "6.0.3"), ("jsonschema", "4.26.0"), ("portal_automacoes_sdk", versao_do_sdk)}
     assert f"--hash=sha256:{sha_yaml}" in requisitos
+
+
+@pytest.mark.parametrize("requisitos", [None, "pyyaml==6.0.3\n"])
+def test_o_pacote_leva_o_sdk_do_portal_mesmo_sem_a_linha(cliente, github, sessao, administrador, tmp_path, monkeypatch,
+                                                          requisitos) -> None:
+    """Sem o SDK no pacote, a máquina não roda nada da automação ("No module named portal_automacoes")."""
+    from modules.catalog.infrastructure import rascunhos
+
+    indice = _IndiceSimulado()
+    indice.wheel("pyyaml", "6.0.3", "cp312-cp312-win_amd64")
+    indice.wheel("jsonschema", "4.26.0")
+    monkeypatch.setattr(rascunhos, "ABRIR_INDICE", indice)
+    raiz = _projeto(tmp_path / "robo", f"robo.sem_sdk.{_categoria(sessao)}")
+    if requisitos is not None:
+        (raiz / "requirements.txt").write_text(requisitos, encoding="utf-8")
+    github.tarball = _tarball(raiz)
+    conexao = _conectar(cliente)
+    r = cliente.post(f"{RASCUNHOS}/github", json={"conexao_id": conexao["id"], "dono": "biason", "repositorio": "robo",
+                                                   "referencia": "main", "tipo": "ramo"})
+    assert r.status_code == 201, r.text
+    relatorio = r.json()["relatorio"]
+    assert r.json()["situacao"] == "pronto", relatorio["pendencias"]
+    versao = sdk.dependencias().versao_do_sdk_em(sdk.PASTA_DO_SDK)
+    assert {(d["nome"], d["versao"], d["fonte"]) for d in relatorio["dependencias"]} >= {("portal-automacoes-sdk", versao, "sdk")}
+    incluidos = {a["caminho"] for a in relatorio["incluidos"]["lista"]}
+    assert {"requirements.txt", f"wheels/portal_automacoes_sdk-{versao}-py3-none-any.whl"} <= incluidos
 
 
 def test_dependencia_com_faixa_ou_sem_wheel_impede_publicar(cliente, github, sessao, administrador, tmp_path,
@@ -647,7 +683,8 @@ def test_rascunho_de_uma_pasta_leva_so_ela_e_guarda_o_caminho(cliente, github, s
     incluidos = {a["caminho"] for a in rascunho["relatorio"]["incluidos"]["lista"]}
     assert "automation.yaml" in incluidos  # a pasta virou a raiz do pacote
     assert not any(c.startswith(("robo-a/", "robo-b/")) or c in ("zeros.bin", "docs/leia.md") for c in incluidos)
-    assert all((mono / "robo-a" / c).is_file() for c in incluidos - {".portal/automacao.json"})
+    do_portal = {c for c in incluidos if c in (".portal/automacao.json", "requirements.txt") or c.startswith("wheels/")}
+    assert all((mono / "robo-a" / c).is_file() for c in incluidos - do_portal)
     assert cliente.get(f"{RASCUNHOS}/{rascunho['id']}").json()["caminho"] == "robo-a"
 
     publicada = cliente.post(f"{RASCUNHOS}/{rascunho['id']}/publicar", json={"category_id": categoria})

@@ -49,10 +49,11 @@ def importar_empresas_db(db: Session, automation_id: int, conteudo: bytes, *, at
     iguais}`` ou ``{erro}`` (a restauração já deu certo; o cadastro é um extra que a tela mostra); ``None`` quando a
     automação não tem itens para executar (nada a fazer)."""
     registro = SqlAlchemyItemRegistry(db)
-    if registro.spec(automation_id) is None:
+    spec = registro.spec(automation_id)
+    if spec is None:
         return None
     try:
-        linhas = ler_empresas_db(conteudo)
+        linhas = ler_empresas_db(conteudo, spec)
     except ValueError as exc:
         return {"erro": str(exc)}
     if not linhas:

@@ -11,7 +11,7 @@ o Portal busca no índice de pacotes (o PyPI, ou um espelho com a mesma API) a w
   que o Agent aceita (instala sem internet, só do pacote assinado).
 
 O SDK do Portal não está no índice: a wheel dele sai da pasta ``sdk/python`` do Portal, montada aqui de forma
-determinística (o mesmo código dá a mesma wheel). Wheel que veio no repositório (``wheels/``) vale e não é buscada de
+determinística (o mesmo código dá a mesma wheel), e entra mesmo sem linha no ``requirements.txt``. Wheel que veio no repositório (``wheels/``) vale e não é buscada de
 novo. Nada aqui executa código de pacote: de uma wheel só se lê o METADATA.
 
 A conferência usa o ``packaging`` (tags, versões, marcadores), que o Portal tem; o PC de quem desenvolve não precisa.
@@ -32,7 +32,7 @@ import zipfile
 from dataclasses import dataclass, field
 from email.parser import HeaderParser
 from pathlib import Path, PurePosixPath
-from typing import Any, BinaryIO, Callable
+from typing import Any, BinaryIO, Callable, Iterable
 
 from .conformidade.achado import AVISO, ERRO, Achado
 
@@ -235,9 +235,13 @@ class _Escolha:
 
 # -- preparo ------------------------------------------------------------------------------------------------------
 def preparar(requirements: str, versao_python: str, cache: Path | str, *, indice: Indice | None = None,
-             pasta_do_sdk: Path | str | None = None, no_repositorio: dict[str, Path] | None = None) -> Preparadas:
+             pasta_do_sdk: Path | str | None = None, no_repositorio: dict[str, Path] | None = None,
+             extras_do_sdk: Iterable[str] = ()) -> Preparadas:
     """Busca e confere as wheels do ``requirements.txt`` para a máquina. ``no_repositorio``: as wheels que já vieram
-    no projeto (caminho no pacote -> arquivo). ``cache``: pasta do Portal onde as wheels baixadas ficam, por hash."""
+    no projeto (caminho no pacote -> arquivo). ``cache``: pasta do Portal onde as wheels baixadas ficam, por hash.
+
+    O SDK entra mesmo sem linha no ``requirements.txt``, na versão deste Portal (18/12/2026): sem ele a máquina não
+    roda nem as rotinas de dados ("No module named portal_automacoes"). ``extras_do_sdk``: os do ``pyproject.toml``."""
     from packaging.requirements import InvalidRequirement, Requirement
     from packaging.specifiers import SpecifierSet
     from packaging.utils import InvalidWheelFilename, parse_wheel_filename
@@ -293,6 +297,10 @@ def preparar(requirements: str, versao_python: str, cache: Path | str, *, indice
         escolhas[linha.chave] = _Escolha(linha.chave, linha.versao, set(linha.extras), True, linha.hashes)
     if not resultado.ok:
         return resultado
+
+    if pasta_do_sdk is not None and NOME_DO_SDK not in escolhas:
+        escolhas[NOME_DO_SDK] = _Escolha(NOME_DO_SDK, versao_do_sdk_em(pasta_do_sdk),
+                                         {normalizar(e) for e in extras_do_sdk}, False)
 
     fila = list(escolhas)
     while fila:
@@ -366,7 +374,8 @@ def preparar(requirements: str, versao_python: str, cache: Path | str, *, indice
             escolhas[dependencia] = _Escolha(dependencia, versao, set(pedidos), False)
             fila.append(dependencia)
 
-    acrescentadas = sorted(f"{e.nome}=={e.versao}" for e in escolhas.values() if not e.pedida and e.wheel)
+    acrescentadas = sorted(f"{e.nome}=={e.versao}" for e in escolhas.values()
+                           if not e.pedida and e.wheel and e.nome != NOME_DO_SDK)
     if acrescentadas:
         mais = f" e mais {len(acrescentadas) - 6}" if len(acrescentadas) > 6 else ""
         resultado.achados.append(Achado(
@@ -416,7 +425,7 @@ def _obter(escolha: _Escolha, indice: Indice, cache: Path, preferidas: dict[Any,
         if versao_de(versao_do_sdk) != versao_pedida:
             return Achado("SDK_EM_OUTRA_VERSAO", ERRO, f"o requirements.txt pede {NOME_DO_SDK}=={escolha.versao}, e o "
                           f"Portal tem o SDK {versao_do_sdk}", "requirements.txt",
-                          sugestao=f"use {NOME_DO_SDK}=={versao_do_sdk} (a versão do SDK deste Portal)")
+                          sugestao=f"tire a linha do {NOME_DO_SDK}: o Portal põe o SDK dele no pacote")
         arquivo = montar_wheel_do_sdk(pasta_do_sdk, cache / "sdk")
         sha = _sha256(arquivo)
         if escolha.hashes and sha not in escolha.hashes:
@@ -550,6 +559,23 @@ def versao_do_sdk_em(pasta_do_sdk: Path | str) -> str:
     return m.group(1)
 
 
+def extras_do_sdk_em(pyproject: str) -> set[str]:
+    """Os extras do SDK que o ``[project] dependencies`` do ``pyproject.toml`` pede (``portal-automacoes-sdk[imagens]``)."""
+    import tomllib  # Python 3.11+ (o do Portal)
+
+    try:
+        projeto = tomllib.loads(pyproject).get("project")
+    except tomllib.TOMLDecodeError:
+        return set()
+    pedidas = projeto.get("dependencies") if isinstance(projeto, dict) else None
+    extras: set[str] = set()
+    for texto in pedidas if isinstance(pedidas, list) else []:
+        lida = re.match(r"\s*([A-Za-z0-9._-]+)\s*\[([^\]]*)\]", str(texto))
+        if lida and normalizar(lida.group(1)) == NOME_DO_SDK:
+            extras |= {normalizar(e.strip()) for e in lida.group(2).split(",") if e.strip()}
+    return extras
+
+
 def montar_wheel_do_sdk(pasta_do_sdk: Path | str, destino: Path | str) -> Path:
     """A wheel pura do SDK, determinística: arquivos em ordem, data fixa. Leva o código, os contratos e os modelos
     (o mesmo que o ``pyproject.toml`` empacota) e os metadados dele."""
@@ -647,7 +673,7 @@ def wheels_no_repositorio(plano: Any, raiz: Path | str) -> dict[str, Path]:
             if a.caminho.startswith(PASTA_DAS_WHEELS + "/") and a.caminho.endswith(".whl") and a.caminho.count("/") == 1}
 
 
-__all__ = ["Indice", "IndiceIndisponivel", "Linha", "Preparadas", "Wheel", "ambiente", "ler", "montar_wheel_do_sdk",
-           "no_pacote", "normalizar", "preparar", "tags", "versao_do_sdk_em",
+__all__ = ["Indice", "IndiceIndisponivel", "Linha", "Preparadas", "Wheel", "ambiente", "extras_do_sdk_em", "ler",
+           "montar_wheel_do_sdk", "no_pacote", "normalizar", "preparar", "tags", "versao_do_sdk_em",
            "wheels_no_repositorio"]
 

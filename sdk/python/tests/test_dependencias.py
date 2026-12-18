@@ -89,8 +89,8 @@ def indice() -> IndiceSimulado:
 
 
 def _preparar(indice: IndiceSimulado, texto: str, tmp_path: Path, **kw) -> dependencias.Preparadas:
-    return dependencias.preparar(texto, "3.12.10", tmp_path / "cache", indice=dependencias.Indice(INDICE, abrir=indice),
-                                 pasta_do_sdk=PASTA_DO_SDK, **kw)
+    kw.setdefault("pasta_do_sdk", PASTA_DO_SDK)
+    return dependencias.preparar(texto, "3.12.10", tmp_path / "cache", indice=dependencias.Indice(INDICE, abrir=indice), **kw)
 
 
 def test_busca_a_wheel_da_maquina_confere_o_hash_e_acrescenta_o_que_falta(indice, tmp_path: Path) -> None:
@@ -105,7 +105,7 @@ def test_busca_a_wheel_da_maquina_confere_o_hash_e_acrescenta_o_que_falta(indice
     texto = ("alfa==1.0  # a principal\n"
              'janelas==3 ; sys_platform == "win32"\n'
              'so-linux==1 ; sys_platform == "linux"\n')
-    preparadas = _preparar(indice, texto, tmp_path)
+    preparadas = _preparar(indice, texto, tmp_path, pasta_do_sdk=None)
     assert preparadas.ok, [a.mensagem for a in preparadas.achados]
     por_nome = {w.nome: w for w in preparadas.wheels}
     assert set(por_nome) == {"alfa", "beta", "janelas"}  # sem gama (linux), delta (extra) e so-linux
@@ -123,7 +123,7 @@ def test_busca_a_wheel_da_maquina_confere_o_hash_e_acrescenta_o_que_falta(indice
     assert len(boas) == 3 and not ruins
     # De novo: vem do cache, sem baixar.
     baixados = sum(1 for p in indice.pedidos if p.startswith("https://arquivos."))
-    assert _preparar(indice, texto, tmp_path).ok
+    assert _preparar(indice, texto, tmp_path, pasta_do_sdk=None).ok
     assert sum(1 for p in indice.pedidos if p.startswith("https://arquivos.")) == baixados
 
 
@@ -186,12 +186,37 @@ def test_o_sdk_vem_da_pasta_do_portal_numa_wheel_que_nao_muda(indice, tmp_path: 
                 assert int(tamanho) == len(dados)
 
 
+@pytest.mark.parametrize("texto", ["", "jsonschema==4.26.0\n", 'portal-automacoes-sdk==0.0.1 ; sys_platform == "linux"\n'])
+def test_o_sdk_entra_mesmo_sem_linha_no_requirements(indice, tmp_path: Path, texto: str) -> None:
+    """O DET foi publicado sem a linha do SDK (18/12/2026): a máquina montou o Python sem ele, e o preparo dos dados
+    terminou em "No module named portal_automacoes"."""
+    indice.wheel("jsonschema", "4.26.0")
+    preparadas = _preparar(indice, texto, tmp_path)
+    assert preparadas.ok, [a.mensagem for a in preparadas.achados]
+    sdk = next(w for w in preparadas.wheels if w.nome == "portal-automacoes-sdk")
+    assert (sdk.versao, sdk.fonte, sdk.pedida) == (VERSAO, "sdk", False)
+    assert f"portal-automacoes-sdk=={VERSAO} --hash=sha256:{sdk.sha256}" in preparadas.requirements
+    # Ninguém precisa fixar a versão do SDK: o aviso fala só das outras.
+    assert not any("portal-automacoes-sdk" in a.mensagem for a in preparadas.achados)
+
+
+def test_o_sdk_acrescentado_leva_os_extras_do_pyproject(indice, tmp_path: Path) -> None:
+    indice.wheel("jsonschema", "4.26.0")
+    indice.wheel("pillow", "13.0.0", tag="cp312-cp312-win_amd64")
+    extras = dependencias.extras_do_sdk_em('[project]\ndependencies = ["outra[x]>=1", "Portal_Automacoes_SDK[imagens]>=0.16"]\n')
+    assert extras == {"imagens"}
+    assert dependencias.extras_do_sdk_em("") == dependencias.extras_do_sdk_em("[project") == set()
+    preparadas = _preparar(indice, "", tmp_path, extras_do_sdk=extras)
+    assert preparadas.ok and {w.nome for w in preparadas.wheels} == {"portal-automacoes-sdk", "jsonschema", "pillow"}
+
+
 def test_wheel_do_repositorio_vale_e_nao_e_buscada(indice, tmp_path: Path) -> None:
     nome, conteudo = _wheel("alfa", "1.0")
     trazida = tmp_path / "projeto" / "wheels" / nome
     trazida.parent.mkdir(parents=True)
     trazida.write_bytes(conteudo)
-    preparadas = _preparar(indice, "alfa==1.0\n", tmp_path, no_repositorio={f"wheels/{nome}": trazida})
+    preparadas = _preparar(indice, "alfa==1.0\n", tmp_path, pasta_do_sdk=None,
+                           no_repositorio={f"wheels/{nome}": trazida})
     assert preparadas.ok and preparadas.wheels[0].fonte == "repositorio"
     assert indice.pedidos == []
 

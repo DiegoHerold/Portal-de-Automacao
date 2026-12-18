@@ -192,10 +192,12 @@ def _publico(r: AutomationItemRecord) -> dict[str, Any]:
             "ativo": bool(r.ativo), "atualizado_em": r.updated_at.isoformat() if r.updated_at else None}
 
 
-def ler_empresas_db(conteudo: bytes) -> list[dict[str, Any]]:
-    """Cadastro da Integração Contábil (``dados/empresas.db``) como itens, com as rubricas ignoradas.
+def ler_empresas_db(conteudo: bytes, spec: Any = None) -> list[dict[str, Any]]:
+    """A tabela ``empresas`` do ``empresas.db`` como itens. No formato da Integração Contábil (``codigo`` e ``nome``),
+    com a matriz e as rubricas ignoradas; em qualquer outro, pelas colunas que a automação declara no item (``spec``).
 
-    Só lê: o arquivo vai para uma cópia temporária aberta em modo somente leitura."""
+    Só lê: o arquivo vai para uma cópia temporária aberta em modo somente leitura. Banco que não serve: ``ValueError``
+    com o motivo."""
     import sqlite3
     import tempfile
     from pathlib import Path
@@ -210,12 +212,14 @@ def ler_empresas_db(conteudo: bytes) -> list[dict[str, Any]]:
             con.row_factory = sqlite3.Row
             tabelas = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
             if "empresas" not in tabelas:
-                raise ValueError("o banco não tem a tabela empresas (é o empresas.db da Integração Contábil?)")
+                raise ValueError("o banco não tem a tabela empresas (é o empresas.db desta automação?)")
+            colunas = {r[1] for r in con.execute("PRAGMA table_info(empresas)")}
+            if not {"codigo", "nome", "separar_por_custo", "caminho_saida", "email"} <= colunas:
+                return _empresas_pelo_item(con, colunas, spec)
             rubricas: dict[int, list[dict[str, Any]]] = {}
             if "rubricas_ignoradas" in tabelas:
                 for r in con.execute("SELECT empresa, codigo, descricao FROM rubricas_ignoradas ORDER BY empresa, codigo"):
                     rubricas.setdefault(int(r["empresa"]), []).append({"codigo": int(r["codigo"]), "descricao": r["descricao"] or ""})
-            colunas = {r[1] for r in con.execute("PRAGMA table_info(empresas)")}
             saida = []
             for r in con.execute("SELECT * FROM empresas ORDER BY codigo"):
                 codigo = int(r["codigo"])
@@ -232,5 +236,34 @@ def ler_empresas_db(conteudo: bytes) -> list[dict[str, Any]]:
                 saida.append({"chave": str(codigo), "rotulo": r["nome"], "grupo": str(matriz) if tem_matriz else None,
                               "ativo": bool(r["ativa"]) if "ativa" in colunas else True, "atributos": atributos})
             return saida
+        except sqlite3.Error as exc:
+            raise ValueError(f"o empresas.db não pôde ser lido: {exc}") from exc
         finally:
             con.close()
+
+
+def _empresas_pelo_item(con: Any, colunas: set[str], spec: Any) -> list[dict[str, Any]]:
+    """Cada linha vira um item com as colunas de mesmo nome da chave, do rótulo, do grupo e dos atributos declarados."""
+    if spec is None or spec.key not in colunas:
+        falta = f"a coluna {spec.key}, a chave do item desta automação" if spec is not None else "as colunas codigo e nome"
+        raise ValueError(f"a tabela empresas não tem {falta} (tem: {', '.join(sorted(colunas))})")
+    propriedades = (spec.attributes_schema or {}).get("properties") or {}
+    situacao = next((c for c in ("ativo", "ativa") if c in colunas), None)
+    rotulo = next((c for c in (spec.label_attribute, "razao_social", "nome") if c and c in colunas), spec.key)
+    atributos = sorted(set(propriedades or colunas - {"id", situacao}) & colunas)
+
+    def valor(coluna: str, bruto: Any) -> Any:
+        tipo = (propriedades.get(coluna) or {}).get("type")
+        if tipo == "boolean" and bruto in (0, 1):  # o SQLite não tem verdadeiro e falso
+            return bool(bruto)
+        return str(bruto) if tipo == "string" else bruto
+
+    saida = []
+    for r in con.execute("SELECT * FROM empresas ORDER BY rowid"):
+        grupo = r[spec.group_attribute] if spec.group_attribute in colunas else None
+        saida.append({
+            "chave": str(r[spec.key] if r[spec.key] is not None else ""), "rotulo": str(r[rotulo] or ""),
+            "grupo": str(grupo) if grupo not in (None, "") else None,
+            "ativo": bool(r[situacao]) if situacao else True,
+            "atributos": {c: valor(c, r[c]) for c in atributos if r[c] is not None and not isinstance(r[c], bytes)}})
+    return saida

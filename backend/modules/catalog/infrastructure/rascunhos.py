@@ -637,15 +637,17 @@ class Rascunhos:
         self._tocar(registro)
 
     def _dependencias(self, plano: Any, raiz: Path, textos: dict[str, str]) -> Any:
-        """As wheels de uma automação Python instalada (``python-module``/``python-function``) com
-        ``requirements.txt`` no pacote; ``None`` quando não há o que buscar."""
+        """As wheels de uma automação Python instalada (``python-module``/``python-function``): as do
+        ``requirements.txt`` e o SDK deste Portal, mesmo sem linha nem arquivo (18/12/2026). ``None`` nas outras."""
         pacote = sdk.pacote()
         dependencias = sdk.dependencias()
         manifesto = pacote._texto_do_manifesto(textos)
         entrada = manifesto.get("entrypoint") if isinstance(manifesto.get("entrypoint"), dict) else {}
-        incluidos = set(plano.caminhos())
-        if entrada.get("type") not in pacote.TIPOS_INSTALADOS_EM_PYTHON or "requirements.txt" not in incluidos:
+        if entrada.get("type") not in pacote.TIPOS_INSTALADOS_EM_PYTHON:
             return None
+        pyproject = raiz / "pyproject.toml"
+        extras = dependencias.extras_do_sdk_em(pyproject.read_text(encoding="utf-8", errors="replace")
+                                               if pyproject.is_file() else "")
         versao_python = ((textos.get(".python-version") or "").strip().splitlines() or [""])[0].strip()
         cache = Path(self.settings.python_wheels_cache_path)
         try:
@@ -655,8 +657,8 @@ class Rascunhos:
             resultado.achados.append(pacote.Achado("INDICE_INVALIDO", "erro", f"o índice de pacotes do Portal: {exc}",
                                                    sugestao="ajuste PYTHON_INDICE_URL no .env do Portal"))
             return resultado
-        return dependencias.preparar(textos["requirements.txt"], versao_python, cache, indice=indice,
-                                     pasta_do_sdk=sdk.PASTA_DO_SDK,
+        return dependencias.preparar(textos.get("requirements.txt", ""), versao_python, cache, indice=indice,
+                                     pasta_do_sdk=sdk.PASTA_DO_SDK, extras_do_sdk=extras,
                                      no_repositorio=dependencias.wheels_no_repositorio(plano, raiz))
 
     def _runtime(self, textos: dict[str, str]) -> list[Any]:
