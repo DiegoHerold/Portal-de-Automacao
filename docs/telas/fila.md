@@ -31,6 +31,11 @@ ainda não começou. Também é onde se decide o que fazer com jobs perdidos.
     sessão do Windows bloqueada, nenhuma máquina tem esta automação, job atual da máquina já
     passou da estimativa, versão sem assinatura válida) e as etapas sem histórico.
 
+Um pedido com vários itens vira um job por grupo (a matriz com as filiais) ou por item. A automação que
+trabalha em várias janelas declara `itens.juntos: true` no `automation.yaml`, e o pedido vira um job só,
+com todos os itens (ADR-083). Enquanto espera, a estimativa dele é a de um item por vez; rodando, conta as
+janelas.
+
 Motivos que citam uma automação que a pessoa não vê aparecem sem o nome dela.
 
 ## Visão simples (sem Detalhes técnicos)

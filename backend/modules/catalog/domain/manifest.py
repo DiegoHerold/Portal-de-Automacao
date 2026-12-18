@@ -136,6 +136,8 @@ class ItemSpec:
     group_attribute: str | None = None
     attributes_schema: dict[str, Any] | None = None
     work_attributes: tuple[str, ...] = ()
+    # Todos os itens do pedido num job só (ADR-083), em vez de um job por grupo.
+    together: bool = False
 
 
 @dataclass(frozen=True)
@@ -284,6 +286,7 @@ def parse_automation_manifest(raw_yaml: str, conferir_contrato: bool = True) -> 
             "group_attribute": items.group_attribute,
             "attributes_schema": items.attributes_schema,
             "work_attributes": list(items.work_attributes),
+            "together": items.together,
         },
         "steps": [
             {"key": s.key, "name": s.name, "per_item": s.per_item, "per_task": s.per_task} for s in steps
@@ -638,6 +641,9 @@ def _parse_items(raw: Any, result: ValidationResult) -> ItemSpec | None:
             result.add("MANIFEST_ITEMS_ATTRIBUTE_INVALID", f"itens.{field_name}", f"itens.{field_name} deve ser um nome de atributo.")
             value = None
         optional[field_name] = value
+    together = raw.get("juntos", False)
+    if not isinstance(together, bool):
+        result.add("MANIFEST_ITEMS_FLAG_INVALID", "itens.juntos", "juntos deve ser true ou false.")
     schema = raw.get("atributos")
     if schema is not None and (not isinstance(schema, dict) or schema.get("type", "object") != "object"):
         result.add("MANIFEST_ITEMS_SCHEMA_INVALID", "itens.atributos", "itens.atributos deve ser um JSON Schema de objeto.")
@@ -660,6 +666,7 @@ def _parse_items(raw: Any, result: ValidationResult) -> ItemSpec | None:
         group_attribute=optional["grupo"],
         attributes_schema=schema,
         work_attributes=tuple(dict.fromkeys(work)),
+        together=together is True,
     )
 
 

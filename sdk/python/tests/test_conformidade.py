@@ -488,3 +488,19 @@ def test_manifesto_duplicado_diz_onde_o_codigo_le_o_antigo(tmp_path: Path) -> No
     assert "o código lê o portal/automacao.json (exemplo/central.py:3)" in sugestao and "só depois apague" in sugestao
     sem_leitor = validar(com(tmp_path / "b", {"portal/automacao.json": "{}"}))
     assert achado(sem_leitor, "MANIFESTO_DUPLICADO").sugestao.endswith("apague o portal/automacao.json")
+
+
+def test_janelas_sem_itens_juntos_avisa(tmp_path: Path) -> None:
+    """Sem ``juntos: true`` o Portal manda um job por item, e as janelas nunca teriam dois para tratar juntos."""
+    codigo = PRINCIPAL.replace('            if a.deve_parar():', '            a.rodar_lote(print, janelas=3)\n'
+                                                                    '            if a.deve_parar():')
+    itens = "itens:\n  nome: Empresa\n  chave: codigo\n"
+    assert "\nitens:" not in MANIFESTO
+    manifesto = MANIFESTO + itens
+    aviso = achado(validar(com(tmp_path, {"exemplo/principal.py": codigo, "automation.yaml": manifesto})), "JANELAS_SEM_ITENS_JUNTOS")
+    assert aviso.linha == 7 and "juntos: true" in aviso.sugestao
+    uma_so = codigo.replace(", janelas=3", "")
+    assert "JANELAS_SEM_ITENS_JUNTOS" not in codigos(validar(com(tmp_path, {"exemplo/principal.py": uma_so, "automation.yaml": manifesto})))
+    manifesto += "  juntos: true\n"
+    resultado = validar(com(tmp_path, {"exemplo/principal.py": codigo, "automation.yaml": manifesto}))
+    assert "JANELAS_SEM_ITENS_JUNTOS" not in codigos(resultado) and "CONTRATO" not in codigos(resultado)

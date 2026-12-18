@@ -18,6 +18,7 @@ from modules.telemetry.domain.estimativas import (
     EtapaDeclarada,
     estimar_etapa,
     execucoes_concluidas,
+    itens_ao_mesmo_tempo,
     somar,
 )
 
@@ -238,10 +239,15 @@ class QueueEstimates:
         tentativa = self.attempts_of_job(job_id)
         snapshot = self.steps.snapshot(tentativa) if tentativa else {}
         valores = [d.get("segundos") for d in snapshot.values()]
+        por_item = sum(float(d.get("segundos") or 0) for d in snapshot.values() if d.get("item"))
         if not valores or any(v is None for v in valores):
             return None, "aguardando_job_sem_previsao"
         decorrido = max((agora - (desde or agora)).total_seconds(), 0.0)
-        total = float(sum(valores))
+        # Várias janelas (SDK 0.16.0): N itens ao mesmo tempo levam 1/N da soma; as etapas sem item, o tempo todo.
+        juntos = itens_ao_mesmo_tempo([(m.item_key, m.started_at, m.completed_at) for m in
+                                       self.steps.for_execution(execution_id)
+                                       if m.item_key and m.execution_attempt_id == tentativa], agora) if por_item else 1
+        total = float(sum(valores)) - por_item + por_item / juntos
         if decorrido > total:
             return None, "acima_da_estimativa"
         return total - decorrido, None

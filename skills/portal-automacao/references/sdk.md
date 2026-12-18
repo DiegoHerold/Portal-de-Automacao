@@ -44,7 +44,7 @@ def executar(a: Automacao):
     return a.rodar_lote(lambda item: processar(a, item), preparar=lambda: abrir(a), finalizar=lambda r: fechar(a, r))
 ```
 
-`a.rodar_lote(processar, itens=None, *, preparar=None, finalizar=None, por_grupo=True, grupo_depende_do_primeiro=False)`:
+`a.rodar_lote(processar, itens=None, *, preparar=None, finalizar=None, por_grupo=True, grupo_depende_do_primeiro=False, janelas=1, abrir_janela=None, primeira_sozinha=False)`:
 
 - lê os itens do job (ou os que você passar), põe cada grupo junto, com o item que é o próprio grupo (a matriz)
   primeiro;
@@ -58,6 +58,46 @@ def executar(a: Automacao):
 `Item`: `chave`, `rotulo`, `grupo`, `configuracao`, `atributos`, `nome` (rótulo ou chave) e, na execução continuada,
 `retomada`. `item.ja_feita("etapa")` diz se a etapa terminou na execução anterior: pule o que já foi feito.
 
+### Várias janelas ao mesmo tempo (SDK 0.16.0)
+
+Só quando o site ou programa aceita mais de uma janela na mesma máquina e o lote é longo. Comece com uma; meça com
+duas e três antes de subir (o processador satura e o site pode bloquear). O máximo é 10.
+
+```python
+from contextlib import contextmanager
+from portal_automacoes import JanelaPerdida
+
+@contextmanager
+def abrir(numero):
+    with sync_playwright() as p:          # um Playwright por janela: ele só funciona na thread que o abriu
+        navegador = p.chromium.launch(headless=False)
+        try:
+            yield navegador.new_page()    # chega no segundo argumento de processar
+        finally:
+            navegador.close()
+
+def processar(item, pagina):
+    with a.etapa("consulta"):
+        if pagina.is_closed():
+            raise JanelaPerdida("a janela foi fechada")
+        a.passo("Lista aberta", imagem=pagina.screenshot())
+
+a.rodar_lote(processar, janelas=int(a.config("janelas")), abrir_janela=abrir, primeira_sozinha=True)
+```
+
+- No `automation.yaml`, `itens.juntos: true`: sem isso o Portal manda um item (ou grupo) por execução e as outras
+  janelas ficam sem trabalho. Deixe o número em `configuracao:` (`janelas`), para ajustar por máquina.
+- Cada janela é uma thread com o seu item: etapas, passos, logs, pausas e pendências saem separados sozinhos, e o
+  Portal mostra uma tela por janela. Continua sendo uma execução só, com um resultado.
+- As janelas abrem uma de cada vez e pegam o próximo item da mesma fila; um grupo fica inteiro na mesma janela.
+  `primeira_sozinha=True`: as outras esperam a primeira terminar um item sem erro (o login vale para todas).
+- `JanelaPerdida("motivo")`: a janela fechou ou perdeu o acesso. O item fica com erro, ela sai e as outras seguem;
+  `a.tentar` não repete. Sem nenhuma janela, o lote para com esse motivo.
+- Dicionário, lista ou arquivo usado por mais de uma janela: `threading.Lock`. Nada de Playwright, COM ou conexão
+  SQLite aberto numa janela e usado em outra.
+- Print da janela (a página), nunca da tela inteira. As janelas não podem ficar minimizadas nem cobertas por inteiro.
+- Fora do lote, uma thread própria que abre item usa `with a.janela():`.
+
 ## 3. Tipos de erro
 
 | Levante | Quando | O que acontece |
@@ -65,6 +105,7 @@ def executar(a: Automacao):
 | `ItemIgnorado("motivo")` | o item não precisa ser feito | item ignorado, com o motivo; o lote segue |
 | `ErroDeNegocio("o que falta")` | o dado ou a regra impede (tentar de novo não adianta) | item com erro; o lote segue |
 | `ErroTemporario("o que falhou")` | falha passageira (rede, tela lenta) | `a.tentar` repete; se não passar, erro do item |
+| `JanelaPerdida("motivo")` | a janela deste item fechou ou perdeu o acesso (várias janelas) | item com erro; a janela sai e as outras seguem |
 | `ErroFatal("motivo")` | não adianta seguir (programa não abre, senha errada) | o lote para; execução com erro |
 | qualquer outra exceção | bug ou caso não previsto | erro do item, com o lugar no código no log; o lote segue |
 

@@ -43,6 +43,7 @@ marcando cada linha).
 | Log em português, sem senha nem dado sensível (os valores dos segredos já viram `***`) | `a.log(...)` | validar (`SEGREDO_NO_CODIGO`) e revisão |
 | Espera longa na mesma tela aparece como espera, não como travada | `a.espera(...)`, `a.log(..., espera=True)` | revisão |
 | Tempo fora do controle da automação (reinício, fila externa) fica fora da estimativa | `with a.pausa(...)` | revisão |
+| Várias janelas ao mesmo tempo: cada uma com o seu item, o print da própria janela e o que elas dividem protegido | `a.rodar_lote(..., janelas=)`, `itens.juntos` | validar (`JANELAS_SEM_ITENS_JUNTOS`) e testes do projeto |
 
 ## 4. O resultado
 

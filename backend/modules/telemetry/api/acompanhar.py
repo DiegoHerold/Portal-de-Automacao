@@ -151,15 +151,26 @@ def acompanhar(execution_id: str, db: Session = Depends(get_db), user: Any = Dep
         if job["termino_previsto"] is not None:
             job["termino_previsto"] = datetime.fromtimestamp(job["termino_previsto"], UTC).isoformat()
 
-    agora_da_tela = estado(imagens.eventos_de_estado(execution_id), agora, rodando=rodando)
+    agora_da_tela = estado(imagens.eventos_de_estado(execution_id), agora, rodando=rodando,
+                           tentativas={t.id for t in ultima_por_tarefa.values()} or None)
     if pode_telas:
         situacoes = imagens.situacoes(execution_id)
         for passo in agora_da_tela["passos"]:
             passo["imagem"] = situacoes.get(passo["imagem_id"]) if passo["imagem_id"] else None
         if agora_da_tela["tela"]:
             agora_da_tela["tela"]["imagem"] = situacoes.get(agora_da_tela["tela"]["imagem_id"])
+        for janela in agora_da_tela["janelas"]:
+            if janela["tela"]:
+                janela["tela"]["imagem"] = situacoes.get(janela["tela"]["imagem_id"])
     else:
         agora_da_tela["tela"], agora_da_tela["passos"] = None, []
+        for janela in agora_da_tela["janelas"]:
+            janela["tela"] = None
+    nomes = {ultima_por_tarefa[t.id].id: j["maquina_nome"] for t, j in zip(detalhes.tasks, jobs, strict=True)
+             if t.id in ultima_por_tarefa}
+    for janela in agora_da_tela["janelas"]:
+        tentativa_da_janela = janela.pop("tentativa")
+        janela["maquina"] = nomes.get(tentativa_da_janela) if len(nomes) > 1 else None
 
     inicio = execucao.started_at or execucao.created_at
     fim = execucao.completed_at if execucao.status in FINAIS else None
@@ -180,7 +191,7 @@ def acompanhar(execution_id: str, db: Session = Depends(get_db), user: Any = Dep
         situacao = situacao_do_agora(job_status=ativa.status, parada=parada, pausa=agora_da_tela["pausa"],
                                      espera=agora_da_tela["espera"], ultimo_sinal=agora_da_tela["ultimo_sinal"],
                                      desde=tentativa_ativa.started_at or tentativa_ativa.created_at, agora=agora,
-                                     sinal_da_instancia=sinal, **PRAZOS)
+                                     sinal_da_instancia=sinal, janelas=agora_da_tela["janelas"], **PRAZOS)
     falta_total = (max(j["falta_s"] for j in rodando_jobs)
                    if rodando_jobs and all(j["falta_s"] is not None for j in rodando_jobs) else None)
     t = build_telemetry_adapters(db)

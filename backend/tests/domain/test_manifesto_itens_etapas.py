@@ -145,3 +145,10 @@ def test_mudar_as_etapas_muda_o_hash_do_manifesto() -> None:
     a, _ = _parse()
     b, _ = _parse(etapas=[{"chave": "iniciar", "por_item": False}])
     assert a.content_hash != b.content_hash
+
+
+def test_itens_juntos_num_job_so() -> None:
+    assert _parse()[0].normalized["items"]["together"] is False
+    juntos, resultado = _parse(itens={**BASE["itens"], "juntos": True})
+    assert resultado.is_valid and juntos.items.together and juntos.normalized["items"]["together"] is True
+    assert not _parse(itens={**BASE["itens"], "juntos": "sim"})[1].is_valid

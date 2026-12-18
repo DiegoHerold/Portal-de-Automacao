@@ -349,6 +349,15 @@ def itens_e_parada(projeto: Projeto, codigo: LeituraDoCodigo) -> Iterable[Achado
         yield Achado("ITENS_NAO_DECLARADOS", AVISO, "o código trabalha por item e o automation.yaml não diz o que é um "
                      "item: o Portal não oferece a escolha dos itens", MANIFESTO,
                      sugestao="declare itens: {nome: Empresa, chave: codigo}")
+    itens = projeto.manifesto.get("itens")
+    if isinstance(itens, dict) and itens.get("juntos") is not True:
+        com_janelas = next((c for c in codigo.chamadas if c.nome == "rodar_lote" and "janelas" in c.nomeados
+                            and codigo_da_automacao(c.arquivo, projeto)), None)
+        if com_janelas is not None:
+            yield Achado("JANELAS_SEM_ITENS_JUNTOS", AVISO, "o código trata vários itens ao mesmo tempo (janelas), mas o "
+                         "Portal manda um job por item (ou por grupo): cada execução da automação receberia um só",
+                         projeto.relativo(com_janelas.arquivo), com_janelas.linha,
+                         sugestao="declare juntos: true em itens: no automation.yaml")
     if not nomes & CHAMADAS_DE_PARADA:
         yield Achado("SEM_PARADA", AVISO, "o código não trata o pedido de parar nem o de cancelar: o SDK interrompe a "
                      "automação no meio do que ela estiver fazendo", sugestao="feche o que precisa em @a.ao_cancelar e "

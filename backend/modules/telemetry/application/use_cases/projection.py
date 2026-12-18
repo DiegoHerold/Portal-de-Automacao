@@ -105,7 +105,7 @@ class ProjectAutomationEvents:
             aberta = self.steps.open_run(tentativa, dados["etapa"], item)
             if aberta is None:
                 return  # conclusão sem início (evento perdido): a etapa não entra no histórico
-            liquida, pausada = duracao_liquida(aberta.started_at, quando, self.steps.pauses(tentativa))
+            liquida, pausada = duracao_liquida(aberta.started_at, quando, self.steps.pauses(tentativa, item))
             bruta = max((quando - aberta.started_at).total_seconds(), 0.0)
             tarefas = int(dados.get("tarefas") or 0)
             self.steps.close(aberta, status=dados["situacao"], tasks=tarefas, completed_at=quando,
@@ -115,4 +115,5 @@ class ProjectAutomationEvents:
             self.steps.pause_started(execution_attempt_id=tentativa, start_sequence=seq, reason=dados["motivo"],
                                      item_key=dados.get("item"), at=quando)
         elif tipo == "pausa.concluida":
-            self.steps.pause_ended(execution_attempt_id=tentativa, reason=dados["motivo"], at=quando)
+            self.steps.pause_ended(execution_attempt_id=tentativa, reason=dados["motivo"], item_key=dados.get("item"),
+                                   at=quando)

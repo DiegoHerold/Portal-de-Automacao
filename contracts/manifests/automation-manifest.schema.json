@@ -371,6 +371,10 @@
         "chave": { "$ref": "#/$defs/atributo" },
         "rotulo": { "$ref": "#/$defs/atributo" },
         "grupo": { "$ref": "#/$defs/atributo" },
+        "juntos": {
+          "description": "true: todos os itens do pedido vão num job só (uma execução da automação com a lista inteira). Para quem trata vários itens ao mesmo tempo (rodar_lote com janelas) ou entrega um resultado do conjunto, como uma planilha. false (padrão): um job por grupo, ou por item sem grupo.",
+          "type": "boolean"
+        },
         "atributos": {
           "description": "JSON Schema de objeto com os atributos de cada item.",
           "type": "object",

@@ -66,6 +66,13 @@ linha do tempo de Máquinas e das Pendências.
 - **Precisa de uma pessoa**: atenções levantadas pela automação, com item e motivo.
 - **Tela agora / Última tela**: a imagem atual com "N s nesta tela", a trilha de passos com
   imagem, setas para voltar a passos anteriores, "Voltar ao vivo" e ampliar a imagem.
+- **N telas ao mesmo tempo** (18/12/2026, ADR-083): quando a automação trabalha em várias janelas, no
+  lugar da tela única aparece um quadro por janela, com o item dela, o último print, "N s nesta tela" e a
+  etapa; a que espera uma pessoa (um CAPTCHA, por exemplo) fica destacada, com o motivo, e a linha da
+  situação diz "1 de 3 janelas esperando uma pessoa". Clicar num quadro mostra só os passos e o log daquela
+  janela; **Ver todas juntas** volta ao log inteiro. Cada print, etapa e linha de log fica gravado no item
+  que a janela estava fazendo. Terminada a execução, os
+  quadros ficam, com a última tela de cada janela e quantos itens passaram por ela.
 - **Log ao vivo**: até as últimas 1000 linhas, com hora, item e cor por nível; acompanha o fim do
   log enquanto a pessoa não rolar para cima. Botão "Mostrar esperas / Ocultar esperas".
 - **Etapas: estimativa e tempo real**: por etapa e item, a situação (A fazer, Fazendo, Feita,

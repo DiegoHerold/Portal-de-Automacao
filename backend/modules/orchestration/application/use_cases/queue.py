@@ -119,6 +119,9 @@ class EnfileirarExecucao:
             grupos = [[por_chave[c] for c in parte] for parte in agrupamento]
         else:
             grupos = agrupar(itens) if itens else [[]]
+            if isinstance(manifesto_itens, dict) and manifesto_itens.get("together") is True:
+                # ADR-083: a automação trata a lista inteira (várias janelas, uma planilha só): um job com todos.
+                grupos = [[i for grupo in grupos for i in grupo]]
         pedidos: list[JobPedido] = []
         execucao_criada = False
         for grupo in grupos:

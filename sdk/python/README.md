@@ -96,10 +96,44 @@ exceção vira erro do item com o lugar do código no log. Algum item com erro: 
 nenhum deu certo: `ErroDoLote` e erro. O resumo ("8 ok, 1 com erro") vai para o Portal. Na execução continuada,
 `item.ja_feita("etapa")` diz o que já terminou antes.
 
+#### Várias janelas ao mesmo tempo (0.16.0)
+
+Para site ou programa que aceita mais de uma janela na mesma máquina. `janelas=3` trata três itens ao mesmo tempo;
+`abrir_janela(numero)` abre e fecha cada janela, e o que ela entrega chega no segundo argumento de `processar`:
+
+```python
+@contextmanager
+def abrir(numero):
+    with sync_playwright() as p:              # um Playwright por janela: ele só funciona na thread que o abriu
+        navegador = p.chromium.launch(headless=False)
+        try:
+            yield navegador.new_page()
+        finally:
+            navegador.close()
+
+def processar(item, pagina):
+    with a.etapa("consulta"):
+        a.passo("Lista aberta", imagem=pagina.screenshot())   # o print desta janela, gravado no item dela
+
+a.rodar_lote(processar, janelas=3, abrir_janela=abrir, primeira_sozinha=True)
+```
+
+No `automation.yaml`, declare `itens.juntos: true`; sem isso o Portal manda um item (ou grupo) por execução e as outras
+janelas não têm o que fazer (o `validar` avisa, `JANELAS_SEM_ITENS_JUNTOS`).
+
+- É uma execução só: um progresso, um resultado, um "Parar". O Portal mostra uma tela ao vivo por janela.
+- As janelas abrem uma de cada vez e pegam o próximo item da mesma fila; um grupo fica inteiro na mesma janela.
+- `primeira_sozinha=True`: as outras só abrem depois que a primeira terminou um item sem erro (o login vale para todas).
+- Janela que se perde (fechada, sem login): levante `JanelaPerdida("motivo")`. O item dela fica com erro, ela sai e as
+  outras terminam a lista; sem nenhuma, o lote para com esse motivo.
+- O que as janelas dividem (um dicionário, um arquivo) precisa de `threading.Lock` na automação.
+- Print é da janela (`pagina.screenshot()`), nunca da tela inteira: ela mostraria as três.
+- Threads próprias, sem o lote: `with a.janela():` dá à thread o seu próprio item.
+
 | Método (0.10.0) | O que faz |
 |---|---|
 | `a.parametros`, `a.itens` | Os do job (vazios fora de um job) |
-| `a.rodar_lote(processar, itens=None, preparar=, finalizar=, por_grupo=True, grupo_depende_do_primeiro=False)` | O laço por item padrão; devolve `ResultadoDoLote` |
+| `a.rodar_lote(processar, itens=None, preparar=, finalizar=, por_grupo=True, grupo_depende_do_primeiro=False, janelas=1, abrir_janela=None, primeira_sozinha=False)` | O laço por item padrão (janelas: 0.16.0); devolve `ResultadoDoLote` |
 | `a.tentar(funcao, vezes=3, espera_s=5, erros=(ErroTemporario,))` | Repete o que falha de passagem, esperando mais a cada vez |
 | `a.dormir(segundos)` | Espera que atende o cancelamento na hora |
 | `a.handler_de_log(nivel)` | `logging` do Python para o Portal |

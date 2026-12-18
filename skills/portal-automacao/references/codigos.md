@@ -55,6 +55,7 @@ falta ou acrescenta bloco que não existe no fim do `automation.yaml`). Fonte: `
 | `ITENS_NAO_DECLARADOS` | aviso | o código trabalha por item e o yaml não diz o que é um item | `itens: {nome: ..., chave: ...}` |
 | `COMPETENCIA_COM_OUTRO_NOME` | aviso | um parâmetro `mes_ano` sem "competencia" na chave: o Painel, o Histórico e os Arquivos não mostram a competência da execução | se ele é a competência, chave `competencia` (e o código que a lê) |
 | `SEM_PARADA` | aviso | o código não trata parar nem cancelar | `a.rodar_lote`, `a.dormir`, `@a.ao_cancelar` ou `a.deve_parar()` |
+| `JANELAS_SEM_ITENS_JUNTOS` | aviso | o código usa `rodar_lote(janelas=...)` e o Portal mandaria um item por execução | `juntos: true` em `itens:` |
 | `SEM_TESTES` | aviso | o projeto não tem `tests/test_*.py` | o `portal-automacoes nova` traz um modelo |
 
 ## Prontidão, segredos e configuração (contrato 1.2)

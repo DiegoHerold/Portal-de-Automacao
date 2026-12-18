@@ -117,6 +117,22 @@ def duracao_liquida(inicio: datetime, fim: datetime,
     return max(bruta - pausado, 0.0), pausado
 
 
+def itens_ao_mesmo_tempo(etapas: Iterable[tuple[str, datetime, datetime | None]], agora: datetime) -> int:
+    """Quantos itens esta tentativa chegou a tratar ao mesmo tempo (1: um de cada vez). Cada etapa: (item, início,
+    fim; ``None`` ainda aberta)."""
+    trechos: dict[str, tuple[datetime, datetime]] = {}
+    for item, inicio, fim in etapas:
+        a, b = trechos.get(item, (inicio, fim or agora))
+        trechos[item] = (min(a, inicio), max(b, fim or agora))
+    # No mesmo instante, primeiro o que termina: um item logo depois do outro não conta como juntos.
+    pontos = sorted([(a, 1) for a, b in trechos.values() if b > a] + [(b, -1) for a, b in trechos.values() if b > a])
+    juntos = maior = 0
+    for _, passo in pontos:
+        juntos += passo
+        maior = max(maior, juntos)
+    return max(maior, 1)
+
+
 def execucoes_concluidas(medicoes: Iterable[Medicao]) -> list[tuple[datetime, float, int]]:
     """Junta as partes de cada execução (retomada) numa execução só (decisão 7).
 

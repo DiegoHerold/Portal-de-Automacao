@@ -24,17 +24,46 @@ No fim: algum item com erro, a execução termina com atenção; nenhum item deu
 1 com erro") vai para o Portal. ``finalizar(resultado)`` roda antes disso (menos no cancelamento), por exemplo para
 mandar o e-mail do fim.
 
+Várias janelas (0.16.0): ``janelas=3`` trata três itens ao mesmo tempo, para site ou programa que aceita mais de uma
+janela na máquina. ``abrir_janela(numero)`` abre a janela (um ``@contextmanager``) e o que ela entrega chega no segundo
+argumento:
+
+    @contextmanager
+    def abrir(numero):
+        with sync_playwright() as p:          # um Playwright por janela: ele só funciona na thread que o abriu
+            navegador = p.chromium.launch(headless=False)
+            try:
+                yield navegador.new_page()
+            finally:
+                navegador.close()
+
+    def processar(item, pagina):
+        with a.etapa("consulta"):
+            a.passo("Lista aberta", imagem=pagina.screenshot())   # o print DESTA janela, com o item dela
+
+    a.rodar_lote(processar, janelas=3, abrir_janela=abrir, primeira_sozinha=True)
+
+Cada janela é uma thread com o seu próprio item: etapas, logs, prints e pendências saem separados e o Portal mostra
+uma tela ao vivo por janela. É uma execução só (um progresso, um resultado, um "Parar"). As janelas abrem uma de cada
+vez e pegam o próximo item da mesma fila; um grupo fica inteiro na mesma janela. Se uma janela se perder
+(``JanelaPerdida``), o item dela fica com erro e as outras seguem. O que as janelas dividem (um arquivo, um dicionário)
+precisa de ``threading.Lock`` na automação. O print tem de ser da janela (a página), não da tela inteira.
+
 Execução continuada: o Portal manda só os itens que faltaram, cada um com ``retomada``; ``item.ja_feita("etapa")``
 diz se a etapa terminou na execução anterior.
 """
 
 from __future__ import annotations
 
+import threading
+import time
 import traceback
+from collections import deque
+from contextlib import ExitStack
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Callable, Iterable
+from typing import TYPE_CHECKING, Any, Callable, ContextManager, Iterable
 
-from .erros import ErroDeNegocio, ErroDoLote, ErroFatal, ErroTemporario, ItemIgnorado
+from .erros import ErroDeNegocio, ErroDoLote, ErroFatal, ErroTemporario, ItemIgnorado, JanelaPerdida
 
 if TYPE_CHECKING:
     from .automacao import Automacao
@@ -111,67 +140,46 @@ def ordenar(itens: Iterable[Item]) -> list[Item]:
     return saida
 
 
-def rodar_lote(a: "Automacao", processar: Callable[[Item], Any], itens: Iterable[Any] | None = None, *,
+MAXIMO_JANELAS = 10
+ESPERA_DAS_JANELAS_S = 5.0  # interrompida: quanto as janelas têm para terminar o que estão fazendo
+
+
+def rodar_lote(a: "Automacao", processar: Callable[..., Any], itens: Iterable[Any] | None = None, *,
                preparar: Callable[[], Any] | None = None, finalizar: Callable[[ResultadoDoLote], Any] | None = None,
-               por_grupo: bool = True, grupo_depende_do_primeiro: bool = False) -> ResultadoDoLote:
+               por_grupo: bool = True, grupo_depende_do_primeiro: bool = False, janelas: int = 1,
+               abrir_janela: Callable[[int], ContextManager[Any]] | None = None,
+               primeira_sozinha: bool = False) -> ResultadoDoLote:
     """Roda ``processar(item)`` para cada item (ver o módulo). ``itens``: padrão, os do job.
-    ``grupo_depende_do_primeiro``: se o primeiro item do grupo (a matriz) der erro, os outros do grupo são ignorados."""
+    ``grupo_depende_do_primeiro``: se o primeiro item do grupo (a matriz) der erro, os outros do grupo são ignorados.
+
+    ``janelas``: quantos itens ao mesmo tempo, cada um na sua janela (ver "Várias janelas" no módulo).
+    ``abrir_janela(numero)``: gerenciador de contexto que abre e fecha a janela; o que ele entregar chega em
+    ``processar(item, janela)``. ``primeira_sozinha``: as outras só abrem depois que a primeira terminou um item bem
+    (ex.: o login vale para todas)."""
+    if not 1 <= janelas <= MAXIMO_JANELAS:
+        raise ValueError(f"janelas: de 1 a {MAXIMO_JANELAS}")
     lista = [Item.de(i) for i in (a.itens if itens is None else itens)]
     if por_grupo:
         lista = ordenar(lista)
-    resultado = ResultadoDoLote(total=len(lista))
+    lote = _Lote(a, processar, lista, por_grupo, grupo_depende_do_primeiro, abrir_janela)
     if preparar is not None:
         preparar()
-    grupo_com_erro: dict[str, str] = {}
-    fatal: ErroFatal | None = None
+    if min(janelas, len(lote.fila)) > 1:
+        lote.em_paralelo(min(janelas, len(lote.fila)), primeira_sozinha)
+    else:
+        lote.em_sequencia()
+    resultado = lote.resultado
     from .automacao import ParadaSolicitada
 
-    try:
-        for indice, item in enumerate(lista):
-            a.progresso(indice, resultado.total, item.nome[:200])
-            if item.grupo in grupo_com_erro and item.chave != item.grupo:
-                motivo = f"o primeiro do grupo ({grupo_com_erro[item.grupo]}) deu erro"
-                a.item_ignorado(item.chave, motivo)
-                resultado.ignorados[item.chave] = motivo
-                continue
-            a.iniciar_item(item.chave, rotulo=item.rotulo, grupo=item.grupo, configuracao=item.configuracao or None)
-            try:
-                processar(item)
-            except ItemIgnorado as exc:
-                motivo = str(exc) or "ignorado"
-                a.concluir_item("ignorado", motivo)
-                resultado.ignorados[item.chave] = motivo
-            except ErroFatal as exc:
-                a.log(f"{item.nome}: {exc}", nivel="critico")
-                a.concluir_item("erro", str(exc) or exc.__class__.__name__)
-                resultado.erros[item.chave] = str(exc)
-                resultado.fatal = str(exc) or exc.__class__.__name__
-                fatal = exc
-                break
-            except (ParadaSolicitada, KeyboardInterrupt):
-                a.concluir_item("cancelado")
-                raise
-            except Exception as exc:  # noqa: BLE001 - erro do item: o lote segue
-                a.log(_texto_do_erro(item, exc), nivel="erro")
-                a.concluir_item("erro", str(exc) or exc.__class__.__name__)
-                resultado.erros[item.chave] = str(exc) or exc.__class__.__name__
-                if grupo_depende_do_primeiro and item.grupo is not None and item.chave == item.grupo:
-                    grupo_com_erro[item.grupo] = item.nome
-            else:
-                (resultado.atencao if a.item_com_atencao else resultado.ok).append(item.chave)
-                a.concluir_item("ok")
-        else:
-            if resultado.total:
-                a.progresso(resultado.total, resultado.total)
-    except ParadaSolicitada:
+    if lote.parada is not None:
         if a.cancelamento_pedido():
-            raise
+            raise lote.parada
         resultado.parado = True  # "parar depois do item": o item atual terminou e o próximo não começou
     if finalizar is not None and not a.cancelamento_pedido():
         finalizar(resultado)
     a.resumo_da_execucao(resultado.resumo())
-    if fatal is not None:
-        raise fatal
+    if lote.fatal is not None:
+        raise lote.fatal
     if resultado.parado:
         raise ParadaSolicitada(a.motivo_da_parada or "parada pedida no Portal")
     if resultado.erros and not resultado.ok and not resultado.atencao:
@@ -181,9 +189,202 @@ def rodar_lote(a: "Automacao", processar: Callable[[Item], Any], itens: Iterable
     return resultado
 
 
+class _Lote:
+    """O trabalho do lote: uma fila de unidades (o grupo inteiro fica sempre na mesma janela) e quem a esvazia."""
+
+    def __init__(self, a: "Automacao", processar: Callable[..., Any], lista: list[Item], por_grupo: bool,
+                 depende_do_primeiro: bool, abrir: Callable[[int], ContextManager[Any]] | None) -> None:
+        self.a, self.processar, self.abrir = a, processar, abrir
+        self.depende_do_primeiro = depende_do_primeiro
+        self.resultado = ResultadoDoLote(total=len(lista))
+        self.fila: deque[list[Item]] = deque()
+        for item in lista:
+            if por_grupo and item.grupo is not None and self.fila and self.fila[-1][0].grupo == item.grupo:
+                self.fila[-1].append(item)
+            else:
+                self.fila.append([item])
+        self.quantas = 1
+        self.terminados = 0
+        self.grupo_com_erro: dict[str, str] = {}
+        self.fatal: ErroFatal | None = None
+        self.parada: Exception | None = None
+        self.perdida: JanelaPerdida | None = None  # a última janela que saiu: o motivo, se nenhuma sobrar
+        self.falha: BaseException | None = None  # não abriu a primeira janela, ou erro de programação
+        self.encerrar = threading.Event()  # nenhuma janela começa outro item
+        self.liberadas = threading.Event()  # as outras janelas já podem abrir
+        self.abandonadas = False  # a execução acabou sem esperar a janela presa
+        self.abrindo = threading.Lock()  # uma janela abre de cada vez
+        self.contando = threading.Lock()  # o progresso nunca anda para trás
+
+    # -- uma janela: na própria thread, como sempre ------------------------------------
+    def em_sequencia(self) -> None:
+        from .automacao import ParadaSolicitada
+
+        if not self.fila:
+            return
+        with ExitStack() as pilha:
+            recurso = (pilha.enter_context(self.abrir(1)),) if self.abrir is not None else ()
+            try:
+                while self.fila:
+                    for item in self.fila.popleft():
+                        self.a.progresso(self.terminados, self.resultado.total, item.nome[:200])
+                        self.fazer(item, recurso)
+                        self.terminados += 1
+                        if self.fatal is not None:
+                            return
+            except JanelaPerdida as exc:
+                self.fatal = _sem_janelas(exc)
+                return
+            except ParadaSolicitada as exc:
+                self.parada = exc
+                if self.a.cancelamento_pedido():
+                    raise
+                return
+        self.a.progresso(self.resultado.total, self.resultado.total)
+
+    # -- várias janelas: uma thread por janela, cada uma com o seu item ------------------
+    def em_paralelo(self, quantas: int, primeira_sozinha: bool) -> None:
+        self.quantas = quantas
+        if not primeira_sozinha:
+            self.liberadas.set()
+        self.a.progresso(0, self.resultado.total, f"em {quantas} janelas")
+        threads = [threading.Thread(target=self.janela, args=(n,), name=f"janela-{n}", daemon=True)
+                   for n in range(1, quantas + 1)]
+        for t in threads:
+            t.start()
+        try:
+            while any(t.is_alive() for t in threads):
+                for t in threads:
+                    t.join(0.1)  # com limite: no Windows, uma espera sem fim não recebe a interrupção
+                self.a._atender_comandos()
+        except BaseException:  # cancelada (o SDK interrompe a thread principal) ou Ctrl+C
+            self.encerrar.set()
+            limite = time.monotonic() + ESPERA_DAS_JANELAS_S
+            for t in threads:
+                t.join(max(limite - time.monotonic(), 0.0))
+            self.abandonadas = True
+            self.a._cancelar_itens_abertos()
+            raise
+        if self.falha is not None:
+            raise self.falha
+        if self.fila and self.fatal is None and self.parada is None:
+            self.fatal = _sem_janelas(self.perdida)
+
+    def janela(self, numero: int) -> None:
+        from .automacao import ParadaSolicitada
+
+        abriu = False
+        with self.a.janela():
+            try:
+                while numero > 1 and not self.liberadas.wait(0.2):
+                    if self.encerrar.is_set():
+                        return
+                with ExitStack() as pilha:
+                    with self.abrindo:
+                        if self.encerrar.is_set() or not self.fila:
+                            return
+                        recurso = (pilha.enter_context(self.abrir(numero)),) if self.abrir is not None else ()
+                        abriu = True
+                    self.esvaziar(recurso)
+            except ParadaSolicitada as exc:
+                self.parada = self.parada or exc
+                self.encerrar.set()
+            except JanelaPerdida as exc:
+                self.perdida = exc
+                self.a.log(f"A janela {numero} saiu: {exc or 'foi fechada'}. As outras seguem com os itens que faltam.",
+                           nivel="aviso")
+            except BaseException as exc:  # noqa: BLE001 - nada some calado: a thread principal levanta ou fica no log
+                if self.abandonadas:
+                    return
+                if numero == 1 and not abriu:
+                    self.falha = exc
+                    self.encerrar.set()
+                elif isinstance(exc, ErroFatal):
+                    self.fatal = self.fatal or exc
+                    self.encerrar.set()
+                else:
+                    self.a.log(f"A janela {numero} {'terminou com erro' if abriu else 'não abriu'}: "
+                               f"{exc or exc.__class__.__name__}. As outras seguem.", nivel="aviso")
+            finally:
+                if numero == 1 and not self.liberadas.is_set():
+                    self.encerrar.set()  # a primeira saiu sem nenhum item bem feito: as outras não abrem às cegas
+
+    def esvaziar(self, recurso: tuple[Any, ...]) -> None:
+        while not self.encerrar.is_set():
+            try:
+                unidade = self.fila.popleft()
+            except IndexError:
+                return
+            for feitos, item in enumerate(unidade):
+                if self.encerrar.is_set():
+                    self.fila.appendleft(unidade[feitos:])
+                    return
+                try:
+                    self.fazer(item, recurso)
+                except JanelaPerdida:
+                    if unidade[feitos + 1:]:
+                        self.fila.appendleft(unidade[feitos + 1:])
+                    raise
+                if self.fatal is not None:
+                    self.encerrar.set()
+                    return
+                with self.contando:
+                    self.terminados += 1
+                    self.a.progresso(self.terminados, self.resultado.total, f"em {self.quantas} janelas")
+                if item.chave not in self.resultado.erros:
+                    self.liberadas.set()
+
+    # -- um item --------------------------------------------------------------------------
+    def fazer(self, item: Item, recurso: tuple[Any, ...]) -> None:
+        """Abre o item, processa e fecha com a situação certa. ``ErroFatal`` fica em ``self.fatal``."""
+        from .automacao import ParadaSolicitada
+
+        a, resultado = self.a, self.resultado
+        if item.grupo in self.grupo_com_erro and item.chave != item.grupo:
+            motivo = f"o primeiro do grupo ({self.grupo_com_erro[item.grupo]}) deu erro"
+            a.item_ignorado(item.chave, motivo)
+            resultado.ignorados[item.chave] = motivo
+            return
+        a.iniciar_item(item.chave, rotulo=item.rotulo, grupo=item.grupo, configuracao=item.configuracao or None)
+        try:
+            self.processar(item, *recurso)
+        except ItemIgnorado as exc:
+            motivo = str(exc) or "ignorado"
+            a.concluir_item("ignorado", motivo)
+            resultado.ignorados[item.chave] = motivo
+        except ErroFatal as exc:
+            a.log(f"{item.nome}: {exc}", nivel="critico")
+            a.concluir_item("erro", str(exc) or exc.__class__.__name__)
+            resultado.erros[item.chave] = str(exc)
+            if self.fatal is None:
+                self.fatal, resultado.fatal = exc, str(exc) or exc.__class__.__name__
+        except (ParadaSolicitada, KeyboardInterrupt):
+            a.concluir_item("cancelado")
+            raise
+        except Exception as exc:  # noqa: BLE001 - erro do item: o lote segue
+            if self.quantas > 1 and a.cancelamento_pedido():
+                # A janela foi fechada pelo cancelamento: o item foi cancelado, não deu errado.
+                a.concluir_item("cancelado")
+                raise ParadaSolicitada(str(exc)) from exc
+            a.log(_texto_do_erro(item, exc), nivel="erro")
+            a.concluir_item("erro", str(exc) or exc.__class__.__name__)
+            resultado.erros[item.chave] = str(exc) or exc.__class__.__name__
+            if self.depende_do_primeiro and item.grupo is not None and item.chave == item.grupo:
+                self.grupo_com_erro[item.grupo] = item.nome
+            if isinstance(exc, JanelaPerdida):
+                raise
+        else:
+            (resultado.atencao if a.item_com_atencao else resultado.ok).append(item.chave)
+            a.concluir_item("ok")
+
+
+def _sem_janelas(exc: BaseException | None) -> ErroFatal:
+    return ErroFatal(str(exc) if exc is not None and str(exc) else "nenhuma janela ficou aberta para os itens que faltam")
+
+
 def _texto_do_erro(item: Item, exc: BaseException) -> str:
     texto = f"{item.nome}: {exc}" if str(exc) else f"{item.nome}: {exc.__class__.__name__}"
-    if isinstance(exc, (ErroDeNegocio, ErroTemporario)):
+    if isinstance(exc, (ErroDeNegocio, ErroTemporario, JanelaPerdida)):
         return texto
     # Erro inesperado: o lugar no código ajuda a achar a causa sem abrir a máquina.
     quadros = traceback.extract_tb(exc.__traceback__)[-3:]

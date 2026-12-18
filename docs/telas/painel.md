@@ -15,6 +15,9 @@ tela do grupo Monitorar (título "Agora").
   no navegador. Ao lado, o link "Linha do tempo das máquinas" leva a Máquinas.
 - **Rodando agora**: um cartão (monitor) por execução rodando normal, com:
   - a tela atual e "N s nesta tela" (só com "Ver telas e logs" na automação);
+  - com várias janelas ao mesmo tempo (ADR-083), um print por janela lado a lado, com o item de cada uma (a
+    que espera uma pessoa fica destacada), e "N itens ao mesmo tempo" no lugar da etapa. A Central de telas
+    faz igual;
   - automação, máquina e itens; contador de atenções (itens que precisam de uma pessoa);
   - etapa e item atuais, barra de progresso (atual/total);
   - **Falta**, **Termina** (horário previsto) e **Rodando há**. Sem base de histórico, "Falta"
@@ -23,7 +26,8 @@ tela do grupo Monitorar (título "Agora").
 - **Pausadas ou esperando**: os mesmos cartões, para execuções paradas em algo. Uma linha
   colorida diz o quê: cancelamento sem resposta, comunicação não ativa (modo direto, com o
   horário em que será cancelada), cancelando, parada pedida, pausa declarada, espera declarada
-  ou sem sinal da automação há mais de 10 min.
+  ou sem sinal da automação há mais de 10 min. Com várias janelas, a execução só vem para cá quando
+  todas esperam; se uma só espera, o cartão continua em Rodando agora, com o aviso.
 - **Esperando para começar**: jobs na fila (com "Começa às HH:MM em MÁQUINA" ou o motivo da
   espera) e jobs perdidos aguardando decisão (com link "Decidir", que leva à Fila). Link "Abrir a
   Fila".

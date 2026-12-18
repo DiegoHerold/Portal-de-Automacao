@@ -31,6 +31,9 @@ Lote padrão (0.10.0): ``a.rodar_lote(processar)`` percorre os itens do job e de
 falha de passagem; ``a.dormir`` espera atendendo o cancelamento; ``a.parametros`` e ``a.itens`` são os do job;
 ``a.handler_de_log()`` manda o ``logging`` do Python para o Portal.
 
+Várias janelas (0.16.0): ``a.rodar_lote(processar, janelas=3, abrir_janela=abrir)`` trata três itens ao mesmo tempo,
+cada um na sua janela, com prints, logs e etapas separados (ver ``lote.py`` e ``janela()``).
+
 Segredos (0.5.0): ``a.segredo("dominio")`` devolve os campos do segredo ligado à automação no
 Portal (aba Técnico), só durante a execução; ``a.segredo("dominio", "senha")``, um campo. Os
 valores ficam na memória e os campos ocultos viram ``***`` em todo evento e no log local. Ver
@@ -110,6 +113,17 @@ class Etapa:
         self.tarefas += quantidade
 
 
+class _EstadoDoItem:
+    """O item em andamento de uma janela (ou da automação inteira, sem janelas)."""
+
+    __slots__ = ("item", "atencao", "resumo")
+
+    def __init__(self) -> None:
+        self.item: str | None = None
+        self.atencao = False
+        self.resumo: str | None = None
+
+
 class Automacao:
     def __init__(self, transporte: Transporte, fila: FilaLocal, versao_automacao: str | None = None,
                  log_local: Any = None, segundo_plano: bool = False, *, prazo_cancelar_s: float = PRAZO_CANCELAR_S,
@@ -122,9 +136,9 @@ class Automacao:
         self._log_local = log_local if log_local is not None else sys.stderr
         self._sequencia = fila.ultima_sequencia()
         self._conectado = False
-        self._item: str | None = None
-        self._item_atencao = False
-        self._item_resumo: str | None = None
+        self._estado_principal = _EstadoDoItem()
+        self._estado_da_thread = threading.local()  # dentro de ``janela()``: o item é só desta thread
+        self._janelas: list[_EstadoDoItem] = []
         self._execucao_atencao = False
         self._resumo_execucao: str | None = None
         self._ambiente = ambiente  # None: os.environ (para ler o job)
@@ -277,6 +291,61 @@ class Automacao:
             self._pendentes_ao_fechar = self._fila.quantidade()
             self._transporte.fechar()
             self._fila.fechar()
+
+    # -- várias janelas ao mesmo tempo (0.16.0) --------------------------------------
+    @contextmanager
+    def janela(self) -> Iterator[None]:
+        """Esta thread cuida de uma janela própria, com o seu próprio item: etapas, logs, passos (prints), esperas,
+        pausas, atenções e arquivos dela saem com o item dela, sem misturar com as outras. O Portal mostra uma tela
+        ao vivo por item aberto. ``rodar_lote(janelas=...)`` já faz isto; use direto só se as threads forem suas.
+        Fora de uma janela, toda thread vê o mesmo item (ex.: um monitor de tela à parte)."""
+        anterior = getattr(self._estado_da_thread, "estado", None)
+        estado = _EstadoDoItem()
+        with self._trava:
+            self._janelas.append(estado)
+        self._estado_da_thread.estado = estado
+        try:
+            yield
+        finally:
+            self._estado_da_thread.estado = anterior
+            with self._trava:
+                self._janelas.remove(estado)
+
+    @property
+    def _estado(self) -> _EstadoDoItem:
+        return getattr(self._estado_da_thread, "estado", None) or self._estado_principal
+
+    @property
+    def _item(self) -> str | None:
+        return self._estado.item
+
+    @_item.setter
+    def _item(self, valor: str | None) -> None:
+        self._estado.item = valor
+
+    @property
+    def _item_atencao(self) -> bool:
+        return self._estado.atencao
+
+    @_item_atencao.setter
+    def _item_atencao(self, valor: bool) -> None:
+        self._estado.atencao = valor
+
+    @property
+    def _item_resumo(self) -> str | None:
+        return self._estado.resumo
+
+    @_item_resumo.setter
+    def _item_resumo(self, valor: str | None) -> None:
+        self._estado.resumo = valor
+
+    def _cancelar_itens_abertos(self) -> None:
+        """A execução acabou no meio: fecha como cancelado o item aberto de cada janela."""
+        with self._trava:
+            for estado in [self._estado_principal, *self._janelas]:
+                if estado.item is not None:
+                    self._emitir("item.concluido", {"item": estado.item, "situacao": "cancelado", "resumo": None})
+                    estado.item = None
 
     # -- etapas e itens ----------------------------------------------------------
     @contextmanager
@@ -660,10 +729,7 @@ class Automacao:
         if self._encerrada:
             return
         self._avisar("a automação continua presa depois da interrupção: encerrando o processo")
-        with self._trava:
-            if self._item is not None:
-                self._emitir("item.concluido", {"item": self._item, "situacao": "cancelado", "resumo": None})
-                self._item = None
+        self._cancelar_itens_abertos()
         self._concluir("interrompida", _curto(self._motivo or "cancelada"))
         self.fechar(tempo_limite_s=5.0)
         self._encerrar_processo(130)
@@ -708,6 +774,12 @@ class Automacao:
     def verificar_parada(self) -> None:
         if self.deve_parar():
             raise ParadaSolicitada("parada solicitada pelo Portal")
+
+    def _atender_comandos(self) -> None:
+        """A thread principal espera as janelas do lote: quem vê o "cancelar" logo é ela. Não conta como tratamento da
+        automação (sem ``ao_cancelar``, o SDK interrompe na hora, como sempre)."""
+        if not self._segundo_plano:
+            self._consultar_comandos()
 
     def _consultar_comandos(self, fora_do_intervalo: bool = False) -> None:
         agora = time.monotonic()

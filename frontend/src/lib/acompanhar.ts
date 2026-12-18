@@ -31,6 +31,23 @@ export type Tela = {
   imagem?: SituacaoImagem;
 };
 
+/** Uma das janelas de uma execução que trata vários itens ao mesmo tempo (ADR-083). Menos de duas: lista vazia. */
+export type Janela = {
+  numero: number;
+  /** O item de agora; null entre um item e outro, ou depois do fim. */
+  item: string | null;
+  rotulo: string | null;
+  /** Todos os itens que passaram por esta janela: separam os passos e o log dela. */
+  itens: string[];
+  desde: string | null;
+  etapa: string | null;
+  pausa: { motivo: string; detalhe: string | null; desde: string } | null;
+  espera: { rotulo: string | null; desde: string | null } | null;
+  sem_sinal_desde: string | null;
+  tela: Tela | null;
+  maquina?: string | null;
+};
+
 export type EtapaEstimada = {
   etapa: string;
   nome: string;
@@ -108,6 +125,7 @@ export type Acompanhamento = {
     pausa: { motivo: string; detalhe: string | null; desde: string } | null;
     conclusao: { situacao: string; resumo: string | null; quando: string } | null;
     tela: Tela | null;
+    janelas?: Janela[];
     passos: Passo[];
     atencoes: Array<{ id: string; item: string | null; motivo: string; quando: string }>;
   };

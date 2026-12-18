@@ -67,8 +67,8 @@ export function PainelAoVivo() {
   const filtro = data.maquinas.some((m) => m.id === maquina) ? maquina : "";
   const daMaquina = (id: string | null | undefined) => !filtro || id === filtro;
   const execucoes = data.execucoes.filter((e) => daMaquina(e.maquina_id));
-  const rodando = execucoes.filter((e) => !e.situacao);
-  const paradas = execucoes.filter((e) => e.situacao);
+  const rodando = execucoes.filter((e) => !e.situacao || e.situacao.tipo === "janela_esperando");
+  const paradas = execucoes.filter((e) => e.situacao && e.situacao.tipo !== "janela_esperando");
   const fila = (data.aguardando?.fila ?? []).filter((j) => daMaquina(j.maquina_id));
   const perdidos = (data.aguardando?.perdidos ?? []).filter((j) => daMaquina(j.maquina_id));
   const nada = rodando.length + paradas.length + fila.length + perdidos.length === 0;
@@ -288,14 +288,15 @@ function Tempos({ e, passou, grande = true }: { e: ExecucaoAoVivo; passou: numbe
 }
 
 function Progresso({ e }: { e: ExecucaoAoVivo }) {
+  const juntos = (e.janelas ?? []).filter((j) => j.item).length;
   const p = e.progresso;
   const pct = p ? Math.round((p.atual / Math.max(p.total, 1)) * 100) : null;
   return (
     <div>
       <div className="mb-1.5 flex items-baseline justify-between gap-3 text-sm">
         <span className="truncate font-medium text-titulo">
-          {e.etapa ? nomeDaEtapa(e.etapa.etapa) : "Começando"}
-          {e.item ? <span className="font-normal text-muted-foreground"> · {e.item.rotulo ?? e.item.item}</span> : null}
+          {juntos > 1 ? `${juntos} itens ao mesmo tempo` : e.etapa ? nomeDaEtapa(e.etapa.etapa) : "Começando"}
+          {juntos < 2 && e.item ? <span className="font-normal text-muted-foreground"> · {e.item.rotulo ?? e.item.item}</span> : null}
         </span>
         <span className="tabular shrink-0 text-muted-foreground">{p ? `${p.atual}/${p.total}` : ""}</span>
       </div>
@@ -311,7 +312,26 @@ function nomeDaEtapa(chave: string): string {
   return texto.charAt(0).toUpperCase() + texto.slice(1);
 }
 
+/** Vários itens ao mesmo tempo (ADR-083): a tela de cada janela, com o item dela. */
+function TelasJuntas({ e }: { e: ExecucaoAoVivo }) {
+  const janelas = e.janelas ?? [];
+  return (
+    <div className={cn("grid gap-px", janelas.length === 2 || janelas.length === 4 ? "grid-cols-2" : "grid-cols-3")} data-testid="telas-juntas">
+      {janelas.map((j) => (
+        <div key={j.numero} className={cn("relative", j.pausa && "ring-2 ring-inset ring-warning")} title={j.rotulo ?? j.item ?? undefined}>
+          <ImagemDoPasso execucao={e.execucao_id} imagem={j.tela?.imagem_id ?? null} tamanho="media" alt={`Tela ${j.numero}: ${j.tela?.rotulo ?? "sem imagem ainda"}`}
+            recusada={semImagem(j.tela?.imagem)} className="aspect-video w-full" />
+          <span className={cn("absolute inset-x-0 bottom-0 truncate px-2 py-0.5 text-xs text-white", j.pausa ? "bg-warning font-semibold text-warning-foreground" : "bg-[#0e1729]/85")}>
+            {j.pausa ? `Esperando: ${j.rotulo ?? j.item}` : j.item ? j.rotulo ?? j.item : "Entre um item e outro"}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function Monitor({ e, passou, aoMudar }: { e: ExecucaoAoVivo; passou: number; aoMudar?: () => void }) {
+  const juntas = (e.janelas ?? []).length > 1;
   const segundos = e.tela?.segundos_nesta_tela != null ? e.tela.segundos_nesta_tela + passou : null;
   return (
     <article
@@ -322,15 +342,17 @@ export function Monitor({ e, passou, aoMudar }: { e: ExecucaoAoVivo; passou: num
       <div className="pointer-events-none relative">
       {e.pode_ver_tela && (
         <div className="relative bg-[hsl(var(--tela-fundo))]">
-          <ImagemDoPasso
-            execucao={e.execucao_id}
-            imagem={e.tela?.imagem_id ?? null}
-            tamanho="media"
-            alt={e.tela?.rotulo ?? "Tela"}
-            recusada={semImagem(e.tela?.imagem)}
-            className="aspect-video w-full"
-          />
-          {segundos != null && (
+          {juntas ? <TelasJuntas e={e} /> : (
+            <ImagemDoPasso
+              execucao={e.execucao_id}
+              imagem={e.tela?.imagem_id ?? null}
+              tamanho="media"
+              alt={e.tela?.rotulo ?? "Tela"}
+              recusada={semImagem(e.tela?.imagem)}
+              className="aspect-video w-full"
+            />
+          )}
+          {segundos != null && !juntas && (
             <span className="titulo-condensado absolute bottom-3 left-3 rounded-md bg-[#0e1729]/85 px-3 py-1 text-lg text-white ring-1 ring-nevoa/40">
               {nestaTela(segundos)}
             </span>
@@ -402,6 +424,7 @@ function Central({ data, grade, passou }: { data: Painel; grade: number; passou:
 }
 
 function QuadroAoVivo({ e, passou, compacto }: { e: ExecucaoAoVivo; passou: number; compacto: boolean }) {
+  const juntas = (e.janelas ?? []).length > 1;
   const segundos = e.tela?.segundos_nesta_tela != null ? e.tela.segundos_nesta_tela + passou : null;
   return (
     <article className="overflow-hidden rounded-xl border border-border bg-card shadow-sm" data-testid="quadro">
@@ -413,9 +436,11 @@ function QuadroAoVivo({ e, passou, compacto }: { e: ExecucaoAoVivo; passou: numb
       </Link>
       <div className={cn("grid", !compacto && "md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]")}>
         <div className="relative bg-[hsl(var(--tela-fundo))]">
-          <ImagemDoPasso execucao={e.execucao_id} imagem={e.tela?.imagem_id ?? null} tamanho="media" alt={e.tela?.rotulo ?? "Tela"}
-            recusada={semImagem(e.tela?.imagem)} className="aspect-video w-full" />
-          {segundos != null && (
+          {juntas ? <TelasJuntas e={e} /> : (
+            <ImagemDoPasso execucao={e.execucao_id} imagem={e.tela?.imagem_id ?? null} tamanho="media" alt={e.tela?.rotulo ?? "Tela"}
+              recusada={semImagem(e.tela?.imagem)} className="aspect-video w-full" />
+          )}
+          {segundos != null && !juntas && (
             <span className="titulo-condensado absolute bottom-2 left-2 rounded bg-[#0e1729]/85 px-2 py-0.5 text-white">{nestaTela(segundos)}</span>
           )}
         </div>

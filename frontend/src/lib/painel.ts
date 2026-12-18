@@ -37,6 +37,14 @@ export type ExecucaoAoVivo = {
     espera_rotulo: string | null;
     imagem?: SituacaoImagem;
   } | null;
+  /** Vários itens ao mesmo tempo: a tela de cada janela (vazio quando é uma só). */
+  janelas?: Array<{
+    numero: number;
+    item: string | null;
+    rotulo: string | null;
+    pausa: { motivo: string; detalhe: string | null } | null;
+    tela: { imagem_id: string; rotulo: string | null; imagem?: SituacaoImagem } | null;
+  }>;
   log: LinhaDeLog[] | null;
 };
 

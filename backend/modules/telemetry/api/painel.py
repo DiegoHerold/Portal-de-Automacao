@@ -140,7 +140,11 @@ def painel(db: Session = Depends(get_db), user: Any = Depends(get_current_user))
         falta, motivo = estimativas.restante(r["execucao_id"], r["job_id"], r["desde"], agora)
         tela = agora_da_tela["tela"] if telas else None
         if tela:
-            tela["imagem"] = imagens.situacoes(r["execucao_id"]).get(tela["imagem_id"])
+            situacoes = imagens.situacoes(r["execucao_id"])
+            tela["imagem"] = situacoes.get(tela["imagem_id"])
+            for janela in agora_da_tela["janelas"]:
+                if janela["tela"]:
+                    janela["tela"]["imagem"] = situacoes.get(janela["tela"]["imagem_id"])
         execucoes.append({
             "execucao_id": r["execucao_id"], "job_id": r["job_id"], "automation_id": r["automation_id"],
             "automacao": r["automacao"], "modo": r["modo"],  # o modo decide as opções do Parar
@@ -156,9 +160,12 @@ def painel(db: Session = Depends(get_db), user: Any = Depends(get_current_user))
             "situacao": situacao_do_agora(job_status=r["job_status"], parada=paradas.get(r["tentativa_id"]),
                                           pausa=agora_da_tela["pausa"], espera=agora_da_tela["espera"],
                                           ultimo_sinal=agora_da_tela["ultimo_sinal"], desde=r["desde"], agora=agora,
-                                          sinal_da_instancia=r["sinal_da_instancia"], **PRAZOS),
+                                          sinal_da_instancia=r["sinal_da_instancia"], janelas=agora_da_tela["janelas"],
+                                          **PRAZOS),
             "pode_controlar": permissoes.pode(r["automation_id"], CONTROLAR),
             "pode_ver_tela": telas, "tela": tela,
+            "janelas": [{k: j[k] for k in ("numero", "item", "rotulo", "pausa")} | {"tela": j["tela"] if telas else None}
+                        for j in agora_da_tela["janelas"]],
             "log": imagens.logs(r["execucao_id"], depois_de=None, limite=LINHAS_DE_LOG, esconder_espera=True)[0] if telas else None,
         })
 

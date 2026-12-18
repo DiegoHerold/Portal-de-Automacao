@@ -243,6 +243,7 @@ class Chamada:
     linha: int
     nome: str  # o atributo ou a função chamada
     primeiro_texto: str | None  # o primeiro argumento, quando é um texto fixo
+    nomeados: tuple[str, ...] = ()  # os argumentos passados pelo nome
 
 
 @dataclass
@@ -280,7 +281,8 @@ def ler_codigo(projeto: Projeto) -> LeituraDoCodigo:
                 nome = no.func.attr if isinstance(no.func, ast.Attribute) else no.func.id if isinstance(no.func, ast.Name) else None
                 if nome:
                     primeiro = no.args[0].value if no.args and isinstance(no.args[0], ast.Constant) and isinstance(no.args[0].value, str) else None
-                    leitura.chamadas.append(Chamada(arquivo, no.lineno, nome, primeiro))
+                    leitura.chamadas.append(Chamada(arquivo, no.lineno, nome, primeiro,
+                                                    tuple(k.arg for k in no.keywords if k.arg)))
                     if nome in ("getenv", "get") and primeiro and _e_ambiente(no.func):
                         leitura.ambiente.append((arquivo, no.lineno, primeiro))
             elif isinstance(no, ast.Subscript) and _e_environ(no.value):

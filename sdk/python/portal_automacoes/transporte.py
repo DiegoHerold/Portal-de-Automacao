@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -54,6 +55,7 @@ class TransporteDesligado:
 
     def __init__(self, registro: str | Path | None = None) -> None:
         self._registro = Path(registro) if registro else None
+        self._trava = threading.Lock()  # várias janelas anotam no mesmo arquivo
 
     @staticmethod
     def arquivo_de_entregas(registro: str | Path) -> Path:
@@ -62,7 +64,7 @@ class TransporteDesligado:
     def _anotar(self, entrega: dict[str, Any]) -> None:
         if self._registro is None:
             return
-        with self.arquivo_de_entregas(self._registro).open("a", encoding="utf-8") as arquivo:
+        with self._trava, self.arquivo_de_entregas(self._registro).open("a", encoding="utf-8") as arquivo:
             arquivo.write(json.dumps(entrega, ensure_ascii=False) + "\n")
 
     def conectar(self) -> int:

@@ -60,6 +60,7 @@ Pergunte o que não estiver claro, numa rodada só:
 | O que precisa durar entre execuções (cadastro, progresso, banco)? | `persistencia` e as rotinas de `manutencao`; os dados ficam só na máquina principal |
 | Qual login ou certificado a automação usa? | `segredos` no cofre do Portal; certificado vira teste de prontidão |
 | Usa a tela da máquina, um navegador ou nada visível? | `execution.mode`: tela, navegador ou segundo_plano |
+| O lote é longo e o site aceita várias janelas? | `a.rodar_lote(..., janelas=)` e `itens.juntos` (`references/sdk.md`, seção 2) |
 
 ### 2. Planejar e pedir aprovação
 

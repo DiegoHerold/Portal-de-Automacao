@@ -412,3 +412,31 @@ def test_borda_execucao_aberta_nao_tira_as_outras() -> None:
     aberta = Medicao("aberta", 1, "trocar_empresa", "5066", ASS, "executando", 0, 10, None)
     historico = [aberta, m("concluida", 30, dia=2), m("com_erro", 99, dia=3, situacao="erro"), m("outra", 50, dia=4)]
     assert [s for _, s, _ in execucoes_concluidas(historico)] == [50, 30]
+
+
+def test_itens_ao_mesmo_tempo_conta_janelas_e_nao_a_fila() -> None:
+    from modules.telemetry.domain.estimativas import itens_ao_mesmo_tempo
+
+    def em(s: int):
+        return AGORA + timedelta(seconds=s)
+
+    em_fila = [("1", em(0), em(5)), ("1", em(5), em(9)), ("2", em(9), em(20)), ("3", em(20), None)]
+    assert itens_ao_mesmo_tempo(em_fila, em(30)) == 1
+    tres = [("1", em(0), em(5)), ("2", em(1), None), ("3", em(2), None), ("4", em(6), None)]
+    assert itens_ao_mesmo_tempo(tres, em(30)) == 3
+    assert itens_ao_mesmo_tempo([], em(0)) == 1
+
+
+def test_falta_divide_os_itens_pelas_janelas_e_mantem_as_etapas_sem_item() -> None:
+    from types import SimpleNamespace
+
+    from modules.telemetry.application.use_cases.estimates import QueueEstimates
+
+    snapshot = {"|relatorio": {"item": None, "segundos": 30.0}} | {f"{i}|perfil": {"item": str(i), "segundos": 100.0} for i in range(6)}
+    medidas: list = []
+    passos = SimpleNamespace(snapshot=lambda _t: snapshot, for_execution=lambda _e: medidas)
+    fila = QueueEstimates(passos, None, None, lambda _j: "t1")
+    agora = AGORA + timedelta(seconds=10)
+    assert fila.restante("e", "j", AGORA, agora) == (620.0, None)
+    medidas += [SimpleNamespace(item_key=str(i), started_at=AGORA, completed_at=None, execution_attempt_id="t1") for i in range(3)]
+    assert fila.restante("e", "j", AGORA, agora) == (220.0, None)

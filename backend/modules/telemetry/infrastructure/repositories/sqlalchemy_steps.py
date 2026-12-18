@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Iterable
 
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -111,12 +111,14 @@ class SqlAlchemyStepRunStore:
             item_key=item_key, started_at=at,
         ).on_conflict_do_nothing(index_elements=["execution_attempt_id", "start_sequence"]))
 
-    def pause_ended(self, *, execution_attempt_id: str, reason: str, at: datetime) -> None:
+    def pause_ended(self, *, execution_attempt_id: str, reason: str, at: datetime, item_key: str | None = None) -> None:
+        # Com várias janelas, duas pausas do mesmo motivo ficam abertas juntas: fecha a do mesmo item, se houver.
+        do_item = (AttemptPauseRecord.item_key.is_(None) if item_key is None else AttemptPauseRecord.item_key == item_key)
         aberta = self.db.scalar(
             select(AttemptPauseRecord.start_sequence)
             .where(AttemptPauseRecord.execution_attempt_id == execution_attempt_id, AttemptPauseRecord.reason == reason,
                    AttemptPauseRecord.ended_at.is_(None))
-            .order_by(AttemptPauseRecord.start_sequence.desc()).limit(1)
+            .order_by(do_item.desc(), AttemptPauseRecord.start_sequence.desc()).limit(1)
         )
         if aberta is not None:
             self.db.execute(update(AttemptPauseRecord)
@@ -124,9 +126,13 @@ class SqlAlchemyStepRunStore:
                                    AttemptPauseRecord.start_sequence == aberta)
                             .values(ended_at=at))
 
-    def pauses(self, execution_attempt_id: str) -> list[tuple[datetime, datetime | None]]:
-        rows = self.db.execute(select(AttemptPauseRecord.started_at, AttemptPauseRecord.ended_at)
-                               .where(AttemptPauseRecord.execution_attempt_id == execution_attempt_id)).all()
+    def pauses(self, execution_attempt_id: str, item_key: str | None = None) -> list[tuple[datetime, datetime | None]]:
+        """As pausas que valem para uma etapa: com item, só as dele e as da execução inteira (a pausa de uma janela
+        não desconta tempo das outras)."""
+        filtro = [AttemptPauseRecord.execution_attempt_id == execution_attempt_id]
+        if item_key is not None:
+            filtro.append(or_(AttemptPauseRecord.item_key.is_(None), AttemptPauseRecord.item_key == item_key))
+        rows = self.db.execute(select(AttemptPauseRecord.started_at, AttemptPauseRecord.ended_at).where(*filtro)).all()
         return [(a, b) for a, b in rows]
 
     # -- estimativas congeladas -----------------------------------------------------------

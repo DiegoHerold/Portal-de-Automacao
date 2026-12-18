@@ -27,6 +27,7 @@ export type SituacaoDoAgora =
   | { tipo: "sem_comunicacao"; desde: string | null; cancela_em: string | null }
   | { tipo: "cancelando" | "parando"; desde: string | null; recebido: boolean }
   | { tipo: "pausa"; motivo: string | null; detalhe: string | null; desde: string | null }
+  | { tipo: "janela_esperando"; quantas: number; de: number; detalhe: string | null; desde: string | null }
   | { tipo: "espera"; rotulo: string | null; desde: string | null }
   | { tipo: "sem_sinal"; desde: string | null };
 
@@ -40,6 +41,9 @@ export function textoDaSituacao(s: SituacaoDoAgora): { texto: string; tom: strin
     case "sem_comunicacao":
       return { texto: `Comunicação não está ativa: tentando${s.cancela_em ? ` até ${horario(s.cancela_em)}, depois cancela` : ""}`,
                tom: "text-destructive bg-destructive/10", Icone: Unplug };
+    case "janela_esperando":
+      return { texto: `${s.quantas} de ${s.de} janelas esperando uma pessoa${s.detalhe ? `: ${s.detalhe}` : ""}${ha}`,
+               tom: "text-warning bg-warning/15", Icone: PauseCircle };
     case "cancelando":
       return { texto: s.recebido ? "Cancelando: a automação está encerrando" : "Cancelamento pedido: esperando a automação receber",
                tom: "text-destructive bg-destructive/10", Icone: Loader2 };

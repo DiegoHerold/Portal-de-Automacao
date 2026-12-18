@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from modules.telemetry.domain.acompanhamento import EventoDaAutomacao, estado
+from modules.telemetry.domain.acompanhamento import EventoDaAutomacao, estado, situacao_do_agora
 
 T0 = datetime(2026, 11, 10, 9, 0, tzinfo=UTC)
 
@@ -213,3 +213,79 @@ def test_tentativa_antiga_com_nome_menor_fica_fora_do_agora() -> None:
     ]
     e = estado(eventos, T0, rodando=True)
     assert e["progresso"] is None and e["pausa"] is None and e["etapa_atual"]["etapa"] == "nova"
+
+
+# -- várias janelas ao mesmo tempo (ADR-083) -----------------------------------------------
+
+
+def _tres_janelas() -> list[EventoDaAutomacao]:
+    eventos = []
+    for n, item in enumerate(("10", "20", "30")):
+        eventos += [ev(10 * n + 1, "item.iniciado", n, item=item, rotulo=f"Empresa {item}"),
+                    ev(10 * n + 2, "etapa.iniciada", n + 0.1, etapa="perfil", item=item),
+                    ev(10 * n + 3, "passo", n + 5, rotulo=f"tela {item}", tipo="acao", imagem_id=f"img{item}", item=item)]
+    return eventos
+
+
+def test_tres_itens_abertos_juntos_sao_tres_janelas_cada_uma_com_a_sua_tela() -> None:
+    e = estado(_tres_janelas(), T0 + timedelta(seconds=20), rodando=True)
+    assert [(j["numero"], j["item"], j["rotulo"], j["etapa"], j["tela"]["imagem_id"]) for j in e["janelas"]] == [
+        (1, "10", "Empresa 10", "perfil", "img10"), (2, "20", "Empresa 20", "perfil", "img20"),
+        (3, "30", "Empresa 30", "perfil", "img30")]
+    assert [j["tela"]["segundos_nesta_tela"] for j in e["janelas"]] == [15, 14, 13]
+
+
+def test_o_item_novo_ocupa_a_janela_que_vagou_e_mantem_o_ultimo_print_dela() -> None:
+    eventos = [*_tres_janelas(), ev(40, "item.concluido", 10, item="20", situacao="ok"),
+               ev(41, "item.iniciado", 11, item="40", rotulo="Empresa 40")]
+    janelas = estado(eventos, T0 + timedelta(seconds=20), rodando=True)["janelas"]
+    assert len(janelas) == 3 and janelas[1]["item"] == "40" and janelas[1]["itens"] == ["20", "40"]
+    assert janelas[1]["tela"]["item"] == "20", "até o primeiro print da empresa nova, a tela diz de quem é"
+    assert janelas[1]["etapa"] is None
+
+
+def test_um_item_de_cada_vez_nao_tem_janelas() -> None:
+    eventos = [ev(1, "item.iniciado", 0, item="1"), ev(2, "item.concluido", 5, item="1", situacao="ok"),
+               ev(3, "item.iniciado", 5, item="2"), ev(4, "item.concluido", 6, item="3", situacao="ignorado")]
+    assert estado(eventos, T0, rodando=True)["janelas"] == []
+
+
+def test_captcha_numa_janela_nao_pausa_as_outras_mas_avisa() -> None:
+    eventos = [*_tres_janelas(), ev(40, "pausa.iniciada", 12, motivo="espera_externa", detalhe="Login no gov.br", item="20"),
+               ev(41, "espera.atualizada", 13, desde=T0.isoformat(), rotulo="CAPTCHA", item="20")]
+    agora = T0 + timedelta(seconds=20)
+    e = estado(eventos, agora, rodando=True)
+    assert e["pausa"] is None and e["espera"] is None
+    assert [bool(j["pausa"]) for j in e["janelas"]] == [False, True, False]
+    s = situacao_do_agora(job_status="running", parada=None, pausa=e["pausa"], espera=e["espera"],
+                          ultimo_sinal=e["ultimo_sinal"], desde=T0, agora=agora, janelas=e["janelas"])
+    assert s == {"tipo": "janela_esperando", "quantas": 1, "de": 3, "detalhe": "Login no gov.br",
+                 "desde": (T0 + timedelta(seconds=12)).isoformat()}
+    todas = [*eventos, *(ev(50 + i, "pausa.iniciada", 14 + i, motivo="espera_externa", item=c) for i, c in enumerate(("10", "30")))]
+    assert estado(todas, agora, rodando=True)["pausa"] is not None, "todas paradas: a execução está pausada"
+
+
+def test_janela_calada_enquanto_as_outras_andam() -> None:
+    eventos = [*_tres_janelas(), ev(40, "passo", 1200, rotulo="x", tipo="acao", item="10"),
+               ev(41, "passo", 1200, rotulo="x", tipo="acao", item="30")]
+    janelas = estado(eventos, T0 + timedelta(seconds=1210), rodando=True)["janelas"]
+    assert [bool(j["sem_sinal_desde"]) for j in janelas] == [False, True, False]
+
+
+def test_depois_do_fim_cada_janela_guarda_a_ultima_tela_e_os_passos_nao_disputam_o_limite() -> None:
+    eventos = _tres_janelas()
+    for n, item in enumerate(("10", "20", "30")):
+        eventos += [ev(100 + 60 * n + i, "passo", 100 + i, rotulo=str(i), tipo="acao", imagem_id=f"{item}-{i}", item=item)
+                    for i in range(50)]
+    eventos += [ev(400 + n, "item.concluido", 200, item=i, situacao="ok") for n, i in enumerate(("10", "20", "30"))]
+    e = estado(eventos, T0 + timedelta(seconds=999), rodando=False)
+    assert [j["tela"]["imagem_id"] for j in e["janelas"]] == ["10-49", "20-49", "30-49"]
+    assert all(j["item"] is None and j["tela"]["segundos_nesta_tela"] is None for j in e["janelas"])
+    assert len(e["passos"]) == 153
+
+
+def test_um_job_por_maquina_tambem_vira_uma_janela_cada() -> None:
+    eventos = [ev(1, "item.iniciado", 0, "t1", item="10"), ev(2, "item.iniciado", 1, "t2", item="20"),
+               ev(3, "item.iniciado", 0, "velha", item="10")]
+    e = estado(eventos, T0, rodando=True, tentativas={"t1", "t2"})
+    assert [(j["tentativa"], j["item"]) for j in e["janelas"]] == [("t1", "10"), ("t2", "20")]

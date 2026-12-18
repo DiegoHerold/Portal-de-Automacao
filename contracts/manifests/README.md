@@ -9,6 +9,10 @@ Contrato 1.3: [`automation-manifest.schema.json`](automation-manifest.schema.jso
 | 1.2 (09/12/2026) | programas com versão e obrigatoriedade, `requisitos.acessos`, `segredos`, `testes.prontidao` e `publicacao` (regras do pacote). Declarar `'1.2'` liga as regras mais exigentes do validador (teste de prontidão e segredos declarados viram erro) |
 | 1.3 (11/12/2026) | `ambiente` (toda variável de ambiente que o código lê: tipo, obrigatoriedade, sensível, padrão, validação, escopo e de que segredo vem), `persistencia` (o que fica entre execuções: tipo, tecnologia, versão da estrutura, arquivos, conexão, capacidades) e `manutencao` (as rotinas dos dados, `modulo:funcao`; as prontas do SDK em `portal_automacoes.dados.padrao`). `ambiente` e `persistencia` são obrigatórios no 1.3 (mesmo vazios); o validador cobra variável lida e não declarada, banco aberto sem `persistencia` e `arquivos`/`banco_local` sem `validar`, `backup` e `restaurar` (ADR-071; dados em `contracts/dados/v1`) |
 
+Acréscimos opcionais sem versão nova: `itens.juntos` (18/12/2026, ADR-083): o pedido vira uma execução só com todos os
+itens, para a automação que trata vários ao mesmo tempo (`rodar_lote(janelas=...)`, SDK 0.16.0). Portal ou Agent mais
+antigo ignora o campo.
+
 Mudança no contrato é sempre compatível com o que já foi publicado: campo novo é opcional e regra nova mais exigente
 vale só para quem declara a versão nova.
 

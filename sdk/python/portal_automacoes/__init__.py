@@ -4,7 +4,7 @@ iguais no modo agente e no modo direto (contracts/automation-events/v1)."""
 from .automacao import VERSAO_SDK, Automacao, Etapa, ParadaSolicitada
 from .configuracao import ConfiguracaoAusente
 from .emails import EmailIndisponivel, EmailRecusado
-from .erros import ErroDaAutomacao, ErroDeNegocio, ErroDoLote, ErroFatal, ErroTemporario, ItemIgnorado
+from .erros import ErroDaAutomacao, ErroDeNegocio, ErroDoLote, ErroFatal, ErroTemporario, ItemIgnorado, JanelaPerdida
 from .eventos import EventoInvalido
 from .imagens import ImagemRecusada
 from .lote import Item, ResultadoDoLote
@@ -15,5 +15,5 @@ from .trabalhador import job_atual
 
 __all__ = ["VERSAO_SDK", "Automacao", "ConfiguracaoAusente", "EmailIndisponivel", "EmailRecusado", "ErroDaAutomacao",
            "ErroDeNegocio", "ErroDoLote", "ErroFatal", "ErroTemporario", "Etapa", "EventoInvalido", "ImagemRecusada",
-           "Item", "ItemIgnorado", "ParadaSolicitada", "Parte", "ResultadoDoLote", "Segredo", "SegredoIndisponivel",
-           "Verificador", "job_atual", "parte_do_trabalho"]
+           "Item", "ItemIgnorado", "JanelaPerdida", "ParadaSolicitada", "Parte", "ResultadoDoLote", "Segredo",
+           "SegredoIndisponivel", "Verificador", "job_atual", "parte_do_trabalho"]

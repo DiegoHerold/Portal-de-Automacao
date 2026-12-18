@@ -27,6 +27,7 @@ import {
   semImagem,
   type Acompanhamento,
   type DespachoDoJob,
+  type Janela,
   type LinhaDeLog,
   type Passo,
 } from "@/lib/acompanhar";
@@ -77,6 +78,8 @@ export function AcompanharExecucao({ id, naJanela }: { id: string; naJanela?: { 
   const cursor = useRef<string | null>(null);
   const agendado = useRef<ReturnType<typeof setTimeout> | null>(null);
   const podeLogs = data?.pode.ver_telas_e_logs ?? false;
+  // Várias janelas ao mesmo tempo: null mostra o log de todas.
+  const [janelaEscolhida, setJanelaEscolhida] = useState<number | null>(null);
 
   const buscarLogs = useCallback(
     async (doInicio: boolean) => {
@@ -130,6 +133,8 @@ export function AcompanharExecucao({ id, naJanela }: { id: string; naJanela?: { 
   const situacao = SITUACOES[data.execucao.status] ?? { texto: data.execucao.status, tom: "neutral" as const };
   const titulo = data.automacao.nome ?? "Execução";
   const tecnica = data.tecnica !== false;
+  const janelas = data.agora.janelas ?? [];
+  const janela = janelas.find((j) => j.numero === janelaEscolhida) ?? null;
 
   return (
     <div className="space-y-6">
@@ -213,11 +218,20 @@ export function AcompanharExecucao({ id, naJanela }: { id: string; naJanela?: { 
       )}
 
       {data.pode.ver_telas_e_logs ? (
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-          <TelaAoVivo data={data} passou={passou} />
-          <LogAoVivo linhas={logs} mostrarEsperas={mostrarEsperas} alternar={() => setMostrarEsperas((v) => !v)}
+        <>
+        {janelas.length > 1 && (
+          <Janelas data={data} janelas={janelas} passou={passou} escolhida={janela?.numero ?? null} escolher={setJanelaEscolhida} />
+        )}
+        {/* Com várias janelas e nenhuma escolhida, a tela grande trocaria de item o tempo todo: só os quadros e o log. */}
+        <div className={cn("grid gap-4", (janela || janelas.length < 2) && "xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]")}>
+          {(janela || janelas.length < 2) && (
+            <TelaAoVivo key={janela?.numero ?? "unica"} data={data} passou={passou} janela={janela} />
+          )}
+          <LogAoVivo linhas={janela ? logs.filter((l) => l.item != null && janela.itens.includes(l.item)) : logs}
+            janela={janela?.numero} mostrarEsperas={mostrarEsperas} alternar={() => setMostrarEsperas((v) => !v)}
             titulo={tecnica ? "Log ao vivo" : "Detalhes da execução"} />
         </div>
+        </>
       ) : (
         <div className="flex items-start gap-3 rounded-lg border border-dashed border-border bg-muted/40 px-5 py-6 text-sm">
           <Lock className="mt-0.5 h-5 w-5 text-muted-foreground" />
@@ -256,10 +270,11 @@ function Faixa({ data, passou, situacao }: { data: Acompanhamento; passou: numbe
   const falta = data.falta_s != null ? Math.max(data.falta_s - passou, 0) : null;
   const motivo = data.jobs.find((j) => j.status === "running" && j.motivo_sem_previsao)?.motivo_sem_previsao;
   const etapa = data.agora.etapa_atual;
+  const juntos = (data.agora.janelas ?? []).filter((j) => j.item).length;
   return (
     <section className="faixa-noite overflow-hidden rounded-xl shadow-md">
       <dl className="grid grid-cols-2 divide-[hsl(var(--faixa-divisao))] md:grid-cols-5 md:divide-x">
-        <Numero rotulo="Situação" valor={situacao.texto} detalhe={etapa ? `etapa ${etapa.etapa}${etapa.item ? ` · item ${etapa.item}` : ""}` : data.agora.conclusao?.resumo ?? "—"} pulso={data.rodando} />
+        <Numero rotulo="Situação" valor={situacao.texto} detalhe={juntos > 1 ? `${juntos} itens ao mesmo tempo` : etapa ? `etapa ${etapa.etapa}${etapa.item ? ` · item ${etapa.item}` : ""}` : data.agora.conclusao?.resumo ?? "—"} pulso={data.rodando} />
         <Numero rotulo="Decorrido" valor={relogio(decorrido)} detalhe={data.execucao.iniciada_em ? `desde ${horario(data.execucao.iniciada_em)}` : "ainda não começou"} />
         <Numero
           rotulo="Falta"
@@ -298,13 +313,74 @@ function Numero({ rotulo, valor, detalhe, alerta, pulso }: { rotulo: string; val
   );
 }
 
-function TelaAoVivo({ data, passou }: { data: Acompanhamento; passou: number }) {
-  const passos = data.agora.passos;
+/** Uma tela por janela (ADR-083): cada uma com a sua empresa, o último print e se espera uma pessoa. Clicar mostra
+ * embaixo só os passos e o log dela. */
+function Janelas({ data, janelas, passou, escolhida, escolher }: {
+  data: Acompanhamento; janelas: Janela[]; passou: number; escolhida: number | null; escolher: (numero: number | null) => void;
+}) {
+  const nomes = new Map(data.estimativa.jobs.flatMap((j) => j.etapas).map((e) => [e.etapa, e.nome]));
+  return (
+    <section className="space-y-3" data-testid="janelas">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="titulo-condensado text-xl">{data.rodando ? `${janelas.length} telas ao mesmo tempo` : `Última tela de cada uma das ${janelas.length} janelas`}</h2>
+        {escolhida != null && (
+          <Button size="sm" variant="outline" onClick={() => escolher(null)}>Ver todas juntas</Button>
+        )}
+        {escolhida == null && <p className="text-sm text-muted-foreground">Clique numa tela para ver só os passos e o log dela.</p>}
+      </div>
+      <div className={cn("grid gap-3 sm:grid-cols-2", janelas.length === 3 || janelas.length > 4 ? "xl:grid-cols-3" : janelas.length === 4 && "xl:grid-cols-4")}>
+        {janelas.map((j) => {
+          const ativa = j.numero === escolhida;
+          const esperando = j.pausa ?? null;
+          const doAnterior = Boolean(j.item && j.tela && j.tela.item !== j.item);
+          const segundos = data.rodando && j.tela?.segundos_nesta_tela != null ? j.tela.segundos_nesta_tela + passou : null;
+          return (
+            <button key={j.numero} type="button" aria-pressed={ativa} data-testid="janela" onClick={() => escolher(ativa ? null : j.numero)}
+              className={cn("overflow-hidden rounded-lg border bg-card text-left shadow-sm transition-shadow hover:shadow-md",
+                esperando ? "border-warning ring-2 ring-warning/40" : ativa ? "border-primary ring-2 ring-primary/40" : "border-border")}>
+              <span className="flex items-start justify-between gap-2 px-3 py-2.5">
+                <span className="min-w-0">
+                  <span className="block text-xs text-muted-foreground">Tela {j.numero}{j.maquina ? ` · ${j.maquina}` : ""}</span>
+                  <span className="block truncate font-semibold text-titulo">
+                    {j.item ? j.rotulo ?? j.item : data.rodando ? "Entre um item e outro" : "Terminou"}
+                  </span>
+                </span>
+                {j.item && !esperando && <span className="mt-1.5 h-2.5 w-2.5 shrink-0 animate-pulse-dot rounded-full bg-success" aria-label="Trabalhando" />}
+                {esperando && <PauseCircle className="h-5 w-5 shrink-0 text-warning" aria-label="Esperando uma pessoa" />}
+              </span>
+              <span className="relative block bg-[hsl(var(--tela-fundo))]">
+                <ImagemDoPasso execucao={data.execucao.id} imagem={j.tela?.imagem_id ?? null} tamanho="media" alt={`Tela ${j.numero}: ${j.tela?.rotulo ?? "sem imagem ainda"}`}
+                  recusada={semImagem(j.tela?.imagem)} className={cn("aspect-video w-full", doAnterior && "opacity-40")} />
+                {doAnterior ? (
+                  <span className="absolute bottom-2 left-2 rounded bg-[#0e1729]/85 px-2 py-0.5 text-xs text-white">tela do item anterior</span>
+                ) : segundos != null ? (
+                  <span className="titulo-condensado absolute bottom-2 left-2 rounded bg-[#0e1729]/85 px-2 py-0.5 text-white">{nestaTela(segundos)}</span>
+                ) : null}
+              </span>
+              <span className={cn("block truncate px-3 py-2 text-sm", esperando || j.sem_sinal_desde ? "font-medium text-warning" : "text-muted-foreground")}>
+                {esperando ? `${PAUSAS[esperando.motivo] ?? "Pausada"}${esperando.detalhe ? `: ${esperando.detalhe}` : ""}`
+                  : j.sem_sinal_desde ? `Sem sinal desde ${horario(j.sem_sinal_desde)}`
+                  : j.espera?.rotulo ?? (j.etapa ? nomes.get(j.etapa) ?? j.etapa : null)
+                  ?? `${j.itens.length} ${j.itens.length === 1 ? "item passou" : "itens passaram"} por aqui`}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function TelaAoVivo({ data, passou, janela }: { data: Acompanhamento; passou: number; janela: Janela | null }) {
+  const passos = useMemo(
+    () => (janela ? data.agora.passos.filter((p) => p.item != null && janela.itens.includes(p.item)) : data.agora.passos),
+    [data.agora.passos, janela],
+  );
   const comImagem = useMemo(() => passos.filter((p) => p.imagem_id), [passos]);
   const [fixado, setFixado] = useState<string | null>(null);
   const [ampliada, setAmpliada] = useState(false);
   const trilha = useRef<HTMLDivElement>(null);
-  const tela = data.agora.tela;
+  const tela = janela ? janela.tela : data.agora.tela;
   const escolhido: Passo | null = fixado ? passos.find((p) => p.id === fixado) ?? null : null;
   const imagemId = escolhido ? escolhido.imagem_id : tela?.imagem_id ?? null;
   const recusa = semImagem(escolhido ? escolhido.imagem : tela?.imagem);
@@ -321,7 +397,7 @@ function TelaAoVivo({ data, passou }: { data: Acompanhamento; passou: number }) 
     <section className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
       <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
         <div className="min-w-0">
-          <p className="eyebrow text-xs">{escolhido ? "Passo anterior" : data.rodando ? "Tela agora" : "Última tela"}</p>
+          <p className="eyebrow text-xs">{escolhido ? "Passo anterior" : data.rodando ? "Tela agora" : "Última tela"}{janela ? ` · tela ${janela.numero}` : ""}</p>
           <p className="truncate font-semibold text-titulo">{(escolhido ?? tela)?.rotulo ?? "Sem passos com imagem ainda"}</p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
@@ -386,8 +462,8 @@ const CORES_NIVEL: Record<string, string> = {
   critico: "text-destructive font-semibold",
 };
 
-function LogAoVivo({ linhas, mostrarEsperas, alternar, titulo }: {
-  linhas: LinhaDeLog[]; mostrarEsperas: boolean; alternar: () => void; titulo: string;
+function LogAoVivo({ linhas, janela, mostrarEsperas, alternar, titulo }: {
+  linhas: LinhaDeLog[]; janela?: number; mostrarEsperas: boolean; alternar: () => void; titulo: string;
 }) {
   const caixa = useRef<HTMLDivElement>(null);
   const colado = useRef(true);
@@ -399,7 +475,7 @@ function LogAoVivo({ linhas, mostrarEsperas, alternar, titulo }: {
     <section className="flex min-h-[24rem] flex-col overflow-hidden rounded-lg border border-border bg-card shadow-sm xl:max-h-[38rem]">
       <header className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
         <p className="flex items-center gap-2 font-semibold text-titulo">
-          <ScrollText className="h-4 w-4 text-muted-foreground" /> {titulo}
+          <ScrollText className="h-4 w-4 text-muted-foreground" /> {titulo}{janela ? ` · tela ${janela}` : ""}
         </p>
         <Button size="sm" variant="ghost" onClick={alternar} aria-pressed={mostrarEsperas}>
           {mostrarEsperas ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}

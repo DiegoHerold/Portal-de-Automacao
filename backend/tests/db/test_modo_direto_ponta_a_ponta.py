@@ -134,3 +134,96 @@ def test_integracao_pelo_modo_direto_de_ponta_a_ponta(portal_https, cliente, ses
     assert travas == 0
     print(f"\nponta a ponta (HTTPS + CA validada): inscrição -> aprovação em {mch} -> job {job_id} -> eventos e "
           f"imagem -> {visao['jobs'][0]['status']}; tela {visao['agora']['tela']['imagem_id']} pronta; máquina livre")
+
+
+def test_tres_janelas_numa_execucao_so_ficam_separadas_no_portal(portal_https, cliente, sessao, tmp_path) -> None:
+    """ADR-083: o SDK trata três empresas ao mesmo tempo; o Portal guarda cada print com a sua empresa e mostra uma
+    tela por janela. Uma delas para num CAPTCHA: só ela aparece esperando, e só o tempo dela é descontado."""
+    import threading
+
+    from modules.access.api.dependencies import get_current_user
+
+    cliente.app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+        id=1, role=SimpleNamespace(slug="admin"), category_permissions=[], permissions=[])
+    automation_id, version_id = automacao(sessao)
+    publicar(sessao, version_id)
+    sessao.execute(text("UPDATE automation_versions SET manifest = jsonb_set(manifest, '{items,together}', 'true') "
+                        "WHERE id = :v"), {"v": version_id})  # itens: {juntos: true} no automation.yaml
+    sessao.execute(text("UPDATE automation_manifests SET normalized_content = jsonb_set(normalized_content, "
+                        "'{items,together}', 'true') WHERE automation_version_id = :v"), {"v": version_id})
+    sessao.commit()
+    codigo = cliente.post(f"/api/v1/automations/{automation_id}/instancias-diretas/codigos").json()["codigo"]
+    instancia = Instancia.inscrever(portal_https.url, codigo=codigo, nome="det", arquivo_ca=portal_https.ca,
+                                    nome_maquina="MAQ-DET", pasta=tmp_path)
+    mch = cliente.post("/api/v1/maquinas", json={"nome": f"DET-{uuid.uuid4().hex[:4]}"}).json()["id"]
+    cliente.post(f"/api/v1/instancias-diretas/{instancia.id}/aprovar", json={"maquina_id": mch})
+    sessao.execute(text("UPDATE machines SET status = 'inativa' WHERE status = 'ativa' AND id <> :m"), {"m": mch})
+    sessao.commit()
+    assert instancia.status()["recebe_jobs"]
+    chaves = ["10", "20", "30", "40", "50", "60"]
+    pedido = cliente.post("/api/v1/fila/execucoes", json={
+        "automation_version_id": version_id, "itens": [{"chave": c, "rotulo": f"Empresa {c}"} for c in chaves]})
+    assert len(pedido.json()["jobs"]) == 1, "várias janelas, mas uma execução e um job"
+    assert [e["job_id"] for e in despachar_agora(sessao)["entregues"]] == [pedido.json()["jobs"][0]["job_id"]]
+    job = instancia.proximo_job(espera=5)
+    assert job is not None
+
+    juntas, soltar, parada = threading.Barrier(4, timeout=30), threading.Event(), threading.Event()
+    ambiente = {**instancia.ambiente_do_job(job), "PORTAL_FILA_DIR": str(tmp_path / "fila"), "PORTAL_ENVIO_EM_SEGUNDO_PLANO": "1"}
+    terminou: list = []
+
+    def rodar() -> None:
+        with Automacao.conectar(versao_automacao="1.0.0", ambiente=ambiente) as a:
+            def processar(item) -> None:
+                with a.etapa("trocar_empresa"):
+                    a.passo(f"Tela da empresa {item.chave}", imagem=_jpeg())
+                    a.log(f"Empresa {item.chave} aberta")
+                    if item.chave in ("10", "20", "30"):
+                        juntas.wait()
+                        if item.chave == "20":
+                            with a.pausa("espera_externa", detalhe="CAPTCHA no gov.br"):
+                                parada.set()
+                                soltar.wait(30)
+                        else:
+                            soltar.wait(30)
+            terminou.append(a.rodar_lote(processar, job.itens, janelas=3))
+
+    linha = threading.Thread(target=rodar, daemon=True)
+    linha.start()
+    juntas.wait()  # as três janelas com empresa aberta e print enviado
+    assert parada.wait(10)
+    for _ in range(40):  # o envio é em segundo plano
+        sessao.expire_all()
+        visao = cliente.get(f"/api/v1/execucoes/{job.execucao_id}/acompanhar").json()
+        if len(visao["agora"]["janelas"]) == 3 and any(j["pausa"] for j in visao["agora"]["janelas"]):
+            break
+        time.sleep(0.25)
+    time.sleep(1.2)  # a pausa da janela 2 dura mais que o resto do trabalho
+    painel = cliente.get("/api/v1/painel").json()
+    soltar.set()
+    linha.join(60)
+    assert terminou and sorted(terminou[0].ok) == chaves
+
+    janelas = {j["item"]: j for j in visao["agora"]["janelas"]}
+    assert set(janelas) == {"10", "20", "30"}
+    for c, j in janelas.items():
+        assert j["rotulo"] == f"Empresa {c}" and j["tela"]["rotulo"] == f"Tela da empresa {c}" and j["tela"]["item"] == c
+        assert j["tela"]["imagem"] == {"situacao": "pronta", "motivo": None}
+    assert len({j["tela"]["imagem_id"] for j in janelas.values()}) == 3
+    assert [c for c, j in janelas.items() if j["pausa"]] == ["20"] and visao["agora"]["pausa"] is None
+    assert visao["situacao"]["tipo"] == "janela_esperando"
+    cartao = next(e for e in painel["execucoes"] if e["execucao_id"] == job.execucao_id)
+    assert len(cartao["janelas"]) == 3 and all(j["tela"]["imagem"]["situacao"] == "pronta" for j in cartao["janelas"])
+
+    # Salvo: um print por empresa, cada passo e cada log com a empresa certa, um resultado só.
+    sessao.expire_all()
+    fim = cliente.get(f"/api/v1/execucoes/{job.execucao_id}/acompanhar").json()
+    assert fim["jobs"][0]["status"] == "succeeded" and fim["agora"]["progresso"]["atual"] == 6
+    assert {p["item"]: p["rotulo"] for p in fim["agora"]["passos"]} == {c: f"Tela da empresa {c}" for c in chaves}
+    assert sessao.execute(text("SELECT count(*) FROM step_images WHERE execution_id = :e AND status = 'pronta'"),
+                          {"e": job.execucao_id}).scalar_one() == 6
+    logs = cliente.get(f"/api/v1/execucoes/{job.execucao_id}/logs").json()["logs"]
+    assert {l["item"]: l["texto"] for l in logs if l["item"]} == {c: f"Empresa {c} aberta" for c in chaves}
+    descontado = dict(sessao.execute(text("SELECT item_key, paused_seconds FROM step_runs WHERE execution_id = :e"),
+                                     {"e": job.execucao_id}).all())
+    assert descontado["20"] >= 1 and descontado["10"] == 0 and descontado["30"] == 0
