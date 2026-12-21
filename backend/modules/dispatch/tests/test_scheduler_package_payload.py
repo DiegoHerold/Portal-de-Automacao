@@ -43,13 +43,13 @@ def test_chave_da_automacao_sem_chave_no_catalogo_vem_do_manifesto() -> None:
     assert _enrich_requirements({}, _versao())["automation_key"] == "certification.echo"
 
 
-def test_memoria_sem_declarar_automacao_de_tela_ganha_teto_maior_sem_exigir_mais_da_maquina() -> None:
+def test_automacao_de_tela_nao_e_encerrada_por_memoria_e_a_declarada_e_so_a_memoria_livre() -> None:
     from modules.dispatch.application.use_cases.scheduler import _memoria_livre_pedida, _resource_requirements
     from modules.dispatch.domain.policies import memoria_da_versao
 
-    assert memoria_da_versao("interactive", None) == memoria_da_versao("browser", None) == (2048, 512)
-    assert memoria_da_versao("background", None) == (512, 512)
-    assert memoria_da_versao("interactive", 512) == (512, 512) and memoria_da_versao("interactive", 3072) == (3072, 3072)
+    assert memoria_da_versao("interactive", None) == memoria_da_versao("browser", None) == (16_384, 512)
+    assert memoria_da_versao("interactive", 512) == (16_384, 512) and memoria_da_versao("interactive", 3072) == (16_384, 3072)
+    assert memoria_da_versao("background", None) == (512, 512) and memoria_da_versao("background", 3072) == (3072, 3072)
     pedido = {"resource_requirements": {"cpu_units": 1, "memory_mb": 2048, "memory_free_mb": 512, "disk_mb": 100}}
     assert _resource_requirements(pedido) == {"cpu_units": 1, "memory_mb": 2048, "disk_mb": 100}  # o que vai na oferta
     assert _memoria_livre_pedida(pedido) == 512

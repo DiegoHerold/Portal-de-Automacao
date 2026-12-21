@@ -275,14 +275,14 @@ def test_oferta_recusada_nao_aparece_como_concluida_na_linha_do_tempo(sessao, cl
     assert [b["situacao"] for b in feitos] == ["failed"]
 
 
-def test_teto_de_memoria_da_versao_que_nao_declara(sessao, cliente) -> None:
+def test_memoria_da_versao_de_tela(sessao, cliente) -> None:
     from modules.dispatch.infrastructure.repositories import SqlAlchemyAutomationVersionReader
 
     _, version_id, _ = _cenario(sessao)
     leitor = SqlAlchemyAutomationVersionReader(sessao)
     bruto = json.loads(sessao.execute(text("SELECT raw_content FROM automation_manifests WHERE automation_version_id = :v"),
                                       {"v": version_id}).scalar_one())
-    for declarada, esperado in ((None, (2048, 512)), (3072, (3072, 3072))):
+    for declarada, esperado in ((None, (16_384, 512)), (3072, (16_384, 3072))):
         bruto.pop("resources", None)
         if declarada:
             bruto["resources"] = {"memory_mb": declarada}

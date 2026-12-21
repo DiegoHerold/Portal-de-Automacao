@@ -80,9 +80,9 @@ Quem não tem a funcionalidade **Detalhes técnicos** (o Operator; ver Papéis, 
   implantação (o último relatório diz disponível, ou o último andamento diz ok). As outras saem da vez, em vez de
   recusar e receber de novo. Sem nenhuma pronta, o job espera com "a versão ainda não está pronta em nenhuma máquina
   que pode receber este job" e sai sozinho quando uma ficar pronta. Técnico › Como roda mostra a mesma situação.
-- **Memória**: `resources.memory_mb` do `automation.yaml` é o teto da automação (o Agent encerra tudo ao passar dele) e a
-  memória livre que a máquina precisa ter. Sem declarar, o teto é de 2048 MB na de tela e na de navegador e de 512 MB na
-  de segundo plano, e a máquina precisa ter 512 MB livres.
+- **Memória**: `resources.memory_mb` do `automation.yaml` é a memória livre que a máquina precisa ter (512 MB sem
+  declarar). Faltando, o job espera na fila. Automação de tela e de navegador não é encerrada por memória (vai o maior
+  teto que o Agent aceita, 16 GB); na de segundo plano, o mesmo número é o teto, e o Agent encerra tudo ao passar dele.
 - **Última conferência antes de entregar** (21/12/2026): se a máquina escolhida reprova (memória ou disco livre, sessão do
   Windows, tela ocupada, Agent) ou o Agent recusa, o job volta à fila e o motivo aparece com o nome da máquina, por
   exemplo "MAQ10: tem 1800 MB de memória livre e a automação pede 3072 MB". Até sair, o início fica sem previsão. O Portal
