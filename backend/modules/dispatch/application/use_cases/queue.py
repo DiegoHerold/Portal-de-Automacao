@@ -15,11 +15,17 @@ from uuid import uuid4
 from modules.dispatch.domain.fila import (
     ACIMA_DA_ESTIMATIVA,
     AGUARDANDO_SEM_PREVISAO,
+    ESPERA_COM_MAQUINA_LIVRE,
+    NAO_COMECOU_A_TEMPO,
+    PRAZO_NA_FILA,
     TELA,
     VERSAO_NAO_PRONTA,
     EmExecucao,
     JobNaFila,
     Maquina,
+    alvos,
+    contar_espera,
+    destinos_do_prazo,
     disponivel,
     motivo_do_desvio,
     preferencial,
@@ -85,7 +91,7 @@ def _em_texto(codigo: str, detalhes: dict[str, Any]) -> str:
     return _POR_QUE_NAO_FOI.get(codigo, codigo)
 
 
-def motivo_da_entrega(falha: dict[str, Any] | None, nomes: dict[str, str]) -> dict[str, Any] | None:
+def razao_da_entrega(falha: dict[str, Any] | None, nomes: dict[str, str]) -> str | None:
     """Por que a última entrega não deu certo: a máquina escolhida reprovou na conferência final ou o Agent recusou.
     ``None``: não houve entrega sem sucesso, ou a falha não diz de qual máquina."""
     falha = falha or {}
@@ -98,8 +104,28 @@ def motivo_da_entrega(falha: dict[str, Any] | None, nomes: dict[str, str]) -> di
         return None
     if not maquina or not razoes:
         return None
-    return {"codigo": ENTREGA_NAO_PASSOU,
-            "texto": f"{maquina}: {'; '.join(dict.fromkeys(razoes))}. O Portal tenta de novo sozinho em até 5 minutos"}
+    return f"{maquina}: {'; '.join(dict.fromkeys(razoes))}"
+
+
+def motivo_da_entrega(falha: dict[str, Any] | None, nomes: dict[str, str]) -> dict[str, Any] | None:
+    razao = razao_da_entrega(falha, nomes)
+    if razao is None:
+        return None
+    return {"codigo": ENTREGA_NAO_PASSOU, "texto": f"{razao}. O Portal tenta de novo sozinho em até 5 minutos"}
+
+
+def em_minutos(segundos: float) -> str:
+    return f"{max(int(segundos // 60), 1)} min"
+
+
+def motivo_do_prazo(tarefa: Any, prazo_s: int | None) -> dict[str, Any] | None:
+    """Há quanto tempo o job espera com máquina livre e quando sai da fila (ADR-085). Só depois do primeiro minuto."""
+    anotada = (tarefa.requirements_snapshot or {}).get(ESPERA_COM_MAQUINA_LIVRE) or {}
+    esperou = float(anotada.get("acumulado_s") or 0.0)
+    if not prazo_s or esperou < 60:
+        return None
+    return {"codigo": PRAZO_NA_FILA,
+            "texto": f"há {em_minutos(esperou)} com máquina livre sem começar: sai da fila ao completar {em_minutos(prazo_s)}"}
 
 
 def sem_assinatura(conferir: Callable[[int], str | None] | None, tarefa: Any) -> str | None:
@@ -140,6 +166,17 @@ def _compativeis(maquinas: list[Any], automation_id: int | None) -> frozenset[st
         if any(a["habilitado"] for a in m.agentes)
         or any(d["automation_id"] == automation_id and d["status"] == "aprovada" for d in m.diretas)
     )
+
+
+def _tem_quem_execute(lida: Any, automation_id: int | None, tarefa: Any) -> bool:
+    """A máquina tem quem execute o job agora: o Agent conectado ou o programa desta automação aberto (modo direto).
+    Automação externa só roda no programa dela: com ele fechado, a máquina não está livre para ela."""
+    requisitos = tarefa.requirements_snapshot or {}
+    if any(d["automation_id"] == automation_id and d["status"] == "aprovada" and d["com_sinal"] for d in lida.diretas):
+        return True
+    if requisitos.get("externa") and not requisitos.get("local"):
+        return False
+    return any(a["online"] and a["habilitado"] and not a["bloqueada"] for a in lida.agentes)
 
 
 def situacao_da_maquina(lida: Any | None, pool: str, automation_id: int | None) -> tuple[str, str]:
@@ -217,19 +254,20 @@ class MontarFila:
             enfileirado = tarefa.enqueued_at or tarefa.created_at
             base = int(tarefa.priority or 0)
             sem_no_agent = self._sem_a_versao(tarefa.automation_version_id, versoes)
+            sem_os_dados = self._sem_os_dados(automation_id, tarefa.automation_version_id)
             sem_a_versao = so_pelo_agent(lidas, automation_id, sem_no_agent)
             jobs.append(JobNaFila(
                 id=tarefa.id, pool=tarefa.pool or "background", prioridade=prioridade_efetiva(base, enfileirado, agora),
                 lote=tarefa.enqueue_batch_id or tarefa.execution_id, enfileirado_em=enfileirado,
                 estimativa_s=soma.segundos if soma.completa else None,
-                maquinas_compativeis=_compativeis(lidas, automation_id) - self._sem_os_dados(automation_id, tarefa.automation_version_id) - sem_a_versao,
+                maquinas_compativeis=_compativeis(lidas, automation_id) - sem_os_dados - sem_a_versao,
                 sem_a_versao=sem_a_versao,
                 posicao_manual=tarefa.manual_position,
                 maquina_obrigatoria=tarefa.required_machine_id, motivos_estimativa=motivos,
                 maquinas_em_ordem=pedidas or da_automacao or (), restrita=bool(pedidas) or da_automacao is not None,
                 aguardar_preferida=modo == "aguardar", prioridade_base=base))
             detalhes[tarefa.id] = {"tarefa": tarefa, "itens": linha["itens"], "automation_id": automation_id,
-                                   "estimativa": soma, "sem_no_agent": sem_no_agent}
+                                   "estimativa": soma, "sem_no_agent": sem_no_agent, "sem_os_dados": sem_os_dados}
         return jobs, maquinas, detalhes, lidas
 
 
@@ -248,9 +286,11 @@ class VerFila:
     quando o usuário não pode ver aquela automação.
     """
 
-    def __init__(self, montar: MontarFila, conferir_publicacao: Callable[[int], str | None] | None = None) -> None:
+    def __init__(self, montar: MontarFila, conferir_publicacao: Callable[[int], str | None] | None = None,
+                 prazo_na_fila: Callable[[], int] | None = None) -> None:
         self.montar = montar
         self.conferir_publicacao = conferir_publicacao
+        self.prazo_na_fila = prazo_na_fila
 
     def _etapas_sem_base(self, d: dict[str, Any]) -> list[str]:
         nomes = self.montar.nomes_etapas(d["tarefa"].automation_version_id)
@@ -292,6 +332,7 @@ class VerFila:
         nomes = {m.id: m.nome for m in lidas}
         previsoes = prever(jobs, maquinas, agora)
         por_job = {job.id: job for job in jobs}
+        prazo_s = self.prazo_na_fila() if self.prazo_na_fila is not None and jobs else None
         linhas = []
         for previsao in previsoes:
             d = detalhes[previsao.job_id]
@@ -301,6 +342,7 @@ class VerFila:
             entrega = motivo_da_entrega(tarefa.last_scheduling_failure, nomes) if previsao.inicio is not None else None
             if entrega is not None:
                 previsao = replace(previsao, inicio=None, fim=None)
+            prazo = motivo_do_prazo(tarefa, prazo_s)
             linhas.append({
                 "posicao": previsao.posicao,
                 "job_id": tarefa.id,
@@ -324,7 +366,7 @@ class VerFila:
                 "estimativa_s": soma.segundos if soma.completa else None,
                 "estimativa_minima_s": soma.segundos if not soma.completa else None,
                 "etapas_sem_base": self._etapas_sem_base(d),
-                "motivos": [*self._sem_assinatura(tarefa), *([entrega] if entrega is not None else []),
+                "motivos": [*self._sem_assinatura(tarefa), *(m for m in (entrega, prazo) if m is not None),
                             *(self._motivo(c, d, previsao.aguardando, detalhes) for c in previsao.motivos)],
                 "enfileirado_em": (tarefa.enqueued_at or tarefa.created_at).isoformat(),
             })
@@ -391,8 +433,13 @@ class DespacharFila:
 
     def __init__(self, montar: MontarFila, reader: Any, tasks: Any, iniciar_direta: Callable[..., Any],
                  transaction: Any, limite_simultaneas: Callable[[], int] | None = None,
-                 conferir_publicacao: Callable[[int], str | None] | None = None) -> None:
+                 conferir_publicacao: Callable[[int], str | None] | None = None,
+                 prazo_na_fila: Callable[[], int] | None = None, prazos: Any = None) -> None:
         self.montar = montar
+        # Prazo na fila com máquina livre, em segundos (0: sem limite), e quem grava a espera e encerra o job.
+        self.prazo_na_fila = prazo_na_fila
+        self.prazos = prazos
+        self.encerrados: list[str] = []  # os jobs que a última rodada tirou da fila pelo prazo
         # Publicação assinada: versão sem assinatura válida não é entregue a um Agent (fica na fila com o motivo).
         self.conferir_publicacao = conferir_publicacao
         self.reader = reader
@@ -456,8 +503,43 @@ class DespacharFila:
                             continue
                         entregues.append(destino)
                         estado[maquina_id] = replace(maquina, rodando=(*maquina.rodando, EmExecucao(job.id, job.pool, None)))
+        # Com o limite de execuções ao mesmo tempo atingido, o job espera a vez: o prazo não conta.
+        saiu = {e["job_id"] for e in entregues}
+        self._conferir_prazos([j for j in jobs if j.id not in saiu], estado, lidas_por_id, detalhes, nomes, agora,
+                              tem_vaga=vagas is None or len(entregues) < vagas)
         self.transaction.commit()
         return entregues
+
+    def _conferir_prazos(self, esperando: list[JobNaFila], estado: dict[str, Maquina], lidas: dict[str, Any],
+                         detalhes: dict[str, Any], nomes: dict[str, str], agora: datetime, *, tem_vaga: bool) -> None:
+        """Quem ficou na fila com uma máquina livre para ele soma a espera; passou do prazo, sai da fila (ADR-085)."""
+        self.encerrados = []
+        prazo_s = self.prazo_na_fila() if self.prazo_na_fila is not None and self.prazos is not None else 0
+        if not prazo_s:
+            return
+        for job in esperando:
+            d = detalhes[job.id]
+            livre = tem_vaga and any(
+                m in estado and disponivel(estado[m]) and vagas_livres(estado[m], job.pool) > 0
+                and _tem_quem_execute(lidas[m], d["automation_id"], d["tarefa"])
+                for m in destinos_do_prazo(job, d["sem_os_dados"]))
+            anotada = (d["tarefa"].requirements_snapshot or {}).get(ESPERA_COM_MAQUINA_LIVRE)
+            esperou, gravar = contar_espera(anotada, livre, agora)
+            if livre and esperou >= prazo_s:
+                resumo = f"{NAO_COMECOU_A_TEMPO}: ficou {em_minutos(esperou)} na fila com máquina livre."
+                if self.prazos.encerrar(job_id=job.id, resumo=resumo, motivo=self._por_que_nao_saiu(job, d, nomes), now=agora):
+                    self.encerrados.append(job.id)
+            elif gravar is not None:
+                self.prazos.anotar(job_id=job.id, espera=gravar)
+
+    def _por_que_nao_saiu(self, job: JobNaFila, detalhe: dict[str, Any], nomes: dict[str, str]) -> str:
+        tarefa = detalhe["tarefa"]
+        codigo = sem_assinatura(self.conferir_publicacao, tarefa)
+        if codigo is not None:
+            return f"{TEXTOS[SEM_ASSINATURA]} ({codigo})"
+        if not alvos(job):
+            return TEXTOS[VERSAO_NAO_PRONTA]
+        return razao_da_entrega(tarefa.last_scheduling_failure, nomes) or "nenhuma máquina livre recebeu a execução"
 
     def _entregar(self, job: JobNaFila, maquina: Maquina, lida: Any, detalhe: dict[str, Any], agora: datetime,
                   rastro: dict[str, Any] | None = None):

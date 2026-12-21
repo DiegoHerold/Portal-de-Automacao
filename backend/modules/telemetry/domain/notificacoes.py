@@ -20,6 +20,8 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
+from modules.dispatch.domain.fila import NAO_COMECOU_A_TEMPO
+
 ERRO, ATENCAO, MAQUINA_OFFLINE, FILA_PARADA, TERMINO = "erro", "atencao", "maquina_offline", "fila_parada", "termino"
 TIPOS = (ERRO, ATENCAO, MAQUINA_OFFLINE, FILA_PARADA, TERMINO)
 SO_GESTORES = frozenset({MAQUINA_OFFLINE, FILA_PARADA})
@@ -108,14 +110,18 @@ def fim_de_execucao(execution_id: str, situacao: str, automation_id: int | None,
                     quando: datetime, falha: str | None = None) -> Ocorrencia:
     """Execução que terminou: é ``termino`` sempre e também ``erro`` quando falhou."""
     nome = automacao or "Automação"
+    # Saiu da fila pelo prazo (ADR-085): fica cancelada, mas ninguém pediu, então avisa também como erro.
+    nao_comecou = situacao == "cancelled" and (falha or "").startswith(NAO_COMECOU_A_TEMPO)
     erro = situacao in SITUACOES_DE_ERRO
-    tipos = frozenset({TERMINO, ERRO}) if erro else frozenset({TERMINO})
+    tipos = frozenset({TERMINO, ERRO}) if erro or nao_comecou else frozenset({TERMINO})
     if situacao == "partially_succeeded":
         titulo = f"{nome}: terminou com erro em parte dos itens"
         texto = f"A execução {execution_id} terminou, mas parte dos itens falhou." + (f" Motivo: {falha}" if falha else "")
     elif erro:
         titulo = f"{nome}: terminou com erro"
         texto = f"A execução {execution_id} terminou com erro." + (f" Motivo: {falha}" if falha else "")
+    elif nao_comecou:
+        titulo, texto = f"{nome}: não começou", f"A execução {execution_id} saiu da fila. {falha}"
     elif situacao == "cancelled":
         titulo = f"{nome}: cancelada"
         texto = f"A execução {execution_id} foi cancelada." + (f" Motivo: {falha}" if falha else "")

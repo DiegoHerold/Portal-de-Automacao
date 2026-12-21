@@ -56,6 +56,7 @@ export function valorLegivel(valor: number, unidade: LimiteDoSistema["unidade"])
     if (valor >= 1024 && valor % 1024 === 0) return `${numero.format(valor / 1024)} KB`;
     return plural(valor, "byte", "bytes");
   }
+  if (valor === 0) return "sem limite";
   if (valor % 86400 === 0) return plural(valor / 86400, "dia", "dias");
   if (valor % 3600 === 0) return plural(valor / 3600, "hora", "horas");
   if (valor % 60 === 0) return plural(valor / 60, "minuto", "minutos");

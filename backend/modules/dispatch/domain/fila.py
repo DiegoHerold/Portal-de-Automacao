@@ -14,6 +14,7 @@ para o que a tela mostra não divergir do que acontece:
 - Prioridade (Crítica, Alta, Normal, Baixa) com envelhecimento: quem espera sobe um nível a cada 30 minutos,
   no máximo até Alta (nunca passa uma Crítica). Nada interrompe o que já está rodando.
 - Tela: no máximo um job por máquina, somando agente e modo direto.
+- Prazo na fila (ADR-085): conta só o tempo com máquina livre para o job; passou do limite, ele sai da fila.
 - Nada é inventado: sem estimativa, a previsão fica vazia e diz o motivo.
 """
 
@@ -21,7 +22,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any, Collection, Iterable, Mapping, Sequence
 
@@ -340,6 +341,50 @@ def requisitos_sem_destino(requisitos: dict[str, Any] | None) -> dict[str, Any]:
 def espera_para_voltar(voltas: int) -> timedelta:
     """Quanto o job espera na fila antes de ser entregue de novo (``voltas``: quantas vezes já foi)."""
     return timedelta(seconds=ESPERAS_DE_VOLTA_S[min(max(voltas, 0), len(ESPERAS_DE_VOLTA_S) - 1)])
+
+
+# ---------------------------------------------------------------------- prazo na fila (ADR-085)
+
+# Onde o job guarda quanto já esperou com máquina livre: {"acumulado_s": segundos, "em": última conferência}.
+ESPERA_COM_MAQUINA_LIVRE = "espera_com_maquina_livre"
+PRAZO_NA_FILA = "prazo_na_fila"
+# O despacho roda a cada 5 s, mas só grava de tempos em tempos. Um intervalo maior que a lacuna quer dizer que o
+# Portal ficou parado (ou que o job estava numa máquina): esse tempo não conta.
+ANOTAR_A_CADA_S = 30.0
+LACUNA_MAXIMA_S = 120.0
+# Começo do motivo de quem saiu da fila pelo prazo: os avisos e a tela do Operator o reconhecem por ele.
+NAO_COMECOU_A_TEMPO = "Não começou a tempo"
+
+
+def destinos_do_prazo(job: JobNaFila, sem_os_dados: Collection[str] = ()) -> set[str]:
+    """As máquinas que, livres, fazem o prazo contar: para onde o job pode ir. Se só falta a versão ficar pronta,
+    as que a esperam (uma máquina sem a versão não conta enquanto o job tem outra para onde ir)."""
+    prontas = alvos(job)
+    if prontas:
+        return prontas
+    esperadas = job.sem_a_versao - frozenset(sem_os_dados)
+    return alvos(replace(job, maquinas_compativeis=job.maquinas_compativeis | esperadas,
+                         sem_a_versao=job.sem_a_versao - esperadas))
+
+
+def contar_espera(anotada: Mapping[str, Any] | None, livre: bool, agora: datetime) -> tuple[float, dict[str, Any] | None]:
+    """Quanto o job já esperou com máquina livre e o que gravar nele (``None``: nada a gravar agora).
+
+    O tempo soma: máquina ocupada ou sem sinal só pausa a conta."""
+    anotada = anotada or {}
+    acumulado = float(anotada.get("acumulado_s") or 0.0)
+    em = datetime.fromisoformat(anotada["em"]) if anotada.get("em") else None
+    passou = max((agora - em).total_seconds(), 0.0) if em is not None else 0.0
+    total = acumulado + (passou if passou <= LACUNA_MAXIMA_S else 0.0)
+    if livre:
+        gravar = em is None or passou >= ANOTAR_A_CADA_S
+        return total, {"acumulado_s": round(total, 1), "em": agora.isoformat()} if gravar else None
+    return total, {"acumulado_s": round(total, 1), "em": None} if em is not None else None
+
+
+def sem_a_espera(requisitos: dict[str, Any] | None) -> dict[str, Any]:
+    """Os requisitos do job que começou a rodar: se ele voltar para a fila, o prazo conta do zero."""
+    return {k: v for k, v in (requisitos or {}).items() if k != ESPERA_COM_MAQUINA_LIVRE}
 
 
 def pronto_para_entregar(disponivel_em: datetime | None, agora: datetime) -> bool:

@@ -377,8 +377,11 @@ class HandleExecutionStarted:
             attempt = _attempt_from_dto(attempt_dto).mark_running(now)
             attempt_dto = self.attempts.save(_attempt_to_dto(attempt))
         if task_dto.status in TASK_WAITING_TO_RUN:
+            from modules.dispatch.domain.fila import sem_a_espera
+
             task_dto = self.tasks.save(replace(task_dto, status=TaskExecutionStatus.RUNNING.value,
-                                               started_at=task_dto.started_at or now))
+                                               started_at=task_dto.started_at or now,
+                                               requirements_snapshot=sem_a_espera(task_dto.requirements_snapshot)))
         if execution_dto.status in EXECUTION_WAITING_TO_RUN:
             execution_dto = self.executions.save(replace(execution_dto, status=ExecutionStatus.RUNNING.value,
                                                          started_at=execution_dto.started_at or now))

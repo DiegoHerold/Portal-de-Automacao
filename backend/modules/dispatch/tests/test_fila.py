@@ -22,6 +22,8 @@ from modules.dispatch.domain.fila import (
     Maquina,
     agrupar,
     chave_de_duplicata,
+    contar_espera,
+    destinos_do_prazo,
     disponivel,
     maquina_da_retomada,
     ordenar,
@@ -402,3 +404,41 @@ def test_a_pronta_sem_sinal_e_o_motivo_mesmo_com_outra_sem_a_versao() -> None:
     maquinas = [Maquina("A", True, {TELA: 1}), Maquina("B", False, {TELA: 1})]
     j = dataclasses.replace(job("j1"), maquinas_compativeis=frozenset({"B"}), sem_a_versao=frozenset({"A"}))
     assert prever([j], maquinas, AGORA)[0].motivos == (MAQUINA_SEM_SINAL,)
+
+
+# ---------------------------------------------------------------- prazo na fila com máquina livre (ADR-085)
+
+def _rodadas(passos: list[tuple[int, bool]]) -> float:
+    """Passa por conferências em (segundo, livre) e devolve quanto o job já esperou."""
+    anotada, total = None, 0.0
+    for segundo, livre in passos:
+        total, gravar = contar_espera(anotada, livre, AGORA + timedelta(seconds=segundo))
+        anotada = gravar if gravar is not None else anotada
+    return total
+
+
+def test_prazo_conta_so_o_tempo_com_maquina_livre_e_soma_entre_pausas() -> None:
+    assert _rodadas([(s, True) for s in range(0, 601, 5)]) == 600
+    # 5 min livre, 5 ocupada, 5 livre.
+    assert _rodadas([(s, not 300 <= s < 600) for s in range(0, 901, 5)]) == 600
+    assert _rodadas([(s, False) for s in range(0, 901, 5)]) == 0
+
+
+def test_prazo_nao_conta_o_portal_parado() -> None:
+    assert _rodadas([(0, True), (60, True), (4000, True), (4060, True)]) == 120
+
+
+def test_prazo_grava_de_tempos_em_tempos_e_nao_a_cada_rodada() -> None:
+    _, primeira = contar_espera(None, True, AGORA)
+    assert primeira is not None
+    assert contar_espera(primeira, True, AGORA + timedelta(seconds=5)) == (5.0, None)
+    assert contar_espera(None, False, AGORA) == (0.0, None)
+
+
+def test_prazo_olha_a_maquina_sem_a_versao_so_quando_nao_ha_outra() -> None:
+    b_sem = dataclasses.replace(job("j", maquinas=frozenset({"A"})), sem_a_versao=frozenset({"B"}))
+    assert destinos_do_prazo(b_sem) == {"A"}
+    nenhuma = dataclasses.replace(job("j", maquinas=frozenset()), sem_a_versao=DUAS)
+    assert destinos_do_prazo(nenhuma) == {"A", "B"}
+    assert destinos_do_prazo(nenhuma, {"B"}) == {"A"}  # B não tem os dados da automação
+    assert destinos_do_prazo(dataclasses.replace(nenhuma, restrita=True)) == set()  # lista sem máquina habilitada

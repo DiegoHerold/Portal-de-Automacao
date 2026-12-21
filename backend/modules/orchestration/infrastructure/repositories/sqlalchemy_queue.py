@@ -60,6 +60,11 @@ class SqlAlchemyQueueStore:
                    ExecutionItemRecord.status)
             .where(ExecutionItemRecord.execution_id == execution_id).order_by(ExecutionItemRecord.item_key))]
 
+    def travar_na_fila(self, task_execution_id: str) -> bool:
+        """Prende a linha do job até o fim da transação e diz se ele ainda está na fila (relido do banco)."""
+        linha = self.db.get(TaskExecutionRecord, task_execution_id, with_for_update=True, populate_existing=True)
+        return linha is not None and linha.status == "queued"
+
     def last_attempt(self, task_execution_id: str) -> Any:
         return self.db.scalar(select(ExecutionAttemptRecord)
                               .where(ExecutionAttemptRecord.task_execution_id == task_execution_id)

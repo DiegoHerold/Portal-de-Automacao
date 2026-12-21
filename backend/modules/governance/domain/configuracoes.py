@@ -67,6 +67,11 @@ LIMITES: tuple[Limite, ...] = (
     Limite("execution.max_concurrent", "Execuções", "Execuções ao mesmo tempo",
            "Quantos jobs podem rodar juntos em todas as máquinas. Acima disso, os jobs esperam na fila.",
            "quantidade", 20, 1, 500, "Entrega da fila às máquinas."),
+    Limite("queue.max_idle_seconds", "Execuções", "Tempo na fila com máquina livre",
+           "Quanto um job pode ficar na fila sem começar enquanto há máquina livre para ele. Passou disso, sai da fila "
+           "como cancelado, com o motivo, e dá para continuar depois. Máquina ocupada, desligada ou bloqueada não "
+           "conta. Use 0 para não ter limite.",
+           "segundos", 900, 0, 604800, "Entrega da fila às máquinas."),
     Limite("execution.max_timeout_seconds", "Execuções", "Tempo máximo de uma execução",
            "Teto para o tempo limite declarado pela automação. Uma automação que pede mais recebe este valor.",
            "segundos", 14400, 60, 604800, "Montagem do job a partir da versão publicada."),

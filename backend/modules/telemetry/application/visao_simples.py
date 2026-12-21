@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from modules.dispatch.domain.fila import NAO_COMECOU_A_TEMPO
+
 # O que sai da resposta em qualquer nível (Histórico, Acompanhar, Painel). O ``modo`` (agente ou direto) fica:
 # é ele que diz se o Parar oferece "depois do item atual".
 CHAVES_TECNICAS = frozenset({
@@ -34,6 +36,10 @@ _FALHAS = {
 
 def falha_para_pessoa(status: str | None, falha: str | None) -> dict[str, str | None] | None:
     """``{o_que_aconteceu, o_que_fazer}`` de uma execução que não deu certo; ``None`` quando deu."""
+    if (falha or "").startswith(NAO_COMECOU_A_TEMPO) and status in ("cancelled", None):
+        return {"o_que_aconteceu": "A execução ficou tempo demais na fila e não começou.",
+                "o_que_fazer": "Use Continuar para pôr na fila de novo. Se acontecer outra vez, avise o responsável "
+                               "pela automação."}
     if status not in _FALHAS:
         return {"o_que_aconteceu": "A execução não terminou como esperado.", "o_que_fazer": None} if falha else None
     o_que, fazer = _FALHAS[status]

@@ -17,6 +17,7 @@ from modules.orchestration.application.use_cases.queue import (
     DecidirJobPerdido,
     EncerrarTentativaDireta,
     EnfileirarExecucao,
+    EsperaNaFila,
     MarcarTentativasDiretasPerdidas,
     PararExecucao,
 )
@@ -56,14 +57,18 @@ def build_fila(db: Session) -> Fila:
     # Publicação assinada (27/11/2026): o Catalog diz se a versão pode ir a um Agent.
     conferir_publicacao = SqlAlchemyAutomationVersionReader(db).publicacao_recusada
 
+    def prazo_na_fila() -> int:
+        return ler_limite(db, "queue.max_idle_seconds")
+
     def iniciar_direta(**kwargs) -> object:
         return iniciar.execute(package_id=None, **kwargs)
 
     return Fila(
-        ver=VerFila(montar, conferir_publicacao),
+        ver=VerFila(montar, conferir_publicacao, prazo_na_fila),
         despachar=DespacharFila(montar, reader, orch.tasks, iniciar_direta, orch.transaction,
                                 limite_simultaneas=lambda: ler_limite(db, "execution.max_concurrent"),
-                                conferir_publicacao=conferir_publicacao),
+                                conferir_publicacao=conferir_publicacao, prazo_na_fila=prazo_na_fila,
+                                prazos=EsperaNaFila(orch.executions, orch.tasks, store)),
         enfileirar=EnfileirarExecucao(orch.executions, orch.automation_versions, store),
         decidir_perdido=DecidirJobPerdido(orch.tasks, store, locks),
         marcar_perdidos=MarcarTentativasDiretasPerdidas(reader.tentativas_diretas_sem_sinal, build_encerrar(db)),

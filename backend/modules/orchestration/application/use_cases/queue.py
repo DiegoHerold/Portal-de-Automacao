@@ -13,7 +13,13 @@ from datetime import datetime
 from typing import Any, Protocol
 from uuid import uuid4
 
-from modules.dispatch.domain.fila import agrupar, chave_de_duplicata, maquina_da_retomada, nivel
+from modules.dispatch.domain.fila import (
+    ESPERA_COM_MAQUINA_LIVRE,
+    agrupar,
+    chave_de_duplicata,
+    maquina_da_retomada,
+    nivel,
+)
 from modules.orchestration.application.dto import ExecutionDTO, TaskExecutionDTO
 from modules.orchestration.application.use_cases.conclusao import (  # noqa: F401 - reexportados (fila, painel)
     SITUACAO_PARA_STATUS,
@@ -44,6 +50,7 @@ class QueueStore(Protocol):
                              itens: list[dict[str, Any]]) -> None: ...
     def reset_progress(self, task_execution_id: str) -> None: ...
     def last_attempt(self, task_execution_id: str) -> Any: ...
+    def travar_na_fila(self, task_execution_id: str) -> bool: ...
     def itens_da_execucao(self, execution_id: str) -> list[dict[str, Any]]: ...
 
 
@@ -193,6 +200,36 @@ class CancelarEsperandoDaAutomacao:
             fechar_execucao(self.executions, self.tasks, tarefa.execution_id, now)
             cancelados += 1
         return cancelados
+
+
+class EsperaNaFila:
+    """O prazo na fila com máquina livre (ADR-085): grava no job quanto ele já esperou e o encerra quando passa do
+    limite. Quem conta o tempo é a fila (Dispatch). Fica cancelado, e não com falha: nada rodou, e Continuar põe na
+    fila de novo. Não faz commit: é parte da rodada do despacho."""
+
+    def __init__(self, executions: Any, tasks: Any, store: QueueStore) -> None:
+        self.executions = executions
+        self.tasks = tasks
+        self.store = store
+
+    def anotar(self, *, job_id: str, espera: dict[str, Any]) -> None:
+        if not self.store.travar_na_fila(job_id):
+            return
+        tarefa = self.tasks.get(job_id)
+        self.tasks.save(replace(tarefa, requirements_snapshot={**(tarefa.requirements_snapshot or {}),
+                                                               ESPERA_COM_MAQUINA_LIVRE: espera}))
+
+    def encerrar(self, *, job_id: str, resumo: str, motivo: str, now: datetime) -> bool:
+        """``resumo`` vai na execução (aparece nos avisos, sem citar máquina); o job leva também o ``motivo``."""
+        if not self.store.travar_na_fila(job_id):
+            return False  # alguém cancelou nesse meio tempo
+        tarefa = self.tasks.save(replace(self.tasks.get(job_id), status="cancelled", completed_at=now,
+                                         failure_summary=f"{resumo} Motivo: {motivo}."))
+        execucao = self.executions.get(tarefa.execution_id)
+        if execucao is not None:
+            self.executions.save(replace(execucao, failure_summary=resumo))
+        fechar_execucao(self.executions, self.tasks, tarefa.execution_id, now)
+        return True
 
 
 class DecidirJobPerdido:

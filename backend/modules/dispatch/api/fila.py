@@ -352,9 +352,10 @@ def despachar_agora(db: Session) -> dict[str, Any]:
     perdidos = fila.marcar_perdidos.execute(agora)
     fila.transaction.commit()
     entregues = fila.despachar.execute(agora)
-    if perdidos or entregues:
+    encerrados = fila.despachar.encerrados
+    if perdidos or entregues or encerrados:
         _mudou()
-    return {"perdidos": perdidos, "entregues": entregues}
+    return {"perdidos": perdidos, "entregues": entregues, "encerrados": encerrados}
 
 
 @router.get("/avisos")

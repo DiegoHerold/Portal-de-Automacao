@@ -317,3 +317,98 @@ def test_a_fila_diz_por_que_a_maquina_escolhida_nao_recebeu(sessao, cliente) -> 
     motivo = next(x["texto"] for x in linha["motivos"] if x["codigo"] == "entrega_nao_passou")
     assert motivo.startswith(f"A-{version_id}: ") and "tem 100 MB de memória livre e a automação pede" in motivo
     assert linha["inicio_previsto"] is None
+
+
+# ---------------------------------------------------------------- prazo na fila com máquina livre (ADR-085)
+
+def _ja_esperou(sessao, job: str, segundos: int) -> None:
+    sessao.execute(text(
+        "UPDATE task_executions SET requirements_snapshot = requirements_snapshot || jsonb_build_object("
+        "'espera_com_maquina_livre', jsonb_build_object('acumulado_s', CAST(:s AS int), 'em', NULL)) WHERE id = :t"),
+        {"t": job, "s": segundos})
+    sessao.commit()
+
+
+def _recusado(sessao, job: str, maquina_id: str) -> None:
+    """O job voltou para a fila porque a máquina escolhida não passou na conferência, e espera para tentar de novo."""
+    falha = {"code": "NO_ELIGIBLE_AGENT", "machine_id": maquina_id, "reasons": [
+        {"code": "INSUFFICIENT_MEMORY", "details": {"available_mb": 1800, "required_mb": 3072}}]}
+    sessao.execute(text("UPDATE task_executions SET available_at = now() + interval '5 minutes',"
+                        " last_scheduling_failure = CAST(:f AS jsonb) WHERE id = :t"), {"t": job, "f": json.dumps(falha)})
+    sessao.commit()
+
+
+def _tarefa(sessao, job: str):
+    return sessao.execute(text("SELECT t.status, t.failure_summary, e.status AS execucao, e.id AS execution_id,"
+                               " e.failure_summary AS resumo FROM task_executions t JOIN orchestration_executions e"
+                               " ON e.id = t.execution_id WHERE t.id = :t"), {"t": job}).one()
+
+
+def test_job_sai_da_fila_depois_do_prazo_com_maquina_livre(sessao, cliente) -> None:
+    automation_id, version_id, m = _cenario(sessao)
+    _gravar(cliente, automation_id, [m["A"]])
+    job = _pedir(cliente, version_id, "8501")
+    _recusado(sessao, job, m["A"])
+
+    assert job not in despachar_agora(sessao)["encerrados"]
+    assert _requisitos(sessao, job)["espera_com_maquina_livre"]["em"]
+    _ja_esperou(sessao, job, 720)
+    linha = next(j for j in cliente.get("/api/v1/fila").json()["jobs"] if j["job_id"] == job)
+    assert "há 12 min com máquina livre sem começar: sai da fila ao completar 15 min" in [x["texto"] for x in linha["motivos"]]
+
+    _ja_esperou(sessao, job, 900)
+    assert job in despachar_agora(sessao)["encerrados"]
+    t = _tarefa(sessao, job)
+    assert (t.status, t.execucao) == ("cancelled", "cancelled")
+    assert t.resumo == "Não começou a tempo: ficou 15 min na fila com máquina livre."
+    assert f"A-{version_id}: tem 1800 MB de memória livre e a automação pede 3072 MB" in t.failure_summary
+    assert cliente.get(f"/api/v1/fila/execucoes/{t.execution_id}/continuar").json()["pode"] is True
+
+
+def test_prazo_nao_conta_com_a_maquina_do_job_sem_sinal(sessao, cliente) -> None:
+    """A outra máquina está livre, mas não é da lista da automação."""
+    automation_id, version_id, m = _cenario(sessao)
+    _gravar(cliente, automation_id, [m["A"], {"id": m["B"], "habilitada": False}])
+    sessao.execute(text("UPDATE agents SET connectivity_status = 'offline' WHERE id = :a"), {"a": m["agente_A"]})
+    sessao.commit()
+    job = _pedir(cliente, version_id, "8502")
+    _ja_esperou(sessao, job, 5000)
+    assert job not in despachar_agora(sessao)["encerrados"]
+    assert _tarefa(sessao, job).status == "queued"
+
+
+def test_prazo_zero_nao_tira_ninguem_da_fila(sessao, cliente, monkeypatch) -> None:
+    import modules.dispatch.infrastructure.adapters.fila as adaptador
+
+    original = adaptador.ler_limite
+    monkeypatch.setattr(adaptador, "ler_limite", lambda db, chave: 0 if chave == "queue.max_idle_seconds" else original(db, chave))
+    automation_id, version_id, m = _cenario(sessao)
+    _gravar(cliente, automation_id, [m["A"]])
+    job = _pedir(cliente, version_id, "8503")
+    _recusado(sessao, job, m["A"])
+    _ja_esperou(sessao, job, 5000)
+    assert job not in despachar_agora(sessao)["encerrados"]
+    assert _tarefa(sessao, job).status == "queued"
+
+
+def test_job_que_pode_ser_entregue_vai_mesmo_com_o_prazo_passado(sessao, cliente) -> None:
+    automation_id, version_id, m = _cenario(sessao)
+    _gravar(cliente, automation_id, [m["A"]])
+    job = _pedir(cliente, version_id, "8504")
+    _ja_esperou(sessao, job, 5000)
+    assert _entrega(sessao, job)["maquina_id"] == m["A"]
+
+
+def test_aviso_e_texto_de_quem_nao_comecou_a_tempo() -> None:
+    from datetime import UTC, datetime
+
+    from modules.telemetry.application.visao_simples import falha_para_pessoa
+    from modules.telemetry.domain.notificacoes import ERRO, TERMINO, fim_de_execucao
+
+    resumo = "Não começou a tempo: ficou 15 min na fila com máquina livre."
+    aviso = fim_de_execucao("exe_1", "cancelled", 1, "DET", datetime.now(UTC), resumo)
+    assert aviso.tipos == {ERRO, TERMINO} and aviso.titulo == "DET: não começou"
+    assert fim_de_execucao("exe_1", "cancelled", 1, "DET", datetime.now(UTC)).tipos == {TERMINO}
+    texto = falha_para_pessoa("cancelled", resumo)
+    assert "fila" in texto["o_que_aconteceu"] and "Continuar" in texto["o_que_fazer"]
+    assert falha_para_pessoa("cancelled", None)["o_que_aconteceu"] == "A execução foi cancelada."

@@ -87,6 +87,17 @@ Quem não tem a funcionalidade **Detalhes técnicos** (o Operator; ver Papéis, 
   Windows, tela ocupada, Agent) ou o Agent recusa, o job volta à fila e o motivo aparece com o nome da máquina, por
   exemplo "MAQ10: tem 1800 MB de memória livre e a automação pede 3072 MB". Até sair, o início fica sem previsão. O Portal
   tenta de novo sozinho, com espera de 5 s a 5 min.
+- **Prazo na fila com máquina livre** (21/12/2026, ADR-085): o job que passa 15 minutos na fila sem começar, com máquina
+  livre para ele, sai da fila sozinho. Fica **cancelado**, com o motivo real no job (por exemplo "MAQ10: tem 1800 MB de
+  memória livre e a automação pede 3072 MB"), e o Continuar põe na fila de novo. Quem recebe avisos de erro ou de término
+  é avisado.
+  - Só conta o tempo com máquina livre para aquele job. Máquina ocupada, sem sinal, bloqueada, fora da lista da automação
+    ou sem os dados dela não conta, nem o tempo com o limite de execuções ao mesmo tempo atingido ou com o Portal parado.
+    No modo direto, a máquina só conta com o programa da automação aberto.
+  - O tempo soma: se a máquina ocupa e libera de novo, a conta continua de onde estava. Quando o job começa a rodar, zera.
+  - Versão que não fica pronta em nenhuma máquina para onde o job iria também conta.
+  - A partir do primeiro minuto, a Fila mostra há quanto tempo e quando sai. O prazo muda em Governança › Limites (Tempo
+    na fila com máquina livre); 0 desliga.
 - Automação de tela: no máximo um job por máquina, somando modo agente e modo direto.
 - Job que retoma um job perdido (Continuar) só vai para a máquina onde parou, a não ser que a
   automação guarde o progresso fora da máquina.

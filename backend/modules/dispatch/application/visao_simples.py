@@ -21,6 +21,7 @@ from modules.dispatch.domain.fila import (
     MAQUINA_OCUPADA,
     MAQUINA_SEM_SINAL,
     NENHUMA_HABILITADA,
+    PRAZO_NA_FILA,
     SEM_HISTORICO,
     SEM_MAQUINA_COMPATIVEL,
     SESSAO_BLOQUEADA,
@@ -45,6 +46,7 @@ _MOTIVOS = {
     VERSAO_NAO_PRONTA: NAO_PRONTA,
     "versao_sem_assinatura": NAO_PRONTA,
     "entrega_nao_passou": AMBIENTE,
+    PRAZO_NA_FILA: AMBIENTE,
 }
 
 

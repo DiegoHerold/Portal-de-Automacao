@@ -7,6 +7,7 @@ from dataclasses import replace
 from datetime import datetime
 from uuid import uuid4
 
+from modules.dispatch.domain.fila import sem_a_espera
 from modules.orchestration.application.dto import ExecutionAttemptDTO
 from modules.orchestration.domain.execution_attempt import ExecutionAttempt
 
@@ -30,7 +31,8 @@ class StartDirectAttempt:
         dto = ExecutionAttemptDTO(**{campo: getattr(tentativa, campo) for campo in ExecutionAttemptDTO.__dataclass_fields__
                                      if hasattr(tentativa, campo)} | {"status": tentativa.status.value})
         salvo = self.attempts.add(dto)
-        self.tasks.save(replace(task, status="running", current_attempt_number=numero, started_at=task.started_at or now))
+        self.tasks.save(replace(task, status="running", current_attempt_number=numero, started_at=task.started_at or now,
+                                requirements_snapshot=sem_a_espera(task.requirements_snapshot)))
         if self.executions is not None:
             # A execução da fila sai de "queued" quando o primeiro job começa.
             execucao = self.executions.get(task.execution_id)

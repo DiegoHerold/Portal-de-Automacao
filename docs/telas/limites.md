@@ -29,6 +29,7 @@ Os tetos que protegem o Portal e as máquinas: tamanho de pacote, execuções ao
 | `package.max_size_mb` | Tamanho máximo do pacote | 200 MB | 1 a 2048 MB | Maior pacote de automação aceito no envio pelo Catálogo. |
 | `artifact.max_size_mb` | Tamanho máximo de cada arquivo | 200 MB | 1 a 2048 MB | Maior arquivo que uma execução pode entregar (planilha, TXT, imagem), no envio de arquivos e no Storage. |
 | `execution.max_concurrent` | Execuções ao mesmo tempo | 20 | 1 a 500 | Quantos jobs rodam juntos em todas as máquinas. Acima disso, os jobs esperam na fila. |
+| `queue.max_idle_seconds` | Tempo na fila com máquina livre | 900 s (15 minutos) | 0 (sem limite) a 7 dias | Quanto um job espera sem começar com máquina livre para ele. Passou disso, sai da fila como cancelado, com o motivo; Continuar põe de novo. Veja [Fila](fila.md). |
 | `execution.max_timeout_seconds` | Tempo máximo de uma execução | 14400 s (4 horas) | 60 s a 7 dias | Teto do tempo limite declarado pela automação. Quem pede mais recebe este valor, ao montar o job. |
 | `execution.max_retries` | Repetições automáticas | 3 | 0 a 20 | Teto de novas tentativas quando uma execução falha. Quem pede mais recebe este valor, ao montar o job. |
 | `schedule.min_interval_seconds` | Intervalo mínimo entre repetições | 60 s | 60 s a 1 dia | Menor intervalo aceito num agendamento do tipo intervalo, ao criar e editar. |
