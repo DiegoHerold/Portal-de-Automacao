@@ -44,6 +44,7 @@ _MOTIVOS = {
     NENHUMA_HABILITADA: NAO_PRONTA,
     VERSAO_NAO_PRONTA: NAO_PRONTA,
     "versao_sem_assinatura": NAO_PRONTA,
+    "entrega_nao_passou": AMBIENTE,
 }
 
 

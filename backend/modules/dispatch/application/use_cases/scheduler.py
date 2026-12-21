@@ -110,6 +110,7 @@ class ScheduleTaskExecution:
                 "code": "NO_ELIGIBLE_AGENT",
                 "message": "No eligible Agent was available for this TaskExecution.",
                 "evaluated_candidates": len(ranked),
+                **_por_que_nao_foi(ranked, requirements),
             }
             if task.enqueue_batch_id:
                 # Job da fila: volta para a fila (sem a máquina escolhida) e espera antes de ir de novo.
@@ -540,6 +541,16 @@ def _required_pools(requirements: dict[str, Any]) -> list[str]:
     if mode == "browser":
         return ["browser"]
     return ["background"]
+
+
+def _por_que_nao_foi(ranked: list[DispatchCandidate], requirements: dict[str, Any]) -> dict[str, Any]:
+    """Job da fila: a máquina que a fila escolheu e o que a reprovou na última conferência (a tela Fila mostra)."""
+    destino = requirements.get("dispatch") or {}
+    escolhido = next((c for c in ranked if c.agent_id == destino.get("required_agent_id")), None)
+    if escolhido is None:
+        return {}
+    return {"machine_id": destino.get("machine_id"), "agent_id": escolhido.agent_id,
+            "reasons": [{"code": r.code, "details": r.details} for r in escolhido.rejection_reasons]}
 
 
 def _recursos_pedidos(requirements: dict[str, Any]) -> dict[str, Any]:

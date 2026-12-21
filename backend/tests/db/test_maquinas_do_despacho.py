@@ -293,3 +293,27 @@ def test_teto_de_memoria_da_versao_que_nao_declara(sessao, cliente) -> None:
         versao = leitor.get_published_snapshot(version_id)
         assert versao.execution_mode == "interactive"
         assert (versao.resources["memory_mb"], versao.resources["memory_free_mb"]) == esperado
+
+
+def test_a_fila_diz_por_que_a_maquina_escolhida_nao_recebeu(sessao, cliente) -> None:
+    """21/12/2026: a linha do tempo dizia que o DET começava agora e ele nunca saía da fila, sem motivo na tela."""
+    from modules.dispatch.application.use_cases import ScheduleTaskExecution
+    from modules.dispatch.infrastructure.adapters import build_dispatch_adapters
+
+    automation_id, version_id, m = _cenario(sessao)
+    _gravar(cliente, automation_id, [m["A"]])
+    sessao.execute(text(
+        "INSERT INTO agent_resource_snapshots (id, agent_id, agent_instance_id, memory_available_mb, observed_at, expires_at,"
+        " revision) SELECT 'snap_' || a.id, a.id, i.id, 100, now(), now() + interval '5 minutes', 1 FROM agents a"
+        " JOIN agent_instances i ON i.agent_id = a.id WHERE a.id = :a"), {"a": m["agente_A"]})
+    sessao.commit()
+    job = _pedir(cliente, version_id, "7206")
+    assert _entrega(sessao, job)["maquina_id"] == m["A"]
+    d = build_dispatch_adapters(sessao)
+    resultado = ScheduleTaskExecution(d.ready_tasks, d.attempts, d.offers, d.automation_versions, d.candidates, d.decisions,
+                                      d.reservations, d.locks, d.commands, d.outbox, d.transaction).execute(job)
+    assert resultado.scheduled is False
+    linha = next(j for j in cliente.get("/api/v1/fila").json()["jobs"] if j["job_id"] == job)
+    motivo = next(x["texto"] for x in linha["motivos"] if x["codigo"] == "entrega_nao_passou")
+    assert motivo.startswith(f"A-{version_id}: ") and "tem 100 MB de memória livre e a automação pede" in motivo
+    assert linha["inicio_previsto"] is None

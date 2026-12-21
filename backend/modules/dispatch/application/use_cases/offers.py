@@ -116,7 +116,8 @@ class RejectExecutionOffer:
         self.attempts.save(_attempt_to_dto(attempt))
         task = self.tasks.get(attempt.task_execution_id)
         if task is not None and task.status not in TAREFA_ENCERRADA:
-            falha = {"code": "AGENT_REJECTED", "agent_id": agent_id, "rejection_code": code.value}
+            falha = {"code": "AGENT_REJECTED", "agent_id": agent_id, "rejection_code": code.value,
+                     "machine_id": ((task.requirements_snapshot or {}).get("dispatch") or {}).get("machine_id")}
             self.tasks.save(devolver_a_fila(task, now, falha) if task.enqueue_batch_id
                             else replace(task, status="ready", available_at=now, last_scheduling_failure=falha))
         self.reservations.release_for_offer(saved_offer.id, now)

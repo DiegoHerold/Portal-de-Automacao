@@ -54,6 +54,52 @@ TEXTOS = {
     "preferencial_indisponivel": "a máquina preferencial não pôde receber o job",
 }
 SEM_ASSINATURA = "versao_sem_assinatura"
+ENTREGA_NAO_PASSOU = "entrega_nao_passou"
+
+# A última conferência antes da oferta (scheduler) e a recusa do Agent, em texto. Sem texto próprio: vai o código.
+_POR_QUE_NAO_FOI = {
+    "AGENT_DISABLED": "o Agent está desabilitado",
+    "AGENT_MAINTENANCE": "o Agent está em manutenção",
+    "AGENT_UPDATING": "o Agent está atualizando",
+    "AGENT_DRAINING": "o Agent não está recebendo execuções novas",
+    "AGENT_OFFLINE": "o Agent está sem conexão",
+    "AGENT_INSTANCE_MISSING": "o Agent ainda não abriu a sessão com o Portal",
+    "RESOURCE_SNAPSHOT_EXPIRED": "a máquina não informou o estado dela há pouco",
+    "INTERACTIVE_SESSION_UNAVAILABLE": "não há sessão do Windows aberta",
+    "INTERACTIVE_SESSION_LOCKED": "a sessão do Windows está bloqueada",
+    "INTERACTIVE_SESSION_EXPIRED": "a máquina não informou a sessão do Windows há pouco",
+    "INSUFFICIENT_CPU_CAPACITY": "o processador está quase no limite",
+    "RESOURCE_LOCKED": "a tela ou outro recurso da máquina está ocupado por outra execução",
+    "RUNTIME_UNAVAILABLE": "falta o runtime da automação",
+    "IMPLANTACAO_PENDENTE": "a versão ainda não terminou a implantação",
+    "DADOS_BLOQUEADOS": "os dados da automação estão bloqueados",
+    "DADOS_INDISPONIVEIS": "a máquina não tem os dados da automação",
+    "AGENT_OVERLOADED": "a máquina está sem vaga",
+}
+
+
+def _em_texto(codigo: str, detalhes: dict[str, Any]) -> str:
+    if codigo in ("INSUFFICIENT_MEMORY", "INSUFFICIENT_DISK") and detalhes.get("required_mb") is not None:
+        o_que = "de memória livre" if codigo == "INSUFFICIENT_MEMORY" else "livres em disco"
+        return (f"tem {detalhes.get('available_mb', 0)} MB {o_que} e a automação pede {detalhes['required_mb']} MB")
+    return _POR_QUE_NAO_FOI.get(codigo, codigo)
+
+
+def motivo_da_entrega(falha: dict[str, Any] | None, nomes: dict[str, str]) -> dict[str, Any] | None:
+    """Por que a última entrega não deu certo: a máquina escolhida reprovou na conferência final ou o Agent recusou.
+    ``None``: não houve entrega sem sucesso, ou a falha não diz de qual máquina."""
+    falha = falha or {}
+    maquina = nomes.get(falha.get("machine_id") or "")
+    if falha.get("code") == "NO_ELIGIBLE_AGENT":
+        razoes = [_em_texto(str(r.get("code")), r.get("details") or {}) for r in falha.get("reasons") or []]
+    elif falha.get("code") == "AGENT_REJECTED":
+        razoes = [f"o Agent recusou: {_em_texto(str(falha.get('rejection_code')), {})}"]
+    else:
+        return None
+    if not maquina or not razoes:
+        return None
+    return {"codigo": ENTREGA_NAO_PASSOU,
+            "texto": f"{maquina}: {'; '.join(dict.fromkeys(razoes))}. O Portal tenta de novo sozinho em até 5 minutos"}
 
 
 def sem_assinatura(conferir: Callable[[int], str | None] | None, tarefa: Any) -> str | None:
@@ -251,6 +297,10 @@ class VerFila:
             d = detalhes[previsao.job_id]
             job = por_job[previsao.job_id]
             tarefa, soma = d["tarefa"], d["estimativa"]
+            # A última entrega não passou: dizer que começa agora seria inventar horário.
+            entrega = motivo_da_entrega(tarefa.last_scheduling_failure, nomes) if previsao.inicio is not None else None
+            if entrega is not None:
+                previsao = replace(previsao, inicio=None, fim=None)
             linhas.append({
                 "posicao": previsao.posicao,
                 "job_id": tarefa.id,
@@ -274,7 +324,7 @@ class VerFila:
                 "estimativa_s": soma.segundos if soma.completa else None,
                 "estimativa_minima_s": soma.segundos if not soma.completa else None,
                 "etapas_sem_base": self._etapas_sem_base(d),
-                "motivos": [*self._sem_assinatura(tarefa),
+                "motivos": [*self._sem_assinatura(tarefa), *([entrega] if entrega is not None else []),
                             *(self._motivo(c, d, previsao.aguardando, detalhes) for c in previsao.motivos)],
                 "enfileirado_em": (tarefa.enqueued_at or tarefa.created_at).isoformat(),
             })

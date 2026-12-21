@@ -83,6 +83,10 @@ Quem não tem a funcionalidade **Detalhes técnicos** (o Operator; ver Papéis, 
 - **Memória**: `resources.memory_mb` do `automation.yaml` é o teto da automação (o Agent encerra tudo ao passar dele) e a
   memória livre que a máquina precisa ter. Sem declarar, o teto é de 2048 MB na de tela e na de navegador e de 512 MB na
   de segundo plano, e a máquina precisa ter 512 MB livres.
+- **Última conferência antes de entregar** (21/12/2026): se a máquina escolhida reprova (memória ou disco livre, sessão do
+  Windows, tela ocupada, Agent) ou o Agent recusa, o job volta à fila e o motivo aparece com o nome da máquina, por
+  exemplo "MAQ10: tem 1800 MB de memória livre e a automação pede 3072 MB". Até sair, o início fica sem previsão. O Portal
+  tenta de novo sozinho, com espera de 5 s a 5 min.
 - Automação de tela: no máximo um job por máquina, somando modo agente e modo direto.
 - Job que retoma um job perdido (Continuar) só vai para a máquina onde parou, a não ser que a
   automação guarde o progresso fora da máquina.
