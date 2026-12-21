@@ -16,7 +16,7 @@ from modules.catalog.infrastructure.orm.models import (
     RuntimeVersionRecord,
 )
 from modules.dispatch.domain.errors import AgentSelectionError
-from modules.dispatch.domain.policies import required_pool_for_execution_mode
+from modules.dispatch.domain.policies import memoria_da_versao, required_pool_for_execution_mode
 from modules.dispatch.infrastructure.orm.models import ExecutionOfferRecord, ResourceReservationRecord
 from modules.governance.infrastructure.limites import ler_limite
 from modules.fleet.infrastructure.repositories import (
@@ -214,6 +214,7 @@ class SqlAlchemyAutomationVersionReader:
         resources = manifest.get("resources") if isinstance(manifest.get("resources"), dict) else {}
         capabilities = manifest.get("capabilities") if isinstance(manifest.get("capabilities"), dict) else {}
         mode = str(execution.get("mode") or "background")
+        teto_de_memoria, memoria_livre = memoria_da_versao(mode, self._memoria_declarada(version))
         required_pool = required_pool_for_execution_mode(mode)
         # Limites do sistema (Governança): a automação não passa do teto configurado.
         teto_tempo = ler_limite(self.db, "execution.max_timeout_seconds")
@@ -246,7 +247,8 @@ class SqlAlchemyAutomationVersionReader:
             timeout_seconds=timeout_seconds,
             resources={
                 "cpu_units": _positive_int(resources.get("cpu_units"), 1),
-                "memory_mb": _positive_int(resources.get("memory_mb"), 512),
+                "memory_mb": teto_de_memoria,
+                "memory_free_mb": memoria_livre,  # só para escolher a máquina: não vai na oferta
                 "disk_mb": _positive_int(resources.get("disk_mb"), 100),
             },
             required_capabilities=list(capabilities.get("required") or []),
@@ -296,6 +298,19 @@ class SqlAlchemyAutomationVersionReader:
         if version.runtime_version:
             query = query.where(RuntimeVersionRecord.version == version.runtime_version)
         return self.db.scalar(query.order_by(RuntimeVersionRecord.published_at.desc().nullslast()).limit(1))
+
+    def _memoria_declarada(self, version: AutomationVersion) -> Any:
+        """O ``resources.memory_mb`` que o ``automation.yaml`` traz, ou ``None``. O manifesto normalizado não serve: ele
+        completa com o padrão."""
+        import yaml
+
+        row = self.db.get(AutomationManifestRecord, version.manifest_id) if version.manifest_id else None
+        try:
+            bruto = yaml.safe_load(row.raw_content) if row is not None else version.manifest
+        except yaml.YAMLError:
+            bruto = row.normalized_content
+        recursos = bruto.get("resources") if isinstance(bruto, dict) else None
+        return recursos.get("memory_mb") if isinstance(recursos, dict) else None
 
     def _manifest(self, version: AutomationVersion) -> dict[str, Any]:
         if version.manifest_id:

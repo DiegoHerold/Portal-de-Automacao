@@ -23,6 +23,7 @@ cadastram, editam e apagam máquinas e onde se aprovam as automações em modo d
   24 h (12 + 12).
 - **Linha do tempo** (uma faixa por máquina):
   - blocos **Concluído** (azul), **Rodando** (verde) e **Previsto** (cinza-claro);
+  - oferta que o Agent recusou, ou que venceu sem resposta, não aparece: ela não ocupou a máquina;
   - bloco com borda tracejada quando o fim não é conhecido. Rodando sem previsão vai até agora;
     previsto sem término vai até o fim da janela;
   - linha vermelha marcando **agora**; marcas de hora e o dia ("hoje", "amanhã", "ontem") quando

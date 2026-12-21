@@ -25,7 +25,7 @@ from modules.access.api.dependencies import get_current_user
 from modules.access.application.use_cases import PermissionChecker
 from modules.access.domain.concessao import VER_EXECUCOES
 from modules.access.infrastructure.adapters import build_access_adapters
-from modules.dispatch.application.use_cases.queue import situacao_da_maquina
+from modules.dispatch.application.use_cases.queue import situacao_da_maquina, so_pelo_agent
 from modules.dispatch.domain.policies import required_pool_for_execution_mode
 from modules.dispatch.infrastructure.repositories.sqlalchemy_politica import (
     MAXIMO_DE_MAQUINAS,
@@ -69,17 +69,18 @@ def _automacao(db: Session, automation_id: int) -> Any:
     return automacao
 
 
-def _pool(db: Session, automation_id: int) -> str:
-    """O modo da versão publicada mais nova (tela, navegador ou segundo plano); sem versão: segundo plano."""
+def _versao_mais_nova(db: Session, automation_id: int) -> tuple[int | None, str]:
+    """(id, modo) da versão publicada mais nova (tela, navegador ou segundo plano); sem versão: segundo plano."""
     from modules.catalog.infrastructure.orm.models import CatalogAutomationVersionRecord
 
-    manifesto = db.scalar(select(CatalogAutomationVersionRecord.manifest)
-                          .where(CatalogAutomationVersionRecord.automation_id == automation_id,
-                                 CatalogAutomationVersionRecord.status == "published")
-                          .order_by(CatalogAutomationVersionRecord.published_at.desc().nulls_last(),
-                                    CatalogAutomationVersionRecord.id.desc()).limit(1)) or {}
+    linha = db.execute(select(CatalogAutomationVersionRecord.id, CatalogAutomationVersionRecord.manifest)
+                       .where(CatalogAutomationVersionRecord.automation_id == automation_id,
+                              CatalogAutomationVersionRecord.status == "published")
+                       .order_by(CatalogAutomationVersionRecord.published_at.desc().nulls_last(),
+                                 CatalogAutomationVersionRecord.id.desc()).limit(1)).first()
+    version_id, manifesto = (linha.id, linha.manifest or {}) if linha is not None else (None, {})
     execucao = manifesto.get("execution") if isinstance(manifesto.get("execution"), dict) else {}
-    return required_pool_for_execution_mode(str(execucao.get("mode") or "background"))
+    return version_id, required_pool_for_execution_mode(str(execucao.get("mode") or "background"))
 
 
 def _com_a_automacao(db: Session, automation_id: int) -> dict[str, str]:
@@ -106,8 +107,12 @@ def visao(db: Session, automation_id: int, user: Any) -> dict[str, Any]:
     gravadas = politica.linhas(automation_id)
     com_ela = _com_a_automacao(db, automation_id)
     elegiveis = dict(db.execute(destinos_da_automacao(db, automation_id)).all())
-    lidas = {m.id: m for m in SqlAlchemyQueueReader(db).maquinas(_agora())}
-    pool = _pool(db, automation_id)
+    leitor = SqlAlchemyQueueReader(db)
+    lidas = {m.id: m for m in leitor.maquinas(_agora())}
+    version_id, pool = _versao_mais_nova(db, automation_id)
+    # A mesma regra da fila: o Agent recusaria a versão que ainda não terminou a implantação na máquina.
+    sem_a_versao = (so_pelo_agent(list(lidas.values()), automation_id, leitor.maquinas_sem_a_versao(version_id))
+                    if version_id is not None else frozenset())
     ids_gravados = [g["id"] for g in gravadas]
     nomes = nomes_das_maquinas(db, [*ids_gravados, *com_ela])
     ativas = set(db.scalars(select(MachineRecord.id).where(MachineRecord.id.in_(list(nomes)), MachineRecord.status == "ativa")))
@@ -119,6 +124,8 @@ def visao(db: Session, automation_id: int, user: Any) -> dict[str, Any]:
     maquinas = []
     for posicao, linha in enumerate(linhas):
         situacao, detalhe = situacao_da_maquina(lidas.get(linha["id"]), pool, automation_id)
+        if linha["id"] in sem_a_versao and situacao in ("disponivel", "ocupada"):
+            situacao, detalhe = "indisponivel", "a versão mais nova ainda não está pronta nesta máquina"
         maquinas.append({
             "id": linha["id"], "nome": nomes.get(linha["id"], linha["id"]), "posicao": posicao + 1,
             "habilitada": linha["habilitada"], "salva": linha["salva"],

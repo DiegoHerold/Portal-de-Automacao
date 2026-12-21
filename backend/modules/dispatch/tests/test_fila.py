@@ -16,6 +16,7 @@ from modules.dispatch.domain.fila import (
     SEM_MAQUINA_COMPATIVEL,
     SESSAO_BLOQUEADA,
     TELA,
+    VERSAO_NAO_PRONTA,
     EmExecucao,
     JobNaFila,
     Maquina,
@@ -376,3 +377,28 @@ def test_borda_job_rodando_com_pool_vindo_do_banco_ocupa_a_vaga() -> None:
     m = Maquina("A", True, {"background": 1}, (EmExecucao("r", _t("back", "ground"), 60),))
     previsao = prever([job("f", 60, pool="background", maquinas=frozenset({"A"}))], [m], AGORA)[0]
     assert minutos(previsao) == ("A", 1, 2)
+
+
+def test_maquina_sem_a_versao_pronta_nao_recebe_e_a_espera_diz_por_que() -> None:
+    maquinas = [Maquina("A", True, {TELA: 1}), Maquina("B", True, {TELA: 1})]
+    so_b = dataclasses.replace(job("j1"), maquinas_compativeis=frozenset({"B"}), sem_a_versao=frozenset({"A"}))
+    assert proximo_job(maquinas[0], TELA, [so_b], {"A", "B"}) is None
+    assert proximo_job(maquinas[1], TELA, [so_b], {"A", "B"}) == so_b
+    assert prever([so_b], maquinas, AGORA)[0].maquina_id == "B"
+
+    nenhuma = dataclasses.replace(job("j2"), maquinas_compativeis=frozenset(), sem_a_versao=DUAS)
+    previsao = prever([nenhuma], maquinas, AGORA)[0]
+    assert previsao.maquina_id is None and previsao.motivos == (VERSAO_NAO_PRONTA,)
+
+
+def test_maquina_obrigatoria_sem_a_versao_tambem_espera() -> None:
+    preso = dataclasses.replace(job("j1", obrigatoria="A"), sem_a_versao=frozenset({"A"}))
+    maquina_a = Maquina("A", True, {TELA: 1})
+    assert proximo_job(maquina_a, TELA, [preso], {"A"}) is None
+    assert prever([preso], [maquina_a], AGORA)[0].motivos == (VERSAO_NAO_PRONTA,)
+
+
+def test_a_pronta_sem_sinal_e_o_motivo_mesmo_com_outra_sem_a_versao() -> None:
+    maquinas = [Maquina("A", True, {TELA: 1}), Maquina("B", False, {TELA: 1})]
+    j = dataclasses.replace(job("j1"), maquinas_compativeis=frozenset({"B"}), sem_a_versao=frozenset({"A"}))
+    assert prever([j], maquinas, AGORA)[0].motivos == (MAQUINA_SEM_SINAL,)

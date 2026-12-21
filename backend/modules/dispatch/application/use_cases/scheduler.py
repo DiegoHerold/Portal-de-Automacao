@@ -377,8 +377,9 @@ class FindEligibleAgents:
                 candidate = candidate.reject("INTERACTIVE_SESSION_EXPIRED", "Interactive session snapshot expired.")
 
         resources = _resource_requirements(requirements)
-        if snapshot.memory_available_mb is not None and snapshot.memory_available_mb < resources.get("memory_mb", 0):
-            candidate = candidate.reject("INSUFFICIENT_MEMORY", "Agent memory is insufficient.", required_mb=resources.get("memory_mb"), available_mb=snapshot.memory_available_mb)
+        memoria_livre = _memoria_livre_pedida(requirements)
+        if snapshot.memory_available_mb is not None and snapshot.memory_available_mb < memoria_livre:
+            candidate = candidate.reject("INSUFFICIENT_MEMORY", "Agent memory is insufficient.", required_mb=memoria_livre, available_mb=snapshot.memory_available_mb)
         if snapshot.disk_free_mb is not None and snapshot.disk_free_mb < resources.get("disk_mb", 0):
             candidate = candidate.reject("INSUFFICIENT_DISK", "Agent disk is insufficient.", required_mb=resources.get("disk_mb"), available_mb=snapshot.disk_free_mb)
         if snapshot.cpu_usage_percentage is not None and snapshot.cpu_usage_percentage >= 95:
@@ -431,7 +432,7 @@ class RankDispatchCandidates:
                 required_pool_units=1,
                 cpu_usage_percentage=facts.get("cpu_usage_percentage"),
                 memory_available_mb=facts.get("memory_available_mb"),
-                memory_required_mb=_resource_requirements(requirements).get("memory_mb", 1),
+                memory_required_mb=_memoria_livre_pedida(requirements),
                 package_cached=bool(facts.get("package_cached")),
                 runtime_cached=bool(facts.get("runtime_cached")),
                 preferred_agent=candidate.agent_id == requirements.get("preferred_agent_id"),
@@ -541,9 +542,18 @@ def _required_pools(requirements: dict[str, Any]) -> list[str]:
     return ["background"]
 
 
-def _resource_requirements(requirements: dict[str, Any]) -> dict[str, int]:
+def _recursos_pedidos(requirements: dict[str, Any]) -> dict[str, Any]:
     raw = requirements.get("resource_requirements") if isinstance(requirements.get("resource_requirements"), dict) else requirements.get("resources")
-    raw = raw if isinstance(raw, dict) else {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def _memoria_livre_pedida(requirements: dict[str, Any]) -> int:
+    """A memória livre que a máquina precisa ter para receber o job (menor que o teto quando a versão não declara)."""
+    return _positive_int(_recursos_pedidos(requirements).get("memory_free_mb"), _resource_requirements(requirements)["memory_mb"])
+
+
+def _resource_requirements(requirements: dict[str, Any]) -> dict[str, int]:
+    raw = _recursos_pedidos(requirements)
     return {
         "cpu_units": _positive_int(raw.get("cpu_units"), 1),
         "memory_mb": _positive_int(raw.get("memory_mb"), 512),

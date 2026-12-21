@@ -24,6 +24,7 @@ from modules.dispatch.domain.fila import (
     SEM_HISTORICO,
     SEM_MAQUINA_COMPATIVEL,
     SESSAO_BLOQUEADA,
+    VERSAO_NAO_PRONTA,
 )
 
 AGUARDANDO_A_VEZ = "aguardando a vez"
@@ -41,6 +42,7 @@ _MOTIVOS = {
     MAQUINA_OCUPADA: AGUARDANDO_A_VEZ,
     SEM_MAQUINA_COMPATIVEL: NAO_PRONTA,
     NENHUMA_HABILITADA: NAO_PRONTA,
+    VERSAO_NAO_PRONTA: NAO_PRONTA,
     "versao_sem_assinatura": NAO_PRONTA,
 }
 

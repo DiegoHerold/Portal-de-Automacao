@@ -3,6 +3,8 @@ despacho de verdade."""
 
 from __future__ import annotations
 
+import json
+
 from sqlalchemy import text
 
 import pytest
@@ -189,3 +191,105 @@ def test_prioridade_padrao_vale_para_o_pedido_sem_prioridade(sessao, cliente) ->
     assert sessao.execute(text("SELECT priority FROM task_executions WHERE id = :t"), {"t": job}).scalar_one() == 50
     pedido = _pedir(cliente, version_id, "9809", prioridade=-10)
     assert sessao.execute(text("SELECT priority FROM task_executions WHERE id = :t"), {"t": pedido}).scalar_one() == -10
+
+
+def _agent_novo(sessao, version_id: int, m: dict[str, str]) -> tuple[str, str]:
+    """Os dois Agents na 0.5.2 (só aceitam a versão que terminou a implantação). Devolve (chave, versão) publicadas."""
+    for nome in ("A", "B"):
+        sessao.execute(text("UPDATE agents SET current_version = '0.5.2' WHERE id = :a"), {"a": m[f"agente_{nome}"]})
+        sessao.execute(text("INSERT INTO estados_desejados (machine_id, revisao, documento, emitido_em)"
+                            " VALUES (:m, 1, CAST(:d AS jsonb), now())"),
+                       {"m": m[nome], "d": json.dumps({"recursos": ["inventario", "implantacao"]})})
+    sessao.commit()
+    return tuple(sessao.execute(text("SELECT chave, versao FROM catalogo_publicacoes WHERE automation_version_id = :v"),
+                                {"v": version_id}).one())
+
+
+def _implantacao(sessao, machine_id: str, chave: str, versao: str, situacao: str) -> None:
+    sessao.execute(text(
+        "INSERT INTO implantacoes_de_maquina (machine_id, chave, versao, revisao, situacao, relatorio, atualizada_em, recebido_em)"
+        " VALUES (:m, :c, :v, 1, :s, '{}', now(), now())"
+        " ON CONFLICT (machine_id, chave, versao) DO UPDATE SET situacao = :s"),
+        {"m": machine_id, "c": chave, "v": versao, "s": situacao})
+    sessao.commit()
+
+
+def test_maquina_sem_a_versao_pronta_nao_recebe_o_job(sessao, cliente) -> None:
+    """21/12/2026: a A não tinha a versão, recusava, e o job voltava sempre para ela; a B, com tudo pronto, nunca o via."""
+    _, version_id, m = _cenario(sessao)
+    chave, versao = _agent_novo(sessao, version_id, m)
+    _implantacao(sessao, m["A"], chave, versao, "aguardando_configuracao")
+    _implantacao(sessao, m["B"], chave, versao, "disponivel")
+    job = _pedir(cliente, version_id, "7201")
+    assert _entrega(sessao, job)["maquina_id"] == m["B"]
+
+
+def test_sem_nenhuma_maquina_pronta_o_job_espera_com_o_motivo_e_sai_quando_ela_fica_pronta(sessao, cliente) -> None:
+    automation_id, version_id, m = _cenario(sessao)
+    chave, versao = _agent_novo(sessao, version_id, m)
+    _gravar(cliente, automation_id, [m["A"], m["B"]])
+    job = _pedir(cliente, version_id, "7202")
+    assert _entrega(sessao, job) is None
+    linha = next(j for j in cliente.get("/api/v1/fila").json()["jobs"] if j["job_id"] == job)
+    assert "versao_nao_pronta" in [x["codigo"] for x in linha["motivos"]] and linha["maquina_prevista"] is None
+    visao = cliente.get(f"/api/v1/automations/{automation_id}/maquinas-do-despacho").json()
+    assert {x["situacao"] for x in visao["maquinas"]} == {"indisponivel"}
+
+    _implantacao(sessao, m["B"], chave, versao, "disponivel")
+    assert _entrega(sessao, job)["maquina_id"] == m["B"]
+    rastro = _requisitos(sessao, job)["rastro_do_despacho"]
+    assert (rastro["preferencial"], rastro["motivo"]) == (m["A"], "preferencial_sem_a_versao")
+
+
+def test_andamento_ok_tambem_conta_como_pronta(sessao, cliente) -> None:
+    _, version_id, m = _cenario(sessao)
+    chave, versao = _agent_novo(sessao, version_id, m)
+    andamento = {"items": [{"kind": "automation", "key": chave, "version": versao, "state": "ok"}]}
+    sessao.execute(text("UPDATE estados_desejados SET andamento = CAST(:a AS jsonb) WHERE machine_id = :m"),
+                   {"m": m["B"], "a": json.dumps(andamento)})
+    sessao.commit()
+    assert _entrega(sessao, _pedir(cliente, version_id, "7203"))["maquina_id"] == m["B"]
+
+
+def test_agent_que_nao_exige_a_implantacao_recebe_como_antes(sessao, cliente) -> None:
+    """Sem estado desejado com o recurso, ou Agent antigo: a oferta vai e o Agent decide."""
+    _, version_id, m = _cenario(sessao)
+    _agent_novo(sessao, version_id, m)
+    sessao.execute(text("UPDATE estados_desejados SET documento = '{}' WHERE machine_id = :m"), {"m": m["A"]})
+    sessao.commit()
+    assert _entrega(sessao, _pedir(cliente, version_id, "7205"))["maquina_id"] == m["A"]
+
+
+def test_oferta_recusada_nao_aparece_como_concluida_na_linha_do_tempo(sessao, cliente) -> None:
+    _, version_id, m = _cenario(sessao)
+    job = _pedir(cliente, version_id, "7204")
+    for numero, situacao in ((1, "rejected"), (2, "expired"), (3, "failed")):
+        sessao.execute(text(
+            "INSERT INTO execution_attempts (id, task_execution_id, attempt_number, status, agent_id, agent_instance_id,"
+            " executor_type, executor_id, machine_id, completed_at) SELECT :i, :t, :n, :s, agent_id, id, 'agent', agent_id, :m, now()"
+            " FROM agent_instances WHERE agent_id = :a"),
+            {"i": f"att_{version_id}_{numero}", "t": job, "n": numero, "s": situacao, "a": m["agente_A"], "m": m["A"]})
+    sessao.commit()
+    linha = cliente.get("/api/v1/painel/linha-do-tempo").json()
+    feitos = [b for x in linha["maquinas"] if x["maquina_id"] == m["A"] for b in x["blocos"] if b["tipo"] == "feito"]
+    assert [b["situacao"] for b in feitos] == ["failed"]
+
+
+def test_teto_de_memoria_da_versao_que_nao_declara(sessao, cliente) -> None:
+    from modules.dispatch.infrastructure.repositories import SqlAlchemyAutomationVersionReader
+
+    _, version_id, _ = _cenario(sessao)
+    leitor = SqlAlchemyAutomationVersionReader(sessao)
+    bruto = json.loads(sessao.execute(text("SELECT raw_content FROM automation_manifests WHERE automation_version_id = :v"),
+                                      {"v": version_id}).scalar_one())
+    for declarada, esperado in ((None, (2048, 512)), (3072, (3072, 3072))):
+        bruto.pop("resources", None)
+        if declarada:
+            bruto["resources"] = {"memory_mb": declarada}
+        sessao.execute(text("UPDATE automation_manifests SET raw_content = :r WHERE automation_version_id = :v"),
+                       {"r": json.dumps(bruto), "v": version_id})
+        sessao.commit()
+        sessao.expire_all()
+        versao = leitor.get_published_snapshot(version_id)
+        assert versao.execution_mode == "interactive"
+        assert (versao.resources["memory_mb"], versao.resources["memory_free_mb"]) == esperado

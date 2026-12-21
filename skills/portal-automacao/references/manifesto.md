@@ -117,7 +117,8 @@ direto:                                # só para o modo direto
 | `manutencao` | 1.3 cobra com `arquivos` ou `banco_local` | as rotinas dos dados, cada uma `modulo:funcao` (abaixo); o Agent roda só estas, pela `portal-automacoes manutencao` |
 | `publicacao` | não | `incluir` e `excluir`: padrões no formato do `.gitignore`, aplicados depois dele e do `.deployignore`. `incluir` nunca vence a regra de segurança (`.env`, chaves, certificados) |
 | `direto` | não | modo direto: `comando` (outro jeito de iniciar) e `cadastro` (comando que lista os itens da máquina) |
-| `resources`, `capabilities`, `exclusive_resources`, `schemas` | não | o que a máquina precisa ter e o que a automação ocupa sozinha |
+| `resources` | não, mas declare quando abre navegador | `memory_mb`: o teto de memória da automação, somando o Python, o Playwright e o navegador que ela abrir; passou dele, o Agent encerra tudo. A máquina precisa ter isso livre. Sem declarar: 2048 na de tela e na de navegador, 512 na de segundo plano. Várias janelas (`itens.juntos`): comece com 3072 |
+| `capabilities`, `exclusive_resources`, `schemas` | não | o que a máquina precisa ter e o que a automação ocupa sozinha |
 | `id`, `name`, `version` soltos no topo | não | forma antiga da identidade (1.0); use o bloco `automation` |
 
 ### `entrypoint.type`

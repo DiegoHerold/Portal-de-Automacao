@@ -16,6 +16,7 @@ from modules.dispatch.domain.fila import (
     ACIMA_DA_ESTIMATIVA,
     AGUARDANDO_SEM_PREVISAO,
     TELA,
+    VERSAO_NAO_PRONTA,
     EmExecucao,
     JobNaFila,
     Maquina,
@@ -39,6 +40,8 @@ TEXTOS = {
     "sessao_bloqueada": "sessão do Windows bloqueada",
     "sem_maquina_compativel": "nenhuma máquina tem esta automação",
     "nenhuma_maquina_habilitada": "nenhuma máquina habilitada para esta automação (Técnico › Como roda)",
+    VERSAO_NAO_PRONTA: "a versão ainda não está pronta em nenhuma máquina que pode receber este job: "
+                       "acompanhe em Automações › Técnico › Distribuições",
     "job_perdido_na_maquina": "a máquina tem um job perdido aguardando decisão",
     "versao_sem_assinatura": "a versão não tem assinatura válida: não vai a um Agent até ser assinada em Automações > Técnico",
     # Por que o job foi para uma alternativa (o rastro do despacho, 17/12/2026).
@@ -46,6 +49,7 @@ TEXTOS = {
     "preferencial_sem_sinal": "a máquina preferencial estava sem sinal",
     "preferencial_sessao_bloqueada": "a sessão do Windows da máquina preferencial estava bloqueada",
     "preferencial_com_job_perdido": "a máquina preferencial tinha um job perdido aguardando decisão",
+    "preferencial_sem_a_versao": "a versão ainda não estava pronta na máquina preferencial",
     "preferencial_nao_apta": "a máquina preferencial não estava apta a executar (Agent desabilitado ou em manutenção, ou sem os dados)",
     "preferencial_indisponivel": "a máquina preferencial não pôde receber o job",
 }
@@ -73,6 +77,13 @@ def _maquina_do_dominio(m: Any, restantes: dict[str, tuple[float | None, str | N
     rodando = tuple(EmExecucao(r["job_id"], r["pool"], *restantes.get(r["job_id"], (None, AGUARDANDO_SEM_PREVISAO)))
                     for r in m.rodando)
     return Maquina(m.id, online, {k: int(v) for k, v in m.capacidade.items()}, rodando, bloqueada, m.perdido)
+
+
+def so_pelo_agent(maquinas: list[Any], automation_id: int | None, ids: frozenset[str]) -> frozenset[str]:
+    """As de ``ids`` entre ``maquinas`` (as ativas) sem instância direta aprovada desta automação: só o Agent executaria."""
+    diretas = {m.id for m in maquinas
+               if any(d["automation_id"] == automation_id and d["status"] == "aprovada" for d in m.diretas)}
+    return frozenset((ids & {m.id for m in maquinas}) - diretas)
 
 
 def _compativeis(maquinas: list[Any], automation_id: int | None) -> frozenset[str]:
@@ -122,6 +133,13 @@ class MontarFila:
         ler = getattr(self.reader, "maquinas_sem_os_dados", None)
         return ler(automation_id) if ler is not None else frozenset()
 
+    def _sem_a_versao(self, version_id: int, cache: dict[int, frozenset[str]]) -> frozenset[str]:
+        """As máquinas em que o Agent recusaria a versão, porque a implantação dela não terminou lá (21/12/2026)."""
+        if version_id not in cache:
+            ler = getattr(self.reader, "maquinas_sem_a_versao", None)
+            cache[version_id] = ler(version_id) if ler is not None else frozenset()
+        return cache[version_id]
+
     def _politica(self, automation_id: int | None,
                   cache: dict[Any, tuple[tuple[str, ...] | None, str]]) -> tuple[tuple[str, ...] | None, str]:
         """As máquinas da automação em ordem e o modo (17/12/2026). ``None``: a automação não tem lista (qualquer
@@ -135,6 +153,7 @@ class MontarFila:
     def execute(self, agora: datetime) -> tuple[list[JobNaFila], list[Maquina], dict[str, Any], list[Any]]:
         lidas = self.reader.maquinas(agora)
         politicas: dict[Any, tuple[tuple[str, ...] | None, str]] = {}
+        versoes: dict[int, frozenset[str]] = {}
         restantes = {r["job_id"]: self.restante_rodando(r["execution_id"], r["job_id"], r["desde"], agora)
                      for m in lidas for r in m.rodando}
         maquinas = [_maquina_do_dominio(m, restantes) for m in lidas]
@@ -151,17 +170,20 @@ class MontarFila:
             pedidas = maquinas_em_ordem(tarefa)
             enfileirado = tarefa.enqueued_at or tarefa.created_at
             base = int(tarefa.priority or 0)
+            sem_no_agent = self._sem_a_versao(tarefa.automation_version_id, versoes)
+            sem_a_versao = so_pelo_agent(lidas, automation_id, sem_no_agent)
             jobs.append(JobNaFila(
                 id=tarefa.id, pool=tarefa.pool or "background", prioridade=prioridade_efetiva(base, enfileirado, agora),
                 lote=tarefa.enqueue_batch_id or tarefa.execution_id, enfileirado_em=enfileirado,
                 estimativa_s=soma.segundos if soma.completa else None,
-                maquinas_compativeis=_compativeis(lidas, automation_id) - self._sem_os_dados(automation_id),
+                maquinas_compativeis=_compativeis(lidas, automation_id) - self._sem_os_dados(automation_id) - sem_a_versao,
+                sem_a_versao=sem_a_versao,
                 posicao_manual=tarefa.manual_position,
                 maquina_obrigatoria=tarefa.required_machine_id, motivos_estimativa=motivos,
                 maquinas_em_ordem=pedidas or da_automacao or (), restrita=bool(pedidas) or da_automacao is not None,
                 aguardar_preferida=modo == "aguardar", prioridade_base=base))
             detalhes[tarefa.id] = {"tarefa": tarefa, "itens": linha["itens"], "automation_id": automation_id,
-                                   "estimativa": soma}
+                                   "estimativa": soma, "sem_no_agent": sem_no_agent}
         return jobs, maquinas, detalhes, lidas
 
 
@@ -397,7 +419,9 @@ class DespacharFila:
         externa = bool((tarefa.requirements_snapshot or {}).get("externa")) and not local
         # Pasta assinada (Fase 5c): a assinatura vale como a de um pacote (cadeia inteira); pasta sem assinatura, pela janela.
         assinada = externa or (local and not pasta_assinada) or sem_assinatura(self.conferir_publicacao, tarefa) is None
-        agente = None if externa or not assinada else next(
+        # Máquina com a instância direta e sem a versão no Agent: vai pela direta.
+        sem_no_agent = maquina.id in (detalhe.get("sem_no_agent") or ())
+        agente = None if externa or not assinada or sem_no_agent else next(
             (a for a in lida.agentes if a["online"] and a["habilitado"] and not a["bloqueada"]), None)
         if agente is not None:
             requisitos = dict(tarefa.requirements_snapshot or {})

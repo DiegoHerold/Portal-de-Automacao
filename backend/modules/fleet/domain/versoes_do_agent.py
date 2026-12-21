@@ -137,6 +137,16 @@ def horario_no_contrato(horario: Mapping[str, Any] | None) -> dict[str, Any] | N
 # Fase 4: o que este Portal entende além do contrato básico (o Agent só usa o que é novo quando o recurso vem).
 # Agent 0.5.0: 'ambiente' (o Portal entrega as variáveis de ambiente pela rota do preparo).
 RECURSOS = ("inventario", "implantacao", "ambiente", "dados")
+# Daqui em diante o Agent só aceita a versão que terminou a implantação na máquina (ADR-063).
+VERSAO_QUE_EXIGE_IMPLANTACAO = "0.5.0"
+
+
+def exige_implantacao(versao_do_agent: str | None) -> bool:
+    """Versão desconhecida ou fora do formato: não se afirma nada (a oferta vai e o Agent decide)."""
+    try:
+        return comparar_versoes(str(versao_do_agent or ""), VERSAO_QUE_EXIGE_IMPLANTACAO) >= 0
+    except Exception:  # noqa: BLE001 - texto que não é versão
+        return False
 
 
 def documento_do_estado_desejado(*, machine_id: str, tipo: str, anel: str, versao: str, minimo: str,

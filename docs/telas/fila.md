@@ -76,6 +76,13 @@ Quem não tem a funcionalidade **Detalhes técnicos** (o Operator; ver Papéis, 
   habilitado ou com instância direta aprovada daquela automação. Automação com dados (aba Dados, ADR-071): a máquina
   com os dados bloqueados (transferência, migração, manutenção), a antiga principal e a cópia independente ficam fora
   da vez: a automação com dados executa só na principal ou em quem usa o banco dela.
+- **Versão pronta na máquina** (21/12/2026): do Agent 0.5.0 em diante, o job só vai à máquina em que a versão terminou a
+  implantação (o último relatório diz disponível, ou o último andamento diz ok). As outras saem da vez, em vez de
+  recusar e receber de novo. Sem nenhuma pronta, o job espera com "a versão ainda não está pronta em nenhuma máquina
+  que pode receber este job" e sai sozinho quando uma ficar pronta. Técnico › Como roda mostra a mesma situação.
+- **Memória**: `resources.memory_mb` do `automation.yaml` é o teto da automação (o Agent encerra tudo ao passar dele) e a
+  memória livre que a máquina precisa ter. Sem declarar, o teto é de 2048 MB na de tela e na de navegador e de 512 MB na
+  de segundo plano, e a máquina precisa ter 512 MB livres.
 - Automação de tela: no máximo um job por máquina, somando modo agente e modo direto.
 - Job que retoma um job perdido (Continuar) só vai para a máquina onde parou, a não ser que a
   automação guarde o progresso fora da máquina.

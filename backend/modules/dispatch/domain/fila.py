@@ -43,6 +43,7 @@ SEM_MAQUINA_COMPATIVEL = "sem_maquina_compativel"
 JOB_PERDIDO_NA_MAQUINA = "job_perdido_na_maquina"
 MAQUINA_OCUPADA = "maquina_ocupada"
 NENHUMA_HABILITADA = "nenhuma_maquina_habilitada"
+VERSAO_NAO_PRONTA = "versao_nao_pronta"
 
 
 @dataclass(frozen=True)
@@ -61,6 +62,7 @@ class JobNaFila:
     aguardar_preferida: bool = False          # modo "aguardar": só a primeira da lista
     prioridade_base: int | None = None        # a do pedido, antes do envelhecimento (``prioridade`` já é a efetiva)
     restrita: bool = False                    # há lista gravada: fora dela (ou com todas desabilitadas), não vai
+    sem_a_versao: frozenset[str] = frozenset()  # o Agent recusaria: a implantação da versão não terminou nelas
 
 
 @dataclass(frozen=True)
@@ -138,14 +140,22 @@ def prioridade_efetiva(prioridade: int, enfileirado_em: datetime | None, agora: 
 
 def alvos(job: JobNaFila) -> set[str]:
     """Para onde o job pode ir: a máquina obrigatória; senão as da lista que servem (no modo "aguardar", só a
-    primeira); senão as compatíveis."""
+    primeira); senão as compatíveis. Nunca a máquina em que a versão ainda não está pronta."""
     if job.maquina_obrigatoria:
-        return {job.maquina_obrigatoria}
+        return {job.maquina_obrigatoria} - job.sem_a_versao
     if job.maquinas_em_ordem and job.aguardar_preferida:
         return {job.maquinas_em_ordem[0]} & set(job.maquinas_compativeis)
     if job.maquinas_em_ordem or job.restrita:
         return set(job.maquinas_em_ordem) & set(job.maquinas_compativeis)
     return set(job.maquinas_compativeis)
+
+
+def _espera_a_versao(job: JobNaFila) -> bool:
+    """O que falta é a versão ficar pronta numa máquina para onde o job iria."""
+    if job.maquina_obrigatoria:
+        return job.maquina_obrigatoria in job.sem_a_versao
+    lista = job.maquinas_em_ordem[:1] if job.aguardar_preferida else job.maquinas_em_ordem
+    return bool(job.sem_a_versao & set(lista) if lista else job.sem_a_versao)
 
 
 def _ordem(job: JobNaFila, maquina_id: str) -> int:
@@ -202,7 +212,8 @@ def prever(jobs: Iterable[JobNaFila], maquinas: Sequence[Maquina], agora: dateti
         if not candidatas:
             existentes = [por_id[m] for m in sorted(destinos) if m in por_id]
             motivos = tuple(dict.fromkeys(x for m in existentes for x in motivos_da_maquina(m))) or (
-                (NENHUMA_HABILITADA,) if job.restrita and not job.maquinas_em_ordem else (SEM_MAQUINA_COMPATIVEL,))
+                (NENHUMA_HABILITADA,) if job.restrita and not job.maquinas_em_ordem
+                else (VERSAO_NAO_PRONTA,) if _espera_a_versao(job) else (SEM_MAQUINA_COMPATIVEL,))
             previsoes.append(Previsao(job.id, posicao, None, None, None, motivos))
             continue
         conhecidas = [v for v in candidatas if v.livre_em is not None]
@@ -252,6 +263,8 @@ def motivo_do_desvio(job: JobNaFila, usada: str, maquinas: Mapping[str, Maquina]
     if escolhida is None or escolhida == usada:
         return None
     maquina = maquinas.get(escolhida)
+    if escolhida in job.sem_a_versao:
+        return "preferencial_sem_a_versao"
     if maquina is None or escolhida not in job.maquinas_compativeis:
         return "preferencial_nao_apta"
     if not maquina.online:

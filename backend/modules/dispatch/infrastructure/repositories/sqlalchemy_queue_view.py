@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from modules.dispatch.domain.resource_lock import normalize_resource_key
 from modules.dispatch.infrastructure.orm.models import ResourceLockRecord
+from modules.fleet.domain.versoes_do_agent import exige_implantacao
 from modules.fleet.infrastructure.orm.models import (
     AgentRecord,
     DirectInstanceRecord,
@@ -205,6 +206,41 @@ class SqlAlchemyQueueReader:
                    or_(MaquinaDoConjuntoRecord.bloqueio.is_not(None),
                        MaquinaDoConjuntoRecord.papel.in_(("antiga_principal", "copia")))))
         return frozenset(linhas)
+
+    def maquinas_sem_a_versao(self, automation_version_id: int) -> frozenset[str]:
+        """Máquinas cujo Agent recusaria esta versão (``IMPLANTACAO_PENDENTE``): do Agent 0.5.0 em diante, nenhuma versão
+        roda antes de a implantação terminar na máquina (ADR-063). Pronta: o último relatório da implantação diz
+        ``disponivel`` ou o último andamento do estado desejado diz ``ok``. Agent mais antigo, automação externa e
+        pasta local não passam por isso."""
+        from modules.catalog.infrastructure.orm.models import PublicacaoRecord
+        from modules.fleet.infrastructure.orm.models import EstadoDesejadoRecord, ImplantacaoDeMaquinaRecord
+
+        versao = self.db.execute(
+            select(PublicacaoRecord.chave, PublicacaoRecord.versao)
+            .where(PublicacaoRecord.automation_version_id == automation_version_id, PublicacaoRecord.tipo == "automacao",
+                   PublicacaoRecord.package_id.is_not(None))).first()
+        if versao is None:
+            return frozenset()
+        # O Agent só exige a implantação depois de receber um estado desejado com o recurso (``RecursosDoPortal``).
+        andamentos = {linha.machine_id: linha.andamento or {} for linha in self.db.execute(
+            select(EstadoDesejadoRecord.machine_id, EstadoDesejadoRecord.andamento, EstadoDesejadoRecord.documento,
+                   AgentRecord.current_version)
+            .join(AgentRecord, AgentRecord.machine_id == EstadoDesejadoRecord.machine_id)
+            .where(AgentRecord.revoked_at.is_(None), AgentRecord.enabled.is_(True)))
+            if exige_implantacao(linha.current_version) and "implantacao" in ((linha.documento or {}).get("recursos") or [])}
+        exigem = set(andamentos)
+        if not exigem:
+            return frozenset()
+        prontas = set(self.db.scalars(
+            select(ImplantacaoDeMaquinaRecord.machine_id)
+            .where(ImplantacaoDeMaquinaRecord.machine_id.in_(exigem), ImplantacaoDeMaquinaRecord.chave == versao.chave,
+                   ImplantacaoDeMaquinaRecord.versao == versao.versao, ImplantacaoDeMaquinaRecord.situacao == "disponivel")))
+        for machine_id, andamento in andamentos.items():
+            if any(isinstance(i, dict) and i.get("kind") == "automation" and i.get("key") == versao.chave
+                   and i.get("version") == versao.versao and i.get("state") == "ok"
+                   for i in andamento.get("items") or []):
+                prontas.add(machine_id)
+        return frozenset(exigem - prontas)
 
     def savepoint(self) -> Any:
         return self.db.begin_nested()

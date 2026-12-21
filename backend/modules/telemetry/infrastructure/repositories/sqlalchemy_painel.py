@@ -85,7 +85,8 @@ class SqlAlchemyPainelReader:
         } for t, a, m, nome, criada, sinal, entrada in linhas]
 
     def tentativas_desde(self, inicio: datetime) -> list[dict[str, Any]]:
-        """Tentativas com máquina que tocam a janela: terminaram depois de ``inicio`` ou seguem ativas."""
+        """Tentativas com máquina que tocam a janela: terminaram depois de ``inicio`` ou seguem ativas. A oferta que o
+        Agent recusou ou deixou vencer não ocupou a máquina: fica de fora."""
         maquina = func.coalesce(ExecutionAttemptRecord.machine_id, AgentRecord.machine_id)
         comeco = func.coalesce(ExecutionAttemptRecord.started_at, ExecutionAttemptRecord.committed_at,
                                ExecutionAttemptRecord.created_at)
@@ -93,7 +94,7 @@ class SqlAlchemyPainelReader:
             select(ExecutionAttemptRecord, TaskExecutionRecord, maquina, comeco)
             .join(TaskExecutionRecord, TaskExecutionRecord.id == ExecutionAttemptRecord.task_execution_id)
             .outerjoin(AgentRecord, AgentRecord.id == ExecutionAttemptRecord.agent_id)
-            .where(maquina.is_not(None),
+            .where(maquina.is_not(None), ExecutionAttemptRecord.status.not_in(("rejected", "expired")),
                    or_(ExecutionAttemptRecord.completed_at.is_(None), ExecutionAttemptRecord.completed_at >= inicio))
             .order_by(comeco)
         ).all()
