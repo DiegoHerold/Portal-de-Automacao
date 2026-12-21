@@ -14,5 +14,5 @@ class HealthResponse(BaseModel):
 
 
 @router.get("", response_model=HealthResponse)
-def health() -> HealthResponse:
+async def health() -> HealthResponse:  # sem thread e sem banco: responde mesmo com a API cheia
     return HealthResponse(status="ok", app=get_settings().app_name)

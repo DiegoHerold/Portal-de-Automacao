@@ -22,7 +22,7 @@ router = APIRouter()
 
 
 @router.post("/import/upload", response_model=AutomationImportPreview)
-async def import_from_upload(
+def import_from_upload(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     user: Any = Depends(get_current_user),

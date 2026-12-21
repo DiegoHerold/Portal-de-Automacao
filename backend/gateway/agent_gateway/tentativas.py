@@ -33,6 +33,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse, JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from gateway.agent_gateway.authentication import AgentAutenticado, agent_autenticado
 from gateway.agent_gateway.outbound import strict_outbound
@@ -286,8 +287,12 @@ def declaracao_vigente(agente: AgentAutenticado = Depends(agent_autenticado), fa
 @router.put("/uploads/{upload_session_id}")
 async def receber_upload(upload_session_id: str, request: Request, agente: AgentAutenticado = Depends(agent_autenticado),
                          fabrica: Any = Depends(get_session_factory)) -> Any:
-    with fabrica() as db:
-        limite = ler_limite_em_bytes(db, "artifact.max_size_mb")
+
+    def ler_o_limite() -> int:
+        with fabrica() as db:
+            return ler_limite_em_bytes(db, "artifact.max_size_mb")
+
+    limite = await run_in_threadpool(ler_o_limite)
     tipo = request.headers.get("content-type") or "application/octet-stream"
     temporario: Path | None = None
     try:
@@ -299,26 +304,30 @@ async def receber_upload(upload_session_id: str, request: Request, agente: Agent
                 if tamanho > limite:
                     return _erro(413, "artefato grande demais")
                 arquivo.write(parte)
-        with fabrica() as db:
-            adapters = build_storage_adapters(db)
-            try:
-                artefato = StoreUploadedArtifactBytes(
-                    adapters.artifacts, adapters.stored_objects, adapters.upload_sessions, adapters.object_storage,
-                    adapters.transaction,
-                ).execute(StoreUploadedArtifactBytesCommand(
-                    upload_session_id=upload_session_id, file_path=temporario, content_type=tipo,
-                    agent_id=agente.agent_id, agent_instance_id=agente.agent_instance_id))
-            except (ArtifactSecurityError, ArtifactNotFound) as exc:
-                auditar_recusa(db, request, agente, acao="agent.upload.recusado", recurso=upload_session_id, motivo=str(exc))
-                return _erro(403, "sessão de upload não pertence a esta sessão do Agent")
-            except ArtifactConflict as exc:
-                auditar_recusa(db, request, agente, acao="agent.upload.recusado", recurso=upload_session_id, motivo=str(exc))
-                return _erro(409, "artefato já enviado")
-            except StorageError as exc:
-                auditar_recusa(db, request, agente, acao="agent.upload.recusado", recurso=upload_session_id, motivo=str(exc))
-                return _erro(422, "sessão de upload vencida ou inválida")
-        return {"artifact_id": artefato.id, "status": artefato.status, "size_bytes": artefato.size_bytes,
-                "sha256": artefato.sha256}
+
+        def guardar() -> Any:
+            with fabrica() as db:
+                adapters = build_storage_adapters(db)
+                try:
+                    artefato = StoreUploadedArtifactBytes(
+                        adapters.artifacts, adapters.stored_objects, adapters.upload_sessions, adapters.object_storage,
+                        adapters.transaction,
+                    ).execute(StoreUploadedArtifactBytesCommand(
+                        upload_session_id=upload_session_id, file_path=temporario, content_type=tipo,
+                        agent_id=agente.agent_id, agent_instance_id=agente.agent_instance_id))
+                except (ArtifactSecurityError, ArtifactNotFound) as exc:
+                    auditar_recusa(db, request, agente, acao="agent.upload.recusado", recurso=upload_session_id, motivo=str(exc))
+                    return _erro(403, "sessão de upload não pertence a esta sessão do Agent")
+                except ArtifactConflict as exc:
+                    auditar_recusa(db, request, agente, acao="agent.upload.recusado", recurso=upload_session_id, motivo=str(exc))
+                    return _erro(409, "artefato já enviado")
+                except StorageError as exc:
+                    auditar_recusa(db, request, agente, acao="agent.upload.recusado", recurso=upload_session_id, motivo=str(exc))
+                    return _erro(422, "sessão de upload vencida ou inválida")
+            return {"artifact_id": artefato.id, "status": artefato.status, "size_bytes": artefato.size_bytes,
+                    "sha256": artefato.sha256}
+
+        return await run_in_threadpool(guardar)
     finally:
         if temporario is not None and temporario.exists():
             temporario.unlink()

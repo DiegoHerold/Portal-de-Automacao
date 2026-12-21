@@ -18,6 +18,7 @@ from typing import Any
 
 from jose import JWTError
 from sqlalchemy import text
+from starlette.concurrency import run_in_threadpool
 
 from infrastructure.config import get_settings
 
@@ -120,8 +121,12 @@ class SessaoDaJanelaMiddleware:
         # A mesma fábrica de sessões da API (nos testes, a do banco de teste).
         app = scope.get("app")
         fabrica = getattr(app, "dependency_overrides", {}).get(get_session_factory, get_session_factory)()
-        with fabrica() as db:
-            ok = permitido(db, agent_id, metodo, caminho)
+
+        def conferir() -> bool:
+            with fabrica() as db:
+                return permitido(db, agent_id, metodo, caminho)
+
+        ok = await run_in_threadpool(conferir)
         if ok:
             await self.app(scope, receive, send)
             return

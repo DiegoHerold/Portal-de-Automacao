@@ -11,6 +11,7 @@ Comando que sairia fora do contrato não sai: vira ``failed`` com ``CONTRACT_VIO
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -61,15 +62,22 @@ async def deliver_pending_commands(
     *,
     protocol_version: str = PROTOCOL_VERSION,
     now: datetime | None = None,
+    trava: asyncio.Lock | None = None,
 ) -> float:
-    """Entrega o que está na vez e devolve quantos segundos esperar até a próxima volta."""
-    now = now or datetime.now(UTC)
-    with session_factory() as db:
-        commands_repo = build_fleet_adapters(db).commands
-        commands_repo.expire_overdue(now, agent_id=agent_id)
-        due = commands_repo.claim_for_delivery(agent_id, agent_instance_id, limits.max_pending_commands_per_agent, now)
-        next_due = commands_repo.next_due_at(agent_id, agent_instance_id, now)
-        db.commit()
+    """Entrega o que está na vez e devolve quantos segundos esperar até a próxima volta. ``trava``: a do banco da conexão."""
+
+    def separar() -> tuple[list[Any], datetime | None]:
+        with session_factory() as db:
+            commands_repo = build_fleet_adapters(db).commands
+            commands_repo.expire_overdue(now, agent_id=agent_id)
+            due = commands_repo.claim_for_delivery(agent_id, agent_instance_id, limits.max_pending_commands_per_agent, now)
+            next_due = commands_repo.next_due_at(agent_id, agent_instance_id, now)
+            db.commit()
+            return due, next_due
+
+    async with trava or asyncio.Lock():
+        now = now or datetime.now(UTC)  # depois da trava: a espera não encurta o prazo do reenvio
+        due, next_due = await asyncio.to_thread(separar)
 
     for command in due:
         envelope = build_command_envelope(agent_id, agent_instance_id, protocol_version, command, sent_at=now)
@@ -77,10 +85,10 @@ async def deliver_pending_commands(
             check_outbound(envelope)
         except OutboundInvalid as exc:
             logger.error("comando %s (%s) fora do contrato; não sai: %s", command.id, command.message_type, exc)
-            _mark_failed(session_factory, command.id, f"{VIOLACAO_DE_CONTRATO}: {exc}")
+            await asyncio.to_thread(_mark_failed, session_factory, command.id, f"{VIOLACAO_DE_CONTRATO}: {exc}")
             continue
         except Exception:
-            _mark_failed(session_factory, command.id, f"{VIOLACAO_DE_CONTRATO}: saída fora do contrato")
+            await asyncio.to_thread(_mark_failed, session_factory, command.id, f"{VIOLACAO_DE_CONTRATO}: saída fora do contrato")
             raise
         await send(envelope)
 

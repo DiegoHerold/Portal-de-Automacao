@@ -15,6 +15,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from gateway import pedidos_da_automacao as pedidos
 from infrastructure.database import get_db
@@ -93,7 +94,7 @@ async def receber_imagem(job_id: str, imagem_id: str, request: Request, db: Sess
     from modules.telemetry.infrastructure.adapters.factory import build_registrar_imagem
     from modules.telemetry.infrastructure.imagens import LIMITE_BYTES
 
-    grant = _autenticar(db, request, job_id)
+    grant = await run_in_threadpool(_autenticar, db, request, job_id)
     if isinstance(grant, JSONResponse):
         return grant
     if (request.headers.get("content-type") or "").split(";")[0].strip().lower() != "image/jpeg":
@@ -105,13 +106,16 @@ async def receber_imagem(job_id: str, imagem_id: str, request: Request, db: Sess
         conteudo += parte
         if len(conteudo) > LIMITE_BYTES:
             return _erro(413, f"imagem acima de {LIMITE_BYTES} bytes")
-    try:
-        resultado = build_registrar_imagem(db).execute(attempt_id=grant.execution_attempt_id, imagem_id=imagem_id,
-                                                        conteudo=conteudo, origem="direto")
-    except ImagemInvalida as exc:
-        db.rollback()
-        return _erro(exc.status, exc.motivo)
-    return JSONResponse(status_code=201, content={"imagem_id": resultado["imagem_id"]})
+    def gravar() -> Any:
+        try:
+            resultado = build_registrar_imagem(db).execute(attempt_id=grant.execution_attempt_id, imagem_id=imagem_id,
+                                                            conteudo=conteudo, origem="direto")
+        except ImagemInvalida as exc:
+            db.rollback()
+            return _erro(exc.status, exc.motivo)
+        return JSONResponse(status_code=201, content={"imagem_id": resultado["imagem_id"]})
+
+    return await run_in_threadpool(gravar)
 
 
 LIMITE_ARQUIVO = 100 * 1024 * 1024
@@ -130,7 +134,7 @@ async def receber_arquivo(job_id: str, request: Request, nome: str = Query(..., 
     from modules.storage.application.use_cases.objetos import GuardarArquivoEntregue
     from modules.storage.infrastructure.adapters import build_storage_adapters
 
-    grant = _autenticar(db, request, job_id)
+    grant = await run_in_threadpool(_autenticar, db, request, job_id)
     if isinstance(grant, JSONResponse):
         return grant
     if int(request.headers.get("content-length") or 0) > LIMITE_ARQUIVO:
@@ -148,14 +152,19 @@ async def receber_arquivo(job_id: str, request: Request, nome: str = Query(..., 
                 destino.write(parte)
         if tamanho == 0:
             return _erro(422, "arquivo vazio")
-        tarefa = db.get(TaskExecutionRecord, grant.task_execution_id)
-        storage = build_storage_adapters(db)
-        artefato = GuardarArquivoEntregue(storage.object_storage, storage.stored_objects, storage.artifacts).execute(
-            execution_id=tarefa.execution_id, task_execution_id=grant.task_execution_id,
-            execution_attempt_id=grant.execution_attempt_id, caminho=caminho, nome=nome,
-            content_type=tipo or "application/octet-stream", sha256=resumo.hexdigest(), tamanho=tamanho,
-            metadados={"item": item} if item else {})
-        db.commit()
+
+        def guardar() -> Any:
+            tarefa = db.get(TaskExecutionRecord, grant.task_execution_id)
+            storage = build_storage_adapters(db)
+            artefato = GuardarArquivoEntregue(storage.object_storage, storage.stored_objects, storage.artifacts).execute(
+                execution_id=tarefa.execution_id, task_execution_id=grant.task_execution_id,
+                execution_attempt_id=grant.execution_attempt_id, caminho=caminho, nome=nome,
+                content_type=tipo or "application/octet-stream", sha256=resumo.hexdigest(), tamanho=tamanho,
+                metadados={"item": item} if item else {})
+            db.commit()
+            return artefato
+
+        artefato = await run_in_threadpool(guardar)
     return JSONResponse(status_code=201, content={"arquivo_id": artefato.id, "nome": artefato.name, "bytes": tamanho})
 
 
@@ -170,55 +179,58 @@ def estado(job_id: str, request: Request, db: Session = Depends(get_db)) -> Any:
 
 @router.post("/{job_id}/eventos")
 async def receber_eventos(job_id: str, request: Request, db: Session = Depends(get_db)) -> Any:
-    grant = _autenticar(db, request, job_id)
+    grant = await run_in_threadpool(_autenticar, db, request, job_id)
     if isinstance(grant, JSONResponse):
         return grant
     corpo = await _corpo_json(request)
     if isinstance(corpo, JSONResponse):
         return corpo
-    eventos = corpo.get("eventos")
-    if not isinstance(eventos, list) or not 1 <= len(eventos) <= LIMITE_EVENTOS:
-        return _erro(400, f"eventos precisa ser uma lista de 1 a {LIMITE_EVENTOS}")
+    def gravar() -> Any:
+        eventos = corpo.get("eventos")
+        if not isinstance(eventos, list) or not 1 <= len(eventos) <= LIMITE_EVENTOS:
+            return _erro(400, f"eventos precisa ser uma lista de 1 a {LIMITE_EVENTOS}")
 
-    # O valor de um segredo da automação nunca é gravado: vira *** em qualquer texto do evento.
-    eventos = mascarar(eventos, _valores_dos_segredos(db, grant))
-    adapters = build_telemetry_adapters(db)
-    ja = set(adapters.events.get_ack_sequences(grant.execution_attempt_id))
-    aceitos: list[dict[str, Any]] = []
-    recusados: list[dict[str, Any]] = []
-    consumida = 0
-    for evento in eventos:
-        sequencia = evento.get("sequence") if isinstance(evento, dict) else None
-        if not isinstance(sequencia, int) or isinstance(sequencia, bool) or sequencia < 1:
-            recusados.append({"sequence": sequencia, "motivo": "sequence inválida"})
-            continue
-        consumida = max(consumida, sequencia)
-        if sequencia in ja:
-            continue  # repetido: idempotente
-        try:
-            validate_automation_event(evento)
-        except TelemetryValidationError as exc:
-            recusados.append({"sequence": sequencia, "motivo": str(exc)[:300]})
-            continue
-        aceitos.append({"event_id": evento["event_id"], "event_sequence": sequencia, "event_type": "automation.event",
-                        "occurred_at": evento["occurred_at"], "payload": evento})
-    if aceitos:
-        try:
-            IngestExecutionEventBatch(
-                adapters.attempts, adapters.events, adapters.acknowledgements, adapters.metrics, adapters.validator,
-                adapters.masker, adapters.realtime, adapters.transaction, projector=adapters.projector,
-            ).execute(EventBatchCommand(
-                execution_attempt_id=grant.execution_attempt_id, events=aceitos, agent_id=None, agent_instance_id=None,
-                executor_type="direct", executor_id=grant.direct_instance_id,
-            ))
-        except ExecutionAttemptTelemetryError as exc:
-            _auditar(db, request, acao="direto.evento_recusado", job_id=job_id,
-                     metadados={"instancia": grant.direct_instance_id, "motivo": str(exc)})
-            return _erro(409, str(exc))
-        except TelemetryValidationError as exc:
-            return _erro(400, str(exc))
-    ultima = max(max(ja, default=0), consumida)
-    return {"ultima_sequencia": ultima, "recusados": recusados}
+        # O valor de um segredo da automação nunca é gravado: vira *** em qualquer texto do evento.
+        eventos = mascarar(eventos, _valores_dos_segredos(db, grant))
+        adapters = build_telemetry_adapters(db)
+        ja = set(adapters.events.get_ack_sequences(grant.execution_attempt_id))
+        aceitos: list[dict[str, Any]] = []
+        recusados: list[dict[str, Any]] = []
+        consumida = 0
+        for evento in eventos:
+            sequencia = evento.get("sequence") if isinstance(evento, dict) else None
+            if not isinstance(sequencia, int) or isinstance(sequencia, bool) or sequencia < 1:
+                recusados.append({"sequence": sequencia, "motivo": "sequence inválida"})
+                continue
+            consumida = max(consumida, sequencia)
+            if sequencia in ja:
+                continue  # repetido: idempotente
+            try:
+                validate_automation_event(evento)
+            except TelemetryValidationError as exc:
+                recusados.append({"sequence": sequencia, "motivo": str(exc)[:300]})
+                continue
+            aceitos.append({"event_id": evento["event_id"], "event_sequence": sequencia, "event_type": "automation.event",
+                            "occurred_at": evento["occurred_at"], "payload": evento})
+        if aceitos:
+            try:
+                IngestExecutionEventBatch(
+                    adapters.attempts, adapters.events, adapters.acknowledgements, adapters.metrics, adapters.validator,
+                    adapters.masker, adapters.realtime, adapters.transaction, projector=adapters.projector,
+                ).execute(EventBatchCommand(
+                    execution_attempt_id=grant.execution_attempt_id, events=aceitos, agent_id=None, agent_instance_id=None,
+                    executor_type="direct", executor_id=grant.direct_instance_id,
+                ))
+            except ExecutionAttemptTelemetryError as exc:
+                _auditar(db, request, acao="direto.evento_recusado", job_id=job_id,
+                         metadados={"instancia": grant.direct_instance_id, "motivo": str(exc)})
+                return _erro(409, str(exc))
+            except TelemetryValidationError as exc:
+                return _erro(400, str(exc))
+        ultima = max(max(ja, default=0), consumida)
+        return {"ultima_sequencia": ultima, "recusados": recusados}
+
+    return await run_in_threadpool(gravar)
 
 
 @router.get("/{job_id}/comandos")
@@ -246,22 +258,25 @@ async def entregar_segredos(job_id: str, request: Request, db: Session = Depends
     "negados": {chave: motivo}}``, sem cache. Cada entrega e cada recusa ficam na auditoria."""
     from modules.governance.api.segredos import segredos
 
-    grant = _autenticar(db, request, job_id)
+    grant = await run_in_threadpool(_autenticar, db, request, job_id)
     if isinstance(grant, JSONResponse):
         return grant
     corpo = await _corpo_json(request)
     if isinstance(corpo, JSONResponse):
         return corpo
-    quem = QuemPede(task_execution_id=grant.task_execution_id, execution_attempt_id=grant.execution_attempt_id,
-                    instancia_id=grant.direct_instance_id, ip=request.client.host if request.client else None,
-                    user_agent=request.headers.get("user-agent"))
-    try:
-        resposta = segredos(db).entregar(quem, corpo.get("chaves"))
-        db.commit()
-    except SegredoInvalido as exc:
-        db.rollback()
-        return _erro(409 if "não está ativa" in str(exc) else 400, str(exc))
-    return JSONResponse(content=resposta, headers={"Cache-Control": "no-store", "Pragma": "no-cache"})
+    def entregar() -> Any:
+        quem = QuemPede(task_execution_id=grant.task_execution_id, execution_attempt_id=grant.execution_attempt_id,
+                        instancia_id=grant.direct_instance_id, ip=request.client.host if request.client else None,
+                        user_agent=request.headers.get("user-agent"))
+        try:
+            resposta = segredos(db).entregar(quem, corpo.get("chaves"))
+            db.commit()
+        except SegredoInvalido as exc:
+            db.rollback()
+            return _erro(409 if "não está ativa" in str(exc) else 400, str(exc))
+        return JSONResponse(content=resposta, headers={"Cache-Control": "no-store", "Pragma": "no-cache"})
+
+    return await run_in_threadpool(entregar)
 
 
 # -- e-mail centralizado (13/11/2026): o corpo é o mesmo do modo agente (gateway/pedidos_da_automacao.py) --------
@@ -284,29 +299,29 @@ async def pedir_email(job_id: str, request: Request, db: Session = Depends(get_d
     """A automação pede um e-mail; o Portal manda pelo Graph. Corpo: ``para``, ``cc``, ``cco``,
     ``assunto``, ``html`` ou ``texto``, ``anexos`` (``[{"nome", "tipo", "conteudo_base64"}]``),
     ``responder_para``, ``tipo``, ``chave_idempotencia``. Domínio fora da lista: 422 (registrado)."""
-    grant = _autenticar(db, request, job_id)
+    grant = await run_in_threadpool(_autenticar, db, request, job_id)
     if isinstance(grant, JSONResponse):
         return grant
-    contexto = _contexto_do_email(db, grant)
+    contexto = await run_in_threadpool(_contexto_do_email, db, grant)
     if contexto is None:
         return _erro(409, "esta execução não está ativa: e-mails só são pedidos durante a execução")
     corpo = await _corpo_json(request, LIMITE_CORPO_DO_EMAIL)
     if isinstance(corpo, JSONResponse):
         return corpo
-    return pedidos.pedir_email(db, contexto, corpo)
+    return await run_in_threadpool(pedidos.pedir_email, db, contexto, corpo)
 
 
 @router.post("/{job_id}/emails/registro")
 async def registrar_email_da_maquina(job_id: str, request: Request, db: Session = Depends(get_db)) -> Any:
     """A automação mandou pela máquina (Outlook, SMTP) e avisa. Corpo: ``para``, ``cc``, ``cco``,
     ``assunto``, ``meio`` (outlook, smtp, outro), ``enviado_em``, ``anexos`` (só os nomes), ``resumo``."""
-    grant = _autenticar(db, request, job_id)
+    grant = await run_in_threadpool(_autenticar, db, request, job_id)
     if isinstance(grant, JSONResponse):
         return grant
-    contexto = _contexto_do_email(db, grant)
+    contexto = await run_in_threadpool(_contexto_do_email, db, grant)
     if contexto is None:
         return _erro(409, "esta execução não está ativa")
     corpo = await _corpo_json(request)
     if isinstance(corpo, JSONResponse):
         return corpo
-    return pedidos.registrar_email(db, contexto, corpo)
+    return await run_in_threadpool(pedidos.registrar_email, db, contexto, corpo)

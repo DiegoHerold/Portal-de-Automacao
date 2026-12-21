@@ -162,6 +162,10 @@ acessa. Aberto sem porta, o frontend chama a API no mesmo endereço; aberto por 
 ### Nos dois sistemas
 
 - `BACKEND_PUBLIC_URL` precisa ser acessível pelas máquinas dos Agents (compõe as URLs de download de pacotes).
+- A API trata 40 requisições por vez; o resto espera a vez (até 30 s, depois `503 PORTAL_OCUPADO`). Ela abre até 60
+  conexões com o banco (`DB_POOL_SIZE=20` + `DB_MAX_OVERFLOW=40`): para mudar, a soma tem de caber no `max_connections`
+  do PostgreSQL (padrão 100) com o worker e o beat. Rota `async` nunca consulta o banco direto: use
+  `run_in_threadpool`, senão a API inteira para enquanto a consulta espera (ADR-087; os testes de banco cobram).
 - `STORAGE_BACKEND=local` guarda pacotes em disco; `s3` usa um bucket compatível (variáveis `S3_*`).
 - **HTTPS do Portal** (ADR-067): o modo direto do SDK recusa `http://` e o Agent usa `https://`/`wss://`. Com
   `PORTAL_HTTPS_CERT` e `PORTAL_HTTPS_KEY` no `backend/.env` (certificado emitido pela CA interna da Biason, cadeia

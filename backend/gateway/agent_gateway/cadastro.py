@@ -14,6 +14,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from infrastructure.database import get_session_factory
 from modules.fleet.application.use_cases.cadastro_agent import (
@@ -104,21 +105,24 @@ async def pedir_cadastro(request: Request, fabrica: Any = Depends(get_session_fa
     corpo = await _corpo(request, ENROLLMENT_REQUEST)
     if isinstance(corpo, JSONResponse):
         return corpo
-    with _Uso(fabrica) as uso:
-        try:
-            resposta, criado = PedirCadastro(
-                uso.store, uso.audit, uso.db, assinatura,
-                max_pendentes=lambda: ler_limite(uso.db, "agent.max_pending"),
-            ).execute(corpo, agora=_agora(), ip=_ip(request), user_agent=request.headers.get("user-agent"))
-        except PedidoInvalido as exc:
-            uso.db.rollback()
-            return _erro(422, str(exc))
-        except PedidoRecusado:
-            return _erro(422, "pedido de cadastro recusado")
-        except LimiteAtingido:
-            return JSONResponse(status_code=429, content={"erro": "pedidos de cadastro demais; tente mais tarde"},
-                                headers={"Retry-After": "3600"})
-    return JSONResponse(status_code=201 if criado else 200, content=resposta)
+    def gravar() -> Any:
+        with _Uso(fabrica) as uso:
+            try:
+                resposta, criado = PedirCadastro(
+                    uso.store, uso.audit, uso.db, assinatura,
+                    max_pendentes=lambda: ler_limite(uso.db, "agent.max_pending"),
+                ).execute(corpo, agora=_agora(), ip=_ip(request), user_agent=request.headers.get("user-agent"))
+            except PedidoInvalido as exc:
+                uso.db.rollback()
+                return _erro(422, str(exc))
+            except PedidoRecusado:
+                return _erro(422, "pedido de cadastro recusado")
+            except LimiteAtingido:
+                return JSONResponse(status_code=429, content={"erro": "pedidos de cadastro demais; tente mais tarde"},
+                                    headers={"Retry-After": "3600"})
+        return JSONResponse(status_code=201 if criado else 200, content=resposta)
+
+    return await run_in_threadpool(gravar)
 
 
 @router.post("/session/challenge")
@@ -126,15 +130,18 @@ async def pedir_desafio(request: Request, fabrica: Any = Depends(get_session_fac
     corpo = await _corpo(request, CHALLENGE_REQUEST)
     if isinstance(corpo, JSONResponse):
         return corpo
-    with _Uso(fabrica) as uso:
-        try:
-            return PedirDesafioDoAgent(uso.store, uso.db).execute(corpo, agora=_agora())
-        except PedidoInvalido as exc:
-            return _erro(422, str(exc))
-        except Recusado as exc:
-            uso.db.rollback()
-            _auditar_recusa(uso, corpo, exc.motivo, request)
-            return _erro(401, "Agent não pode abrir sessão")
+    def gravar() -> Any:
+        with _Uso(fabrica) as uso:
+            try:
+                return PedirDesafioDoAgent(uso.store, uso.db).execute(corpo, agora=_agora())
+            except PedidoInvalido as exc:
+                return _erro(422, str(exc))
+            except Recusado as exc:
+                uso.db.rollback()
+                _auditar_recusa(uso, corpo, exc.motivo, request)
+                return _erro(401, "Agent não pode abrir sessão")
+
+    return await run_in_threadpool(gravar)
 
 
 @router.post("/session")
@@ -145,16 +152,19 @@ async def abrir_sessao(request: Request, fabrica: Any = Depends(get_session_fact
     corpo = await _corpo(request, SESSION_REQUEST)
     if isinstance(corpo, JSONResponse):
         return corpo
-    with _Uso(fabrica) as uso:
-        try:
-            return AbrirSessaoDoAgent(uso.store, uso.commands, uso.audit, uso.db, assinatura.assinatura_confere,
-                                      avisar=_avisar).execute(corpo, agora=_agora(), ip=_ip(request))
-        except PedidoInvalido as exc:
-            return _erro(422, str(exc))
-        except Recusado:
-            return _erro(401, "sessão recusada")
-        except AgentDesabilitado:
-            return JSONResponse(status_code=403, content={"erro": "Agent desabilitado no Portal", "codigo": "AGENT_DISABLED"})
+    def gravar() -> Any:
+        with _Uso(fabrica) as uso:
+            try:
+                return AbrirSessaoDoAgent(uso.store, uso.commands, uso.audit, uso.db, assinatura.assinatura_confere,
+                                          avisar=_avisar).execute(corpo, agora=_agora(), ip=_ip(request))
+            except PedidoInvalido as exc:
+                return _erro(422, str(exc))
+            except Recusado:
+                return _erro(401, "sessão recusada")
+            except AgentDesabilitado:
+                return JSONResponse(status_code=403, content={"erro": "Agent desabilitado no Portal", "codigo": "AGENT_DISABLED"})
+
+    return await run_in_threadpool(gravar)
 
 
 def _auditar_recusa(uso: _Uso, corpo: dict[str, Any], motivo: str, request: Request) -> None:

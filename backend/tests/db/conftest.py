@@ -6,18 +6,42 @@ o banco do portal. Sem PostgreSQL acessível, os testes são pulados com o motiv
 
 from __future__ import annotations
 
+import asyncio
 import os
 import subprocess
 import sys
+import traceback
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
 BACKEND = Path(__file__).resolve().parents[2]
 NOME = "portal_testes_automaticos"
+_BANCO_NO_LACO: list[str] = []
+
+
+def _anotar_banco_no_laco(_conexao, _cursor, comando, *_resto) -> None:
+    """Consulta feita na thread do laço do asyncio: enquanto ela espera, a API inteira para (ADR-087)."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    pilha = [q for q in traceback.extract_stack() if str(BACKEND) in q.filename and "conftest" not in q.filename]
+    if any(str(BACKEND / "tests") in q.filename for q in pilha):
+        return  # o próprio teste assíncrono consultando, não a API
+    quem = [f"{q.filename}:{q.lineno} {q.name}" for q in pilha]
+    _BANCO_NO_LACO.append(f"{comando.strip()[:80]!r} em {quem[-3:]}")
+
+
+@pytest.fixture(autouse=True)
+def banco_fora_do_laco():
+    """Reprova o teste em que uma rota ``async`` consultou o banco sem ``run_in_threadpool``/``asyncio.to_thread``."""
+    _BANCO_NO_LACO.clear()
+    yield
+    assert not _BANCO_NO_LACO, "banco no laço da API:\n" + "\n".join(_BANCO_NO_LACO[:5])
 
 
 @pytest.fixture(scope="session")
@@ -39,6 +63,7 @@ def engine():
     if migracao.returncode != 0:
         pytest.fail(f"migrations falharam:\n{migracao.stderr[-3000:]}")
     motor = create_engine(f"{s.database_url.rsplit('/', 1)[0]}/{NOME}")
+    event.listen(motor, "before_cursor_execute", _anotar_banco_no_laco)
     # O banco de teste é um só para a suíte e acumula tentativas "rodando" de testes anteriores:
     # o limite de execuções ao mesmo tempo (padrão 20) travaria a fila. Teste do limite: test_limites_e_limpeza.
     with motor.begin() as conexao:

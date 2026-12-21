@@ -26,6 +26,8 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
+import anyio
+import anyio.to_thread
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, select, text
@@ -86,11 +88,14 @@ async def gateway_health() -> dict[str, Any]:
 
 @router.get("/agent-gateway/readiness")
 async def gateway_readiness() -> dict[str, Any]:
-    with SessionLocal() as db:
-        db.execute(text("select 1"))
-        pending_commands = SqlAlchemyAgentCommandStore(db).count_pending_or_sent()
-        telemetry_events = int(db.scalar(select(func.count(ExecutionEventRecord.id))) or 0)
-        telemetry_acknowledgements = int(db.scalar(select(func.count(EventAcknowledgementRecord.execution_attempt_id))) or 0)
+    def ler() -> tuple[int, int, int]:
+        with SessionLocal() as db:
+            db.execute(text("select 1"))
+            return (SqlAlchemyAgentCommandStore(db).count_pending_or_sent(),
+                    int(db.scalar(select(func.count(ExecutionEventRecord.id))) or 0),
+                    int(db.scalar(select(func.count(EventAcknowledgementRecord.execution_attempt_id))) or 0))
+
+    pending_commands, telemetry_events, telemetry_acknowledgements = await asyncio.to_thread(ler)
     return {
         "status": "ready",
         "component": "agent_gateway",
@@ -109,7 +114,7 @@ async def connect_agent(websocket: WebSocket) -> None:
     Agent aprovado, o WebSocket nem abre (HTTP 401 com o payload do ``portal.error``)."""
     limits = load_gateway_limits()
     try:
-        autenticado = _autenticar_conexao(websocket)
+        autenticado = await asyncio.to_thread(_autenticar_conexao, websocket)
     except AuthenticationFailed:
         await _recusar_antes_de_abrir(websocket, 401, "AUTHENTICATION_FAILED", "Sessão do Agent inválida.")
         return
@@ -139,6 +144,8 @@ class AgentConnection:
         self.refusals = RefusalCounter(limits.refusals_before_disconnect, limits.refusals_window_seconds)
         self.database_failures = 0
         self._send_lock = asyncio.Lock()
+        # O banco desta conexão, uma operação por vez (mensagem ou entrega), sempre fora do laço.
+        self._db_lock = asyncio.Lock()
 
     @staticmethod
     def _session() -> Any:
@@ -170,8 +177,10 @@ class AgentConnection:
                 except BaseException:  # noqa: BLE001 - CancelledError ou erro já registrado
                     pass
             if self.registered:
-                await connection_manager.unregister(self.agent_id, self.connection_id)
-                self._record_disconnected()
+                # Protegido do cancelamento: sem isso, a queda podia não ser gravada e o Agent ficava "online".
+                with anyio.CancelScope(shield=True):
+                    await connection_manager.unregister(self.agent_id, self.connection_id)
+                    await anyio.to_thread.run_sync(self._record_disconnected)
 
     async def _guard(self, coroutine: Any, name: str) -> None:
         try:
@@ -230,7 +239,7 @@ class AgentConnection:
 
         try:
             await asyncio.to_thread(_registrar_hostname, self.agent_id, payload.get("hostname"))
-            connected_payload = self._record_connected(payload)
+            connected_payload = await asyncio.to_thread(self._record_connected, payload)
         except FleetError:
             logger.info("Agent %s não pôde conectar (desligado ou removido)", self.agent_id)
             await self._disconnect("disabled", 4001)
@@ -335,8 +344,8 @@ class AgentConnection:
                 path="/sent_at"), message_id)
 
         try:
-            with self._session() as db:
-                routed = route_agent_message(db, envelope)
+            async with self._db_lock:
+                routed = await asyncio.to_thread(self._rotear, envelope)
         except GatewayError as exc:
             self.database_failures = 0
             return await self._refuse(exc, message_id)
@@ -367,6 +376,10 @@ class AgentConnection:
             return await self._refuse(GatewayError("Resposta do Portal fora do contrato.", code="GATEWAY_INTERNAL_ERROR"),
                                       message_id)
         return await self._send(ack)
+
+    def _rotear(self, envelope: dict[str, Any]) -> Any:
+        with self._session() as db:
+            return route_agent_message(db, envelope)
 
     async def _same_identity(self, envelope: dict[str, Any], message_id: str | None) -> bool:
         if envelope["agent_id"] == self.agent_id and envelope["agent_instance_id"] == self.agent_instance_id:
@@ -430,7 +443,7 @@ class AgentConnection:
             try:
                 espera = await deliver_pending_commands(self._session, self._send, self.agent_id,
                                                         self.agent_instance_id, self.limits,
-                                                        protocol_version=self.protocol_version)
+                                                        protocol_version=self.protocol_version, trava=self._db_lock)
             except ContractViolation:
                 raise
             except Exception:  # noqa: BLE001 - banco fora: tenta na próxima volta

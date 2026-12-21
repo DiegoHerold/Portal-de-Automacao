@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import time
 from collections import defaultdict
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -9,6 +10,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from infrastructure.config import get_settings
 from infrastructure.database import get_db
@@ -40,16 +42,19 @@ async def github_webhook(
 
     payload = await request.json()
     if x_github_event == "installation":
-        _handle_installation_event(db, payload)
-        db.commit()
+        await run_in_threadpool(_gravar, db, _handle_installation_event, payload)
         return JSONResponse(status_code=200, content={"ok": True})
 
     if x_github_event == "push":
-        _handle_push_event(db, payload)
-        db.commit()
+        await run_in_threadpool(_gravar, db, _handle_push_event, payload)
         return JSONResponse(status_code=200, content={"ok": True})
 
     return JSONResponse(status_code=200, content={"ok": True, "ignored_event": x_github_event})
+
+
+def _gravar(db: Session, tratar: Callable[[Session, dict[str, Any]], None], payload: dict[str, Any]) -> None:
+    tratar(db, payload)
+    db.commit()
 
 
 def _check_rate_limit(client_ip: str) -> bool:

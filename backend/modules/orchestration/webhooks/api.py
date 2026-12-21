@@ -17,6 +17,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Res
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from infrastructure.config import get_settings
 from infrastructure.database import get_db
@@ -146,5 +147,5 @@ async def acionar(webhook_id: str, request: Request, db: Session = Depends(get_d
                       user_agent=request.headers.get("user-agent"), chave_idempotencia=request.headers.get("idempotency-key"),
                       tipo_do_conteudo=request.headers.get("content-type"), corpo=corpo,
                       token_na_url=any(k.lower() in PARAMETROS_COM_TOKEN for k in request.query_params.keys()))
-    codigo, resposta = webhooks(db).acionar(chamada)
+    codigo, resposta = await run_in_threadpool(webhooks(db).acionar, chamada)
     return JSONResponse(status_code=codigo, content=jsonable_encoder(resposta), headers=SEM_CACHE)

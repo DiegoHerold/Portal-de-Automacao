@@ -7,6 +7,7 @@ from alembic.config import Config
 from alembic.script import ScriptDirectory
 from fastapi import APIRouter, FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy import text
 
 from api import health
@@ -18,6 +19,7 @@ from infrastructure.config import get_settings
 from infrastructure.database import SessionLocal
 from infrastructure.logging import configure_logging
 from infrastructure.orm_metadata import initialize_orm_metadata
+from infrastructure.vagas import VagasMiddleware, vagas_para
 from modules.access.api.routes import router as access_module_router
 from modules.catalog.api.componentes import router as componentes_router
 from modules.catalog.api.configuracao import router as configuracao_router
@@ -91,6 +93,8 @@ def create_api_application() -> FastAPI:
     install_error_handlers(app)
     # Sessão da janela da máquina (Fase 5c): negada fora das rotas dela. Antes do CORS (o CORS fica por fora).
     app.add_middleware(SessaoDaJanelaMiddleware)
+    # Por fora de tudo o que usa o banco: pedido demais espera a vez, em vez de travar a API (ADR-087).
+    app.add_middleware(VagasMiddleware, vagas=vagas_para(settings.db_pool_size + settings.db_max_overflow))
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.origins_list,
@@ -125,9 +129,12 @@ def create_api_application() -> FastAPI:
     app.include_router(api_router, prefix=settings.api_v1_prefix)
 
     @app.on_event("startup")
-    def on_startup() -> None:
-        with SessionLocal() as db:
-            BootstrapService(db).ensure_defaults()
+    async def on_startup() -> None:
+        def preparar() -> None:
+            with SessionLocal() as db:
+                BootstrapService(db).ensure_defaults()
+
+        await run_in_threadpool(preparar)
 
     @app.get("/")
     def root() -> dict[str, str]:

@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, RedirectResponse
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from infrastructure.config import get_settings
 from infrastructure.database import get_db
@@ -99,7 +100,7 @@ async def upload_artifact_bytes(
 ) -> dict[str, Any]:
     """Upload de quem abriu a sessão pelo login (``/artifacts/initiate-upload``). Sessão aberta por um
     Agent sobe pela rota do Agent (``/agent-gateway/uploads/{id}``), com a sessão dele."""
-    max_bytes = _system_limit_bytes(db, "artifact.max_size_mb", get_settings().max_upload_size_mb)
+    max_bytes = await run_in_threadpool(_system_limit_bytes, db, "artifact.max_size_mb", get_settings().max_upload_size_mb)
     content_type = request.headers.get("content-type") or "application/octet-stream"
     temp_path: Path | None = None
     try:
@@ -112,14 +113,15 @@ async def upload_artifact_bytes(
                     raise HTTPException(status_code=413, detail="Artifact upload is too large.")
                 tmp.write(chunk)
         adapters = build_storage_adapters(db)
-        artifact = StoreUploadedArtifactBytes(
+        guardar = StoreUploadedArtifactBytes(
             adapters.artifacts,
             adapters.stored_objects,
             adapters.upload_sessions,
             adapters.object_storage,
             adapters.transaction,
-        ).execute(StoreUploadedArtifactBytesCommand(upload_session_id=upload_session_id, file_path=temp_path,
-                                                    content_type=content_type, user_id=str(user.id)))
+        )
+        artifact = await run_in_threadpool(guardar.execute, StoreUploadedArtifactBytesCommand(
+            upload_session_id=upload_session_id, file_path=temp_path, content_type=content_type, user_id=str(user.id)))
         return {"ok": True, "artifact": to_payload(artifact)}
     except (ArtifactSecurityError, ArtifactNotFound) as exc:
         raise HTTPException(status_code=403, detail="Sessão de upload de outra pessoa ou inexistente.") from exc

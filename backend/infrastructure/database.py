@@ -8,7 +8,8 @@ from infrastructure.config import get_settings
 
 settings = get_settings()
 
-engine = create_engine(settings.database_url, future=True, pool_pre_ping=True)
+engine = create_engine(settings.database_url, future=True, pool_pre_ping=True, pool_size=settings.db_pool_size,
+                       max_overflow=settings.db_max_overflow)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, class_=Session)
 
 

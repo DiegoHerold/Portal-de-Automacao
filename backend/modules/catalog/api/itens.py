@@ -129,11 +129,11 @@ def _gravar(db: Session, user: Any, automation_id: int, corpo: dict[str, Any], *
 
 
 @router.post("/importar/previa")
-async def importar_previa(automation_id: int, arquivo: UploadFile = File(...), db: Session = Depends(get_db),
-                          user: Any = Depends(get_current_user)) -> dict[str, Any]:
+def importar_previa(automation_id: int, arquivo: UploadFile = File(...), db: Session = Depends(get_db),
+                    user: Any = Depends(get_current_user)) -> dict[str, Any]:
     """``empresas.db`` da automação: o que seria criado e alterado, sem gravar."""
     ensure_automation_grant(db, user, automation_id, EDITAR_ITENS)
-    conteudo = await arquivo.read(LIMITE_ARQUIVO + 1)
+    conteudo = arquivo.file.read(LIMITE_ARQUIVO + 1)
     if len(conteudo) > LIMITE_ARQUIVO:
         raise HTTPException(status_code=413, detail="Arquivo acima de 20 MB.")
     registro = SqlAlchemyItemRegistry(db)

@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     postgres_user: str = "portal"
     postgres_password: str = "portal"
     postgres_db: str = "portal_automacoes"
+    # Conexões da API com o banco: as que ficam abertas e as que abrem a mais no pico. A soma decide as vagas da API
+    # (infrastructure/vagas.py) e tem de caber no max_connections do PostgreSQL (padrão 100, com o worker e o beat).
+    db_pool_size: int = Field(default=20, ge=1, le=200)
+    db_max_overflow: int = Field(default=40, ge=0, le=400)
 
     redis_url: str = "redis://127.0.0.1:6379/0"
     celery_result_backend: str = "redis://127.0.0.1:6379/1"

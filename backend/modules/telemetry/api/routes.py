@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from infrastructure.database import get_db, get_session_factory
 from modules.access.api.authorization import ensure_automation_action, exige_visao_tecnica, visao_tecnica
@@ -139,15 +140,19 @@ async def stream_execution(
     from modules.telemetry.infrastructure.realtime.postgres import CANAL_EXECUCAO, esperar_aviso, ouvinte
     from modules.telemetry.infrastructure.repositories.sqlalchemy_images import SqlAlchemyStepImageRepository
 
-    with fabrica() as db:
-        user = usuario_do_cabecalho(db, request)
-        if not visao_tecnica(db, user):
-            raise HTTPException(status_code=403, detail="O seu papel não inclui esta área do Portal.")
-        details = _ensure_execution_view(db, user, execution_id)
+    def abrir() -> tuple[bool, str | None]:
         from modules.telemetry.api.acompanhar import _automation_id
-        automation_id = _automation_id(details, db)
-        pode_logs = automation_id is not None and acesso_por_automacao(db).pode(user, automation_id, VER_TELAS_E_LOGS)
-        cursor = last_event_id or SqlAlchemyStepImageRepository(db).ultimo_evento(execution_id)
+
+        with fabrica() as db:
+            user = usuario_do_cabecalho(db, request)
+            if not visao_tecnica(db, user):
+                raise HTTPException(status_code=403, detail="O seu papel não inclui esta área do Portal.")
+            details = _ensure_execution_view(db, user, execution_id)
+            automation_id = _automation_id(details, db)
+            pode = automation_id is not None and acesso_por_automacao(db).pode(user, automation_id, VER_TELAS_E_LOGS)
+            return pode, last_event_id or SqlAlchemyStepImageRepository(db).ultimo_evento(execution_id)
+
+    pode_logs, cursor = await run_in_threadpool(abrir)
 
     def ler(desde: str | None) -> tuple[list[Any], Any]:
         with fabrica() as sessao:
@@ -178,7 +183,7 @@ async def stream_execution(
 
     from modules.telemetry.api.conexoes_ao_vivo import responder_ao_vivo
 
-    return responder_ao_vivo(event_stream())
+    return await run_in_threadpool(responder_ao_vivo, event_stream())
 
 
 def _evento_de_tela_ou_log(evento: Any) -> bool:

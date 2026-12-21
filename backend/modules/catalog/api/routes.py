@@ -670,7 +670,7 @@ def initiate_package_upload(
 
 
 @router.put("/package-uploads/{upload_session_id}/bytes", status_code=status.HTTP_204_NO_CONTENT, response_model=None)
-async def upload_package_bytes(
+def upload_package_bytes(
     upload_session_id: str,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),

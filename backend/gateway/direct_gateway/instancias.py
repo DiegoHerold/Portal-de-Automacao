@@ -13,6 +13,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from infrastructure.database import get_session_factory
 from modules.dispatch.application.use_cases.entrega_direta import EntregarProximoJob
@@ -92,19 +93,22 @@ async def inscrever(request: Request, fabrica: Any = Depends(get_session_factory
     corpo = await _corpo(request)
     if isinstance(corpo, JSONResponse):
         return corpo
-    with _Uso(fabrica) as uso:
-        try:
-            instancia_id, status = Inscrever(uso.store, uso.audit, uso.db, validar_chave_publica).execute(
-                codigo=str(corpo.get("codigo") or ""), chave_publica=str(corpo.get("chave_publica") or ""),
-                nome=corpo.get("nome_maquina"), versao=corpo.get("versao_sdk"), agora=_agora(), ip=_ip(request),
-                inicio=corpo.get("inicio"))
-        except ChaveInvalida as exc:
-            return _erro(422, str(exc))
-        except Recusado as exc:
-            uso.db.rollback()
-            _auditar_recusa(uso, "direto.inscricao.recusada", exc.motivo, request)
-            return _erro(401, "código de inscrição inválido, vencido ou já usado")
-    return JSONResponse(status_code=201, content={"instancia_id": instancia_id, "status": status})
+    def gravar() -> Any:
+        with _Uso(fabrica) as uso:
+            try:
+                instancia_id, status = Inscrever(uso.store, uso.audit, uso.db, validar_chave_publica).execute(
+                    codigo=str(corpo.get("codigo") or ""), chave_publica=str(corpo.get("chave_publica") or ""),
+                    nome=corpo.get("nome_maquina"), versao=corpo.get("versao_sdk"), agora=_agora(), ip=_ip(request),
+                    inicio=corpo.get("inicio"))
+            except ChaveInvalida as exc:
+                return _erro(422, str(exc))
+            except Recusado as exc:
+                uso.db.rollback()
+                _auditar_recusa(uso, "direto.inscricao.recusada", exc.motivo, request)
+                return _erro(401, "código de inscrição inválido, vencido ou já usado")
+        return JSONResponse(status_code=201, content={"instancia_id": instancia_id, "status": status})
+
+    return await run_in_threadpool(gravar)
 
 
 @router.post("/sessao/desafio")
@@ -112,12 +116,15 @@ async def desafio(request: Request, fabrica: Any = Depends(get_session_factory))
     corpo = await _corpo(request)
     if isinstance(corpo, JSONResponse):
         return corpo
-    with _Uso(fabrica) as uso:
-        try:
-            return PedirDesafio(uso.store, uso.db).execute(instancia_id=str(corpo.get("instancia_id") or ""), agora=_agora())
-        except Recusado as exc:
-            _auditar_recusa(uso, "direto.desafio.recusado", exc.motivo, request, recurso=str(corpo.get("instancia_id") or ""))
-            return _erro(401, "instância não pode abrir sessão")
+    def gravar() -> Any:
+        with _Uso(fabrica) as uso:
+            try:
+                return PedirDesafio(uso.store, uso.db).execute(instancia_id=str(corpo.get("instancia_id") or ""), agora=_agora())
+            except Recusado as exc:
+                _auditar_recusa(uso, "direto.desafio.recusado", exc.motivo, request, recurso=str(corpo.get("instancia_id") or ""))
+                return _erro(401, "instância não pode abrir sessão")
+
+    return await run_in_threadpool(gravar)
 
 
 @router.post("/sessao")
@@ -125,14 +132,17 @@ async def sessao(request: Request, fabrica: Any = Depends(get_session_factory)) 
     corpo = await _corpo(request)
     if isinstance(corpo, JSONResponse):
         return corpo
-    with _Uso(fabrica) as uso:
-        try:
-            aberta = AbrirSessao(uso.store, uso.audit, uso.db, assinatura_confere).execute(
-                instancia_id=str(corpo.get("instancia_id") or ""), desafio_id=str(corpo.get("desafio_id") or ""),
-                assinatura=str(corpo.get("assinatura") or ""), agora=_agora(), ip=_ip(request))
-        except Recusado:
-            return _erro(401, "sessão recusada")
-    return {"token": aberta.token, "expira_em": aberta.expira_em.isoformat(), "status": aberta.status}
+    def gravar() -> Any:
+        with _Uso(fabrica) as uso:
+            try:
+                aberta = AbrirSessao(uso.store, uso.audit, uso.db, assinatura_confere).execute(
+                    instancia_id=str(corpo.get("instancia_id") or ""), desafio_id=str(corpo.get("desafio_id") or ""),
+                    assinatura=str(corpo.get("assinatura") or ""), agora=_agora(), ip=_ip(request))
+            except Recusado:
+                return _erro(401, "sessão recusada")
+        return {"token": aberta.token, "expira_em": aberta.expira_em.isoformat(), "status": aberta.status}
+
+    return await run_in_threadpool(gravar)
 
 
 def _autenticar(uso: _Uso, request: Request) -> Any:
@@ -181,22 +191,25 @@ async def declaracao(request: Request, fabrica: Any = Depends(get_session_factor
         dados = json.loads(bruto or b"{}")
     except ValueError:
         return _erro(400, "JSON inválido")
-    with _Uso(fabrica) as uso:
-        instancia = _autenticar(uso, request)
-        if instancia is None:
-            return _erro(401, "sessão inválida")
-        if not pode_receber_jobs(instancia.status):
-            return _erro(403, "instância ainda não aprovada")
-        try:
-            resultado = ReceberDeclaracao(SqlAlchemyItemRegistry(uso.db), uso.audit).execute(
-                instancia.automation_id, instancia.id, dados)
-        except FormularioInvalido as exc:
-            uso.db.rollback()
-            return JSONResponse(status_code=422, content={"erro": "declaração inválida", "campos": exc.campos})
-        # Para a ligação na tela: o que chegou (entradas, item e cadastro), mesmo quando nada mudou.
-        uso.store.registrar_declaracao(instancia.id, resumo_da_declaracao(dados, resultado), _agora())
-        uso.db.commit()
-        return resultado
+    def gravar() -> Any:
+        with _Uso(fabrica) as uso:
+            instancia = _autenticar(uso, request)
+            if instancia is None:
+                return _erro(401, "sessão inválida")
+            if not pode_receber_jobs(instancia.status):
+                return _erro(403, "instância ainda não aprovada")
+            try:
+                resultado = ReceberDeclaracao(SqlAlchemyItemRegistry(uso.db), uso.audit).execute(
+                    instancia.automation_id, instancia.id, dados)
+            except FormularioInvalido as exc:
+                uso.db.rollback()
+                return JSONResponse(status_code=422, content={"erro": "declaração inválida", "campos": exc.campos})
+            # Para a ligação na tela: o que chegou (entradas, item e cadastro), mesmo quando nada mudou.
+            uso.store.registrar_declaracao(instancia.id, resumo_da_declaracao(dados, resultado), _agora())
+            uso.db.commit()
+            return resultado
+
+    return await run_in_threadpool(gravar)
 
 
 @router.post("/verificacao")
@@ -210,23 +223,30 @@ async def verificacao(request: Request, fabrica: Any = Depends(get_session_facto
         resultado = verificacao_valida(corpo)
     except ValueError as exc:
         return _erro(422, str(exc))
-    with _Uso(fabrica) as uso:
-        instancia = _autenticar(uso, request)
-        if instancia is None:
-            return _erro(401, "sessão inválida")
-        uso.store.registrar_verificacao(instancia.id, resultado, _agora())
-        uso.db.commit()
-        return {"ok": resultado["ok"]}
+    def gravar() -> Any:
+        with _Uso(fabrica) as uso:
+            instancia = _autenticar(uso, request)
+            if instancia is None:
+                return _erro(401, "sessão inválida")
+            uso.store.registrar_verificacao(instancia.id, resultado, _agora())
+            uso.db.commit()
+            return {"ok": resultado["ok"]}
+
+    return await run_in_threadpool(gravar)
 
 
 @router.get("/jobs/proximo")
 async def proximo_job(request: Request, espera: int = 0, fabrica: Any = Depends(get_session_factory)) -> Any:
     """O próximo job reservado para esta instância. Com ``espera``, aguarda até N s (máx. 30)."""
     espera = max(0, min(espera, ESPERA_MAXIMA_S))
-    with _Uso(fabrica) as uso:
-        instancia = _autenticar(uso, request)
-        if instancia is None:
-            return _erro(401, "sessão inválida")
+
+    def quem_pede() -> Any:
+        with _Uso(fabrica) as uso:
+            return _autenticar(uso, request)
+
+    instancia = await run_in_threadpool(quem_pede)
+    if instancia is None:
+        return _erro(401, "sessão inválida")
     if not pode_receber_jobs(instancia.status):
         return {"job": None, "status": instancia.status}
     limite = asyncio.get_running_loop().time() + espera
