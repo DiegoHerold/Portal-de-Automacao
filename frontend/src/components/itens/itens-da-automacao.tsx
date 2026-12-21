@@ -23,6 +23,9 @@ type Item = { chave: string; rotulo: string; grupo: string | null; atributos: Re
 type Lista = { definicao: Definicao | null; pode_editar: boolean; contagem: { ativos: number; total: number }; itens: Item[]; proximo: number | null };
 type Previa = { novos: Item[]; alterados: Array<Item & { mudancas: string[] }>; iguais: number; erros: Array<{ linha: number | null; chave: string; campos: Record<string, string> }> };
 
+/** CNPJ (com letras, no formato novo) ou CPF: longo demais para a lista, onde basta o nome. Códigos curtos, como os da Domínio, ficam. */
+const eDocumento = (chave: string) => /^(\d{11}|[0-9A-Z]{12}\d{2})$/.test(chave);
+
 export function ItensDaAutomacao({ id, embutido = false, nome = "Automação" }: { id: string; embutido?: boolean; nome?: string }) {
   const [busca, setBusca] = useState("");
   const [aplicada, setAplicada] = useState("");
@@ -114,8 +117,8 @@ export function ItensDaAutomacao({ id, embutido = false, nome = "Automação" }:
                 onChange={() => alternar(item.chave)} aria-label={`Escolher ${item.rotulo}`} disabled={!item.ativo} />
               {item.grupo && <CornerDownRight className="h-4 w-4 shrink-0 text-muted-foreground" />}
               <div className="min-w-0 flex-1">
-                <p className="truncate text-base font-medium text-titulo">
-                  <span className="tabular mr-2 text-muted-foreground">{item.chave}</span>{item.rotulo}
+                <p className="truncate text-base font-medium text-titulo" title={`${item.chave} ${item.rotulo}`}>
+                  {!(eDocumento(item.chave) && item.rotulo) && <span className="tabular mr-2 text-muted-foreground">{item.chave}</span>}{item.rotulo}
                 </p>
                 {(item.grupo || (dados.pode_editar && listas.length > 0)) && (
                   <p className="text-sm text-muted-foreground">
