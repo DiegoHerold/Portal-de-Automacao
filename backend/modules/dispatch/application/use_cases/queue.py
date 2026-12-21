@@ -174,10 +174,10 @@ class MontarFila:
         self.restante_rodando = restante_rodando  # (execution_id, job_id, desde, agora) -> (segundos|None, motivo|None)
         self.nomes_etapas = nomes_etapas          # automation_version_id -> {chave da etapa: nome}
 
-    def _sem_os_dados(self, automation_id: int | None) -> frozenset[str]:
+    def _sem_os_dados(self, automation_id: int | None, version_id: int) -> frozenset[str]:
         """As máquinas que os dados da automação tiram da vez (bloqueadas, antiga principal e cópia; ADR-071)."""
         ler = getattr(self.reader, "maquinas_sem_os_dados", None)
-        return ler(automation_id) if ler is not None else frozenset()
+        return ler(automation_id, version_id) if ler is not None else frozenset()
 
     def _sem_a_versao(self, version_id: int, cache: dict[int, frozenset[str]]) -> frozenset[str]:
         """As máquinas em que o Agent recusaria a versão, porque a implantação dela não terminou lá (21/12/2026)."""
@@ -222,7 +222,7 @@ class MontarFila:
                 id=tarefa.id, pool=tarefa.pool or "background", prioridade=prioridade_efetiva(base, enfileirado, agora),
                 lote=tarefa.enqueue_batch_id or tarefa.execution_id, enfileirado_em=enfileirado,
                 estimativa_s=soma.segundos if soma.completa else None,
-                maquinas_compativeis=_compativeis(lidas, automation_id) - self._sem_os_dados(automation_id) - sem_a_versao,
+                maquinas_compativeis=_compativeis(lidas, automation_id) - self._sem_os_dados(automation_id, tarefa.automation_version_id) - sem_a_versao,
                 sem_a_versao=sem_a_versao,
                 posicao_manual=tarefa.manual_position,
                 maquina_obrigatoria=tarefa.required_machine_id, motivos_estimativa=motivos,

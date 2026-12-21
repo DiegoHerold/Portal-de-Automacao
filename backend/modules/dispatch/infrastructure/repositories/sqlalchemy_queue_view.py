@@ -191,13 +191,21 @@ class SqlAlchemyQueueReader:
         return self.db.scalar(select(CatalogAutomationVersionRecord.automation_id)
                               .where(CatalogAutomationVersionRecord.id == automation_version_id))
 
-    def maquinas_sem_os_dados(self, automation_id: int | None) -> frozenset[str]:
+    def maquinas_sem_os_dados(self, automation_id: int | None, automation_version_id: int) -> frozenset[str]:
         """Máquinas que não executam esta automação pelos dados (ADR-071): bloqueadas (transferência, migração,
         manutenção), a antiga principal e a cópia independente (a automação com dados executa só na principal ou em
-        quem usa o banco dela; decisão de 11/12/2026). Sem isso o Agent recusaria a oferta e o job voltaria a ela."""
+        quem usa o banco dela; decisão de 11/12/2026). Sem isso o Agent recusaria a oferta e o job voltaria a ela.
+        Versão que não declara persistência roda em qualquer máquina, mesmo que uma anterior tenha deixado os papéis."""
         if automation_id is None:
             return frozenset()
+        from modules.catalog.infrastructure.orm.models import CatalogAutomationVersionRecord
+        from modules.storage.dados.dominio import ler_declaracao
         from modules.storage.dados.modelos import ConjuntoDeDadosRecord, MaquinaDoConjuntoRecord
+
+        manifesto = self.db.scalar(select(CatalogAutomationVersionRecord.manifest)
+                                   .where(CatalogAutomationVersionRecord.id == automation_version_id))
+        if ler_declaracao(manifesto, "") is None:
+            return frozenset()
 
         linhas = self.db.scalars(
             select(MaquinaDoConjuntoRecord.machine_id)

@@ -248,7 +248,7 @@ def test_copia_para_a_segunda_maquina_tem_identidade_propria(cliente, sessao) ->
     from modules.dispatch.infrastructure.repositories.sqlalchemy_queue_view import SqlAlchemyQueueReader
     from modules.storage.dados.repositorio import conferir_dados_para_executar
 
-    assert SqlAlchemyQueueReader(sessao).maquinas_sem_os_dados(versao.automation_id) == frozenset({destino.machine_id})
+    assert SqlAlchemyQueueReader(sessao).maquinas_sem_os_dados(versao.automation_id, versao.version_id) == frozenset({destino.machine_id})
     recusa = conferir_dados_para_executar(sessao, versao.version_id, destino.machine_id)
     assert recusa and "cópia independente" in recusa and "só na máquina principal" in recusa
     assert conferir_dados_para_executar(sessao, versao.version_id, principal.machine_id) is None
@@ -318,7 +318,23 @@ def test_transferir_a_principal_espera_a_prontidao_e_protege_a_origem(cliente, s
     # A Fila não oferece mais à antiga principal (o Agent dela recusaria com DADOS_BLOQUEADOS e o job voltaria a ela).
     from modules.dispatch.infrastructure.repositories.sqlalchemy_queue_view import SqlAlchemyQueueReader
 
-    assert SqlAlchemyQueueReader(sessao).maquinas_sem_os_dados(versao.automation_id) == frozenset({origem.machine_id})
+    assert SqlAlchemyQueueReader(sessao).maquinas_sem_os_dados(versao.automation_id, versao.version_id) == frozenset({origem.machine_id})
+
+
+def test_versao_que_deixa_de_guardar_dados_roda_em_qualquer_maquina(cliente, sessao) -> None:
+    """21/12/2026: a segunda máquina ficou como cópia e, mesmo sem persistência na versão nova, a Fila não a oferecia."""
+    from modules.dispatch.infrastructure.repositories.sqlalchemy_queue_view import SqlAlchemyQueueReader
+    from modules.storage.dados.repositorio import conferir_dados_para_executar
+
+    versao, maquinas = _cenario(cliente, sessao)
+    copia = next(m["id"] for m in _dados(cliente, versao)["maquinas"] if m["papel"] == "copia")
+    fila = SqlAlchemyQueueReader(sessao)
+    assert fila.maquinas_sem_os_dados(versao.automation_id, versao.version_id) == frozenset({copia})
+    sessao.execute(text("UPDATE automation_versions SET manifest = manifest || '{\"persistencia\": {\"tipo\": \"nenhuma\"}}'"
+                        " WHERE id = :v"), {"v": versao.version_id})
+    sessao.commit()
+    assert fila.maquinas_sem_os_dados(versao.automation_id, versao.version_id) == frozenset()
+    assert all(conferir_dados_para_executar(sessao, versao.version_id, ag.machine_id) is None for ag in maquinas)
 
 
 def test_transferencia_interrompida_recupera_e_a_origem_continua_principal(cliente, sessao) -> None:
