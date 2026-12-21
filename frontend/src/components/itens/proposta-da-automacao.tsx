@@ -6,6 +6,7 @@ import { Inbox } from "lucide-react";
 import { useApi } from "@/hooks/use-api";
 import { useAuth } from "@/hooks/use-auth";
 import { apiRequest } from "@/lib/api";
+import { codigoAoLado, colunaDoCodigo } from "@/lib/codigo-do-item";
 import { relativo } from "@/lib/fila";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
@@ -128,10 +129,10 @@ export function PropostaDaAutomacao({ id, nomeItem, aprovada }: { id: string; no
                 {lista.map((l) => (
                   <li key={l.chave}>
                     <label className="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-muted">
-                      <input type="checkbox" className="h-4 w-4 accent-[hsl(var(--primary))]" checked={escolhidos.has(l.chave)}
+                      <input type="checkbox" className="h-4 w-4 shrink-0 accent-[hsl(var(--primary))]" checked={escolhidos.has(l.chave)}
                         onChange={() => alternar(l.chave)} aria-label={`Escolher ${l.rotulo}`} />
-                      <span className="tabular w-16 shrink-0 text-muted-foreground">{l.chave}</span>
-                      <span className="truncate">{l.rotulo}</span>
+                      {codigoAoLado(l) && <span className="tabular shrink-0 whitespace-nowrap text-muted-foreground" style={colunaDoCodigo(lista)}>{l.chave}</span>}
+                      <span className="min-w-0 truncate" title={`${l.chave} ${l.rotulo}`}>{l.rotulo}</span>
                       {"mudancas" in l && <span className="ml-auto truncate text-xs text-muted-foreground">{l.mudancas.map(mudanca).join(", ")}</span>}
                     </label>
                   </li>

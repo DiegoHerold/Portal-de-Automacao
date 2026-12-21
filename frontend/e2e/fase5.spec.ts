@@ -271,6 +271,46 @@ test("itens: escolher, pedir execução e importar com prévia", async ({ page }
   expect(erros).toEqual([]);
 });
 
+for (const largura of [1280, 390]) {
+  test(`código comprido não passa por cima do nome em ${largura}px`, async ({ page }) => {
+    await page.setViewportSize({ width: largura, height: 800 });
+    const { erros } = await preparar(page);
+    const itens: Array<[string, string]> = [["CONTRATO-00191", "EMPRESA DE TESTE PARTICIPACOES LTDA"], ["CONTRATO-00272", "COMERCIO DE TESTE DE NOME BEM COMPRIDO LTDA FL 01"], ["AVULSO-3333", "PESSOA DE TESTE"]];
+    await page.route((url) => url.href.startsWith(API_DE_TESTE) && url.pathname.endsWith("/automations/7/itens"), (rota) => rota.fulfill({ status: 200, contentType: "application/json",
+      headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({
+        definicao: { nome: "Empresa", chave: "cnpj", grupo: null, afetam_trabalho: [], atributos: { properties: {} } }, pode_editar: true,
+        contagem: { ativos: 3, total: 3 }, proximo: null,
+        itens: itens.map(([chave, rotulo]) => ({ chave, rotulo, grupo: null, atributos: {}, ativo: true })) }) }));
+    await abrir(page, "/automations/7/itens");
+    await page.getByLabel(`Escolher ${itens[0][1]}`).check();
+    await page.getByRole("button", { name: "Executar", exact: true }).click();
+    const janela = page.getByTestId("executar");
+    await expect(janela.getByText(itens[0][0], { exact: true })).toBeVisible();
+    // A janela parou de abrir: duas leituras seguidas no mesmo lugar.
+    let antes = -1;
+    await expect.poll(async () => {
+      const x = (await janela.getByText(itens[0][0], { exact: true }).boundingBox())!.x;
+      const parada = x === antes;
+      antes = x;
+      return parada;
+    }).toBe(true);
+    const nomes: number[] = [];
+    for (const [codigo, nome] of itens) {
+      const texto = await janela.getByText(codigo, { exact: true }).evaluate((el) => {
+        const r = document.createRange();  // a tinta do texto, não a caixa: era ela que vazava por cima do nome
+        r.selectNodeContents(el);
+        return r.getBoundingClientRect().right;
+      });
+      const caixa = (await janela.getByText(nome, { exact: true }).boundingBox())!;
+      expect(texto).toBeLessThan(caixa.x);
+      nomes.push(Math.round(caixa.x));
+    }
+    expect(new Set(nomes).size).toBe(1);  // os nomes continuam alinhados
+    await page.screenshot({ path: `${TELAS}/executar-codigo-${largura}.png`, animations: "disabled" });
+    expect(erros).toEqual([]);
+  });
+}
+
 test("menu lateral: padrão sem rolagem, administração nas Configurações e itens escolhidos lá", async ({ page }) => {
   // notebook de 1366x768 com as barras do navegador: sobra ~650px de altura
   await page.setViewportSize({ width: 1366, height: 650 });

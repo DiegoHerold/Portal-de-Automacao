@@ -9,6 +9,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { API_BASE_URL } from "@/lib/constants";
 import { apiRequest } from "@/lib/api";
 import { ErroComCampos, enviar, mostrarValor, registros, valoresIniciais, type Formulario } from "@/lib/campos";
+import { codigoAoLado } from "@/lib/codigo-do-item";
 import { cn } from "@/lib/utils";
 import { ExecutarAutomacao } from "@/components/automacao/executar-automacao";
 import { PropostaDaAutomacao } from "@/components/itens/proposta-da-automacao";
@@ -22,9 +23,6 @@ type Definicao = { nome: string; chave: string; grupo: string | null; afetam_tra
 type Item = { chave: string; rotulo: string; grupo: string | null; atributos: Record<string, unknown>; ativo: boolean };
 type Lista = { definicao: Definicao | null; pode_editar: boolean; contagem: { ativos: number; total: number }; itens: Item[]; proximo: number | null };
 type Previa = { novos: Item[]; alterados: Array<Item & { mudancas: string[] }>; iguais: number; erros: Array<{ linha: number | null; chave: string; campos: Record<string, string> }> };
-
-/** CNPJ (com letras, no formato novo) ou CPF: longo demais para a lista, onde basta o nome. Códigos curtos, como os da Domínio, ficam. */
-const eDocumento = (chave: string) => /^(\d{11}|[0-9A-Z]{12}\d{2})$/.test(chave);
 
 export function ItensDaAutomacao({ id, embutido = false, nome = "Automação" }: { id: string; embutido?: boolean; nome?: string }) {
   const [busca, setBusca] = useState("");
@@ -118,7 +116,7 @@ export function ItensDaAutomacao({ id, embutido = false, nome = "Automação" }:
               {item.grupo && <CornerDownRight className="h-4 w-4 shrink-0 text-muted-foreground" />}
               <div className="min-w-0 flex-1">
                 <p className="truncate text-base font-medium text-titulo" title={`${item.chave} ${item.rotulo}`}>
-                  {!(eDocumento(item.chave) && item.rotulo) && <span className="tabular mr-2 text-muted-foreground">{item.chave}</span>}{item.rotulo}
+                  {codigoAoLado(item) && <span className="tabular mr-2 text-muted-foreground">{item.chave}</span>}{item.rotulo}
                 </p>
                 {(item.grupo || (dados.pode_editar && listas.length > 0)) && (
                   <p className="text-sm text-muted-foreground">

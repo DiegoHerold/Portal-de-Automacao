@@ -11,6 +11,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { apiRequest } from "@/lib/api";
 import { PAUSAS } from "@/lib/acompanhar";
 import { horario, relativo } from "@/lib/fila";
+import { codigoAoLado } from "@/lib/codigo-do-item";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
@@ -249,7 +250,7 @@ export function BotaoContinuar({ execucaoId, size = "sm", aoContinuar }: {
             <ul className="max-h-56 divide-y divide-border overflow-y-auto rounded-lg border border-border">
               {p.refazer.map((i) => (
                 <li key={i.chave} className="flex items-baseline justify-between gap-3 px-3 py-2">
-                  <span className="truncate"><span className="tabular-nums text-muted-foreground">{i.chave}</span> {i.rotulo}</span>
+                  <span className="truncate" title={`${i.chave} ${i.rotulo}`}>{codigoAoLado(i) && <span className="tabular-nums text-muted-foreground">{i.chave} </span>}{i.rotulo}</span>
                   <span className={cn("shrink-0 text-xs", i.situacao === "erro" ? "text-destructive" : "text-muted-foreground")}>
                     {SITUACAO_DO_ITEM[i.situacao] ?? i.situacao}
                   </span>

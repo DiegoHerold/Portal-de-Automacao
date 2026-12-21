@@ -9,6 +9,7 @@ import { useApi } from "@/hooks/use-api";
 import { useAuth } from "@/hooks/use-auth";
 import { apiRequest } from "@/lib/api";
 import { SITUACOES } from "@/lib/acompanhar";
+import { codigoAoLado, colunaDoCodigo } from "@/lib/codigo-do-item";
 import { duracao, horario, relativo } from "@/lib/fila";
 import type { ExecucaoNoHistorico } from "@/lib/painel";
 import { cn } from "@/lib/utils";
@@ -276,6 +277,7 @@ function Tempos() {
     const t = filtro.trim().toLowerCase();
     return !t || i.chave.toLowerCase().includes(t) || i.rotulo.toLowerCase().includes(t);
   });
+  const larguraDoCodigo = colunaDoCodigo(itens.data?.itens ?? []);
   const etapas = tempos.data?.etapas ?? [];
   const maior = Math.max(1, ...etapas.map((e) => Math.max(e.tipico_s ?? 0, e.ultimo_s ?? 0)));
   const total = etapas.reduce((s, e) => s + (e.tipico_s ?? 0), 0);
@@ -307,8 +309,8 @@ function Tempos() {
                     <li key={i.chave} role="option" aria-selected={item === i.chave}>
                       <button onClick={() => setItem(i.chave)} className={cn("flex w-full items-baseline gap-3 px-3 py-2 text-left text-sm hover:bg-muted",
                         item === i.chave && "bg-primary/10 font-semibold text-titulo")}>
-                        <span className="w-14 shrink-0 tabular-nums text-muted-foreground">{i.chave}</span>
-                        <span className="truncate">{i.rotulo}</span>
+                        {codigoAoLado(i) && <span className="shrink-0 whitespace-nowrap tabular-nums text-muted-foreground" style={larguraDoCodigo}>{i.chave}</span>}
+                        <span className="min-w-0 truncate" title={`${i.chave} ${i.rotulo}`}>{i.rotulo}</span>
                       </button>
                     </li>
                   ))}

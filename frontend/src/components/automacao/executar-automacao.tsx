@@ -6,6 +6,7 @@ import { ArrowDown, ArrowUp, CornerDownRight, Play, Search } from "lucide-react"
 import { useApi } from "@/hooks/use-api";
 import { useAuth } from "@/hooks/use-auth";
 import { ErroComCampos, enviar, valoresIniciais, type Formulario } from "@/lib/campos";
+import { codigoAoLado, colunaDoCodigo } from "@/lib/codigo-do-item";
 import { veDetalhesTecnicos } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { CampoDeEntrada } from "@/components/campos/campo-de-entrada";
@@ -75,6 +76,7 @@ export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = []
     const termo = busca.trim().toLowerCase();
     return termo ? itens.filter((i) => i.chave.toLowerCase().includes(termo) || i.rotulo.toLowerCase().includes(termo)) : itens;
   }, [itens, busca]);
+  const larguraDoCodigo = useMemo(() => colunaDoCodigo(itens), [itens]);
   const filiaisDe = (chave: string) => itens.filter((i) => i.grupo === chave).length;
   const comAsFiliais = comFiliais ? [...escolhidos].reduce((n, c) => n + filiaisDe(c), 0) : 0;
 
@@ -180,11 +182,11 @@ export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = []
                     <li key={i.chave}>
                       <label className={cn("flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-muted", i.grupo && "pl-8")}
                         title={vaiJunto ? "Vai junto com a matriz" : undefined}>
-                        <input type="checkbox" className="h-4 w-4 accent-[hsl(var(--primary))]" checked={escolhidos.has(i.chave) || vaiJunto}
+                        <input type="checkbox" className="h-4 w-4 shrink-0 accent-[hsl(var(--primary))]" checked={escolhidos.has(i.chave) || vaiJunto}
                           disabled={vaiJunto} onChange={() => alternar(i.chave)} aria-label={`Escolher ${i.rotulo}`} />
-                        {i.grupo && <CornerDownRight className="h-4 w-4 text-muted-foreground" />}
-                        <span className="tabular w-16 shrink-0 text-muted-foreground">{i.chave}</span>
-                        <span className="truncate">{i.rotulo}</span>
+                        {i.grupo && <CornerDownRight className="h-4 w-4 shrink-0 text-muted-foreground" />}
+                        {codigoAoLado(i) && <span className="tabular shrink-0 whitespace-nowrap text-muted-foreground" style={larguraDoCodigo}>{i.chave}</span>}
+                        <span className="min-w-0 truncate" title={`${i.chave} ${i.rotulo}`}>{i.rotulo}</span>
                         {!i.grupo && filiaisDe(i.chave) > 0 && <span className="ml-auto text-xs text-muted-foreground">{filiaisDe(i.chave)} filial(is)</span>}
                         {vaiJunto && <span className="ml-auto text-xs text-muted-foreground">vai com a matriz</span>}
                       </label>
