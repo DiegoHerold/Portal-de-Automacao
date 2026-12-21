@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import exists, func, select, text
+from sqlalchemy import and_, exists, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -321,6 +321,22 @@ class SqlAlchemyDistribuicoes:
                     .with_for_update(of=DistribuicaoMaquinaRecord))
         return [_linha(registro, dist) for registro, dist in self.db.execute(consulta)]
 
+    def linhas_do_relatorio(self, machine_id: str, chave: str, versao: str, revisao: int,
+                            encerradas_desde: datetime) -> list[Linha]:
+        """As linhas desta versão na máquina, travadas: as que estão preparando e a que acabou de terminar, enviadas até
+        a revisão do relatório."""
+        tabela = DistribuicaoMaquinaRecord
+        consulta = (select(tabela, DistribuicaoRecord)
+                    .join(DistribuicaoRecord, DistribuicaoRecord.id == tabela.distribuicao_id)
+                    .where(tabela.machine_id == machine_id, DistribuicaoRecord.chave == chave,
+                           DistribuicaoRecord.versao == versao, tabela.revisao_enviada <= revisao,
+                           or_(tabela.estado.in_(dominio.NA_MAQUINA),
+                               and_(tabela.estado.in_((dominio.PRONTA, dominio.FALHOU, dominio.NAO_ATENDE)),
+                                    tabela.terminado_em >= encerradas_desde)))
+                    .order_by(tabela.id)
+                    .with_for_update(of=tabela))
+        return [_linha(registro, dist) for registro, dist in self.db.execute(consulta)]
+
     def nome_da_pessoa(self, user_id: int | None) -> str | None:
         if user_id is None:
             return None
@@ -451,3 +467,16 @@ def andamento_na_distribuicao(db: Session, agent_id: str, payload: dict[str, Any
     if mudaram:
         admitir_na_fila(db)
     return mudaram
+
+
+def relatorio_na_distribuicao(db: Session, agent_id: str, payload: dict[str, Any]) -> int:
+    """``agent.implantacao.relatorio``: o histórico da máquina na distribuição ganha as etapas. Falha aqui não perde o
+    relatório (vai num ponto de salvamento dentro da transação de quem chamou)."""
+    import logging
+
+    try:
+        with db.begin_nested():
+            return montar_distribuicoes(db).receber_relatorio(agent_id, payload)
+    except Exception:  # noqa: BLE001
+        logging.getLogger(__name__).exception("distribuição: relatório do Agent %s não entrou no histórico", agent_id)
+        return 0

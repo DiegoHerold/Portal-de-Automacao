@@ -371,6 +371,51 @@ def test_testando_ocupa_vaga_e_aguardando_configuracao_nao(cliente, sessao) -> N
     assert linha["estado"] in ("na_fila", "enviada") and linha["etapa"] is None
 
 
+def test_historico_conta_cada_etapa_e_os_testes_que_reprovaram(cliente, sessao) -> None:
+    """O andamento abre a etapa, o relatório a completa; o do fim chega depois de a linha encerrar e ainda entra."""
+    versao = _versao(sessao)
+    a, _ = _maquina(cliente, sessao)
+    _inventario(sessao, a)
+    dist_id = _criar(cliente, versao, [a.machine_id])["id"]
+    revisao = _revisao(sessao, a.machine_id)
+    item = {"key": versao.chave, "version": "1.0.0"}
+
+    def historico() -> list[dict[str, Any]]:
+        return _por_maquina(_detalhe(cliente, dist_id))[a.machine_id]["historico"]
+
+    _andamento(sessao, a, revisao, [{**item, "state": "preparando", "etapa": "ambiente"}])
+    _andamento(sessao, a, revisao, [{**item, "state": "preparando", "etapa": "dependencias"}])
+    assert [(h.get("etapa"), h.get("situacao")) for h in historico()] == [
+        (None, None), (None, None), ("ambiente", "concluida"), ("dependencias", "em_andamento")]
+    prontas = {e: "concluida" for e in ("ambiente", "dependencias", "configuracao")}
+    andando = _relatorio(versao.chave, revisao, "em_andamento", {**prontas, "testes": "em_andamento"},
+                         atualizada=timedelta(seconds=-5))
+    andando["etapas"][5].update(duracao_ms=41000, detalhe="venv montado com as wheels do pacote")
+    _rotear(sessao, a, "agent.implantacao.relatorio", andando)
+    linhas = historico()
+    assert [h.get("etapa") for h in linhas[2:]] == ["ambiente", "dependencias", "configuracao", "testes"]
+    assert (linhas[3]["duracao_ms"], linhas[3]["detalhe"]) == (41000, "venv montado com as wheels do pacote")
+
+    _andamento(sessao, a, revisao, [{**item, "state": "falhou", "error_code": "READINESS_FAILED", "etapa": "testes"}])
+    final = _relatorio(versao.chave, revisao, "reprovada", {**prontas, "testes": "falhou"}, testes={
+        "aplicavel": True, "pronto": False, "itens": [
+            {"chave": "app.excel_abre", "nome": "Excel abre", "origem": "automacao", "obrigatorio": True,
+             "situacao": "reprovado", "erro": "O Excel não respondeu em 30 s."}]})
+    _rotear(sessao, a, "agent.implantacao.relatorio", final)
+    linhas = historico()
+    assert [(h["estado"], h.get("situacao")) for h in linhas[-2:]] == [("testando", "falhou"), ("falhou", None)]
+    assert linhas[-2]["itens"] == ["Excel abre: O Excel não respondeu em 30 s."]
+
+    # Encerrada há mais tempo que a folga do relatório do fim: não muda mais.
+    sessao.execute(text("UPDATE distribuicao_maquinas SET terminado_em = now() - interval '10 minutes'"
+                        " WHERE distribuicao_id = :d"), {"d": dist_id})
+    sessao.commit()
+    depois = _relatorio(versao.chave, revisao, "disponivel", {**prontas, "testes": "concluida", "registro": "concluida"},
+                        atualizada=timedelta(seconds=5))
+    assert _rotear(sessao, a, "agent.implantacao.relatorio", depois) == {"guardado": True}
+    assert historico() == linhas
+
+
 def test_versao_tirada_da_maquina_aguardando_configuracao_termina(cliente, sessao) -> None:
     """A linha aguardando a configuração não ocupa vaga, mas ainda está na máquina: tirada nos destinos, termina."""
     versao = _versao(sessao)

@@ -21,6 +21,7 @@ from typing import Any
 from uuid import uuid4
 
 from modules.fleet.domain import distribuicao as dominio
+from modules.fleet.domain import historico_da_implantacao as linha_do_tempo
 from modules.fleet.domain.compatibilidade import (
     CLASSES,
     Avaliacao,
@@ -33,6 +34,7 @@ from modules.fleet.domain.deteccao import detectar, numeros_da_versao
 from modules.fleet.domain.requisitos import exigencias_da_versao, modo_do_manifesto
 from modules.governance.domain.audit import AuditEvent
 
+RELATORIO_DO_FIM = timedelta(minutes=2)
 ASSINE = "Assine a versão na janela do Portal Biason antes de distribuir."
 
 
@@ -438,14 +440,39 @@ class ServicoDeDistribuicao:
             if ((mudanca["estado"], mudanca["progresso"], mudanca["motivos"], etapa)
                     == (linha.estado, linha.progresso, linha.motivos, linha.etapa)):
                 continue
-            if mudanca["estado"] != linha.estado:
-                linha.historico = dominio.com_historico(linha.historico, mudanca["estado"], agora, detalhe)
+            etapa_contada = dominio.etapa_do_andamento(item)
+            if etapa_contada and mudanca["estado"] in dominio.OCUPAM_VAGA:
+                linha.historico = linha_do_tempo.com_etapa(linha.historico, etapa_contada, agora)
+            elif mudanca["estado"] != linha.estado or mudanca["motivos"] != linha.motivos:
+                linha.historico = linha_do_tempo.com_estado(linha.historico, mudanca["estado"], agora, detalhe)
             linha.estado, linha.progresso, linha.atualizado_em = mudanca["estado"], mudanca["progresso"], agora
             linha.etapa = etapa
             linha.motivos = mudanca["motivos"]
             linha.erro_codigo, linha.erro = mudanca["erro_codigo"], mudanca["erro"]
             if linha.estado in dominio.TERMINAIS:
                 linha.terminado_em = agora
+            self.repo.gravar(linha)
+            mudaram += 1
+        return mudaram
+
+    def receber_relatorio(self, agent_id: str, payload: Mapping[str, Any]) -> int:
+        """``agent.implantacao.relatorio``: completa o histórico das linhas desta versão com o que a máquina contou de
+        cada etapa. O relatório do fim chega logo depois do andamento que encerrou a linha: vale por
+        ``RELATORIO_DO_FIM``; depois disso a linha encerrada não muda mais."""
+        machine_id = self.repo.maquina_do_agent(agent_id)
+        if machine_id is None:
+            return 0
+        agora = self._agora()
+        mudaram = 0
+        for linha in self.repo.linhas_do_relatorio(machine_id, str(payload["key"]), str(payload["version"]),
+                                                   int(payload["revision"]), agora - RELATORIO_DO_FIM):
+            encerrada = linha.estado in dominio.TERMINAIS
+            historico = linha_do_tempo.com_relatorio(linha.historico, payload, agora, encerrada=encerrada)
+            if historico == linha.historico:
+                continue
+            linha.historico = historico
+            if not encerrada:
+                linha.atualizado_em = agora
             self.repo.gravar(linha)
             mudaram += 1
         return mudaram
@@ -474,6 +501,8 @@ def _detalhe_da_mudanca(mudanca: Mapping[str, Any]) -> str | None:
         requisitos = [m["requisito"] for m in mudanca["motivos"] if m["requisito"]]
         # 16/12/2026: "dados:..." é a máquina esperando os dados da automação (o Portal restaura e valida sozinho).
         if requisitos and all(r.startswith("dados:") for r in requisitos):
+            if requisitos[0] in ("dados:bloqueado", "dados:principal_indisponivel"):
+                return f"Esperando os dados: {mudanca['motivos'][0]['detalhe']}."
             return "Esperando os dados: o Portal restaura e valida nesta máquina."
         campos = [r.removeprefix("configuracao:") for r in requisitos if not r.startswith("dados:")]
         return "Aguardando a configuração" + (f": {', '.join(campos)}." if campos else ".")

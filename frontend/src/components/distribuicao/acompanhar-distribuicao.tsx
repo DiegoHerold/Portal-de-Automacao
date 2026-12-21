@@ -18,10 +18,12 @@ import { useAuth } from "@/hooks/use-auth";
 import {
   andamentoDa,
   caminhoDaDistribuicao,
+  comMaiuscula,
   camposQueFaltam,
   segredosQueFaltam,
   cancelarAFila,
   contarEstados,
+  DETALHE_DO_ESTADO,
   ESTADOS_ANDANDO,
   ESTADOS_PARA_TENTAR_DE_NOVO,
   GRUPOS_DO_ANDAMENTO,
@@ -34,9 +36,9 @@ import {
 } from "@/lib/distribuicao";
 import { caminhoDaConfiguracao, type ConfiguracaoDaAutomacao } from "@/lib/configuracao";
 import { horario } from "@/lib/fila";
-import { nomeDaEtapa, telaDaConfiguracao, telaDosRequisitos } from "@/lib/implantacao";
+import { duracaoEmMs, nomeDaEtapa, nomeNoHistorico, O_QUE_A_ETAPA_FAZ, telaDaConfiguracao, telaDosRequisitos } from "@/lib/implantacao";
 import { podeGerenciar } from "@/lib/permissions";
-import { corDoTom, estadoNaDistribuicaoMeta, situacaoDaDistribuicaoMeta } from "@/lib/status";
+import { corDoTom, estadoNaDistribuicaoMeta, situacaoDaDistribuicaoMeta, situacaoDaEtapaMeta } from "@/lib/status";
 import { haQuanto } from "@/lib/tempo";
 import { cn } from "@/lib/utils";
 
@@ -315,21 +317,45 @@ function LinhaDaMaquina({ m, distribuicaoId, limite, trocar, automationId, emAnd
           relerMs={emAndamento ? RELER_MS : undefined} rotuloDoCampo={rotuloDoCampo} />
       )}
       {historico && (
-        <ol className="mt-2 space-y-1.5 border-l-2 border-border pl-4" data-testid="historico">
-          {m.historico.map((h, i) => {
-            const hm = estadoNaDistribuicaoMeta(h.estado);
-            return (
-              <li key={`${h.em}-${i}`} className="relative text-sm">
-                <span className={cn("absolute -left-[1.4rem] top-1.5 h-2.5 w-2.5 rounded-full", hm.dot)} aria-hidden />
-                <span className="tabular text-muted-foreground">{horario(h.em)}</span>
-                <span className={cn("ml-2 font-medium", corDoTom(hm.tone))}>{hm.label}</span>
-                {h.detalhe && <span className="text-muted-foreground"> · {h.detalhe}</span>}
-              </li>
-            );
-          })}
-        </ol>
+        <HistoricoDaMaquina m={m} />
       )}
     </li>
+  );
+}
+
+/** O que a máquina fez, um passo por linha: a hora, o passo, quanto levou, o detalhe e, nos testes, os que não aprovaram. */
+function HistoricoDaMaquina({ m }: { m: MaquinaNaDistribuicao }) {
+  return (
+    <ol className="mt-2 space-y-3 border-l-2 border-border pl-4" data-testid="historico">
+      {m.historico.map((h, i) => {
+        // Só o último passo pode estar andando: a máquina faz um de cada vez.
+        const andando = h.situacao === "em_andamento" && i === m.historico.length - 1 && ESTADOS_ANDANDO.has(m.estado);
+        const situacao = h.situacao === "em_andamento" && !andando ? "concluida" : h.situacao;
+        const meta = h.etapa ? situacaoDaEtapaMeta(situacao) : estadoNaDistribuicaoMeta(h.estado);
+        const duracao = andando ? haQuanto(h.em) : duracaoEmMs(h.duracao_ms);
+        const detalhe = h.detalhe ?? (h.etapa ? (andando ? O_QUE_A_ETAPA_FAZ[h.etapa] : null) : DETALHE_DO_ESTADO[h.estado]);
+        return (
+          <li key={`${h.em}-${i}`} className="relative text-sm" data-etapa={h.etapa ?? undefined} data-situacao={situacao ?? undefined}>
+            <span className={cn("absolute -left-[1.4rem] top-1.5 h-2.5 w-2.5 rounded-full", meta.dot, andando && "animate-pulse")} aria-hidden />
+            <div className="flex gap-2">
+              <span className="tabular shrink-0 text-muted-foreground">{horario(h.em)}</span>
+              <div className="min-w-0 flex-1">
+                <p className="flex flex-wrap items-baseline gap-x-2">
+                  <span className={cn("font-medium", corDoTom(meta.tone))}>{h.etapa ? nomeNoHistorico(h.etapa, situacao) : meta.label}</span>
+                  {duracao && <span className="tabular-nums text-muted-foreground" data-testid="duracao">{duracao}</span>}
+                </p>
+                {detalhe && <p className="break-words text-muted-foreground" data-testid="detalhe-do-passo">{comMaiuscula(detalhe)}</p>}
+                {(h.itens ?? []).length > 0 && (
+                  <ul className="mt-1 list-disc space-y-0.5 pl-5" data-testid="testes-do-passo">
+                    {(h.itens ?? []).map((t) => <li key={t} className="break-words">{t}</li>)}
+                  </ul>
+                )}
+              </div>
+            </div>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 

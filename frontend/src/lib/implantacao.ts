@@ -36,6 +36,40 @@ export const NOME_DA_ETAPA: Record<string, string> = {
   disponivel: "Disponível para execução",
 };
 
+/** O nome da etapa que já terminou, no histórico da máquina ("Pacote baixado"). */
+const NOME_DA_ETAPA_FEITA: Record<string, string> = {
+  diagnostico: "Compatibilidade verificada",
+  download: "Pacote baixado",
+  integridade: "Integridade validada",
+  ambiente: "Ambiente preparado",
+  pre_instalacao: "Python preparado",
+  dependencias: "Dependências instaladas",
+  configuracao: "Configurações aplicadas",
+  testes: "Testes aprovados",
+  registro: "Versão registrada",
+};
+
+/** O que a etapa faz, para quem acompanha: a frase de "por que está assim" enquanto ela anda. */
+export const O_QUE_A_ETAPA_FAZ: Record<string, string> = {
+  diagnostico: "Conferindo se a máquina tem o que a versão pede: programas, navegador e acessos.",
+  download: "Baixando o pacote do Portal.",
+  integridade: "Conferindo a assinatura e cada arquivo do pacote.",
+  ambiente: "Extraindo o pacote na pasta da versão.",
+  pre_instalacao: "Preparando o Python da versão; se a máquina ainda não tem, baixa do Portal.",
+  dependencias: "Instalando as bibliotecas da automação. Pode levar alguns minutos.",
+  configuracao: "Aplicando a configuração e conferindo os dados da automação.",
+  testes: "Rodando os testes de prontidão na máquina.",
+  registro: "Registrando a versão como disponível nesta máquina.",
+};
+
+export function nomeNoHistorico(etapa: string, situacao: string | null | undefined): string {
+  if (situacao === "falhou") return etapa === "testes" ? "Testes reprovados" : `${nomeDaEtapa(etapa)}: falhou`;
+  if (situacao === "pulada") return etapa === "testes" ? "Sem testes de prontidão" : `${nomeDaEtapa(etapa)}: não se aplica`;
+  if (situacao === "aguardando") return `${nomeDaEtapa(etapa)}: esperando`;
+  if (situacao === "concluida" || situacao === "reaproveitada") return NOME_DA_ETAPA_FEITA[etapa] ?? nomeDaEtapa(etapa);
+  return nomeDaEtapa(etapa);
+}
+
 export const AGUARDANDO_AGENTE = "Aguardando agente";
 
 export function nomeDaEtapa(etapa: string | null | undefined): string {

@@ -452,8 +452,9 @@ test("Distribuição: por que espera, erro, histórico, tentar de novo (e 409) e
   const historico = linha("MAQ-08").getByTestId("historico");
   await expect(historico.locator("li")).toHaveCount(3);
   await expect(historico).toContainText("Na fila");
-  await expect(historico).toContainText("Baixando · 20 MB");
-  await expect(historico).toContainText("Falhou · HASH_DIFERENTE");
+  // Linha gravada antes de 21/12/2026: só o estado e o detalhe.
+  await expect(historico.locator("li").nth(1)).toHaveText(/Baixando\s*20 MB$/);
+  await expect(historico.locator("li").nth(2)).toHaveText(/Falhou\s*HASH_DIFERENTE$/);
   await page.screenshot({ path: `${TELAS}/acompanhar-problemas-1440.png`, fullPage: true, animations: "disabled" });
 
   // Tentar de novo: volta para a fila.
@@ -653,6 +654,58 @@ const RELATORIO_SEM_CONFIGURACAO = {
 
 const CAMPO_PASTA = { chave: "pasta_saida", rotulo: "Pasta de saída", tipo: "pasta", obrigatorio: true, padrao: null, opcoes: null,
   ajuda: "Onde a automação grava os arquivos." };
+
+for (const largura of [1440, 390]) {
+  test(`Distribuição: o histórico diz cada etapa, quanto levou, o que espera e o teste que reprovou, em ${largura}px`, async ({ page }) => {
+    await page.setViewportSize({ width: largura, height: 1000 });
+    const passo = (etapa: string, situacao: string, s: number, mais: Record<string, unknown> = {}) =>
+      ({ estado: "preparando", etapa, situacao, em: em(s), detalhe: null, ...mais });
+    const comeco = [
+      { estado: "na_fila", em: em(-600), detalhe: null },
+      { estado: "enviada", em: em(-598), detalhe: null },
+      passo("download", "concluida", -590, { duracao_ms: 68000, detalhe: "18,0 MB recebidos e assinatura conferida (2 tentativas)" }),
+      passo("pre_instalacao", "reaproveitada", -520, { detalhe: "Python 3.12.10 já estava na máquina" }),
+      passo("dependencias", "concluida", -519, { duracao_ms: 41000, detalhe: "venv montado com as wheels do pacote" }),
+    ];
+    const { erros } = await preparar(page, (_r, caminho) => {
+      if (caminho !== "/distribuicoes/44") return undefined;
+      return resposta(distribuicao(44, "em_andamento", [
+        naDistribuicao(1, "MAQ-01", "testando", { etapa: "testes", historico: [...comeco,
+          { estado: "aguardando_configuracao", em: em(-470), detalhe: "Esperando os dados: o Portal restaura e valida nesta máquina." },
+          passo("configuracao", "em_andamento", -300), passo("testes", "em_andamento", -120)] }),
+        naDistribuicao(2, "MAQ-02", "preparando", { etapa: "testes", historico: [...comeco,
+          passo("testes", "aguardando", -60, { detalhe: "esperando a máquina ficar livre: há automação rodando" })] }),
+        naDistribuicao(3, "MAQ-03", "falhou", { etapa: "testes", erro: "Reprovada.", erro_codigo: "READINESS_FAILED", terminado_em: em(-30),
+          historico: [...comeco, passo("testes", "falhou", -90, { duracao_ms: 60000, detalhe: "1 de 7 obrigatórios não aprovados",
+            itens: ["Excel abre a planilha modelo: O Excel não respondeu em 30 s."] }), { estado: "falhou", em: em(-30), detalhe: "Reprovada." }] }),
+        naDistribuicao(4, "MAQ-04", "preparando", { etapa: "dependencias" }),
+      ]));
+    });
+    await abrir(page, "/automations/7/distribuicoes/44");
+    const linha = (nome: string) => page.locator(`[data-maquina='${nome}']`);
+    await expect(linha("MAQ-02").getByTestId("por-que")).toHaveText("Esperando a máquina ficar livre: há automação rodando");
+    await expect(linha("MAQ-04").getByTestId("por-que")).toHaveText("Instalando as bibliotecas da automação. Pode levar alguns minutos.");
+
+    for (const nome of ["MAQ-01", "MAQ-02", "MAQ-03"]) await linha(nome).getByRole("button", { name: /Histórico/ }).click();
+    const passos = (nome: string) => linha(nome).getByTestId("historico").locator(":scope > li");
+    await expect(passos("MAQ-01")).toHaveCount(8);
+    await expect(passos("MAQ-01").nth(1)).toContainText("O Portal pediu a versão à máquina");
+    await expect(passos("MAQ-01").nth(2)).toContainText("Pacote baixado");
+    await expect(passos("MAQ-01").nth(2).getByTestId("duracao")).toHaveText("1 min 08 s");
+    await expect(passos("MAQ-01").nth(3)).toContainText("Python 3.12.10 já estava na máquina");
+    // Só o último passo está andando; o anterior que ficou sem fim já passou.
+    await expect(passos("MAQ-01").nth(6)).toContainText("Configurações aplicadas");
+    await expect(passos("MAQ-01").nth(7)).toContainText("Executando testes");
+    await expect(passos("MAQ-01").nth(7)).toHaveAttribute("data-situacao", "em_andamento");
+    await expect(passos("MAQ-01").nth(7).getByTestId("duracao")).toHaveText(/há 2 min/);
+    await expect(passos("MAQ-02").last()).toContainText("Executando testes: esperando");
+    await expect(passos("MAQ-03").nth(5)).toContainText("Testes reprovados");
+    await expect(passos("MAQ-03").nth(5).getByTestId("testes-do-passo")).toHaveText("Excel abre a planilha modelo: O Excel não respondeu em 30 s.");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: `${TELAS}/historico-por-etapa-${largura}.png`, fullPage: true, animations: "disabled" });
+    expect(erros).toEqual([]);
+  });
+}
 
 test("Distribuição (Fase 4): visão consolidada, etapa, Testando, Aguardando configuração e a linha do tempo da implantação", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });

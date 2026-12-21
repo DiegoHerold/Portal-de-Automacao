@@ -1,5 +1,6 @@
 import { apiRequest } from "@/lib/api";
 import type { ErroExplicado } from "@/lib/erros";
+import { O_QUE_A_ETAPA_FAZ } from "@/lib/implantacao";
 import { CLASSES_DE_COMPATIBILIDADE, situacaoDoRequisitoMeta } from "@/lib/status";
 
 /*
@@ -72,6 +73,21 @@ export type EstadoNaDistribuicao =
 
 export type SituacaoDaDistribuicao = "em_andamento" | "concluida" | "com_problemas" | "cancelada";
 
+/**
+ * Uma linha do histórico: um estado (na fila, enviada, pronta...) ou, desde 21/12/2026, uma etapa da implantação, que muda
+ * no lugar conforme a máquina conta. Linha gravada antes não tem ``etapa``.
+ */
+export type PassoDoHistorico = {
+  estado: string;
+  em: string;
+  detalhe: string | null;
+  etapa?: string | null;
+  situacao?: string | null;
+  duracao_ms?: number | null;
+  /** Os testes que não aprovaram, um texto por teste. */
+  itens?: string[] | null;
+};
+
 export type MaquinaNaDistribuicao = {
   id: string | number;
   maquina_id: string;
@@ -88,7 +104,7 @@ export type MaquinaNaDistribuicao = {
   erro: string | null;
   /** Agent 0.5.0: o que aconteceu, o que fazer e quem resolve, do catálogo de erros (null sem código ou código desconhecido). */
   erro_explicado?: ErroExplicado | null;
-  historico: Array<{ estado: string; em: string; detalhe: string | null }>;
+  historico: PassoDoHistorico[];
   atualizado_em: string | null;
   iniciado_em: string | null;
   terminado_em: string | null;
@@ -343,8 +359,24 @@ export function segredosQueFaltam(motivos: Array<{ requisito: string }> | null |
   return (motivos ?? []).map((m) => m.requisito).filter((r) => r.startsWith("ambiente:")).map((r) => r.slice("ambiente:".length));
 }
 
+/** "esperando a máquina" -> "Esperando a máquina" (a máquina manda o detalhe em minúscula). */
+export const comMaiuscula = (texto: string) => texto.charAt(0).toUpperCase() + texto.slice(1);
+
+/** O que dizer de um estado do histórico que não trouxe detalhe. */
+export const DETALHE_DO_ESTADO: Record<string, string> = {
+  na_fila: "Esperando a vez de receber a versão.",
+  enviada: "O Portal pediu a versão à máquina; esperando o Portal Biason dela começar.",
+  pronta: "A versão já pode ser executada nesta máquina.",
+};
+
 /** A frase de "por que está assim" de cada máquina, para quem acompanha. */
 export function porQue(m: MaquinaNaDistribuicao, limite: number): string | null {
+  if (m.etapa && ["baixando", "verificando", "preparando", "testando"].includes(m.estado)) {
+    // A etapa parada esperando algo (alguém entrar no Windows, a máquina ficar livre) diz o quê.
+    const ultima = (m.historico ?? []).at(-1);
+    if (ultima?.etapa === m.etapa && ultima.situacao === "aguardando" && ultima.detalhe) return comMaiuscula(ultima.detalhe);
+    if (O_QUE_A_ETAPA_FAZ[m.etapa]) return O_QUE_A_ETAPA_FAZ[m.etapa];
+  }
   switch (m.estado) {
     case "na_fila":
       return m.online ? `Esperando vaga: até ${limite} máquinas baixam ou preparam ao mesmo tempo.` : "Esperando a máquina voltar: ela está offline.";
@@ -361,7 +393,9 @@ export function porQue(m: MaquinaNaDistribuicao, limite: number): string | null 
     case "aguardando_configuracao":
       // "dados:..." é a máquina esperando os dados da automação: o Portal restaura e valida sozinho (16/12/2026).
       if ((m.motivos ?? []).length && (m.motivos ?? []).every((x) => x.requisito.startsWith("dados:"))) {
-        return "Esperando os dados: o Portal restaura e valida nesta máquina.";
+        const motivo = m.motivos[0];
+        return ["dados:bloqueado", "dados:principal_indisponivel"].includes(motivo.requisito) && motivo.detalhe
+          ? `Esperando os dados: ${motivo.detalhe}.` : "Esperando os dados: o Portal restaura e valida nesta máquina.";
       }
       return camposQueFaltam(m.motivos).length ? null : "Falta um valor obrigatório na configuração da automação.";
     case "pronta":

@@ -250,7 +250,13 @@ Acompanha uma distribuição: em que pé está cada máquina, o que espera e por
   - o ponto de conexão, o nome, o estado — **Na fila**, **Enviada**, **Baixando** (com a barra e a porcentagem), **Conferindo** (assinatura e pacote), **Preparando** (Python e dependências), **Testando** (testes de prontidão), **Aguardando configuração**, **Pronta**, **Falhou**, **Não atende**, **Bloqueada** ou **Cancelada** — e a etapa da implantação em que a máquina está;
   - por quê: "Esperando vaga: até N máquinas baixam ou preparam ao mesmo tempo.", "Esperando a máquina voltar: ela está offline.", o erro (com o código; `READINESS_FAILED` = reprovada nos testes de prontidão), em Não atende e Bloqueada os requisitos que faltam, e em Aguardando configuração os campos sem valor com o link **Abrir a configuração**, ou os segredos sem valor com o link **Abrir os requisitos**; em Falhou, o que aconteceu (do catálogo de erros, com o detalhe da máquina e o código) e **O que fazer**, com quem resolve;
   - os horários: quando começou e terminou, ou há quanto tempo mudou;
-  - **Histórico (N)**: abre a linha do tempo dos estados da máquina, com hora e detalhe.
+  - **Histórico (N)**: o que a máquina fez, um passo por linha (21/12/2026): cada etapa da implantação com a hora, o nome
+    ("Pacote baixado", "Dependências instaladas"), quanto levou e o detalhe que a máquina contou (tamanho do pacote, o que
+    já estava pronto, o que está esperando); nos testes reprovados, o nome de cada teste e o motivo. A linha muda no lugar
+    enquanto a etapa anda, e a mesma espera não se repete a cada nova conferência. Tentar de novo começa outra sequência no
+    mesmo histórico. Distribuição de antes dessa data, ou Agent que não conta as etapas, mostra só os estados.
+  - enquanto anda, a frase embaixo do nome diz o que a etapa atual faz ou o que ela espera (alguém entrar no Windows, a
+    máquina ficar livre);
   - **Implantação**: o relatório que o Agent manda, com as dez etapas na ordem — Diagnóstico, Download, Integridade, Ambiente, Pré-instalação, Dependências, Configuração, Testes, Registro e Disponível — e, antes delas, "Aguardando agente" enquanto a máquina não mandou relatório. Cada etapa mostra a situação (pendente, em andamento, concluída, reaproveitada, falhou, aguardando ou pulada), a duração, o detalhe, o código do erro e **O que fazer**; o download mostra bytes, velocidade e tentativas. Os testes de prontidão aparecem item a item (obrigatório ou não, aprovado, reprovado ou não verificável, esperado e obtido); sem testes, o motivo (a versão fica disponível, mas não conta como aprovada). Só há barra quando a máquina manda o número.
 - A tela relê a cada 5 s enquanto a distribuição está em andamento e para quando ela termina.
 - Vaga: só conta máquina com o Portal Biason conectado. A que cai no meio do download libera a vaga para a próxima da fila e, quando volta, continua de onde parou.

@@ -303,11 +303,16 @@ def _handle_desired_state_status(db: Session, envelope: dict[str, Any]) -> dict[
 
 
 def _handle_implantacao_relatorio(db: Session, envelope: dict[str, Any]) -> dict[str, Any]:
-    """Relatório da implantação de uma versão (Fase 4): guarda o último por máquina, chave e versão."""
+    """Relatório da implantação de uma versão (Fase 4): guarda o último por máquina, chave e versão, e completa o
+    histórico da distribuição com cada etapa."""
+    from modules.fleet.infrastructure.distribuicoes import relatorio_na_distribuicao
     from modules.fleet.infrastructure.implantacoes import montar_implantacoes
 
     agent_id, _, payload = _agent(envelope)
-    return montar_implantacoes(db).receber(agent_id, payload)
+    resultado = montar_implantacoes(db).receber(agent_id, payload)
+    if resultado["guardado"]:
+        relatorio_na_distribuicao(db, agent_id, payload)
+    return resultado
 
 
 def _handle_dados_andamento(db: Session, envelope: dict[str, Any]) -> dict[str, Any]:
