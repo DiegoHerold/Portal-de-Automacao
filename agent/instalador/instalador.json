@@ -1,8 +1,8 @@
 {
-    "versao":  "0.5.2",
-    "sha256":  "bde9a5adba936204b6dcae5b5c880f304170a316c4cd033976b0f430aa76b2c8",
-    "tamanho_bytes":  6029449,
+    "versao":  "0.5.3",
+    "sha256":  "abc65913699511b75772d9f778dcf19261b5aed26888b1f0c7a2a0351a4f40e3",
+    "tamanho_bytes":  6031627,
     "portal_url":  "https://portaldeautomacoes.intranet.biason.net",
-    "montado_em":  "2026-12-15T20:26:23Z",
+    "montado_em":  "2026-12-22T14:19:39Z",
     "assinado":  false
 }
