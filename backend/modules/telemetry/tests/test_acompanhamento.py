@@ -244,6 +244,17 @@ def test_o_item_novo_ocupa_a_janela_que_vagou_e_mantem_o_ultimo_print_dela() -> 
     assert janelas[1]["etapa"] is None
 
 
+def test_a_janela_que_vagou_por_ultimo_recebe_o_item_novo() -> None:
+    """A tela 1 vagou primeiro, mas quem pega a próxima empresa logo em seguida é a janela que acabou de terminar
+    (a 2). Antes, a empresa da janela 2 caía na tela 1, e o log e o print das duas se misturavam."""
+    eventos = [*_tres_janelas(), ev(40, "item.concluido", 10, item="10", situacao="ok"),
+               ev(41, "item.concluido", 12, item="20", situacao="ok"),
+               ev(42, "item.iniciado", 12.1, item="40", rotulo="Empresa 40"),
+               ev(43, "item.iniciado", 13, item="50", rotulo="Empresa 50")]
+    janelas = estado(eventos, T0 + timedelta(seconds=20), rodando=True)["janelas"]
+    assert [j["itens"] for j in janelas] == [["10", "50"], ["20", "40"], ["30"]]
+
+
 def test_um_item_de_cada_vez_nao_tem_janelas() -> None:
     eventos = [ev(1, "item.iniciado", 0, item="1"), ev(2, "item.concluido", 5, item="1", situacao="ok"),
                ev(3, "item.iniciado", 5, item="2"), ev(4, "item.concluido", 6, item="3", situacao="ignorado")]

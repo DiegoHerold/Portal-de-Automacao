@@ -77,7 +77,7 @@ export function MaquinasView() {
   const [opcoes, setOpcoes] = useState(false);
   const caminho = `/painel/linha-do-tempo?horas_antes=${janela.antes}&horas_depois=${janela.depois}`;
   const linha = useApi<LinhaDoTempo>(caminho, { pollMs: 60000 });
-  const aoVivo = useAvisos("/painel/avisos", () => void linha.refetch(), 1500);
+  const aoVivo = useAvisos("/painel/avisos", () => linha.refetch(), 1500);
   // Cadastro das máquinas (com o Agent de cada uma): só quem gerencia lê.
   const maquinas = useApi<ListaDeMaquinas>(gestor ? CAMINHO_DAS_MAQUINAS : null, { pollMs: 60000 });
   const lista = maquinas.data?.maquinas ?? [];

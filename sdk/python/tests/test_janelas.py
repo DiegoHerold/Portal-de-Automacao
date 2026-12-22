@@ -139,8 +139,30 @@ def test_janela_perdida_sai_e_as_outras_terminam(transporte: TransporteMemoria, 
 
     with nova(transporte, tmp_path, job(8)) as a:
         r = a.rodar_lote(processar, janelas=3, abrir_janela=abrir)
-    assert usadas.count(2) == 1 and len(r.erros) == 1 and len(r.ok) == 7
-    assert fim(transporte)["situacao"] == "atencao"
+    # O item da janela que saiu volta para a fila e outra janela faz: nenhum fica com erro.
+    assert usadas.count(2) == 1 and r.erros == {} and len(r.ok) == 8
+    situacoes = [e["payload"]["situacao"] for e in transporte.recebidos if e["type"] == "item.concluido"]
+    assert situacoes.count("cancelado") == 1 and situacoes.count("ok") == 8
+    assert fim(transporte)["situacao"] == "ok"
+
+
+def test_item_devolvido_volta_uma_vez_so(transporte: TransporteMemoria, tmp_path: Path) -> None:
+    """Se o item derruba também a segunda janela, não roda a fila inteira: na segunda vez fica com erro."""
+    @contextmanager
+    def abrir(numero: int) -> Iterator[int]:
+        yield numero
+
+    feitos: list[str] = []
+
+    def processar(item: Any, janela: int) -> None:
+        feitos.append(item.chave)
+        time.sleep(0.02)
+        if item.chave == "3":
+            raise JanelaPerdida("a janela caiu")
+
+    with nova(transporte, tmp_path, job(8)) as a:
+        r = a.rodar_lote(processar, janelas=3, abrir_janela=abrir)
+    assert feitos.count("3") == 2 and list(r.erros) == ["3"] and len(r.ok) == 7
 
 
 def test_sem_nenhuma_janela_o_lote_para_com_erro(transporte: TransporteMemoria, tmp_path: Path) -> None:

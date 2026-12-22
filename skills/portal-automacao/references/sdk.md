@@ -91,8 +91,8 @@ a.rodar_lote(processar, janelas=int(a.config("janelas")), abrir_janela=abrir, pr
   Portal mostra uma tela por janela. Continua sendo uma execução só, com um resultado.
 - As janelas abrem uma de cada vez e pegam o próximo item da mesma fila; um grupo fica inteiro na mesma janela.
   `primeira_sozinha=True`: as outras esperam a primeira terminar um item sem erro (o login vale para todas).
-- `JanelaPerdida("motivo")`: a janela fechou ou perdeu o acesso. O item fica com erro, ela sai e as outras seguem;
-  `a.tentar` não repete. Sem nenhuma janela, o lote para com esse motivo.
+- `JanelaPerdida("motivo")`: a janela fechou ou perdeu o acesso. Ela sai, o item volta para a fila e outra janela faz
+  (SDK 0.16.3; uma vez só, depois fica com erro), e as outras seguem; `a.tentar` não repete. Sem nenhuma janela, o lote para com esse motivo.
 - Dicionário, lista ou arquivo usado por mais de uma janela: `threading.Lock`. Nada de Playwright, COM ou conexão
   SQLite aberto numa janela e usado em outra.
 - Print da janela (a página), nunca da tela inteira. As janelas não podem ficar minimizadas nem cobertas por inteiro.
@@ -105,7 +105,7 @@ a.rodar_lote(processar, janelas=int(a.config("janelas")), abrir_janela=abrir, pr
 | `ItemIgnorado("motivo")` | o item não precisa ser feito | item ignorado, com o motivo; o lote segue |
 | `ErroDeNegocio("o que falta")` | o dado ou a regra impede (tentar de novo não adianta) | item com erro; o lote segue |
 | `ErroTemporario("o que falhou")` | falha passageira (rede, tela lenta) | `a.tentar` repete; se não passar, erro do item |
-| `JanelaPerdida("motivo")` | a janela deste item fechou ou perdeu o acesso (várias janelas) | item com erro; a janela sai e as outras seguem |
+| `JanelaPerdida("motivo")` | a janela deste item fechou ou perdeu o acesso (várias janelas) | a janela sai; o item volta para a fila e outra janela faz (uma vez só; sem outra janela, fica com erro) |
 | `ErroFatal("motivo")` | não adianta seguir (programa não abre, senha errada) | o lote para; execução com erro |
 | qualquer outra exceção | bug ou caso não previsto | erro do item, com o lugar no código no log; o lote segue |
 

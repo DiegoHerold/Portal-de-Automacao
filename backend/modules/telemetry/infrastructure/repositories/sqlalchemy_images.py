@@ -61,15 +61,20 @@ class SqlAlchemyStepImageRepository:
         return self.db.scalar(select(DirectInstanceRecord.last_seen_at).where(DirectInstanceRecord.id == instance_id))
 
     def eventos_de_estado(self, execution_id: str, limite: int = 3000) -> list[EventoDaAutomacao]:
-        """Os eventos da automação que descrevem o agora (sem os logs), dos mais recentes."""
+        """Os eventos da automação que descrevem o agora (sem os logs), dos mais recentes. Início e fim de cada item vêm
+        todos, sem o limite: com eles cortados, uma execução longa em várias janelas trocava o número das telas no meio
+        (a janela é deduzida da ordem dos itens; ver ``_janelas``)."""
         tipo = ExecutionEventRecord.payload["type"].astext
-        linhas = self.db.execute(
-            select(ExecutionEventRecord.id, ExecutionEventRecord.payload, ExecutionEventRecord.occurred_at,
+        colunas = (ExecutionEventRecord.id, ExecutionEventRecord.payload, ExecutionEventRecord.occurred_at,
                    ExecutionEventRecord.execution_attempt_id, ExecutionEventRecord.event_sequence)
-            .where(ExecutionEventRecord.execution_id == execution_id,
-                   ExecutionEventRecord.event_type == "automation.event", tipo.in_(TIPOS_DE_ESTADO))
-            .order_by(ExecutionEventRecord.occurred_at.desc(), ExecutionEventRecord.event_sequence.desc()).limit(limite)
-        ).all()
+        da_execucao = (ExecutionEventRecord.execution_id == execution_id,
+                       ExecutionEventRecord.event_type == "automation.event")
+        ordem = (ExecutionEventRecord.occurred_at.desc(), ExecutionEventRecord.event_sequence.desc())
+        itens = ("item.iniciado", "item.concluido")
+        linhas = self.db.execute(
+            select(*colunas).where(*da_execucao, tipo.in_([t for t in TIPOS_DE_ESTADO if t not in itens]))
+            .order_by(*ordem).limit(limite)
+        ).all() + self.db.execute(select(*colunas).where(*da_execucao, tipo.in_(itens)).order_by(*ordem)).all()
         return [EventoDaAutomacao(i, str(p.get("type")), dict(p.get("payload") or {}), quando, tentativa, seq)
                 for i, p, quando, tentativa, seq in linhas]
 

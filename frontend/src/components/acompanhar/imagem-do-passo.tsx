@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ImageOff, RotateCw } from "lucide-react";
 
 import { useAuth } from "@/hooks/use-auth";
@@ -29,15 +29,47 @@ class FalhaDaImagem extends Error {
   }
 }
 
+/*
+ * No máximo ``AO_MESMO_TEMPO`` imagens a caminho por aba, as telas grandes antes das miniaturas: uma trilha com 60
+ * passos pedia 60 imagens de uma vez e ocupava a API (22/12/2026).
+ */
+const AO_MESMO_TEMPO = 4;
+let aCaminho = 0;
+const espera: Array<{ grande: boolean; ir: () => void }> = [];
+
+function naVez(grande: boolean): Promise<() => void> {
+  return new Promise((resolve) => {
+    const ir = () => {
+      aCaminho += 1;
+      let solto = false;
+      resolve(() => {
+        if (solto) return;
+        solto = true;
+        aCaminho -= 1;
+        const proxima = espera.findIndex((e) => e.grande);
+        const [vez] = espera.splice(proxima >= 0 ? proxima : 0, 1);
+        vez?.ir();
+      });
+    };
+    if (aCaminho < AO_MESMO_TEMPO) ir();
+    else espera.push({ grande, ir });
+  });
+}
+
 function buscar(execucao: string, imagem: string, tamanho: Tamanho, token: string): Promise<string> {
   const chave = `${execucao}/${imagem}/${tamanho}`;
   const existente = guardadas.get(chave);
   if (existente) return existente;
-  const pedido = fetch(`${API_BASE_URL}/execucoes/${encodeURIComponent(execucao)}/imagens/${encodeURIComponent(imagem)}?tamanho=${tamanho}`, {
-    headers: { Authorization: `Bearer ${token}` },
-  }).then(async (resposta) => {
-    if (!resposta.ok) throw new FalhaDaImagem(resposta.status);
-    return URL.createObjectURL(await resposta.blob());
+  const pedido = naVez(tamanho !== "miniatura").then(async (soltar) => {
+    try {
+      const resposta = await fetch(`${API_BASE_URL}/execucoes/${encodeURIComponent(execucao)}/imagens/${encodeURIComponent(imagem)}?tamanho=${tamanho}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!resposta.ok) throw new FalhaDaImagem(resposta.status);
+      return URL.createObjectURL(await resposta.blob());
+    } finally {
+      soltar();
+    }
   });
   pedido.catch(() => guardadas.delete(chave));
   guardadas.set(chave, pedido);
@@ -79,6 +111,20 @@ export function ImagemDoPasso({
   const [falhou, setFalhou] = useState(false);
   const [chegando, setChegando] = useState(false);
   const [rodada, setRodada] = useState(0);
+  // A miniatura só é pedida quando aparece na tela (a trilha rola para o lado).
+  const caixa = useRef<HTMLDivElement | null>(null);
+  const [visivel, setVisivel] = useState(tamanho !== "miniatura");
+  useEffect(() => {
+    if (visivel || !caixa.current || typeof IntersectionObserver === "undefined") {
+      if (!visivel && typeof IntersectionObserver === "undefined") setVisivel(true);
+      return;
+    }
+    const observador = new IntersectionObserver((vistos) => {
+      if (vistos.some((v) => v.isIntersecting)) setVisivel(true);
+    }, { rootMargin: "200px" });
+    observador.observe(caixa.current);
+    return () => observador.disconnect();
+  }, [visivel, imagem]);
 
   useEffect(() => {
     let vivo = true;
@@ -89,6 +135,7 @@ export function ImagemDoPasso({
       setUrl(null);
       return;
     }
+    if (!visivel) return;
     const tentar = (n: number) => {
       buscar(execucao, imagem, tamanho, token)
         .then((u) => {
@@ -100,7 +147,8 @@ export function ImagemDoPasso({
           if (!vivo) return;
           if (n < ESPERAS_S.length && valeTentarDeNovo(erro)) {
             setChegando(true);
-            espera = setTimeout(() => tentar(n + 1), ESPERAS_S[n] * 1000);
+            // Ainda não chegou ao Portal: o aviso de "pronta" refaz o pedido na hora; a espera é só a garantia.
+            espera = setTimeout(() => tentar(n + 1), (pronta ? ESPERAS_S[n] : ESPERAS_S[n] * 2) * 1000);
           } else {
             setChegando(false);
             setFalhou(true);
@@ -112,7 +160,7 @@ export function ImagemDoPasso({
       vivo = false;
       if (espera) clearTimeout(espera);
     };
-  }, [execucao, imagem, tamanho, token, recusada, pronta, rodada]);
+  }, [execucao, imagem, tamanho, token, recusada, pronta, rodada, visivel]);
 
   if (!imagem || recusada || falhou) {
     const podeTentar = Boolean(imagem && !recusada && falhou);
@@ -133,7 +181,7 @@ export function ImagemDoPasso({
   }
   if (!url) {
     return (
-      <div className={cn("skeleton flex items-end justify-center", className)} aria-label={chegando ? "Imagem chegando" : "Carregando imagem"}>
+      <div ref={caixa} className={cn("skeleton flex items-end justify-center", className)} aria-label={chegando ? "Imagem chegando" : "Carregando imagem"}>
         {chegando && tamanho !== "miniatura" && <span className="mb-2 text-xs text-muted-foreground">Imagem chegando…</span>}
       </div>
     );

@@ -68,7 +68,7 @@ export function AutomationsManager() {
   const resumos = useApi<ResumoDoCatalogo[]>("/automations/catalogo");
   const resumoPor = useMemo(() => new Map((Array.isArray(resumos.data) ? resumos.data : []).map((r) => [r.automation_id, r])), [resumos.data]);
   const painel = useApi<Painel>("/painel", { pollMs: 30000 });
-  useAvisos("/painel/avisos", () => void painel.refetch(), 1500);
+  useAvisos("/painel/avisos", () => painel.refetch(), 1500);
   const rodandoPor = new Map<number, number>();
   for (const e of painel.data?.execucoes ?? []) {
     if (e.automation_id != null) rodandoPor.set(e.automation_id, (rodandoPor.get(e.automation_id) ?? 0) + 1);

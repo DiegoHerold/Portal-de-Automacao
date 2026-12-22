@@ -18,6 +18,7 @@ import {
 
 import { useApi } from "@/hooks/use-api";
 import { useAuth } from "@/hooks/use-auth";
+import { useAvisos } from "@/hooks/use-avisos";
 import { apiRequest } from "@/lib/api";
 import {
   MOTIVOS_SEM_PREVISAO,
@@ -33,7 +34,6 @@ import {
   type Passo,
 } from "@/lib/acompanhar";
 import { duracao, horario, relativo, rotuloItem } from "@/lib/fila";
-import { abrirStream } from "@/lib/stream";
 import { cn } from "@/lib/utils";
 import { BotaoContinuar, BotaoEncerrar, BotaoParar, LinhaDaSituacao } from "@/components/painel/controle-da-execucao";
 import { PageTitle } from "@/components/shared/page-title";
@@ -73,11 +73,9 @@ export function AcompanharExecucao({ id, naJanela }: { id: string; naJanela?: { 
   const { token } = useAuth();
   const caminho = `/execucoes/${id}/acompanhar`;
   const { data, error, refetch } = useApi<Acompanhamento>(caminho, { pollMs: 30000 });
-  const [aoVivo, setAoVivo] = useState(false);
   const [logs, setLogs] = useState<LinhaDeLog[]>([]);
   const [mostrarEsperas, setMostrarEsperas] = useState(false);
   const cursor = useRef<string | null>(null);
-  const agendado = useRef<ReturnType<typeof setTimeout> | null>(null);
   const podeLogs = data?.pode.ver_telas_e_logs ?? false;
   // Várias janelas ao mesmo tempo: null mostra o log de todas.
   const [janelaEscolhida, setJanelaEscolhida] = useState<number | null>(null);
@@ -91,7 +89,12 @@ export function AcompanharExecucao({ id, naJanela }: { id: string; naJanela?: { 
       try {
         const pagina = await apiRequest<{ logs: LinhaDeLog[]; cursor: string | null }>(`/execucoes/${id}/logs?${params}`, { token });
         cursor.current = pagina.cursor ?? cursor.current;
-        setLogs((anteriores) => (doInicio ? pagina.logs : [...anteriores, ...pagina.logs]).slice(-MAX_LINHAS));
+        setLogs((anteriores) => {
+          if (doInicio) return pagina.logs.slice(-MAX_LINHAS);
+          // Duas buscas que se cruzam trazem as mesmas linhas: cada uma entra uma vez só.
+          const vistas = new Set(anteriores.map((l) => l.id));
+          return [...anteriores, ...pagina.logs.filter((l) => !vistas.has(l.id))].slice(-MAX_LINHAS);
+        });
       } catch {
         /* a próxima releitura tenta de novo */
       }
@@ -104,27 +107,8 @@ export function AcompanharExecucao({ id, naJanela }: { id: string; naJanela?: { 
     void buscarLogs(true);
   }, [buscarLogs]);
 
-  useEffect(() => {
-    if (!token) return;
-    const fechar = abrirStream(
-      `/execucoes/${id}/avisos`,
-      token,
-      (evento) => {
-        if (evento.evento !== "mudou" || agendado.current) return;
-        agendado.current = setTimeout(() => {
-          agendado.current = null;
-          void refetch();
-          void buscarLogs(false);
-        }, 400);
-      },
-      { aoMudarConexao: setAoVivo },
-    );
-    return () => {
-      fechar();
-      if (agendado.current) clearTimeout(agendado.current);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, token, buscarLogs]);
+  // Um pedido por vez e no mínimo a cada 3 s (ver ``useAvisos``): a tela e o log juntos.
+  const aoVivo = useAvisos(`/execucoes/${id}/avisos`, () => Promise.all([refetch(), buscarLogs(false)]), 400);
 
   const agoraMs = useRelogio(Boolean(data?.rodando));
 
@@ -230,7 +214,8 @@ export function AcompanharExecucao({ id, naJanela }: { id: string; naJanela?: { 
             <TelaAoVivo key={janela?.numero ?? "unica"} data={data} passou={passou} janela={janela} />
           )}
           <LogAoVivo linhas={janela ? logs.filter((l) => l.item != null && janela.itens.includes(l.item)) : logs}
-            janela={janela?.numero} janelas={janela ? undefined : janelas} mostrarEsperas={mostrarEsperas} alternar={() => setMostrarEsperas((v) => !v)}
+            janela={janela?.numero} janelas={janela ? undefined : janelas}
+            telas={janelas.length > 1 ? janelas.map((j) => j.numero) : []} escolher={setJanelaEscolhida} mostrarEsperas={mostrarEsperas} alternar={() => setMostrarEsperas((v) => !v)}
             titulo={tecnica ? "Log ao vivo" : "Detalhes da execução"} />
         </div>
         </>
@@ -466,8 +451,9 @@ const CORES_NIVEL: Record<string, string> = {
   critico: "text-destructive font-semibold",
 };
 
-function LogAoVivo({ linhas, janela, janelas, mostrarEsperas, alternar, titulo }: {
-  linhas: LinhaDeLog[]; janela?: number; janelas?: Janela[]; mostrarEsperas: boolean; alternar: () => void; titulo: string;
+function LogAoVivo({ linhas, janela, janelas, telas = [], escolher, mostrarEsperas, alternar, titulo }: {
+  linhas: LinhaDeLog[]; janela?: number; janelas?: Janela[]; telas?: number[]; escolher?: (numero: number | null) => void;
+  mostrarEsperas: boolean; alternar: () => void; titulo: string;
 }) {
   const caixa = useRef<HTMLDivElement>(null);
   // O log de todas as janelas juntas: cada linha diz de qual tela é.
@@ -485,8 +471,19 @@ function LogAoVivo({ linhas, janela, janelas, mostrarEsperas, alternar, titulo }
     <section className="flex min-h-[24rem] flex-col overflow-hidden rounded-lg border border-border bg-card shadow-sm xl:max-h-[38rem]">
       <header className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
         <p className="flex items-center gap-2 font-semibold text-titulo">
-          <ScrollText className="h-4 w-4 text-muted-foreground" /> {titulo}{janela ? ` · tela ${janela}` : ""}
+          <ScrollText className="h-4 w-4 text-muted-foreground" /> {titulo}
         </p>
+        {telas.length > 1 && escolher && (
+          // Filtro do log por tela: o mesmo que clicar no quadro da tela, lá em cima.
+          <div className="flex flex-wrap gap-1" role="group" aria-label="Mostrar o log de" data-testid="filtro-de-tela">
+            {[null, ...telas].map((n) => (
+              <Button key={n ?? "todas"} size="sm" variant={(janela ?? null) === n ? "secondary" : "ghost"} aria-pressed={(janela ?? null) === n}
+                onClick={() => escolher(n)}>
+                {n == null ? "Todas" : `Tela ${n}`}
+              </Button>
+            ))}
+          </div>
+        )}
         <Button size="sm" variant="ghost" onClick={alternar} aria-pressed={mostrarEsperas}>
           {mostrarEsperas ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
           {mostrarEsperas ? "Ocultar esperas" : "Mostrar esperas"}
@@ -509,7 +506,10 @@ function LogAoVivo({ linhas, janela, janelas, mostrarEsperas, alternar, titulo }
               data-nivel={l.nivel ?? "info"}>
               <span className="mr-2 text-muted-foreground">{new Date(l.quando).toLocaleTimeString("pt-BR")}</span>
               {l.item && telaDoItem.has(l.item) ? (
-                <span className="mr-1.5 rounded bg-secondary px-1 font-sans font-semibold text-titulo">Tela {telaDoItem.get(l.item)}</span>
+                <button type="button" onClick={() => escolher?.(telaDoItem.get(l.item!) ?? null)} title="Mostrar só esta tela"
+                  className="mr-1.5 rounded bg-secondary px-1 font-sans font-semibold text-titulo hover:bg-primary hover:text-primary-foreground">
+                  Tela {telaDoItem.get(l.item)}
+                </button>
               ) : null}
               {l.item ? <span className="mr-1.5 text-muted-foreground">[{l.item}]</span> : null}
               {l.nivel === "passo" && <Camera className="mr-1 inline h-3 w-3 align-[-2px]" aria-label="Ação com print" />}

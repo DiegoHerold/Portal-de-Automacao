@@ -102,7 +102,7 @@ export function JanelaDaMaquina({ agentId }: { agentId: string }) {
   }
   const { toast } = useToast();
   const { data, error, refetch } = useApi<Janela>(`/janela/${encodeURIComponent(agentId)}`, { pollMs: 15000 });
-  useAvisos("/painel/avisos", () => void refetch(), 800);
+  useAvisos("/painel/avisos", () => refetch(), 800);
   const [vista, setVista] = useState<Vista>({ nome: "inicio" });
   const [executando, setExecutando] = useState<{ a: AutomacaoDaMaquina; terminal: boolean } | null>(null);
   const [publicando, setPublicando] = useState<AutomacaoLocal | null>(null);

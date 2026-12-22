@@ -135,18 +135,21 @@ def _tela(ultimo: EventoDaAutomacao, atuais: list[EventoDaAutomacao], agora: dat
 def _janelas(eventos: list[EventoDaAutomacao], agora: datetime, rodando: bool) -> list[dict[str, Any]]:
     """As janelas de uma execução que trata vários itens ao mesmo tempo (ADR-083). O contrato não tem "janela": cada
     janela trata um item por vez, então itens abertos juntos são janelas diferentes. O item novo fica no lugar que
-    vagou. Menos de duas: lista vazia, e a tela é uma só, como sempre."""
+    vagou por último: a janela que termina um item pega o próximo logo em seguida (no SDK, sem nada no meio). Antes era
+    o primeiro lugar vago, e quando a janela 2 terminava antes da 1, a empresa dela caía na tela 1. Menos de duas:
+    lista vazia, e a tela é uma só, como sempre."""
     lugares: list[dict[str, Any]] = []
     onde: dict[tuple[str, Any], dict[str, Any]] = {}
     for e in eventos:
         item = e.payload.get("item")
         chave = (e.tentativa, item)
         if e.tipo == "item.iniciado" and not (chave in onde and onde[chave]["aberto"] == item):
-            lugar = next((x for x in lugares if x["tentativa"] == e.tentativa and x["aberto"] is None), None)
+            vagos = [x for x in lugares if x["tentativa"] == e.tentativa and x["aberto"] is None]
+            lugar = max(vagos, key=lambda x: x["vagou"]) if vagos else None
             if lugar is None:
                 lugar = {"tentativa": e.tentativa, "itens": [], "eventos": [], "passo": None}
                 lugares.append(lugar)
-            lugar.update(aberto=item, rotulo=e.payload.get("rotulo"), inicio=e.quando, eventos=[])
+            lugar.update(aberto=item, rotulo=e.payload.get("rotulo"), inicio=e.quando, eventos=[], vagou=None)
             lugar["itens"].append(item)
             onde[chave] = lugar
         lugar = onde.get(chave)
@@ -157,6 +160,7 @@ def _janelas(eventos: list[EventoDaAutomacao], agora: datetime, rodando: bool) -
             lugar["passo"] = e
         elif e.tipo == "item.concluido" and lugar["aberto"] == item:
             lugar["aberto"] = None
+            lugar["vagou"] = (e.quando, e.sequencia)
     if len(lugares) < 2:
         return []
     saida = []

@@ -76,7 +76,12 @@ linha do tempo de Máquinas e das Pendências.
 - **Log ao vivo**: até as últimas 1000 linhas, com hora, item e cor por nível; acompanha o fim do
   log enquanto a pessoa não rolar para cima. Botão "Mostrar esperas / Ocultar esperas". Cada passo
   (ação registrada com print) também entra no log, com um ícone de câmera; com várias janelas e o log
-  de todas junto, cada linha diz de qual **Tela** é.
+  de todas junto, cada linha diz de qual **Tela** é. Com várias janelas, o alto do log tem o filtro
+  **Todas · Tela 1 · Tela 2…** (o mesmo que clicar no quadro); clicar na etiqueta "Tela N" de uma linha
+  também filtra.
+- **Ao vivo sem pesar**: a tela recarrega no máximo a cada 3 s e um pedido por vez (o Painel e a janela
+  da máquina também); as imagens vêm no máximo 4 de cada vez, as telas grandes antes das miniaturas, e
+  a miniatura só é pedida quando aparece na trilha.
 - **Imagem chegando**: o passo e o print chegam ao Portal separados (no modo agente, o Agent sobe o
   print logo depois). Enquanto o print não chegou, o quadro mostra "Imagem chegando…" e tenta de novo
   sozinho por cerca de 2 min; depois disso, "Imagem indisponível" com **Tentar de novo**. Se a

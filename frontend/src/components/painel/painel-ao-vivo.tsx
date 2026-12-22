@@ -40,7 +40,7 @@ export function PainelAoVivo() {
   // ADR-082: sem "Detalhes técnicos", o Painel geral não divide por máquina e mostra o trabalho todo junto.
   const tecnica = veDetalhesTecnicos(user);
   const { data, error, refetch } = useApi<Painel>("/painel", { pollMs: 30000 });
-  const aoVivo = useAvisos("/painel/avisos", () => void refetch(), 800);
+  const aoVivo = useAvisos("/painel/avisos", () => refetch(), 800);
   const passou = useSegundosDesde(data?.gerado_em, Boolean(data?.execucoes.length));
   const [modo, setModo] = useState<"monitores" | "central">("monitores");
   const [grade, setGrade] = useState<number>(4);

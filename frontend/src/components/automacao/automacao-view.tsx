@@ -49,7 +49,7 @@ export function AutomacaoView({ id }: { id: string }) {
   const automacao = useApi<Automation>(`/automations/${id}`);
   const painel = useApi<Painel>("/painel", { pollMs: 30000 });
   const fila = useApi<VisaoFila>("/fila", { pollMs: 30000 });
-  const aoVivo = useAvisos("/painel/avisos", () => { void painel.refetch(); void fila.refetch(); }, 800);
+  const aoVivo = useAvisos("/painel/avisos", () => Promise.all([painel.refetch(), fila.refetch()]), 800);
   const [aba, setAba] = useState<Aba>("geral");
   const [executando, setExecutando] = useState(false);
   const { token, user } = useAuth();

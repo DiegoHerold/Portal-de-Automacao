@@ -46,7 +46,8 @@ argumento:
 Cada janela é uma thread com o seu próprio item: etapas, logs, prints e pendências saem separados e o Portal mostra
 uma tela ao vivo por janela. É uma execução só (um progresso, um resultado, um "Parar"). As janelas abrem uma de cada
 vez e pegam o próximo item da mesma fila; um grupo fica inteiro na mesma janela. Se uma janela se perder
-(``JanelaPerdida``), o item dela fica com erro e as outras seguem. O que as janelas dividem (um arquivo, um dicionário)
+(``JanelaPerdida``), o item dela volta para a fila e outra janela faz (uma vez só; na segunda, fica com erro), e as
+outras seguem. Sem outra janela aberta, fica com erro. O que as janelas dividem (um arquivo, um dicionário)
 precisa de ``threading.Lock`` na automação. O print tem de ser da janela (a página), não da tela inteira.
 
 Execução continuada: o Portal manda só os itens que faltaram, cada um com ``retomada``; ``item.ja_feita("etapa")``
@@ -215,6 +216,8 @@ class _Lote:
         self.abandonadas = False  # a execução acabou sem esperar a janela presa
         self.abrindo = threading.Lock()  # uma janela abre de cada vez
         self.contando = threading.Lock()  # o progresso nunca anda para trás
+        self.vivas = 0  # janelas que ainda podem pegar um item (abertas ou esperando para abrir)
+        self.devolvidos: set[str] = set()  # itens que já voltaram para a fila uma vez
 
     # -- uma janela: na própria thread, como sempre ------------------------------------
     def em_sequencia(self) -> None:
@@ -245,6 +248,7 @@ class _Lote:
     # -- várias janelas: uma thread por janela, cada uma com o seu item ------------------
     def em_paralelo(self, quantas: int, primeira_sozinha: bool) -> None:
         self.quantas = quantas
+        self.vivas = quantas
         if not primeira_sozinha:
             self.liberadas.set()
         self.a.progresso(0, self.resultado.total, f"em {quantas} janelas")
@@ -306,6 +310,8 @@ class _Lote:
                     self.a.log(f"A janela {numero} {'terminou com erro' if abriu else 'não abriu'}: "
                                f"{exc or exc.__class__.__name__}. As outras seguem.", nivel="aviso")
             finally:
+                with self.contando:
+                    self.vivas -= 1
                 if numero == 1 and not self.liberadas.is_set():
                     self.encerrar.set()  # a primeira saiu sem nenhum item bem feito: as outras não abrem às cegas
 
@@ -321,9 +327,11 @@ class _Lote:
                     return
                 try:
                     self.fazer(item, recurso)
-                except JanelaPerdida:
-                    if unidade[feitos + 1:]:
-                        self.fila.appendleft(unidade[feitos + 1:])
+                except JanelaPerdida as exc:
+                    # Devolvido: o próprio item volta, na frente, para a próxima janela que ficar livre.
+                    resto = unidade[feitos if getattr(exc, "devolvido", False) else feitos + 1:]
+                    if resto:
+                        self.fila.appendleft(resto)
                     raise
                 if self.fatal is not None:
                     self.encerrar.set()
@@ -366,6 +374,12 @@ class _Lote:
                 # A janela foi fechada pelo cancelamento: o item foi cancelado, não deu errado.
                 a.concluir_item("cancelado")
                 raise ParadaSolicitada(str(exc)) from exc
+            if isinstance(exc, JanelaPerdida) and self.devolver(item):
+                a.log(f"{item.nome}: a janela saiu ({exc or 'foi fechada'}). O item volta para a fila e outra janela faz.",
+                      nivel="aviso")
+                a.concluir_item("cancelado", "voltou para a fila: outra janela faz")
+                exc.devolvido = True  # type: ignore[attr-defined]
+                raise
             a.log(_texto_do_erro(item, exc), nivel="erro")
             a.concluir_item("erro", str(exc) or exc.__class__.__name__)
             resultado.erros[item.chave] = str(exc) or exc.__class__.__name__
@@ -376,6 +390,15 @@ class _Lote:
         else:
             (resultado.atencao if a.item_com_atencao else resultado.ok).append(item.chave)
             a.concluir_item("ok")
+
+
+    def devolver(self, item: Item) -> bool:
+        """Outra janela ainda pode fazer o item (e ele não voltou antes): volta para a fila em vez de ficar com erro."""
+        with self.contando:
+            if self.quantas < 2 or self.vivas < 2 or item.chave in self.devolvidos or self.encerrar.is_set():
+                return False
+            self.devolvidos.add(item.chave)
+            return True
 
 
 def _sem_janelas(exc: BaseException | None) -> ErroFatal:
