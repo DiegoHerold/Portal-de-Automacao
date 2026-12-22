@@ -3,7 +3,8 @@
 Funções puras: recebem o histórico já lido e devolvem a estimativa com a base de onde
 ela veio. Nenhuma regra inventa número.
 
-1. Cada item tem o seu histórico; um item nunca serve de base para outro.
+1. Cada item tem o seu histórico. Item sem nenhum histórico próprio daquela etapa usa a mediana dos outros itens
+   da automação (22/12/2026, ADR-092): é menos preciso que o próprio, e a base diz isso.
 2. Etapa = mediana das 5 últimas execuções concluídas daquela etapa, naquele item,
    naquela automação.
 3. Etapa por tarefa = segundos por tarefa x tarefas restantes (na retomada, só o que falta).
@@ -15,6 +16,9 @@ ela veio. Nenhuma regra inventa número.
 9. Sem base: sem número, com o motivo, e fora da soma.
 10. Job = soma das etapas; execução = soma dos jobs.
 11. Toda estimativa diz de onde veio.
+12. A execução inteira (Histórico, Agenda): segundos por item das últimas execuções que deram certo (o tempo sem as
+    pausas, vezes as janelas, dividido pelos itens), vezes os itens, dividido pelas janelas. Sem dizer quantos: a
+    mediana dos itens dessas execuções (uma rodada de um item só não encolhe a previsão) e as janelas da mais recente.
 """
 
 from __future__ import annotations
@@ -25,6 +29,8 @@ from statistics import median
 from typing import Iterable, Sequence
 
 AMOSTRAS = 5
+AMOSTRAS_DE_OUTROS = 20  # regra 1: itens diferentes variam mais, a mediana pede mais amostras
+SUCESSO = ("succeeded", "partially_succeeded")
 
 SEM_HISTORICO = "sem_historico_etapa"
 CONFIGURACAO_MUDOU = "configuracao_mudou"
@@ -61,6 +67,8 @@ class Base:
     amostras: int
 
     def texto(self) -> str:
+        if self.tipo == "outros_itens":
+            return f"mediana de {self.amostras} item(ns) da automação (este item ainda não tem histórico)"
         alvo = {"item": "do item", "automacao": "da automação"}[self.tipo]
         return f"últimas {self.amostras} execuções {alvo}" if self.amostras != 1 else f"última execução {alvo}"
 
@@ -168,7 +176,7 @@ def estimar_etapa(etapa: EtapaDeclarada, automation_id: int, item: str | None, a
         and (not etapa.por_item or m.item == item)
         and m.fim is not None and m.fim < corte
     ]
-    if etapa.por_item:
+    if etapa.por_item and validas:
         mesma_configuracao = [m for m in validas if m.assinatura == assinatura]
         if not mesma_configuracao:
             motivo = CONFIGURACAO_MUDOU if execucoes_concluidas(validas) else SEM_HISTORICO
@@ -176,9 +184,15 @@ def estimar_etapa(etapa: EtapaDeclarada, automation_id: int, item: str | None, a
         validas = mesma_configuracao
 
     ultimas = execucoes_concluidas(validas)[:AMOSTRAS]
+    tipo = "item" if etapa.por_item else "automacao"
+    if not ultimas and etapa.por_item and not validas:
+        # Regra 1: nenhum histórico deste item nesta etapa; vale o dos outros itens.
+        outros = [m for m in historico if m.automation_id == automation_id and m.etapa == etapa.chave
+                  and m.execution_id != execucao_atual and m.item != item and m.fim is not None and m.fim < corte]
+        ultimas, tipo = _concluidas_por_item(outros)[:AMOSTRAS_DE_OUTROS], "outros_itens"
     if not ultimas:
         return EstimativaEtapa(etapa.chave, alvo, None, None, SEM_HISTORICO)
-    base = Base("item" if etapa.por_item else "automacao", len(ultimas))
+    base = Base(tipo, len(ultimas))
 
     if not etapa.por_tarefa:
         return EstimativaEtapa(etapa.chave, alvo, median(s for _, s, _ in ultimas), base)
@@ -190,10 +204,77 @@ def estimar_etapa(etapa: EtapaDeclarada, automation_id: int, item: str | None, a
     base = Base(base.tipo, len(com_tarefas))
     origem = "declaradas"
     if tarefas_restantes is None:
-        # Antes de a automação declarar, vale a quantidade da última execução deste mesmo item.
+        # Antes de a automação declarar, vale a quantidade da última execução deste mesmo item (ou do último item).
         tarefas_restantes, origem = com_tarefas[0][1], "ultima_execucao"
     restantes = max(tarefas_restantes, 0)
     return EstimativaEtapa(etapa.chave, alvo, por_tarefa * restantes, base, None, por_tarefa, restantes, origem)
+
+
+def _concluidas_por_item(medicoes: Iterable[Medicao]) -> list[tuple[datetime, float, int]]:
+    """Como ``execucoes_concluidas``, mas cada par execução e item conta uma vez (vários itens na mesma execução)."""
+    grupos: dict[tuple[str, str | None], list[Medicao]] = {}
+    for medicao in medicoes:
+        grupos.setdefault((medicao.execution_id, medicao.item), []).append(medicao)
+    concluidas = [c for partes in grupos.values() for c in execucoes_concluidas(partes)]
+    concluidas.sort(key=lambda c: c[0], reverse=True)
+    return concluidas
+
+
+@dataclass(frozen=True)
+class ResumoDeExecucao:
+    """Uma execução terminada, para o tempo da execução inteira (regra 12)."""
+
+    execution_id: str
+    situacao: str
+    inicio: datetime
+    fim: datetime
+    duracao_s: float          # do início ao fim, como no relógio
+    pausado_s: float          # esperando uma pessoa, reinício: fora da estimativa (regra 7)
+    itens: int                # itens que a execução chegou a começar
+    itens_ok: int = 0
+    itens_erro: int = 0
+    janelas: int = 1
+
+    @property
+    def liquida_s(self) -> float:
+        return max(self.duracao_s - self.pausado_s, 0.0)
+
+    @property
+    def por_item_s(self) -> float | None:
+        """Quanto um item ocupa uma janela: com 3 janelas, 3 itens andam juntos."""
+        return self.liquida_s * self.janelas / self.itens if self.itens else None
+
+
+@dataclass(frozen=True)
+class EstimativaDaExecucao:
+    segundos: float | None
+    por_item_s: float | None
+    itens: int | None
+    janelas: int
+    amostras: int
+    base: str                 # por_item | execucao | sem_historico
+
+    def texto(self) -> str:
+        if self.base == "sem_historico":
+            return "sem execução que tenha dado certo para medir"
+        de = f"últimas {self.amostras} execuções" if self.amostras != 1 else "última execução"
+        return f"tempo por item das {de}" if self.base == "por_item" else de
+
+
+def estimar_execucao(resumos: Sequence[ResumoDeExecucao], itens: int | None = None,
+                     janelas: int | None = None) -> EstimativaDaExecucao:
+    """Regra 12. ``itens`` vazio: a mediana dos itens das últimas que deram certo; ``janelas`` vazio: as da mais recente."""
+    boas = sorted((r for r in resumos if r.situacao in SUCESSO), key=lambda r: r.fim, reverse=True)
+    com_itens = [r for r in boas if r.itens > 0][:AMOSTRAS]
+    if com_itens:
+        por_item = median(r.por_item_s for r in com_itens)  # type: ignore[type-var]
+        quantos = round(median(r.itens for r in com_itens)) if itens is None else max(itens, 0)
+        juntas = max(1, min(janelas or com_itens[0].janelas, quantos or 1))
+        return EstimativaDaExecucao(por_item * quantos / juntas, por_item, quantos, juntas, len(com_itens), "por_item")
+    ultimas = boas[:AMOSTRAS]
+    if ultimas:
+        return EstimativaDaExecucao(median(r.liquida_s for r in ultimas), None, None, 1, len(ultimas), "execucao")
+    return EstimativaDaExecucao(None, None, itens, max(janelas or 1, 1), 0, "sem_historico")
 
 
 def somar(partes: Sequence[EstimativaEtapa | EstimativaSoma]) -> EstimativaSoma:

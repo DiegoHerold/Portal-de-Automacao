@@ -21,7 +21,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 from croniter import croniter
-from sqlalchemy import func, or_, select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from modules.access.infrastructure.orm.models import AccessUserRecord
@@ -666,71 +666,29 @@ def _load_agent_names(db: Session, execution_ids: set[str]) -> dict[str, str]:
 
 
 def _load_duration_estimates(db: Session, schedules: list[ScheduleDTO]) -> dict[tuple[str, str], tuple[float, str, int]]:
-    automation_version_ids = sorted({str(s.automation_version_id) for s in schedules if s.automation_version_id})
-    automation_ids_only = sorted({str(s.automation_id) for s in schedules if s.automation_id and not s.automation_version_id})
+    """Quanto a próxima execução deve levar (22/12/2026, ADR-092): a mesma estimativa do Histórico (regra 12): tempo
+    por item das últimas execuções que deram certo, sem as pausas, com os itens e as janelas da mais recente. Muda a
+    cada execução que termina, então o bloco na agenda acompanha. Vale para a automação, em qualquer versão."""
+    from modules.telemetry.domain.estimativas import estimar_execucao
+    from modules.telemetry.infrastructure.repositories.tempos_das_execucoes import resumos_de_execucoes
 
+    versoes = {int(s.automation_version_id) for s in schedules if s.automation_version_id}
+    da_versao: dict[int, int] = {}
+    if versoes:
+        da_versao = dict(db.execute(select(CatalogAutomationVersionRecord.id, CatalogAutomationVersionRecord.automation_id)
+                                    .where(CatalogAutomationVersionRecord.id.in_(versoes))).all())
+    automacoes = {int(s.automation_id) for s in schedules if s.automation_id} | set(da_versao.values())
+    resumos = resumos_de_execucoes(db, sorted(automacoes), limite=DURATION_HISTORY_SAMPLE + 2)
     result: dict[tuple[str, str], tuple[float, str, int]] = {}
-
-    if automation_version_ids:
-        version_ids_int = [int(v) for v in automation_version_ids]
-        subq = (
-            select(
-                TaskExecutionRecord.automation_version_id.label("key"),
-                OrchestrationExecutionRecord.started_at.label("started_at"),
-                OrchestrationExecutionRecord.completed_at.label("completed_at"),
-                func.row_number()
-                .over(partition_by=TaskExecutionRecord.automation_version_id, order_by=OrchestrationExecutionRecord.completed_at.desc())
-                .label("rn"),
-            )
-            .join(OrchestrationExecutionRecord, OrchestrationExecutionRecord.id == TaskExecutionRecord.execution_id)
-            .where(
-                TaskExecutionRecord.automation_version_id.in_(version_ids_int),
-                OrchestrationExecutionRecord.status.in_(("succeeded", "partially_succeeded")),
-                OrchestrationExecutionRecord.started_at.is_not(None),
-                OrchestrationExecutionRecord.completed_at.is_not(None),
-            )
-        ).subquery()
-        rows = db.execute(
-            select(subq.c.key, func.avg(func.extract("epoch", subq.c.completed_at - subq.c.started_at)), func.count())
-            .where(subq.c.rn <= DURATION_HISTORY_SAMPLE)
-            .group_by(subq.c.key)
-        ).all()
-        for key, avg_seconds, count in rows:
-            if avg_seconds is None:
-                continue
-            result[("automation_version", str(key))] = (float(avg_seconds), _confidence(count), int(count))
-
-    if automation_ids_only:
-        ids_int = [int(v) for v in automation_ids_only]
-        subq = (
-            select(
-                CatalogAutomationVersionRecord.automation_id.label("key"),
-                OrchestrationExecutionRecord.started_at.label("started_at"),
-                OrchestrationExecutionRecord.completed_at.label("completed_at"),
-                func.row_number()
-                .over(partition_by=CatalogAutomationVersionRecord.automation_id, order_by=OrchestrationExecutionRecord.completed_at.desc())
-                .label("rn"),
-            )
-            .select_from(TaskExecutionRecord)
-            .join(OrchestrationExecutionRecord, OrchestrationExecutionRecord.id == TaskExecutionRecord.execution_id)
-            .join(CatalogAutomationVersionRecord, CatalogAutomationVersionRecord.id == TaskExecutionRecord.automation_version_id)
-            .where(
-                CatalogAutomationVersionRecord.automation_id.in_(ids_int),
-                OrchestrationExecutionRecord.status.in_(("succeeded", "partially_succeeded")),
-                OrchestrationExecutionRecord.started_at.is_not(None),
-                OrchestrationExecutionRecord.completed_at.is_not(None),
-            )
-        ).subquery()
-        rows = db.execute(
-            select(subq.c.key, func.avg(func.extract("epoch", subq.c.completed_at - subq.c.started_at)), func.count())
-            .where(subq.c.rn <= DURATION_HISTORY_SAMPLE)
-            .group_by(subq.c.key)
-        ).all()
-        for key, avg_seconds, count in rows:
-            if avg_seconds is None:
-                continue
-            result[("automation", str(key))] = (float(avg_seconds), _confidence(count), int(count))
-
+    por_automacao: dict[int, tuple[float, str, int]] = {}
+    for automation_id in automacoes:
+        estimativa = estimar_execucao(resumos.get(automation_id, []))
+        if estimativa.segundos is not None:
+            por_automacao[automation_id] = (estimativa.segundos, _confidence(estimativa.amostras * 2), estimativa.amostras)
+            result[("automation", str(automation_id))] = por_automacao[automation_id]
+    for versao, automation_id in da_versao.items():
+        if automation_id in por_automacao:
+            result[("automation_version", str(versao))] = por_automacao[automation_id]
     return result
 
 

@@ -10,7 +10,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { apiRequest } from "@/lib/api";
 import { SITUACOES } from "@/lib/acompanhar";
 import { codigoAoLado, colunaDoCodigo } from "@/lib/codigo-do-item";
-import { duracao, horario, relativo } from "@/lib/fila";
+import { duracaoExata, horario, relativo } from "@/lib/fila";
 import type { ExecucaoNoHistorico } from "@/lib/painel";
 import { cn } from "@/lib/utils";
 import { ErrorState } from "@/components/shared/error-state";
@@ -28,6 +28,15 @@ type TempoDeEtapa = {
   ultimo_s: number | null;
   quando: string | null;
   falhas: number;
+};
+type ExecucaoMedida = {
+  execucao_id: string; situacao: string; iniciada_em: string; concluida_em: string; duracao_s: number; pausado_s: number;
+  liquida_s: number; itens: number; itens_ok: number; itens_erro: number; janelas: number; por_item_s: number | null;
+};
+type TemposGerais = {
+  estimativa: { segundos: number | null; por_item_s: number | null; itens: number | null; janelas: number; amostras: number;
+    base: "por_item" | "execucao" | "sem_historico"; texto: string };
+  execucoes: ExecucaoMedida[];
 };
 type Resumo = { dias: number | null; total: number; concluidas: number; com_falha: number; canceladas: number; duracao_media_s: number | null };
 type Pagina = { execucoes: ExecucaoNoHistorico[]; cursor: string | null };
@@ -61,7 +70,7 @@ export function HistoricoView() {
           <p className="mt-1 max-w-3xl text-base text-muted-foreground">
             {aba === "execucoes"
               ? "O que já rodou: quando, quanto tempo levou comparado ao previsto e como terminou."
-              : "Quanto cada etapa costuma levar para um item. O Portal usa esses tempos para prever quando cada execução termina, na Fila e no Painel."}
+              : "Quanto cada execução levou, com quantos itens, e quanto a próxima deve levar. O Portal usa esses tempos na Fila, no Painel e na Agenda."}
           </p>
         </div>
         <div className="flex rounded-lg border border-border bg-card p-1" role="tablist" aria-label="Seções do histórico">
@@ -152,7 +161,7 @@ function Execucoes() {
           { rotulo: "Execuções", valor: r?.total, icone: Clock3 },
           { rotulo: "Concluídas", valor: r?.concluidas, icone: CheckCircle2 },
           { rotulo: "Com falha", valor: r?.com_falha, icone: XCircle, alerta: (r?.com_falha ?? 0) > 0 },
-          { rotulo: "Tempo médio", valor: r?.duracao_media_s != null ? duracao(r.duracao_media_s) : "—", icone: Timer },
+          { rotulo: "Tempo médio", valor: r?.duracao_media_s != null ? duracaoExata(r.duracao_media_s) : "—", icone: Timer },
         ].map(({ rotulo, valor, icone: Icone, alerta }) => (
           <div key={rotulo} className="px-6 py-4">
             <dt className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.16em] faixa-rotulo"><Icone className="h-4 w-4" /> {rotulo}</dt>
@@ -229,9 +238,9 @@ function comparacao(h: ExecucaoNoHistorico): { texto: string; tom: string } {
   if (h.duracao_s == null) return { texto: "sem duração", tom: "text-muted-foreground" };
   if (h.previsto_s == null) return { texto: "sem previsão no início", tom: "text-muted-foreground" };
   const dif = h.duracao_s - h.previsto_s;
-  if (dif > Math.max(60, h.previsto_s * 0.1)) return { texto: `${duracao(dif).replace("~ ", "")} acima do previsto (${duracao(h.previsto_s)})`, tom: "text-warning" };
-  if (-dif > Math.max(60, h.previsto_s * 0.1)) return { texto: `${duracao(-dif).replace("~ ", "")} abaixo do previsto`, tom: "text-success" };
-  return { texto: `dentro do previsto (${duracao(h.previsto_s)})`, tom: "text-muted-foreground" };
+  if (dif > Math.max(60, h.previsto_s * 0.1)) return { texto: `${duracaoExata(dif).replace("~ ", "")} acima do previsto (${duracaoExata(h.previsto_s)})`, tom: "text-warning" };
+  if (-dif > Math.max(60, h.previsto_s * 0.1)) return { texto: `${duracaoExata(-dif).replace("~ ", "")} abaixo do previsto`, tom: "text-success" };
+  return { texto: `dentro do previsto (${duracaoExata(h.previsto_s)})`, tom: "text-muted-foreground" };
 }
 
 export function LinhaDoHistorico({ h }: { h: ExecucaoNoHistorico }) {
@@ -253,7 +262,7 @@ export function LinhaDoHistorico({ h }: { h: ExecucaoNoHistorico }) {
           {h.iniciada_em ? horario(h.iniciada_em) : "—"} <ArrowRight className="h-3.5 w-3.5" /> {h.concluida_em ? horario(h.concluida_em) : "—"}
         </p>
         <div>
-          <p className="text-xl font-semibold leading-tight text-titulo">{h.duracao_s != null ? duracao(h.duracao_s) : "—"}</p>
+          <p className="text-xl font-semibold leading-tight text-titulo">{h.duracao_s != null ? duracaoExata(h.duracao_s) : "—"}</p>
           <p className={cn("text-sm", c.tom)}>{c.texto}</p>
         </div>
         <Badge tone={s.tom} className="justify-self-start px-3 py-1 text-sm md:justify-self-end">{s.texto}</Badge>
@@ -267,6 +276,128 @@ type ItemDaLista = { chave: string; rotulo: string };
 function Tempos() {
   const automacoes = useApi<Automation[]>("/automations");
   const [automacao, setAutomacao] = useState("");
+  const [visao, setVisao] = useState<"execucao" | "item">("execucao");
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end gap-4">
+        <label className="flex min-w-[18rem] flex-col gap-1.5 text-sm font-semibold uppercase tracking-wider text-muted-foreground">Automação
+          <select value={automacao} onChange={(e) => setAutomacao(e.target.value)} aria-label="Automação"
+            className="h-11 w-full rounded-lg border border-input bg-card px-3 text-base font-normal normal-case tracking-normal text-foreground">
+            <option value="">Escolha a automação…</option>
+            {(Array.isArray(automacoes.data) ? automacoes.data : []).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select>
+        </label>
+        {automacao && (
+          <div className="flex rounded-lg border border-border bg-card p-1" role="tablist" aria-label="Como ver os tempos">
+            {([["execucao", "Por execução"], ["item", "Por item"]] as const).map(([chave, rotulo]) => (
+              <button key={chave} role="tab" aria-selected={visao === chave} onClick={() => setVisao(chave)} data-testid={`visao-${chave}`}
+                className={cn("rounded-md px-4 py-1.5 text-sm font-medium",
+                  visao === chave ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>
+                {rotulo}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      {!automacao ? (
+        <div className="rounded-xl border border-dashed border-border px-6 py-16 text-center text-muted-foreground">
+          Escolha a automação para ver quanto cada execução levou e quanto a próxima deve levar.
+        </div>
+      ) : visao === "execucao" ? <TemposPorExecucao automacao={automacao} /> : <TemposPorItem automacao={automacao} />}
+    </div>
+  );
+}
+
+/** A execução inteira: o tempo exato de cada uma, quantos itens, em quantas janelas, e quanto a próxima deve levar. */
+function TemposPorExecucao({ automacao }: { automacao: string }) {
+  const [itens, setItens] = useState("");
+  const [janelas, setJanelas] = useState("");
+  const consulta = new URLSearchParams();
+  if (/^\d+$/.test(itens)) consulta.set("itens", itens);
+  if (/^\d+$/.test(janelas) && Number(janelas) >= 1) consulta.set("janelas", janelas);
+  const tempos = useApi<TemposGerais>(`/automations/${automacao}/tempos/geral${consulta.size ? `?${consulta}` : ""}`);
+  if (tempos.error) return <ErrorState message={tempos.error} />;
+  if (!tempos.data) return <div className="skeleton h-64 w-full rounded-xl" />;
+  const { estimativa: e, execucoes } = tempos.data;
+  const maior = Math.max(1, ...execucoes.map((x) => x.duracao_s));
+  return (
+    <div className="space-y-6" data-testid="tempos-por-execucao">
+      <div className="grid gap-4 rounded-xl border border-border bg-card p-6 shadow-sm md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
+        <div>
+          <p className="text-sm text-muted-foreground">A próxima execução deve levar</p>
+          <p className="text-4xl font-semibold tabular-nums text-titulo" data-testid="estimativa-da-execucao">
+            {e.segundos != null ? duracaoExata(e.segundos) : "sem histórico"}
+          </p>
+          <p className="mt-1 text-base text-muted-foreground">
+            {e.base === "por_item"
+              ? <>{e.itens} item(ns) em {e.janelas} janela(s) · <b className="text-foreground">{duracaoExata(e.por_item_s)}</b> por item · {e.texto}</>
+              : e.texto}
+          </p>
+        </div>
+        {e.base === "por_item" && (
+          <div className="flex items-end gap-3" aria-label="Simular outra quantidade">
+            <label className="flex flex-col gap-1 text-sm text-muted-foreground">Itens
+              <input inputMode="numeric" value={itens} onChange={(x) => setItens(x.target.value.replace(/\D/g, ""))} placeholder={String(e.itens ?? "")}
+                className="h-10 w-24 rounded-lg border border-input bg-background px-3 text-base tabular-nums text-foreground" data-testid="simular-itens" />
+            </label>
+            <label className="flex flex-col gap-1 text-sm text-muted-foreground">Janelas
+              <input inputMode="numeric" value={janelas} onChange={(x) => setJanelas(x.target.value.replace(/\D/g, ""))} placeholder={String(e.janelas)}
+                className="h-10 w-20 rounded-lg border border-input bg-background px-3 text-base tabular-nums text-foreground" data-testid="simular-janelas" />
+            </label>
+          </div>
+        )}
+      </div>
+
+      {execucoes.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-border px-6 py-12 text-center text-muted-foreground">Nenhuma execução terminada ainda.</div>
+      ) : (
+        <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card" data-testid="execucoes-medidas">
+          <li className="hidden grid-cols-[11rem_9rem_6rem_minmax(0,1fr)_8rem] gap-4 px-5 py-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground md:grid">
+            <span>Quando</span><span>Itens</span><span>Janelas</span><span>Tempo</span><span className="text-right">Por item</span>
+          </li>
+          {execucoes.map((x) => {
+            const s = SITUACOES[x.situacao] ?? { texto: x.situacao, tom: "neutral" as const };
+            return (
+              <li key={x.execucao_id}>
+                <Link href={`/execucoes/${x.execucao_id}`} data-testid="execucao-medida"
+                  className="grid gap-2 px-5 py-3 hover:bg-muted/50 md:grid-cols-[11rem_9rem_6rem_minmax(0,1fr)_8rem] md:items-center md:gap-4">
+                  <div>
+                    <p className="font-medium tabular-nums text-titulo">{horario(x.iniciada_em)}</p>
+                    <Badge tone={s.tom} className="mt-0.5">{s.texto}</Badge>
+                  </div>
+                  <p className="text-base tabular-nums">
+                    <b className="text-titulo">{x.itens}</b>
+                    {x.itens > 0 && <span className="text-sm text-muted-foreground"> · {x.itens_ok} ok{x.itens_erro ? <span className="text-destructive"> · {x.itens_erro} erro</span> : null}</span>}
+                  </p>
+                  <p className="text-base tabular-nums">{x.janelas}</p>
+                  <div className="space-y-1">
+                    <p className="text-lg font-semibold tabular-nums text-titulo">{duracaoExata(x.duracao_s)}</p>
+                    <div className="h-2 overflow-hidden rounded-full bg-muted" aria-hidden>
+                      <div className="flex h-full" style={{ width: `${(x.duracao_s / maior) * 100}%` }}>
+                        <div className="h-full bg-primary" style={{ width: `${(x.liquida_s / Math.max(x.duracao_s, 1)) * 100}%` }} />
+                        <div className="h-full bg-warning/70" style={{ width: `${(x.pausado_s / Math.max(x.duracao_s, 1)) * 100}%` }} />
+                      </div>
+                    </div>
+                    {x.pausado_s >= 1 && (
+                      <p className="text-sm text-muted-foreground">{duracaoExata(x.liquida_s)} trabalhando · <span className="text-warning">{duracaoExata(x.pausado_s)} esperando</span></p>
+                    )}
+                  </div>
+                  <p className="text-base tabular-nums md:text-right">{x.por_item_s != null ? duracaoExata(x.por_item_s) : "—"}</p>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <p className="text-sm text-muted-foreground">
+        Tempo exato do início ao fim. Em amarelo, o tempo parado esperando uma pessoa ou um reinício: fica fora da estimativa.
+        Por item: quanto um item ocupa uma janela. A estimativa usa a mediana disso nas últimas 5 execuções que deram certo.
+      </p>
+    </div>
+  );
+}
+
+function TemposPorItem({ automacao }: { automacao: string }) {
   const itens = useApi<{ itens: ItemDaLista[] }>(automacao ? `/automations/${automacao}/itens?limite=500` : null);
   const [item, setItem] = useState("");
   const [filtro, setFiltro] = useState("");
@@ -286,15 +417,9 @@ function Tempos() {
   return (
     <section className="grid gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]" data-testid="tempos">
       <div className="space-y-3">
-        <p className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">1. Automação</p>
-        <select value={automacao} onChange={(e) => setAutomacao(e.target.value)} aria-label="Automação"
-          className="h-11 w-full rounded-lg border border-input bg-card px-3">
-          <option value="">Escolha a automação…</option>
-          {(Array.isArray(automacoes.data) ? automacoes.data : []).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-        </select>
         {automacao && (
           <>
-            <p className="pt-2 text-sm font-semibold uppercase tracking-wider text-muted-foreground">2. Item</p>
+            <p className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Item</p>
             {itens.error ? (
               <input value={item} onChange={(e) => setItem(e.target.value.trim())} placeholder="Código do item, ex.: 5081"
                 className="h-11 w-full rounded-lg border border-input bg-card px-3" aria-label="Código do item" />
@@ -324,7 +449,7 @@ function Tempos() {
       <div>
         {!automacao || !item ? (
           <div className="rounded-xl border border-dashed border-border px-6 py-16 text-center text-muted-foreground">
-            Escolha a automação e um item para ver quanto cada etapa costuma levar.
+            Escolha um item para ver quanto cada etapa costuma levar para ele.
           </div>
         ) : tempos.error ? (
           <ErrorState message={tempos.error} />
@@ -339,7 +464,7 @@ function Tempos() {
               </div>
               <div className="text-right">
                 <p className="text-sm text-muted-foreground">Costuma levar, somando as etapas</p>
-                <p className="text-3xl font-semibold text-titulo">{total ? duracao(total) : "sem histórico"}</p>
+                <p className="text-3xl font-semibold text-titulo">{total ? duracaoExata(total) : "sem histórico"}</p>
               </div>
             </div>
             <ul className="space-y-4">
@@ -364,11 +489,11 @@ function Tempos() {
                     )}
                   </div>
                   <div className="md:text-right">
-                    <p className="text-lg font-semibold text-titulo">{t.tipico_s != null ? duracao(t.tipico_s) : <span className="text-base font-normal text-warning">sem histórico</span>}</p>
+                    <p className="text-lg font-semibold text-titulo">{t.tipico_s != null ? duracaoExata(t.tipico_s) : <span className="text-base font-normal text-warning">sem histórico</span>}</p>
                     {t.ultimo_s != null && (
-                      <p className="text-xs text-muted-foreground">última: {duracao(t.ultimo_s)}{t.quando ? ` · ${relativo(t.quando)}` : ""}</p>
+                      <p className="text-xs text-muted-foreground">última: {duracaoExata(t.ultimo_s)}{t.quando ? ` · ${relativo(t.quando)}` : ""}</p>
                     )}
-                    {t.por_tarefa_s != null && <p className="text-xs text-muted-foreground">{duracao(t.por_tarefa_s)} por tarefa</p>}
+                    {t.por_tarefa_s != null && <p className="text-xs text-muted-foreground">{duracaoExata(t.por_tarefa_s)} por tarefa</p>}
                   </div>
                 </li>
               ))}

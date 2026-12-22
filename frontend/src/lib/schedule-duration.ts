@@ -1,4 +1,5 @@
-import { formatDuration, formatTime } from "@/lib/utils";
+import { duracaoExata } from "@/lib/fila";
+import { formatTime } from "@/lib/utils";
 import type { ScheduleCalendarItem } from "@/types/schedule";
 
 /**
@@ -10,9 +11,9 @@ import type { ScheduleCalendarItem } from "@/types/schedule";
 export function confidenceLabel(confidence?: ScheduleCalendarItem["estimation_confidence"]): string {
   switch (confidence) {
     case "high":
-      return "média de várias execuções recentes";
+      return "tempo por item das últimas execuções, com os itens da mais recente";
     case "medium":
-      return "média de algumas execuções recentes";
+      return "tempo por item de algumas execuções recentes";
     case "low":
       return "baseado em poucas execuções — pouca confiança";
     default:
@@ -23,14 +24,14 @@ export function confidenceLabel(confidence?: ScheduleCalendarItem["estimation_co
 /** "Concluído em 18 min" | "Em andamento há 6 min" | "Duração média: aprox. 25 min" | "Duração não estimada". */
 export function durationSummary(item: ScheduleCalendarItem, nowMs: number = Date.now()): string {
   if (item.duration_seconds != null) {
-    return `${formatDuration(item.duration_seconds)}`;
+    return `${duracaoExata(item.duration_seconds)}`;
   }
   if (item.actual_start && !item.actual_end) {
     const elapsed = (nowMs - new Date(item.actual_start).getTime()) / 1000;
-    return `em andamento há ${formatDuration(elapsed)}`;
+    return `em andamento há ${duracaoExata(elapsed)}`;
   }
   if (item.is_estimated && item.estimated_duration_seconds != null) {
-    return `aprox. ${formatDuration(item.estimated_duration_seconds)} (estimado)`;
+    return `deve levar ${duracaoExata(item.estimated_duration_seconds)} (estimado)`;
   }
   return "duração não estimada";
 }

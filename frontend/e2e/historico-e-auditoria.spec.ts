@@ -96,6 +96,16 @@ async function preparar(page: Page) {
       { chave: "5066", rotulo: "Empresa sozinha de teste", grupo: null, atributos: {}, ativo: true },
       { chave: "5081", rotulo: "Matriz de teste", grupo: null, atributos: {}, ativo: true },
       { chave: "5076", rotulo: "Filial de teste", grupo: "5081", atributos: {}, ativo: true }] });
+    if (caminho === "/automations/7/tempos/geral") {
+      const itens = Number(q.get("itens") ?? 40);
+      return json({ automation_id: 7,
+        estimativa: { segundos: itens * 63 / 3, por_item_s: 63, itens, janelas: 3, amostras: 2, base: "por_item", texto: "tempo por item das últimas 2 execuções" },
+        execucoes: [
+          { execucao_id: "exe_9", situacao: "succeeded", iniciada_em: em(-2000), concluida_em: em(-200), duracao_s: 1140, pausado_s: 300,
+            liquida_s: 840, itens: 40, itens_ok: 38, itens_erro: 2, janelas: 3, por_item_s: 63 },
+          { execucao_id: "exe_8", situacao: "partially_succeeded", iniciada_em: em(-90_000), concluida_em: em(-89_000), duracao_s: 252,
+            liquida_s: 252, pausado_s: 0, itens: 4, itens_ok: 4, itens_erro: 0, janelas: 1, por_item_s: 63 }] });
+    }
     if (caminho === "/automations/7/tempos") return json({ etapas: [
       { etapa: "abrir", nome: "Abrir a Domínio", base: "automacao", execucoes: 12, tipico_s: 90, por_tarefa_s: null, ultimo_s: 85, quando: em(-200), falhas: 0 },
       { etapa: "folha", nome: "Integrar a folha", base: "item", execucoes: 8, tipico_s: 600, por_tarefa_s: 20, ultimo_s: 780, quando: em(-200), falhas: 1 },
@@ -145,8 +155,23 @@ test("histórico: quanto tempo leva, escolhendo a automação e o item da lista"
   await abrir(page, "/historico");
   await page.getByRole("tab", { name: "Quanto tempo leva" }).click();
   await expect(page).toHaveURL(/aba=tempos/);
-  await expect(page.getByText("Escolha a automação e um item")).toBeVisible();
+  await expect(page.getByText("Escolha a automação para ver quanto cada execução levou")).toBeVisible();
   await page.getByLabel("Automação").selectOption("7");
+  // Por execução (o padrão): quantos itens, janelas, o tempo exato e quanto a próxima deve levar.
+  const porExecucao = page.getByTestId("tempos-por-execucao");
+  await expect(page.getByTestId("estimativa-da-execucao")).toHaveText("14 min");
+  await expect(porExecucao).toContainText("40 item(ns) em 3 janela(s) · 1 min 03 s por item");
+  const linhas = porExecucao.getByTestId("execucao-medida");
+  await expect(linhas).toHaveCount(2);
+  await expect(linhas.first()).toContainText("19 min");
+  await expect(linhas.first()).toContainText("14 min trabalhando · 5 min esperando");
+  await expect(linhas.first()).toContainText("38 ok · 2 erro");
+  await expect(linhas.nth(1)).toContainText("4 min 12 s");
+  await page.getByTestId("simular-itens").fill("10");
+  await expect(page.getByTestId("estimativa-da-execucao")).toHaveText("3 min 30 s");
+  await page.screenshot({ path: `${TELAS}/historico-tempos-execucao-1920.png`, fullPage: true, animations: "disabled" });
+  // Por item: quanto cada etapa leva para um item.
+  await page.getByTestId("visao-item").click();
   const itens = page.getByRole("listbox", { name: "Itens" });
   await expect(itens.getByRole("option")).toHaveCount(3);
   await page.getByLabel("Filtrar itens").fill("matriz");

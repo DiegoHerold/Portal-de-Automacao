@@ -10,7 +10,10 @@ Agenda das automações que rodam sozinhas em dia e hora marcados. A tela é um 
   - Abre mostrando das 8 h às 18 h; no dia de hoje, começa 1 h 30 antes da hora atual.
   - Uma linha vermelha marca a hora atual.
   - Ocorrências que se sobrepõem ficam lado a lado.
-  - O tamanho do bloco é a duração real (se já rodou) ou a estimada pelo histórico (mínimo de 30 min na tela).
+  - O tamanho do bloco é a duração real (se já rodou) ou a prevista (mínimo de 30 min na tela). A prevista é a mesma
+    do Histórico › Quanto tempo leva (ADR-092): o tempo por item das últimas execuções que deram certo, sem as pausas,
+    com a mediana dos itens dessas execuções e as janelas da mais recente, em qualquer versão da automação. Muda a cada execução que termina, e
+    o bloco acompanha.
   - Botões **+** e **−** no rodapé (ou Ctrl + roda do mouse) esticam ou encolhem as horas.
   - Clicar no dia do cabeçalho abre a visão Dia; na visão Dia há setas para o dia anterior e o seguinte.
 - **Mês**: cabe inteiro na tela, sem rolar (as semanas dividem a altura que sobra). Cada dia mostra as ocorrências que cabem na altura dele (hora e nome) e "+ N mais", que abre o dia.
@@ -40,15 +43,17 @@ Painel lateral com a situação da ocorrência, a situação do agendamento e ab
 
 ## O que dá para fazer
 
-- **Criar**: pelo botão Criar, clicando num horário vazio (Dia/Semana; o horário clicado já vem preenchido), clicando e arrastando para escolher o horário, ou clicando num dia vazio no Mês (vem às 08:00; dois cliques abrem o dia). Criar a partir de um dia já marca o tipo "Data específica".
-- **Formulário** (Novo agendamento / Editar agendamento):
-  - **O que agendar**: só **Automação** (escolha na lista).
-  - **Quando**:
-    - **Recorrência (horário fixo)**: Todo dia, Dias da semana (Seg a Dom), Mensal (dia do mês; 0 = último dia, tratado como dia 28) ou Data específica, mais o horário.
-    - **Intervalo (a cada N segundos)**: mínimo de 60 s, e não menos que o limite "intervalo mínimo entre repetições" definido em Governança > Limites.
+- **Criar**: pelo botão Criar, clicando num horário vazio (Dia/Semana; o horário clicado já vem preenchido), clicando e arrastando para escolher o horário, ou clicando num dia vazio no Mês (vem às 08:00; dois cliques abrem o dia). Criar a partir de um dia já marca **Uma vez**.
+- **Formulário** (Novo agendamento / Editar agendamento; 22/12/2026):
+  - **Automação** (escolha na lista) e, embaixo, "Costuma levar X (N itens em J janelas)": a mesma duração prevista da agenda.
+  - **Quando**, três escolhas lado a lado:
+    - **Uma vez**: o dia (vem hoje, ou amanhã se o horário já passou) e o horário.
+    - **Repetir**: Todo dia, Dias da semana (Seg a Dom) ou Todo mês (dia do mês; 0 = último dia, tratado como dia 28), mais o horário.
+    - **A cada**: um número em **minutos** ou **horas** (vai em segundos para o Portal); no mínimo 1 minuto, e não menos que o limite "intervalo mínimo entre repetições" de Governança > Limites.
+    - Com a duração prevista: "Começa às 08:00 e deve terminar por volta das 08:04".
   - **Próximas execuções**: prévia das 5 próximas datas, calculada pelo Portal enquanto se preenche.
-  - **Geral**: nome (opcional), fuso horário (padrão `America/Sao_Paulo`) e Ativo.
-  - **Política de atraso** e **Política de sobreposição** (ver abaixo).
+  - **Nome** (opcional) e **Ativo**.
+  - **Mais opções**, fechado: fuso horário (padrão `America/Sao_Paulo`), **Política de atraso** (tolerância em minutos) e **Política de sobreposição** (ver abaixo).
 - **Arrastar uma ocorrência** para outro dia ou hora muda o agendamento inteiro (não existe exceção por ocorrência):
   - data específica: muda a data e a hora;
   - todo dia: muda só a hora;
@@ -111,6 +116,7 @@ linhas Versão, Agent e Expressão cron.
   - `GET /schedules/{id}/history` — disparos do agendamento.
   - `POST /schedules/preview` — próximas datas, sem gravar.
   - `GET /automations` — automações para escolher.
+  - `GET /automations/{id}/tempos/geral` — a duração prevista mostrada no formulário.
 - Regras no backend:
   - `backend/modules/orchestration/scheduling/api/routes.py` (rotas e permissões) e `api/schemas.py` (validação, recusa do alvo fluxo)
   - `backend/modules/orchestration/scheduling/application/use_cases.py` (criar, mudar, situações, disparo, atraso e sobreposição)

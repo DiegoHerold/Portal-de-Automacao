@@ -77,6 +77,9 @@ async function preparar(page: Page, tema: "light" | "dark" = "light") {
     if (um) return json(req.method() === "GET" ? AGENDAMENTOS[um[1]] : { ...(AGENDAMENTOS[um[1]] as object), ...(corpo as object) });
     if (/^\/schedules\/\d+\/history$/.test(caminho)) return json([]);
     if (caminho === "/schedules/preview") return json({ occurrences: [] });
+    if (caminho === "/automations/7/tempos/geral") return json({ automation_id: 7, execucoes: [],
+      estimativa: { segundos: 252, por_item_s: 63, itens: 12, janelas: 3, amostras: 5, base: "por_item", texto: "tempo por item das últimas 5 execuções" } });
+    if (caminho === "/schedules" && req.method() === "POST") return json({ ...(AGENDAMENTOS["6"] as object), ...(corpo as object), id: 99 }, 201);
     if (caminho === "/automations") return json([{ id: 7, name: "Integração Contábil · Folha", slug: "ic", category_id: 1, executor_type: "direto",
       default_priority: "normal", timeout_seconds: 300, max_retries: 0, is_active: true }]);
     if (caminho === "/notificacoes") return json({ avisos: [], nao_lidas: 0 });
@@ -291,5 +294,35 @@ test("mês: dois cliques num dia abrem o dia (e não criam)", async ({ page }) =
   await expect(page.getByTestId("grade-de-horas").locator(`[data-dia="${DIAS[4]}"]`)).toBeVisible();
   await page.waitForTimeout(400);
   await expect(page.locator("#s-date")).toHaveCount(0);
+  expect(erros).toEqual([]);
+});
+
+
+test("novo agendamento: Uma vez em destaque, a cada N horas e quanto a automação deve levar", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const { pedidos, erros } = await preparar(page);
+  await abrir(page, `/schedules?visao=semana&data=${DIAS[0]}`);
+  await page.getByRole("button", { name: "Criar" }).first().click();
+  const folha = page.getByRole("dialog");
+  await expect(folha.getByTestId("frequencia-once")).toContainText("Uma vez");
+  await folha.getByLabel("Automação").selectOption("7");
+  // A mesma estimativa do Histórico e da Agenda, com o tempo exato.
+  await expect(folha.getByTestId("duracao-prevista")).toContainText("Costuma levar 4 min 12 s (12 item(ns) em 3 janela(s))");
+  // A cada 2 horas: o intervalo vai em segundos para o Portal.
+  await folha.getByTestId("frequencia-interval").click();
+  await folha.getByLabel("Unidade do intervalo").selectOption("3600");
+  await folha.locator("#s-interval").fill("2");
+  await expect(folha.locator("#s-time")).toHaveCount(0);
+  // Uma vez: o dia já vem preenchido, e a tela diz quando deve terminar.
+  await folha.getByTestId("frequencia-once").click();
+  await expect(folha.getByTestId("frequencia-once")).toHaveAttribute("aria-checked", "true");
+  await folha.locator("#s-date").fill(DIAS[4]);
+  await folha.locator("#s-time").fill("08:00");
+  await expect(folha.getByTestId("termina-por-volta")).toContainText("deve terminar por volta das 08:04");
+  await expect(folha.getByTestId("mais-opcoes-do-agendamento")).not.toHaveAttribute("open", "");
+  await page.screenshot({ path: `${TELAS}/novo-agendamento.png`, animations: "disabled" });
+  await folha.getByRole("button", { name: "Criar" }).click();
+  await expect.poll(() => pedidos.find((p) => p.metodo === "POST" && p.caminho === "/schedules")?.corpo)
+    .toMatchObject({ automation_id: 7, recurrence_type: "once", specific_date: DIAS[4], time_of_day: "08:00", schedule_type: null, interval_seconds: null });
   expect(erros).toEqual([]);
 });

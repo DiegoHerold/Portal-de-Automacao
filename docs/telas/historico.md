@@ -33,7 +33,20 @@ Duas abas no topo (a escolhida fica na URL, `?aba=tempos`):
 
 ### Quanto tempo leva
 
-- Escolha a automação e um item (lista com filtro por código ou nome; se a lista de itens não
+Escolha a automação. Duas visões (22/12/2026, ADR-092), **Por execução** (a padrão) e **Por item**. Todo tempo aqui
+é exato ("48 s", "4 min 12 s", "1 h 03 min"), nunca "< 1 min"; na aba Execuções, a duração também.
+
+**Por execução** (para automação que não precisa ser vista empresa a empresa, como o DET):
+- **A próxima execução deve levar**: o número em destaque, com "N item(ns) em J janela(s) · X por item" e de onde veio
+  (o tempo por item das últimas execuções que deram certo, com a mediana dos itens dessas execuções e as janelas da mais recente). Campos
+  **Itens** e **Janelas** simulam outra quantidade.
+- As últimas execuções terminadas (até 12), cada uma com: quando e a situação; itens (quantos ok e com erro);
+  janelas; o tempo exato do início ao fim, com a barra (em amarelo o tempo parado esperando uma pessoa ou um
+  reinício, "X trabalhando · Y esperando"); e o tempo por item (quanto um item ocupa uma janela). Clicar abre
+  **Acompanhar**.
+
+**Por item**:
+- Escolha um item (lista com filtro por código ou nome; se a lista de itens não
   carregar, um campo para digitar o código).
 - Para o item: o total que costuma levar somando as etapas e, por etapa:
   - nome; "para este item" ou "uma vez por execução"; quantas vezes rodou e quantas com falha;
@@ -130,7 +143,11 @@ técnicos. O corte é no servidor (`backend/modules/telemetry/application/visao_
   - `GET /historico/resumo?dias=&automacao=` — os números do topo.
   - `GET /automations` — lista para os filtros.
   - `GET /automations/{id}/itens?limite=500`, `GET /automations/{id}/tempos?item=` — aba
-    "Quanto tempo leva".
+    "Quanto tempo leva", por item.
+  - `GET /automations/{id}/tempos/geral?itens=&janelas=` — por execução: `{estimativa {segundos, por_item_s, itens,
+    janelas, amostras, base (por_item | execucao | sem_historico), texto}, execucoes [{execucao_id, situacao,
+    iniciada_em, concluida_em, duracao_s, pausado_s, liquida_s, itens, itens_ok, itens_erro, janelas, por_item_s}]}`
+    (`backend/modules/telemetry/infrastructure/repositories/tempos_das_execucoes.py`).
   - `GET /execucoes/{id}/acompanhar` — tudo da tela Acompanhar. Cada job traz `despacho`
     (`{preferencial, usada, alternativa, motivo, ordem, modo, prioridade_pedida, prioridade_aplicada,
     espera_s, em}`, ou `null` em job de antes de 17/12/2026; ADR-079).

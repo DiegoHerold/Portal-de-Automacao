@@ -36,11 +36,23 @@ def m(execucao: str, segundos: float, *, item: str | None = "5066", etapa: str =
 
 # -- Regra 1: cada item tem o seu histórico --------------------------------------------
 
-def test_regra_1_item_nunca_usa_historico_de_outro_item() -> None:
-    historico = [m(f"e{i}", 100, item="5081", dia=i) for i in range(1, 6)]
+def test_regra_1_o_historico_do_proprio_item_vale_antes_do_dos_outros() -> None:
+    historico = [m(f"e{i}", 100, item="5081", dia=i) for i in range(1, 6)] + [m("e9", 40, item="5066", dia=3)]
     estimativa = estimar_etapa(TROCAR, 1, "5066", ASS, historico, AGORA)
-    assert estimativa.segundos is None
-    assert estimativa.motivo == SEM_HISTORICO
+    assert (estimativa.segundos, estimativa.base) == (40, Base("item", 1))
+
+
+def test_regra_1_item_sem_historico_usa_a_mediana_dos_outros_itens() -> None:
+    historico = [m("e1", 100, item="5081"), m("e1", 60, item="5082"), m("e2", 80, item="5081", dia=2),
+                 m("e2", 10, item="5083", dia=2, situacao="erro")]
+    estimativa = estimar_etapa(TROCAR, 1, "5066", ASS, historico, AGORA)
+    assert (estimativa.segundos, estimativa.base, estimativa.motivo) == (80, Base("outros_itens", 3), None)
+    assert "este item ainda não tem histórico" in estimativa.base.texto()
+
+
+def test_regra_1_item_que_so_falhou_nao_pega_o_dos_outros() -> None:
+    historico = [m("e1", 100, item="5081"), m("e2", 30, item="5066", situacao="erro")]
+    assert estimar_etapa(TROCAR, 1, "5066", ASS, historico, AGORA).motivo == SEM_HISTORICO
 
 
 def test_regra_1_outra_automacao_tambem_nao_serve() -> None:
@@ -318,7 +330,7 @@ def _texto(*partes: str) -> str:
 
 def test_borda_item_com_chave_menor_nao_serve_de_base() -> None:
     historico = [m("e1", 100, item="5000")]
-    assert estimar_etapa(TROCAR, 1, "5066", ASS, historico, AGORA).segundos is None
+    assert estimar_etapa(TROCAR, 1, "5066", ASS, historico, AGORA).base == Base("outros_itens", 1)  # nunca "item"
 
 
 def test_borda_chaves_iguais_vindas_do_banco_sao_o_mesmo_item() -> None:
@@ -373,7 +385,7 @@ def test_borda_etapa_e_por_item_por_padrao_e_nao_por_tarefa() -> None:
     etapa = EtapaDeclarada("trocar_empresa", "Trocar empresa")
     assert (etapa.por_item, etapa.por_tarefa) == (True, False)
     historico = [m("e1", 10, item="5081")]
-    assert estimar_etapa(etapa, 1, "5066", ASS, historico, AGORA).segundos is None
+    assert estimar_etapa(etapa, 1, "5066", ASS, historico, AGORA).base == Base("outros_itens", 1)
 
 
 def test_borda_pausa_contida_em_outra_nao_encurta_a_maior() -> None:
@@ -440,3 +452,39 @@ def test_falta_divide_os_itens_pelas_janelas_e_mantem_as_etapas_sem_item() -> No
     assert fila.restante("e", "j", AGORA, agora) == (620.0, None)
     medidas += [SimpleNamespace(item_key=str(i), started_at=AGORA, completed_at=None, execution_attempt_id="t1") for i in range(3)]
     assert fila.restante("e", "j", AGORA, agora) == (220.0, None)
+
+
+# -- Regra 12: a execução inteira ----------------------------------------------------------
+
+def _resumo(n: int, liquida: float, itens: int, janelas: int = 1, situacao: str = "succeeded", pausa: float = 0):
+    from modules.telemetry.domain.estimativas import ResumoDeExecucao
+
+    return ResumoDeExecucao(f"x{n}", situacao, T0 + timedelta(days=n), T0 + timedelta(days=n, seconds=liquida + pausa),
+                            liquida + pausa, pausa, itens, itens, 0, janelas)
+
+
+def test_regra_12_tempo_por_item_vezes_itens_dividido_pelas_janelas() -> None:
+    from modules.telemetry.domain.estimativas import estimar_execucao
+
+    # 40 itens em 3 janelas levaram 800 s (sem a pausa de 5 min): 60 s por item numa janela.
+    resumos = [_resumo(1, 1200, 20, 1), _resumo(2, 800, 40, 3, pausa=300), _resumo(3, 50, 1, 1, situacao="failed")]
+    estimativa = estimar_execucao(resumos)
+    # Sem dizer quantos: a mediana dos itens (30) e as janelas da mais recente (3).
+    assert (estimativa.por_item_s, estimativa.itens, estimativa.janelas, estimativa.amostras) == (60, 30, 3, 2)
+    assert estimativa.segundos == 600
+    assert estimar_execucao(resumos, itens=10, janelas=2).segundos == 300
+
+
+def test_regra_12_uma_rodada_de_um_item_so_nao_encolhe_a_previsao() -> None:
+    from modules.telemetry.domain.estimativas import estimar_execucao
+
+    resumos = [_resumo(1, 2400, 40), _resumo(2, 2400, 40), _resumo(3, 60, 1)]
+    assert estimar_execucao(resumos).itens == 40 and estimar_execucao(resumos).segundos == 2400
+
+
+def test_regra_12_sem_itens_usa_a_mediana_das_execucoes_e_sem_nada_nao_inventa() -> None:
+    from modules.telemetry.domain.estimativas import estimar_execucao
+
+    assert estimar_execucao([_resumo(1, 100, 0), _resumo(2, 300, 0), _resumo(3, 200, 0)]).segundos == 200
+    vazia = estimar_execucao([_resumo(1, 100, 3, situacao="failed")])
+    assert (vazia.segundos, vazia.base) == (None, "sem_historico")

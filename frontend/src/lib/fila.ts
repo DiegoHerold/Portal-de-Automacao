@@ -127,6 +127,16 @@ export function duracao(segundos: number | null | undefined): string {
   return `~ ${h} h ${String(resto).padStart(2, "0")} min`;
 }
 
+/** O tempo exato, para o que já aconteceu ou foi medido: "48 s", "4 min 12 s", "1 h 03 min". */
+export function duracaoExata(segundos: number | null | undefined): string {
+  if (segundos == null || Number.isNaN(segundos)) return "—";
+  const s = Math.max(0, Math.round(segundos));
+  if (s < 60) return `${s} s`;
+  if (s < 3600) return `${Math.floor(s / 60)} min${s % 60 ? ` ${String(s % 60).padStart(2, "0")} s` : ""}`;
+  const min = Math.floor((s % 3600) / 60);
+  return `${Math.floor(s / 3600)} h ${String(min).padStart(2, "0")} min`;
+}
+
 /** "14:32" hoje, "amanhã 08:10", "12/11 08:10" depois. */
 export function horario(iso: string | null | undefined, agora: Date = new Date()): string {
   if (!iso) return "—";

@@ -235,6 +235,34 @@ def get_execution_estimate(
 automation_times_router = APIRouter(prefix="/automations")
 
 
+@automation_times_router.get("/{automation_id}/tempos/geral")
+def get_execution_times(
+    automation_id: int,
+    itens: int | None = Query(None, ge=0, le=100000),
+    janelas: int | None = Query(None, ge=1, le=20),
+    db: Session = Depends(get_db),
+    user: Any = Depends(get_current_user),
+) -> dict[str, Any]:
+    """A execução inteira (regra 12): as últimas execuções terminadas, com o tempo exato, quantos itens, em quantas
+    janelas e as pausas, e quanto a próxima deve levar (``itens``/``janelas``: os de uma execução imaginada)."""
+    from modules.telemetry.domain.estimativas import estimar_execucao
+    from modules.telemetry.infrastructure.repositories.tempos_das_execucoes import resumos_de_execucoes
+
+    ensure_automation_action(db, user, automation_id, "can_view")
+    resumos = resumos_de_execucoes(db, [automation_id]).get(automation_id, [])
+    estimativa = estimar_execucao(resumos, itens, janelas)
+    return {
+        "automation_id": automation_id,
+        "estimativa": {"segundos": estimativa.segundos, "por_item_s": estimativa.por_item_s, "itens": estimativa.itens,
+                       "janelas": estimativa.janelas, "amostras": estimativa.amostras, "base": estimativa.base,
+                       "texto": estimativa.texto()},
+        "execucoes": [{"execucao_id": r.execution_id, "situacao": r.situacao, "iniciada_em": r.inicio.isoformat(),
+                       "concluida_em": r.fim.isoformat(), "duracao_s": r.duracao_s, "pausado_s": r.pausado_s,
+                       "liquida_s": r.liquida_s, "itens": r.itens, "itens_ok": r.itens_ok, "itens_erro": r.itens_erro,
+                       "janelas": r.janelas, "por_item_s": r.por_item_s} for r in resumos],
+    }
+
+
 @automation_times_router.get("/{automation_id}/tempos")
 def get_item_step_times(
     automation_id: int,

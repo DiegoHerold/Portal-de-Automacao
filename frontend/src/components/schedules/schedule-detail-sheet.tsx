@@ -240,7 +240,7 @@ function SummaryTab({ item, schedule }: { item: ScheduleCalendarItem | null; sch
       )}
       {item?.is_estimated && (
         <p className="rounded-md border border-border bg-muted/20 p-2 text-xs text-muted-foreground">
-          Duração estimada a partir do histórico ({item.estimation_confidence === "high" ? "alta confiança" : item.estimation_confidence === "medium" ? "confiança média" : "poucas execuções anteriores"}) — o horário de término ainda não é definitivo.
+          Duração estimada pelo tempo por item das últimas execuções ({item.estimation_confidence === "high" ? "alta confiança" : item.estimation_confidence === "medium" ? "confiança média" : "poucas execuções anteriores"}); muda a cada execução que termina, e o término acompanha.
         </p>
       )}
     </div>
