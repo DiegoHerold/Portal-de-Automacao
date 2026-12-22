@@ -41,7 +41,7 @@ export type Janela = {
   itens: string[];
   desde: string | null;
   etapa: string | null;
-  pausa: { motivo: string; detalhe: string | null; desde: string } | null;
+  pausa: { motivo: string; detalhe: string | null; desde: string; orientacao?: string; prazo_s?: number } | null;
   espera: { rotulo: string | null; desde: string | null } | null;
   sem_sinal_desde: string | null;
   tela: Tela | null;
@@ -122,7 +122,7 @@ export type Acompanhamento = {
     etapa_atual: { etapa: string; item: string | null; desde: string; tarefas_previstas: number | null } | null;
     item_atual: { item: string; rotulo: string | null; desde: string } | null;
     progresso: { atual: number; total: number; rotulo: string | null; item: string | null } | null;
-    pausa: { motivo: string; detalhe: string | null; desde: string } | null;
+    pausa: { motivo: string; detalhe: string | null; desde: string; orientacao?: string; prazo_s?: number } | null;
     conclusao: { situacao: string; resumo: string | null; quando: string } | null;
     tela: Tela | null;
     janelas?: Janela[];
@@ -165,6 +165,7 @@ export const MOTIVOS_SEM_PREVISAO: Record<string, string> = {
 export const PAUSAS: Record<string, string> = {
   reinicio: "Reiniciando",
   espera_externa: "Esperando algo fora da automação",
+  pessoa: "Esperando uma pessoa na máquina",
 };
 
 /** "12:05" ou "1:02:05". */

@@ -181,6 +181,7 @@ with Automacao.conectar(versao_automacao="2.3.0") as a:
 | `a.atencao(motivo, colunas, linhas, acoes, titulo=…, orientacao=…, contexto=…, campos=…, destino=…, cancelavel=…)` | `atencao` (dentro de um item); os nomeados montam o formulário da pendência (0.14.0) |
 | `a.respostas_da_pendencia(item)` | Na continuação, o que a pessoa respondeu e vale só nela (0.14.0) |
 | `with a.pausa("reinicio", detalhe)` | `pausa.iniciada` / `pausa.concluida`: tempo fora da estimativa |
+| `with a.aguardar_pessoa(motivo, orientacao=, prazo_s=600, imagem=) as espera` | `pausa` com motivo `pessoa` (0.17.0, ADR-094): alguém precisa agir na máquina (ex.: CAPTCHA). Vira pendência ao vivo e aviso na hora; `espera.conferir()` levanta `PessoaNaoResolveu` (um `ErroFatal`) depois do prazo, e o Portal para a execução se ela seguir parada. Sem `with`: `espera.concluir("resolvido")` |
 | `a.deve_parar()`, `a.verificar_parada()`, `a.cancelamento_pedido()` | Consulta os comandos do Portal |
 | `a.ao_cancelar(funcao)`, `a.ao_parar(funcao)` | Chamadas na hora em que o pedido chega (0.4.0) |
 | `a.email(para, assunto, html=, texto=, cc=, cco=, anexos=, chave=)` | Sem evento: o Portal manda o e-mail (0.5.0) |

@@ -184,6 +184,12 @@ export function AcompanharExecucao({ id, naJanela }: { id: string; naJanela?: { 
             <strong>{PAUSAS[data.agora.pausa.motivo] ?? "Pausada"}</strong>
             {data.agora.pausa.detalhe ? ` · ${data.agora.pausa.detalhe}` : ""} · desde {horario(data.agora.pausa.desde)}. Esse tempo
             não entra na estimativa.
+            {data.agora.pausa.motivo === "pessoa" && (
+              <>
+                {" "}{data.agora.pausa.orientacao ?? ""}{" "}
+                <Link href="/pendencias" className="font-medium text-primary hover:underline">Ver em Pendências</Link>
+              </>
+            )}
           </span>
         </div>
       )}

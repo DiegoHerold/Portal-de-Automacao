@@ -1,6 +1,7 @@
 """API das pendências (13/11/2026). Regras em ``aplicacao.py``.
 
 - ``GET /pendencias``: as pendências aguardando, por execução, das automações que a pessoa vê.
+- ``GET /pendencias/agora``: as automações esperando uma pessoa na máquina neste momento (ADR-094, ex.: CAPTCHA).
 - ``GET /pendencias/avisos/{id}``: o aviso do e-mail (o botão "Continuar processo" leva aqui).
 - ``POST /pendencias/avisos/{id}/continuar``: continua os itens do aviso que ainda aguardam.
 - ``GET /pendencias/execucoes/{id}``, ``POST /pendencias/execucoes/{id}/continuar`` (``{"itens": [...]}``
@@ -146,15 +147,43 @@ def _fazer(db: Session, acao: Any) -> Any:
         return JSONResponse(status_code=409, content=jsonable_encoder({"erro": str(exc), "resolucao": exc.resolucao}))
 
 
+def esperando_agora(db: Session, user: Any) -> list[dict[str, Any]]:
+    """Automações esperando uma pessoa na máquina agora (ADR-094, ex.: CAPTCHA), das automações que a pessoa vê.
+    Somem sozinhas quando a pessoa resolve, quando a execução termina ou quando o prazo para a execução."""
+    from modules.access.domain.concessao import CONTROLAR, VER_EXECUCOES, VER_TELAS_E_LOGS
+    from modules.telemetry.infrastructure.repositories.esperas_por_pessoa import abertas
+
+    acesso = acesso_por_automacao(db)
+    saida = []
+    for e in abertas(db):
+        aid = e["automation_id"]
+        if aid is None or not acesso.pode(user, aid, VER_EXECUCOES):
+            continue
+        tela = acesso.pode(user, aid, VER_TELAS_E_LOGS)
+        saida.append({
+            "id": e["id"], "execucao_id": e["execucao_id"], "automacao": {"id": aid, "nome": e["automacao"]},
+            "maquina": e["maquina"], "item": e["item"], "item_rotulo": e["item_rotulo"], "motivo": e["motivo"],
+            "orientacao": e["orientacao"], "prazo_s": e["prazo_s"], "desde": e["desde"], "vence_em": e["vence_em"],
+            "imagem_id": e["imagem_id"] if tela else None, "pode_parar": acesso.pode(user, aid, CONTROLAR),
+        })
+    return saida
+
+
 @router.get("")
 def listar(db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> dict[str, Any]:
     return {"execucoes": _fazer(db, lambda: pendencias(db).listar(user))}
 
 
+@router.get("/agora")
+def agora(db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> dict[str, Any]:
+    """O que espera uma pessoa na máquina neste momento (ADR-094); a tela relê a cada 5 s."""
+    return {"agora": esperando_agora(db, user)}
+
+
 @router.get("/contagem")
 def contagem(db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> dict[str, int]:
-    """O número do menu: itens aguardando que a pessoa pode resolver."""
-    return {"total": _fazer(db, lambda: pendencias(db).contar(user))}
+    """O número do menu: itens aguardando que a pessoa pode resolver, mais as esperas por uma pessoa agora."""
+    return {"total": _fazer(db, lambda: pendencias(db).contar(user)) + len(esperando_agora(db, user))}
 
 
 @router.get("/avisos/{aviso_id}")

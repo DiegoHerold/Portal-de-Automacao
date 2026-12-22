@@ -79,3 +79,26 @@ def test_escuta_e_uma_so_no_portal_todo(engine) -> None:
         inicio = time.monotonic()
         assert _escutar(3.0, sessionmaker(bind=engine), engine) == 0
         assert time.monotonic() - inicio < 1.0
+
+
+def test_espera_por_pessoa_poe_as_notificacoes_para_sair_na_hora_sem_rodada_do_despacho(engine) -> None:
+    """ADR-094: a pausa ``pessoa`` avisa no commit, e a mesma escuta do despacho chama as notificações (sem rodar a fila)."""
+    from sqlalchemy.orm import sessionmaker
+
+    from modules.shared.infrastructure.avisos import CANAL_NOTIFICACOES
+    from workers.tasks.dispatch_tasks import _escutar
+
+    chamadas: list[float] = []
+    rodadas: list[int] = []
+    escuta = threading.Thread(target=lambda: rodadas.append(
+        _escutar(3.0, sessionmaker(bind=engine), engine, ao_avisar_pessoas=lambda: chamadas.append(time.monotonic()))))
+    escuta.start()
+    time.sleep(0.5)
+    url = engine.url
+    with psycopg.connect(host=url.host, port=url.port, user=url.username, password=url.password, dbname=url.database,
+                         autocommit=True) as outra:
+        inicio = time.monotonic()
+        outra.execute("SELECT pg_notify(%s, %s)", (CANAL_NOTIFICACOES, "att_x"))
+    escuta.join(10)
+    assert len(chamadas) == 1 and chamadas[0] - inicio < 1.0
+    assert rodadas == [0], "aviso de notificação não roda o despacho"

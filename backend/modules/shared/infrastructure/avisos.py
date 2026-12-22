@@ -15,6 +15,8 @@ from sqlalchemy import text
 CANAL_COMANDOS = "portal_comandos"
 # Algo mudou o que a fila pode entregar (job novo, máquina livre, Agent conectado): o despacho roda na hora.
 CANAL_DESPACHO = "portal_despacho"
+# Uma automação começou a esperar uma pessoa (ADR-094): as notificações saem na hora, sem a volta de 30 s.
+CANAL_NOTIFICACOES = "portal_notificacoes"
 
 
 def avisar_no_commit(db: Any, canal: str, chave: str = "") -> None:

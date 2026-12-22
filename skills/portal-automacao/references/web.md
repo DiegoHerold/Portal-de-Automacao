@@ -57,11 +57,22 @@ A API síncrona do Playwright fica presa à thread que a criou: não chame `brow
 
 ## Captcha e confirmação humana
 
-**Não contorne captcha nem verificação humana.** É trabalho de uma pessoa:
+**Não contorne captcha nem verificação humana.** É trabalho de uma pessoa. Com alguém por perto, espere por ela
+(SDK 0.17.0, ADR-094):
 
-- `a.atencao("O site pediu captcha: entre e confirme")` e saia do item (`return`): o item termina com atenção e o lote
-  segue;
-- depois que a pessoa resolver, peça no Portal uma execução nova só desse item.
+```python
+with a.aguardar_pessoa("CAPTCHA no gov.br", orientacao="Na janela do Chrome dessa máquina, resolva o desafio.",
+                       prazo_s=600, imagem=pagina.screenshot()) as espera:
+    while captcha_visivel(pagina):
+        espera.conferir()   # passou do prazo: PessoaNaoResolveu, e a execução termina com o motivo
+        a.dormir(1)
+```
+
+- O Portal mostra a espera em **Pendências** na hora, com o print, a máquina e o tempo que falta, e avisa quem
+  acompanha a automação (sino e, com o envio ligado, e-mail com o print).
+- Conte o prazo pelo login inteiro, não por desafio: se o desafio expira e o site mostra outro, a mesma espera continua.
+- Se ninguém precisa estar por perto (ex.: rodada noturna), prefira `a.atencao("O site pediu captcha: entre e
+  confirme")` e saia do item (`return`): o item termina com atenção, o lote segue e a pessoa continua depois.
 
 Se o captcha aparecer sempre, o desenho precisa mudar (sessão mantida, outro acesso, API oficial). Discuta com o
 usuário.

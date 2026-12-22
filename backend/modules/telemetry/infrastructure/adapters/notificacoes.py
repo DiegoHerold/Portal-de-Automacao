@@ -53,7 +53,22 @@ def build_enviar(db: Session, carteiro: Any | None = None) -> EnviarAvisos:
     # E-mail centralizado (13/11/2026): cada aviso enviado também aparece em E-mails.
     escolhido = CarteiroQueRegistra(escolhido, SqlAlchemyCorreio(db)) if escolhido is not None else None
     return EnviarAvisos(SqlAlchemyNotificacoes(db), escolhido,
-                        _Transacao(db), settings.frontend_url)
+                        _Transacao(db), settings.frontend_url, anexos=lambda o: anexos_da_ocorrencia(db, o))
+
+
+def anexos_da_ocorrencia(db: Session, ocorrencia: Any) -> list[tuple[str, str, bytes]]:
+    """Na espera por uma pessoa (ADR-094), o print da tela vai junto no e-mail."""
+    chave = str(getattr(ocorrencia, "chave", "") or "")
+    if not chave.startswith("pessoa:"):
+        return []
+    from modules.telemetry.infrastructure.repositories.esperas_por_pessoa import print_da_espera
+
+    achado = print_da_espera(db, chave.removeprefix("pessoa:"))
+    if achado is None:
+        return []
+    conteudo, tipo = achado
+    extensao = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}.get(tipo, "img")
+    return [(f"tela.{extensao}", tipo, conteudo)]
 
 
 def build_aplicar_retencao(db: Session):

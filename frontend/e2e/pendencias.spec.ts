@@ -271,3 +271,35 @@ test("Painel: quem pode resolver vê no alto quantos processos esperam, com o at
   await expect(page).toHaveURL(/\/pendencias$/);
   expect(erros).toEqual([]);
 });
+
+test("captcha agora: aparece no topo com o print, o que fazer, a máquina e o tempo que falta; parar pede o Portal", async ({ page }) => {
+  // ADR-094: a automação espera uma pessoa na máquina; a página relê /pendencias/agora sozinha.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { erros, pedidos } = await preparar(page);
+  const desde = new Date(Date.now() - 60_000).toISOString();
+  const vence = new Date(Date.now() + 9 * 60_000 + 30_000).toISOString();
+  let esperando = true;
+  await page.route(`${API_DE_TESTE}/pendencias/agora`, (route) => route.fulfill({ status: 200, contentType: "application/json",
+    body: JSON.stringify({ agora: esperando ? [{ id: "att_1:7", execucao_id: "exe_9", automacao: { id: 3, nome: "DET" }, maquina: "MAQ10",
+      item: "123", item_rotulo: "Empresa 123", motivo: "CAPTCHA no gov.br", orientacao: "Resolva o desafio na janela do Chrome.",
+      prazo_s: 600, desde, vence_em: vence, imagem_id: null, pode_parar: true }] : [] }) }));
+  await page.route(`${API_DE_TESTE}/fila/execucoes/exe_9/parar`, (route) => {
+    pedidos.push({ metodo: "POST", caminho: "/fila/execucoes/exe_9/parar", corpo: JSON.parse(route.request().postData() ?? "{}") });
+    esperando = false;
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ execution_id: "exe_9", modo: "agora" }) });
+  });
+  await page.goto("/pendencias");
+  const bloco = page.getByTestId("esperando-agora");
+  await expect(bloco).toContainText("Esperando você agora, na máquina");
+  await expect(bloco).toContainText("DET");
+  await expect(bloco).toContainText("CAPTCHA no gov.br");
+  await expect(bloco).toContainText("Resolva o desafio na janela do Chrome.");
+  await expect(bloco).toContainText("MAQ10");
+  await expect(bloco).toContainText("Empresa 123");
+  await expect(bloco.getByTestId("tempo-restante")).toHaveText(/^9:[0-5]\d$/);
+  await page.screenshot({ path: `${TELAS}/esperando-agora-1440.png`, fullPage: true, animations: "disabled" });
+  await bloco.getByRole("button", { name: "Parar a execução agora" }).click();
+  await expect.poll(() => pedidos.find((p) => p.caminho === "/fila/execucoes/exe_9/parar")?.corpo).toMatchObject({ modo: "agora" });
+  await expect(page.getByTestId("esperando-agora")).toHaveCount(0);
+  expect(erros).toEqual([]);
+});

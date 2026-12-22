@@ -53,7 +53,7 @@ cópia é idêntica a esta.
 | `passo` | `rotulo`, `tipo` (`abriu`, `fechou`, `acao`, `falha`), `imagem_id?`, `item?` | Trajetória com imagem |
 | `atencao` | `item`, `motivo`, `tabela?` (`colunas`, `linhas` ≤ 500), `acoes?`, `formulario?` | O item precisa de uma pessoa; `acoes` (ex.: incluir nas ignoradas) são executadas pelo Portal; `formulario` (17/12/2026) diz o que a pessoa preenche na pendência |
 | `espera.atualizada` | `desde`, `rotulo?`, `item?` | "N s nesta tela", sem imagem nova |
-| `pausa.iniciada`, `pausa.concluida` | `motivo` (`reinicio`, `espera_externa`), `detalhe?`, `item?` | Tempo medido à parte, fora da estimativa |
+| `pausa.iniciada`, `pausa.concluida` | `motivo` (`reinicio`, `espera_externa`, `pessoa`), `detalhe?`, `item?`; com `pessoa`: `orientacao?` e `prazo_s` (30 a 3600) no início, `resultado` (`resolvido`, `prazo`, `desistiu`) no fim | Tempo medido à parte, fora da estimativa. `pessoa` (ADR-094): a automação espera alguém agir na máquina (ex.: CAPTCHA); vira pendência ao vivo e aviso na hora, e o Portal para a execução se passar do prazo |
 
 Etapas e itens são opcionais. Uma automação simples emite só `execucao.iniciada`,
 `log` e `execucao.concluida`.

@@ -12,6 +12,7 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
 import { PageTitle } from "@/components/shared/page-title";
 import { DecisoesDeFluxo } from "@/components/pendencias/decisoes-de-fluxo";
+import { EsperandoAgora } from "@/components/pendencias/esperando-agora";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
@@ -531,6 +532,7 @@ export function PaginaDePendencias() {
       <PageTitle eyebrow="Monitorar" title="Pendências"
         description="Itens que pararam esperando uma pessoa. Resolva o que a automação pediu e continue: só esses itens voltam para a fila." />
       {continuada && <Continuado feito={continuada} />}
+      <EsperandoAgora />
       <DecisoesDeFluxo />
       {dados.error ? <ErrorState message={dados.error} onRetry={dados.refetch} /> : !dados.data ? <div className="skeleton h-48 rounded-xl" /> :
         grupos.length === 0 ? <EmptyState icon={CheckCircle2} title="Nenhum item aguardando" description="Quando um item parar esperando uma pessoa, ele aparece aqui." /> : (

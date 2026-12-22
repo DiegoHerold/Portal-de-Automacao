@@ -1,7 +1,7 @@
 # Pendências
 
-Reúne o que parou esperando uma pessoa: itens que terminaram em atenção (ex.: rubricas a
-parametrizar) e perguntas de fluxos. Depois de resolver, a pessoa continua o processo daqui ou
+Reúne o que parou esperando uma pessoa: automações esperando alguém agir na máquina agora (ex.: um CAPTCHA),
+itens que terminaram em atenção (ex.: rubricas a parametrizar) e perguntas de fluxos. Depois de resolver, a pessoa continua o processo daqui ou
 pelo botão do e-mail.
 
 O item fica fora do menu por padrão: liga-se nas Configurações. O botão do e-mail leva direto ao
@@ -11,6 +11,17 @@ aviso.
 
 ### Página Pendências (`/pendencias`)
 
+- **Esperando você agora, na máquina** (ADR-094, 22/12/2026), no topo e só quando há alguma: a automação parou
+  esperando alguém agir na máquina, como resolver um CAPTCHA no gov.br. Cada cartão mostra:
+  - o nome da automação, há quanto tempo espera, o que ela pediu (ex.: "CAPTCHA no gov.br") e o que fazer (ex.: "Na
+    janela do Chrome dessa máquina, resolva o desafio");
+  - a máquina, o item e o link "ver execução";
+  - o tempo que falta, contando de segundo em segundo ("9:29 para resolver. Depois disso a execução é encerrada"),
+    em vermelho nos 2 últimos minutos;
+  - o print da tela da máquina, para quem pode ver telas e logs da automação;
+  - **Parar a execução agora**, para quem pode parar e retomar execuções.
+  - O bloco se relê a cada 5 s, sozinho. O cartão some quando alguém resolve na máquina, quando a execução termina ou
+    quando o prazo acaba.
 - **Decisões de fluxo** (só quando há alguma para a pessoa): cada pergunta com o nome do fluxo, há
   quanto tempo perguntou, o texto da pergunta e um botão por opção.
 - **Itens aguardando**, agrupados por execução: nome da automação, quantos itens, desde quando,
@@ -58,6 +69,11 @@ aviso.
 
 ## O que dá para fazer
 
+- **Resolver a espera na máquina** (ADR-094): a pessoa resolve direto na máquina (ex.: o CAPTCHA no Chrome); a
+  automação segue sozinha e o cartão some. Ninguém resolvendo no prazo que a automação deu (padrão 10 min), a
+  execução termina com erro e o motivo ("Ninguém resolveu em 10 min: CAPTCHA no gov.br"). Se a automação não parar
+  sozinha, o Portal para a execução 1 min depois do prazo, como o **Parar** da tela. **Continuar** na execução roda
+  de novo os itens que faltaram.
 - **Continuar processo** (por execução, no aviso ou na tela Acompanhar): sem confirmação, põe na
   Fila uma execução nova só com os itens que ainda aguardam, com os mesmos campos de entrada do
   pedido original. Cada item usa o cadastro atual do item (o que a pessoa acabou de ajustar),
@@ -91,6 +107,9 @@ como mudança do item, com a pendência de origem.
 
 ## Quem recebe o aviso por e-mail
 
+- **Automação esperando alguém agora** (ADR-094): o aviso sai na hora em que ela pede, no sino e, com o envio ligado,
+  por e-mail com o print da tela. Recebe quem marcou "Item aguardando uma pessoa" em Configurações › Notificações e pode
+  ver a automação, e também quem pediu a execução, mesmo sem ter marcado. O aviso leva a esta página.
 - Quem a automação indicar no e-mail dela (com o botão "Continuar processo").
 - Se a execução terminar com itens aguardando e a automação não mandar aviso em 60 s, o Portal
   manda um e-mail para quem pediu a execução. Sem e-mail válido, a pendência fica só nesta
@@ -129,7 +148,13 @@ que ela vê.
   `frontend/src/components/pendencias/decisoes-de-fluxo.tsx`
 - API:
   - `GET /pendencias` — itens aguardando, por execução.
-  - `GET /pendencias/contagem` — `{"total": n}`, o número ao lado de Pendências no menu (relido a cada minuto).
+  - `GET /pendencias/contagem` — `{"total": n}`, o número ao lado de Pendências no menu (relido a cada minuto). Soma
+    as esperas por uma pessoa agora.
+  - `GET /pendencias/agora` — `{"agora": [{id, execucao_id, automacao, maquina, item, item_rotulo, motivo, orientacao,
+    prazo_s, desde, vence_em, imagem_id, pode_parar}]}`: as automações esperando uma pessoa na máquina, das que a
+    pessoa vê (ADR-094). `imagem_id` só para quem vê telas e logs; a imagem sai por
+    `GET /execucoes/{id}/imagens/{imagem_id}`. **Parar a execução agora** usa `POST /fila/execucoes/{id}/parar`
+    (`{"modo": "agora", "motivo"}`).
   - `GET /pendencias/avisos/{id}`, `POST /pendencias/avisos/{id}/continuar` — pelo aviso do
     e-mail.
   - `GET /pendencias/execucoes/{id}`, `POST /pendencias/execucoes/{id}/continuar` — pela execução
@@ -150,6 +175,13 @@ que ela vê.
   - As respostas temporárias vão para a execução nova nos atributos do item, em `_respostas_da_pendencia`; o SDK lê
     com `a.respostas_da_pendencia(item)`. As permanentes vão para a lista do item (`ListaDoItem.gravar`, do Catalog:
     atualiza o registro com a mesma chave ou acrescenta), com o antes e o depois na auditoria.
+- Espera por uma pessoa agora (ADR-094): tela `frontend/src/components/pendencias/esperando-agora.tsx`; leitura
+  `backend/modules/telemetry/infrastructure/repositories/esperas_por_pessoa.py` (a pausa `pessoa` aberta numa
+  tentativa que segue rodando, com o evento de início e o último print da janela); aviso
+  `pessoa_agora` em `backend/modules/telemetry/domain/notificacoes.py`, que sai na hora pelo `NOTIFY`
+  `portal_notificacoes` (a escuta do despacho chama `notificacoes_tasks.avisar_agora`, e o e-mail sai 8 s depois para
+  o print chegar); reserva do prazo `backend/modules/dispatch/infrastructure/adapters/esperas.py` (tarefa
+  `parar_esperas_vencidas`, a cada 30 s, com 1 min de folga).
 - Formulário na tela: `frontend/src/components/pendencias/formulario-da-pendencia.tsx`; regras:
   `backend/modules/orchestration/pendencias/formulario.py`.
 - Regras no backend: `backend/modules/orchestration/pendencias/aplicacao.py`,

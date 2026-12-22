@@ -8,6 +8,8 @@
 - ``JanelaPerdida`` (0.16.0): a janela deste item fechou ou travou. Com várias janelas, o item fica com erro, esta janela
   sai e as outras seguem; sem outra janela, o lote para. ``a.tentar`` não repete.
 - ``ErroDoLote``: levantado pelo ``rodar_lote`` quando nenhum item deu certo (a execução termina com erro).
+- ``PessoaNaoResolveu`` (0.17.0, ADR-094): a espera por uma pessoa (``a.aguardar_pessoa``, ex.: CAPTCHA) passou do prazo.
+  É um ``ErroFatal``: a execução inteira termina com erro, com o motivo.
 """
 
 from __future__ import annotations
@@ -38,4 +40,8 @@ class ErroFatal(ErroDaAutomacao):
 
 
 class ErroDoLote(ErroDaAutomacao):
+    pass
+
+
+class PessoaNaoResolveu(ErroFatal):
     pass

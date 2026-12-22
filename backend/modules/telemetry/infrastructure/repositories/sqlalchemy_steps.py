@@ -110,6 +110,10 @@ class SqlAlchemyStepRunStore:
             execution_attempt_id=execution_attempt_id, start_sequence=start_sequence, reason=reason,
             item_key=item_key, started_at=at,
         ).on_conflict_do_nothing(index_elements=["execution_attempt_id", "start_sequence"]))
+        if reason == "pessoa":  # ADR-094: o aviso de quem precisa agir sai na hora
+            from modules.shared.infrastructure.avisos import CANAL_NOTIFICACOES, avisar_no_commit
+
+            avisar_no_commit(self.db, CANAL_NOTIFICACOES, execution_attempt_id)
 
     def pause_ended(self, *, execution_attempt_id: str, reason: str, at: datetime, item_key: str | None = None) -> None:
         # Com várias janelas, duas pausas do mesmo motivo ficam abertas juntas: fecha a do mesmo item, se houver.

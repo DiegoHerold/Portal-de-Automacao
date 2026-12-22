@@ -147,6 +147,12 @@ Nenhum item deu certo: `ErroDoLote` e a execução termina com erro. Todos os er
 - `with a.pausa("motivo", detalhe=None):` tempo fora do controle da automação (reinício, espera externa): fica fora
   da estimativa. Quando início e fim ficam em lugares diferentes: `a.iniciar_pausa("motivo")` e
   `a.concluir_pausa("motivo")`.
+- `with a.aguardar_pessoa("CAPTCHA no gov.br", orientacao="...", prazo_s=600, imagem=png) as espera:` alguém precisa
+  agir na máquina agora (0.17.0, ADR-094). O Portal mostra em Pendências na hora, com o print, e avisa quem acompanha.
+  Dentro da espera, chame `espera.conferir()` a cada volta: passou o prazo, levanta `PessoaNaoResolveu` (um `ErroFatal`)
+  e a execução termina com o motivo. Sem `with`: guarde a espera (um `EsperaPorPessoa`, com `restante_s` e `vencida`) e
+  feche com `espera.concluir("resolvido")`. Ver
+  `web.md`, "Captcha e confirmação humana".
 - `a.item_com_atencao`: o item aberto já pediu atenção (ele vai terminar como atenção, não como ok).
 - `logging` do Python para o Portal: `logging.getLogger().addHandler(a.handler_de_log())`.
 

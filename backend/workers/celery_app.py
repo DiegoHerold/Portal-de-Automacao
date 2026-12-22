@@ -88,6 +88,11 @@ celery_app.conf.beat_schedule = {
         "task": "workers.tasks.notificacoes_tasks.enviar",
         "schedule": 60.0,
     },
+    # ADR-094: a execução que espera uma pessoa e passou do prazo (mais 1 min de folga) é parada com o motivo
+    "parar-esperas-vencidas-every-30-seconds": {
+        "task": "workers.tasks.notificacoes_tasks.parar_esperas_vencidas",
+        "schedule": 30.0,
+    },
     # Retenção por automação: sem prazo definido não apaga nada
     "aplicar-retencao-every-hour": {
         "task": "workers.tasks.notificacoes_tasks.aplicar_retencao",

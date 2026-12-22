@@ -112,8 +112,11 @@ def _data(texto: Any) -> datetime | None:
 
 
 def _pausa(e: EventoDaAutomacao | None) -> dict[str, Any] | None:
-    return None if e is None else {"motivo": e.payload.get("motivo"), "detalhe": e.payload.get("detalhe"),
-                                   "desde": _iso(e.quando)}
+    if e is None:
+        return None
+    # A espera por uma pessoa (ADR-094) traz também a orientação e o prazo, para a tela contar o tempo.
+    extra = {k: e.payload[k] for k in ("orientacao", "prazo_s") if e.payload.get(k) is not None}
+    return {"motivo": e.payload.get("motivo"), "detalhe": e.payload.get("detalhe"), "desde": _iso(e.quando), **extra}
 
 
 def _tela(ultimo: EventoDaAutomacao, atuais: list[EventoDaAutomacao], agora: datetime, rodando: bool) -> dict[str, Any]:

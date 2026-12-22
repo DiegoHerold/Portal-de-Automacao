@@ -46,6 +46,8 @@ class Ocorrencia:
     execution_id: str | None = None
     link: str | None = None
     fila_minutos: int | None = None
+    # Quem recebe mesmo sem ter ligado o tipo (ADR-094: quem pediu a execução, na espera por uma pessoa).
+    sempre_para: int | None = None
 
 
 @dataclass(frozen=True)
@@ -139,6 +141,22 @@ def atencao(execution_id: str, item: str | None, motivo: str | None, automation_
     texto = f"{alvo} precisa de uma pessoa" + (f": {motivo}" if motivo else ".")
     return Ocorrencia(f"atencao:{execution_id}:{item or '-'}", frozenset({ATENCAO}), f"{nome}: precisa de uma pessoa",
                       texto, quando, automation_id, execution_id, f"/execucoes/{execution_id}")
+
+
+def pessoa_agora(chave: str, execution_id: str, automation_id: int | None, automacao: str | None, maquina: str | None,
+                 motivo: str, orientacao: str | None, prazo_s: int, item: str | None, quando: datetime,
+                 solicitante: int | None = None) -> Ocorrencia:
+    """A automação espera uma pessoa na máquina agora (ADR-094, ex.: CAPTCHA). Tipo atenção, um aviso por espera; quem
+    pediu a execução recebe mesmo sem ter ligado o tipo. O link leva a Pendências, onde a espera aparece ao vivo."""
+    nome = automacao or "Automação"
+    onde = f" na máquina {maquina}" if maquina else ""
+    minutos = max(prazo_s // 60, 1)
+    partes = [f"{motivo.rstrip('.')}{onde}" + (f" (item {item})" if item else "") + "."]
+    if orientacao:
+        partes.append(orientacao.rstrip(".") + ".")
+    partes.append(f"Se ninguém resolver em {minutos} min, a execução é encerrada.")
+    return Ocorrencia(f"pessoa:{chave}", frozenset({ATENCAO}), f"{nome}: precisa de você agora", " ".join(partes),
+                      quando, automation_id, execution_id, "/pendencias", sempre_para=solicitante)
 
 
 def sem_comunicacao(execution_id: str, attempt_id: str, automation_id: int | None, automacao: str | None,

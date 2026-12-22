@@ -24,6 +24,7 @@ from modules.telemetry.domain.notificacoes import (
     fila_parada,
     fim_de_execucao,
     maquina_offline,
+    pessoa_agora,
     sem_comunicacao,
 )
 
@@ -60,6 +61,11 @@ class DetectarOcorrencias:
                  for t in self.leitor.terminadas(desde)]
         saida += [atencao(a["execution_id"], a["item"], a["motivo"], a["automation_id"], a["automacao"], a["quando"])
                   for a in self.leitor.atencoes(desde)]
+        esperas = getattr(self.leitor, "esperas_por_pessoa", None)
+        for e in (esperas() if esperas is not None else []):
+            saida.append(pessoa_agora(e["id"], e["execucao_id"], e["automation_id"], e["automacao"], e["maquina"],
+                                      e["motivo"], e["orientacao"], e["prazo_s"], e.get("item_rotulo") or e["item"],
+                                      e["desde"], e.get("solicitante_id")))
         comunicacao = getattr(self.leitor, "comunicacao", None)
         for c in (comunicacao(agora) if comunicacao is not None else []):
             if c["tipo"] == "sem_comunicacao":
@@ -110,11 +116,24 @@ class DetectarOcorrencias:
             if o.chave in ja:
                 continue
             para = destinatarios(o, pessoas, pode)
+            if o.sempre_para is not None and all(uid != o.sempre_para for uid, _ in para):
+                para += self._quem_pediu(o)
             if self.avisos.registrar(o, para):
                 novas += 1
                 avisos += len(para)
         self.transaction.commit()
         return {"ocorrencias": novas, "avisos": avisos}
+
+    def _quem_pediu(self, ocorrencia: Ocorrencia) -> list[tuple[int, str]]:
+        buscar = getattr(self.avisos, "pessoa", None)
+        achada = buscar(ocorrencia.sempre_para) if buscar is not None and ocorrencia.sempre_para is not None else None
+        if achada is None:
+            return []
+        pessoa, usuario = achada
+        if ocorrencia.automation_id is not None and not self.pode_ver(usuario, ocorrencia.automation_id):
+            return []
+        endereco = (pessoa.email or "").strip().lower()
+        return [(pessoa.user_id, endereco)] if "@" in endereco else []
 
 
 def corpo_do_email(titulo: str, texto: str, link: str | None, portal_url: str) -> str:
@@ -127,7 +146,9 @@ def corpo_do_email(titulo: str, texto: str, link: str | None, portal_url: str) -
 
 class EnviarAvisos:
     def __init__(self, avisos: Any, carteiro: Any | None, transaction: Any, portal_url: str,
-                 agora: Callable[[], datetime] = _agora) -> None:
+                 agora: Callable[[], datetime] = _agora, anexos: Callable[[Any], list[tuple[str, str, bytes]]] | None = None
+                 ) -> None:
+        self.anexos = anexos  # (ocorrência) -> [(nome, tipo, conteúdo)]: o print da espera por uma pessoa (ADR-094)
         self.avisos = avisos
         self.carteiro = carteiro
         self.transaction = transaction
@@ -139,14 +160,20 @@ class EnviarAvisos:
             return {"ligado": 0}
         agora = self.agora()
         contagem = {"ligado": 1, "enviados": 0, "expirados": 0, "falhas": 0}
+        anexos_por_ocorrencia: dict[str, list[tuple[str, str, bytes]]] = {}
         for aviso, ocorrencia in self.avisos.pendentes(limite):
             if agora - aviso.created_at > VALIDADE_DO_ENVIO:
                 aviso.email_status = "expirado"
                 contagem["expirados"] += 1
                 continue
+            qual = str(getattr(ocorrencia, "id", "") or getattr(ocorrencia, "chave", ""))
+            if qual not in anexos_por_ocorrencia:
+                anexos_por_ocorrencia[qual] = self.anexos(ocorrencia) if self.anexos is not None else []
+            extra = {"anexos": anexos_por_ocorrencia[qual]} if anexos_por_ocorrencia[qual] else {}
             try:
                 self.carteiro.enviar(aviso.email, ocorrencia.titulo,
-                                     corpo_do_email(ocorrencia.titulo, ocorrencia.texto, ocorrencia.link, self.portal_url))
+                                     corpo_do_email(ocorrencia.titulo, ocorrencia.texto, ocorrencia.link, self.portal_url),
+                                     **extra)
             except ErroDeEnvio as exc:
                 aviso.tentativas += 1
                 aviso.ultimo_erro = str(exc)[:500]

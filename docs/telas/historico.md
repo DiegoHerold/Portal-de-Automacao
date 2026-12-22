@@ -74,14 +74,15 @@ linha do tempo de Máquinas e das Pendências.
 - Itens aguardando uma pessoa (quando a execução já terminou), com o botão "Continuar processo"
   (ver Pendências).
 - Linha da situação quando algo segura a execução (cancelando, parada pedida, sem comunicação,
-  sem sinal...). Pausa aparece em faixa própria e não conta na estimativa.
+  sem sinal...). Pausa aparece em faixa própria e não conta na estimativa. Quando a automação espera uma pessoa agir na máquina
+  (ADR-094, ex.: CAPTCHA), a faixa traz o que fazer e o link **Ver em Pendências**.
 - Ligação com a execução de origem ou com a continuação, quando houver.
 - **Precisa de uma pessoa**: atenções levantadas pela automação, com item e motivo.
 - **Tela agora / Última tela**: a imagem atual com "N s nesta tela", a trilha de passos com
   imagem, setas para voltar a passos anteriores, "Voltar ao vivo" e ampliar a imagem.
 - **N telas ao mesmo tempo** (18/12/2026, ADR-083): quando a automação trabalha em várias janelas, no
   lugar da tela única aparece um quadro por janela, com o item dela, o último print, "N s nesta tela" e a
-  etapa; a que espera uma pessoa (um CAPTCHA, por exemplo) fica destacada, com o motivo, e a linha da
+  etapa; a que espera uma pessoa (um CAPTCHA, por exemplo; ADR-094) fica destacada, com o motivo, e a linha da
   situação diz "1 de 3 janelas esperando uma pessoa". Clicar num quadro mostra só os passos e o log daquela
   janela; **Ver todas juntas** volta ao log inteiro. Cada print, etapa e linha de log fica gravado no item
   que a janela estava fazendo. Terminada a execução, os

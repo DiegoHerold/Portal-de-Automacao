@@ -58,6 +58,18 @@ class SqlAlchemyNotificacoes:
             saida.append((Pessoa(usuario.id, usuario.email, slug in GESTORES, frozenset(pref.tipos), pref.fila_minutos), usuario))
         return saida
 
+    def pessoa(self, user_id: int) -> tuple[Pessoa, Any] | None:
+        """Uma pessoa ativa, mesmo sem preferência (quem pediu a execução, na espera por uma pessoa: ADR-094)."""
+        from modules.access.infrastructure.orm.models import AccessUserRecord
+
+        usuario = self.db.get(AccessUserRecord, user_id)
+        if usuario is None or not usuario.is_active or usuario.status != "active":
+            return None
+        pref = self.db.get(NotificationPreferenceRecord, user_id)
+        slug = getattr(getattr(usuario, "role", None), "slug", None)
+        return Pessoa(usuario.id, usuario.email, slug in GESTORES, frozenset(pref.tipos if pref else []),
+                      pref.fila_minutos if pref else FILA_MINUTOS_PADRAO), usuario
+
     # --- ocorrências e avisos ------------------------------------------------------------
     def registradas(self, chaves: list[str]) -> set[str]:
         if not chaves:
@@ -183,6 +195,12 @@ class SqlAlchemyLeituraDeOcorrencias:
                           "quando": quando, "automation_id": nomes.get(execucao, (None, None))[0],
                           "automacao": nomes.get(execucao, (None, None))[1]})
         return saida
+
+    def esperas_por_pessoa(self) -> list[dict[str, Any]]:
+        """Execuções esperando uma pessoa agora (ADR-094)."""
+        from modules.telemetry.infrastructure.repositories.esperas_por_pessoa import abertas
+
+        return abertas(self.db)
 
     def ultimos_sinais(self) -> dict[str, datetime]:
         """Último sinal de cada máquina: o mais recente entre os agentes e as instâncias diretas dela."""

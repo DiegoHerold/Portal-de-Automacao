@@ -48,10 +48,12 @@ def portal_https(engine, tmp_path_factory):
     porta = _porta_livre()
     ambiente = {**os.environ, "POSTGRES_DB": NOME, "LOCAL_STORAGE_PATH": str(pasta / "storage"),
                 "STORAGE_BACKEND": "local", "PYTHONIOENCODING": "utf-8"}
+    # O log vai para um arquivo: num pipe que ninguém lê, o buffer enche e o Portal de teste trava no meio do módulo.
+    registro = open(pasta / "portal.log", "wb")  # noqa: SIM115 - fechado no fim da fixture
     processo = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "main:app", "--host", "127.0.0.1", "--port", str(porta),
          "--ssl-certfile", str(cert), "--ssl-keyfile", str(chave)],
-        cwd=BACKEND, env=ambiente, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        cwd=BACKEND, env=ambiente, stdout=registro, stderr=subprocess.STDOUT)
     url = f"https://localhost:{porta}"
     tls = contexto_tls(str(ca))
     for _ in range(120):
@@ -60,7 +62,8 @@ def portal_https(engine, tmp_path_factory):
                 break
         except OSError:
             if processo.poll() is not None:
-                pytest.fail(processo.stdout.read().decode(errors="replace")[-3000:])
+                registro.close()
+                pytest.fail((pasta / "portal.log").read_bytes().decode(errors="replace")[-3000:])
             time.sleep(0.5)
     else:
         processo.kill()
@@ -68,6 +71,7 @@ def portal_https(engine, tmp_path_factory):
     yield SimpleNamespace(url=url, ca=str(ca), pasta=pasta)
     processo.terminate()
     processo.wait(timeout=20)
+    registro.close()
 
 
 def _jpeg() -> bytes:
@@ -227,3 +231,101 @@ def test_tres_janelas_numa_execucao_so_ficam_separadas_no_portal(portal_https, c
     descontado = dict(sessao.execute(text("SELECT item_key, paused_seconds FROM step_runs WHERE execution_id = :e"),
                                      {"e": job.execucao_id}).all())
     assert descontado["20"] >= 1 and descontado["10"] == 0 and descontado["30"] == 0
+
+
+def test_captcha_vira_pendencia_e_aviso_na_hora_e_o_prazo_para_a_execucao(portal_https, cliente, sessao, tmp_path,
+                                                                          monkeypatch) -> None:
+    """ADR-094: a automação pede uma pessoa (CAPTCHA). A espera aparece em Pendências com o print e o prazo, o aviso
+    vai para quem pediu, e, se ela seguir parada depois do prazo, o Portal para a execução com o motivo."""
+    import threading
+    from datetime import UTC, datetime, timedelta
+
+    from modules.access.api.dependencies import get_current_user
+    from modules.dispatch.infrastructure.adapters.esperas import parar_esperas_vencidas
+    from modules.telemetry.infrastructure.adapters.notificacoes import anexos_da_ocorrencia, build_detectar
+    from portal_automacoes import ParadaSolicitada
+
+    cliente.app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+        id=1, role=SimpleNamespace(slug="admin"), category_permissions=[], permissions=[])
+    automation_id, version_id = automacao(sessao)
+    publicar(sessao, version_id)
+    codigo = cliente.post(f"/api/v1/automations/{automation_id}/instancias-diretas/codigos").json()["codigo"]
+    instancia = Instancia.inscrever(portal_https.url, codigo=codigo, nome="det", arquivo_ca=portal_https.ca,
+                                    nome_maquina="MAQ-CAPTCHA", pasta=tmp_path)
+    mch = cliente.post("/api/v1/maquinas", json={"nome": f"CAP-{uuid.uuid4().hex[:4]}"}).json()["id"]
+    cliente.post(f"/api/v1/instancias-diretas/{instancia.id}/aprovar", json={"maquina_id": mch})
+    sessao.execute(text("UPDATE machines SET status = 'inativa' WHERE status = 'ativa' AND id <> :m"), {"m": mch})
+    sessao.commit()
+    assert instancia.status()["recebe_jobs"]  # o primeiro sinal da máquina
+    pedido = cliente.post("/api/v1/fila/execucoes", json={"automation_version_id": version_id,
+                                                          "itens": [{"chave": "77", "rotulo": "Empresa 77"}]})
+    assert len(pedido.json()["jobs"]) == 1, pedido.json()
+    entregues = despachar_agora(sessao)
+    assert [e["job_id"] for e in entregues["entregues"]] == [pedido.json()["jobs"][0]["job_id"]]
+    job = instancia.proximo_job(espera=5)
+    assert job is not None
+    execucao = job.execucao_id
+    sessao.execute(text("UPDATE orchestration_executions SET requested_by = '1' WHERE id = :e"), {"e": execucao})
+    sessao.commit()
+
+    esperando, saida = threading.Event(), []
+    ambiente = {**instancia.ambiente_do_job(job), "PORTAL_FILA_DIR": str(tmp_path / "fila"), "PORTAL_ENVIO_EM_SEGUNDO_PLANO": "1"}
+
+    def rodar() -> None:
+        try:
+            with Automacao.conectar(versao_automacao="1.0.0", ambiente=ambiente) as a, a.item("77", "Empresa 77"):
+                with a.aguardar_pessoa("CAPTCHA no gov.br", orientacao="Resolva o desafio no Chrome.",
+                                       imagem=_jpeg()) as espera:
+                    esperando.set()
+                    while True:
+                        espera.conferir()
+                        a.dormir(0.2)
+        except ParadaSolicitada as exc:
+            saida.append(exc)
+
+    linha = threading.Thread(target=rodar, daemon=True)
+    linha.start()
+    assert esperando.wait(20)
+    agora = None
+    for _ in range(60):  # o envio é em segundo plano
+        sessao.expire_all()
+        corpo = cliente.get("/api/v1/pendencias/agora").json()
+        agora = next((e for e in corpo["agora"] if e["execucao_id"] == execucao), None)
+        if agora and agora["imagem_id"]:
+            break
+        time.sleep(0.25)
+    assert agora is not None and agora["motivo"] == "CAPTCHA no gov.br" and agora["prazo_s"] == 600
+    assert agora["orientacao"] == "Resolva o desafio no Chrome." and agora["item"] == "77" and agora["imagem_id"]
+    assert agora["maquina"] and agora["pode_parar"] is True
+    assert cliente.get("/api/v1/pendencias/contagem").json()["total"] >= 1
+    visao = cliente.get(f"/api/v1/execucoes/{execucao}/acompanhar").json()
+    assert visao["agora"]["pausa"]["motivo"] == "pessoa" and visao["agora"]["pausa"]["prazo_s"] == 600
+
+    # O aviso: quem pediu recebe mesmo sem ter ligado o tipo, e o e-mail leva o print.
+    build_detectar(sessao).execute()
+    chave = f"pessoa:{agora['id']}"
+    ocorrencia = sessao.execute(text("SELECT id, chave, titulo, link FROM notifications WHERE chave = :c"),
+                                {"c": chave}).one()
+    assert ocorrencia.link == "/pendencias" and ocorrencia.titulo.endswith("precisa de você agora")
+    assert sessao.execute(text("SELECT count(*) FROM notification_deliveries WHERE notification_id = :n AND user_id = 1"),
+                          {"n": ocorrencia.id}).scalar_one() == 1
+    from infrastructure.storage.factory import get_package_storage
+
+    monkeypatch.setattr(get_package_storage(), "root", portal_https.pasta / "storage")  # a pasta do Portal de teste
+    anexos = anexos_da_ocorrencia(sessao, ocorrencia)
+    assert len(anexos) == 1 and anexos[0][1].startswith("image/") and anexos[0][2]
+
+    # Dentro do prazo nada para; depois do prazo e da folga, o Portal para a execução com o motivo.
+    assert parar_esperas_vencidas(sessao, datetime.now(UTC) + timedelta(minutes=5)) == []
+    assert parar_esperas_vencidas(sessao, datetime.now(UTC) + timedelta(minutes=11, seconds=5)) == [execucao]
+    linha.join(30)
+    assert saida, "a automação recebeu a parada"
+    sessao.expire_all()
+    for _ in range(40):
+        fim = cliente.get(f"/api/v1/execucoes/{execucao}/acompanhar").json()
+        if fim["jobs"][0]["status"] in ("cancelled", "failed"):
+            break
+        time.sleep(0.25)
+    assert fim["jobs"][0]["status"] == "cancelled"
+    assert "Ninguém resolveu em 10 min: CAPTCHA no gov.br" in (fim["jobs"][0].get("failure_summary") or str(fim))
+    assert not [e for e in cliente.get("/api/v1/pendencias/agora").json()["agora"] if e["execucao_id"] == execucao]

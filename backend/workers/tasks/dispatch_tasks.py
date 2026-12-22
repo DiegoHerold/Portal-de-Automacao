@@ -64,11 +64,19 @@ def rodada_do_despacho(fabrica=SessionLocal) -> dict:
                 "encerrados": len(resultado.get("encerrados") or [])}
 
 
-def _escutar(janela_s: float, fabrica=SessionLocal, motor=None) -> int:
-    """Escuta o aviso do despacho por ``janela_s`` e roda uma rodada a cada aviso. Devolve quantas rodadas fez."""
+def _avisar_pessoas() -> None:
+    """Uma automação passou a esperar uma pessoa (ADR-094): detecta e envia as notificações já, fora desta escuta."""
+    from workers.tasks.notificacoes_tasks import avisar_agora
+
+    avisar_agora.delay()
+
+
+def _escutar(janela_s: float, fabrica=SessionLocal, motor=None, ao_avisar_pessoas=_avisar_pessoas) -> int:
+    """Escuta o aviso do despacho por ``janela_s`` e roda uma rodada a cada aviso. Devolve quantas rodadas fez. Na
+    mesma escuta, o aviso de uma espera por pessoa (ADR-094) põe as notificações para sair na hora."""
     import psycopg
 
-    from modules.shared.infrastructure.avisos import CANAL_DESPACHO
+    from modules.shared.infrastructure.avisos import CANAL_DESPACHO, CANAL_NOTIFICACOES
     from infrastructure.database import engine
 
     url = (motor or engine).url
@@ -78,14 +86,22 @@ def _escutar(janela_s: float, fabrica=SessionLocal, motor=None) -> int:
         if not conexao.execute("SELECT pg_try_advisory_lock(%s)", (TRAVA_DA_ESCUTA,)).fetchone()[0]:
             return 0
         conexao.execute(f"LISTEN {CANAL_DESPACHO}")
+        conexao.execute(f"LISTEN {CANAL_NOTIFICACOES}")
         fim = time.monotonic() + janela_s
         while (resta := fim - time.monotonic()) > 0:
             avisos = list(conexao.notifies(timeout=resta, stop_after=1))
             if not avisos:
                 break
             time.sleep(0.05)  # junta os avisos de uma mesma ação numa rodada só
-            rodada_do_despacho(fabrica)
-            rodadas += 1
+            canais = {a.channel for a in avisos} | {a.channel for a in conexao.notifies(timeout=0)}
+            if CANAL_NOTIFICACOES in canais:
+                try:
+                    ao_avisar_pessoas()
+                except Exception:  # noqa: BLE001 - a volta de 30 s das notificações avisa do mesmo jeito
+                    logger.warning("o aviso imediato da espera por pessoa falhou", exc_info=True)
+            if CANAL_DESPACHO in canais:
+                rodada_do_despacho(fabrica)
+                rodadas += 1
     return rodadas
 
 

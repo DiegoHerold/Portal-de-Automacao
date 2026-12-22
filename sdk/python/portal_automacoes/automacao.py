@@ -62,6 +62,7 @@ from typing import Any, Callable, Iterable, Iterator, Mapping, Sequence, TypeVar
 
 from . import eventos, imagens
 from .emails import EmailIndisponivel, EmailRecusado, ler_anexos, lista
+from .pessoa import PRAZO_PADRAO_S, EsperaPorPessoa, prazo_valido
 from .erros import ErroTemporario
 from .segredos import Segredo, SegredoIndisponivel, mascarar, normalizar
 from .fila import FilaLocal
@@ -669,6 +670,24 @@ class Automacao:
 
     def concluir_pausa(self, motivo: str) -> None:
         self._emitir("pausa.concluida", {"motivo": motivo, "item": self._item})
+
+    def aguardar_pessoa(self, motivo: str, *, orientacao: str | None = None, prazo_s: int = PRAZO_PADRAO_S,
+                        imagem: Any = None) -> EsperaPorPessoa:
+        """Espera uma pessoa agir na máquina (ex.: CAPTCHA), sem contornar o desafio (0.17.0, ADR-094).
+
+        Vira uma pendência ao vivo no Portal e um aviso na hora (sino e, com o envio ligado, e-mail com o print), e o
+        tempo fica fora da estimativa. ``prazo_s`` (30 a 3600, padrão 600): depois dele, ``conferir()`` levanta
+        ``PessoaNaoResolveu`` e o Portal para a execução se ela seguir parada. ``imagem`` (bytes PNG/JPEG ou
+        caminho): o print que vai junto; sem ela, vale o último print da janela. Use no ``with`` (fecha sozinho:
+        ``resolvido`` sem erro, ``desistiu`` com outro erro) ou chame ``concluir()``."""
+        prazo = prazo_valido(prazo_s)
+        if imagem is not None:
+            self.passo(motivo[:200], tipo="acao", imagem=imagem)
+        item = self._item
+        self._emitir("pausa.iniciada", {"motivo": "pessoa", "detalhe": motivo[:300],
+                                        "orientacao": orientacao[:300] if orientacao else None,
+                                        "prazo_s": prazo, "item": item})
+        return EsperaPorPessoa(self, motivo, prazo, item)
 
     # -- comandos -----------------------------------------------------------------
     def ao_cancelar(self, funcao: Callable[[], Any]) -> Callable[[], Any]:

@@ -24,7 +24,9 @@ Em tela larga, o título e as abas ficam parados: só o conteúdo da aba rola, e
 - O estado do envio por e-mail: desligado ou incompleto (os avisos aparecem só no sino) ou ligado (também chegam por e-mail, um por evento no máximo), e o e-mail da pessoa.
 - Os tipos de aviso, cada um com uma caixa de marcar:
   - **Erro numa execução**: uma execução que a pessoa pode ver terminou com erro.
-  - **Item aguardando uma pessoa**: um item parou e precisa de alguém.
+  - **Item aguardando uma pessoa**: um item parou e precisa de alguém. Vale também para a automação que espera alguém
+    agir na máquina agora, como um CAPTCHA (ADR-094): o aviso sai na hora, leva a Pendências e o e-mail traz o print
+    da tela. Quem pediu a execução recebe esse aviso mesmo sem ter marcado o tipo.
   - **Término de execução**: uma execução que a pessoa pode ver terminou (com ou sem erro).
   - **Máquina offline** (só gestores): uma máquina parou de dar sinal.
   - **Fila parada** (só gestores): há jobs esperando e nenhum começa há mais que o tempo escolhido (5 a 1440 minutos; padrão 30).

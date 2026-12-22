@@ -835,7 +835,8 @@
         "motivo": {
           "enum": [
             "reinicio",
-            "espera_externa"
+            "espera_externa",
+            "pessoa"
           ]
         },
         "detalhe": {
@@ -843,8 +844,24 @@
         },
         "item": {
           "$ref": "#/$defs/chave"
+        },
+        "orientacao": {
+          "$ref": "#/$defs/texto_curto"
+        },
+        "prazo_s": {
+          "type": "integer",
+          "minimum": 30,
+          "maximum": 3600
+        },
+        "resultado": {
+          "enum": [
+            "resolvido",
+            "prazo",
+            "desistiu"
+          ]
         }
-      }
+      },
+      "description": "Tempo fora do controle da automação. Motivo 'pessoa' (ADR-094): a automação espera uma pessoa agir na máquina (ex.: CAPTCHA); vira uma pendência ao vivo e um aviso, e acaba no 'prazo_s'."
     }
   }
 }

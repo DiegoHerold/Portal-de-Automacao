@@ -28,3 +28,25 @@ def aplicar_retencao() -> list[dict]:
 
     with SessionLocal() as db:
         return build_aplicar_retencao(db).execute()
+
+
+# ADR-094: o print da tela vai no e-mail; o SDK manda o print antes da pausa, e ele chega por fora dos eventos.
+ESPERA_PELO_PRINT_S = 8
+
+
+@celery_app.task(name="workers.tasks.notificacoes_tasks.avisar_agora")
+def avisar_agora() -> dict[str, int]:
+    """Uma automação começou a esperar uma pessoa: o aviso entra no sino já e o e-mail sai em seguida."""
+    resultado = detectar()
+    if resultado.get("avisos"):
+        enviar.apply_async(countdown=ESPERA_PELO_PRINT_S)
+    return resultado
+
+
+@celery_app.task(name="workers.tasks.notificacoes_tasks.parar_esperas_vencidas")
+def parar_esperas_vencidas() -> list[str]:
+    """Reserva do prazo da espera por uma pessoa (ADR-094): para a execução que seguiu parada depois do prazo."""
+    from modules.dispatch.infrastructure.adapters.esperas import parar_esperas_vencidas as parar
+
+    with SessionLocal() as db:
+        return parar(db)
