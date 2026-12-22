@@ -125,8 +125,10 @@ janelas não têm o que fazer (o `validar` avisa, `JANELAS_SEM_ITENS_JUNTOS`).
 - As janelas abrem uma de cada vez e pegam o próximo item da mesma fila; um grupo fica inteiro na mesma janela.
 - `primeira_sozinha=True`: as outras só abrem depois que a primeira terminou um item sem erro (o login vale para todas).
 - Janela que se perde (fechada, sem login): levante `JanelaPerdida("motivo")`. Ela sai, e o item dela volta para a
-  fila e outra janela faz (0.16.3; uma vez só: se derrubar a segunda janela também, fica com erro). As outras terminam
-  a lista; sem nenhuma, o lote para com esse motivo.
+  fila e outra janela faz (0.16.3; uma vez só: se derrubar a segunda janela também, fica com erro). Janela que sai no
+  primeiro item dela (não entrou) não conta essa vez: o problema é dela (0.16.4). Quem acabou a fila espera enquanto
+  outra janela está num item, porque ele ainda pode voltar. As outras terminam a lista; sem nenhuma, o lote para com
+  esse motivo.
 - O que as janelas dividem (um dicionário, um arquivo) precisa de `threading.Lock` na automação.
 - Print é da janela (`pagina.screenshot()`), nunca da tela inteira: ela mostraria as três.
 - Threads próprias, sem o lote: `with a.janela():` dá à thread o seu próprio item.

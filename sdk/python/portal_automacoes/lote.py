@@ -218,6 +218,8 @@ class _Lote:
         self.contando = threading.Lock()  # o progresso nunca anda para trás
         self.vivas = 0  # janelas que ainda podem pegar um item (abertas ou esperando para abrir)
         self.devolvidos: set[str] = set()  # itens que já voltaram para a fila uma vez
+        self.ocupadas = 0  # janelas no meio de um item (o item delas ainda pode voltar para a fila)
+        self.local = threading.local()  # por janela: quantos itens ela já terminou
 
     # -- uma janela: na própria thread, como sempre ------------------------------------
     def em_sequencia(self) -> None:
@@ -278,6 +280,7 @@ class _Lote:
         from .automacao import ParadaSolicitada
 
         abriu = False
+        self.local.feitos, self.local.numero, self.local.saiu = 0, numero, False
         with self.a.janela():
             try:
                 while numero > 1 and not self.liberadas.wait(0.2):
@@ -311,36 +314,51 @@ class _Lote:
                                f"{exc or exc.__class__.__name__}. As outras seguem.", nivel="aviso")
             finally:
                 with self.contando:
-                    self.vivas -= 1
+                    if not self.local.saiu:
+                        self.vivas -= 1
                 if numero == 1 and not self.liberadas.is_set():
                     self.encerrar.set()  # a primeira saiu sem nenhum item bem feito: as outras não abrem às cegas
 
     def esvaziar(self, recurso: tuple[Any, ...]) -> None:
         while not self.encerrar.is_set():
+            with self.contando:
+                unidade = self.fila.popleft() if self.fila else None
+                if unidade is None and self.ocupadas == 0:
+                    return  # fila vazia e nenhum item no meio: nada mais pode voltar
+                if unidade is not None:
+                    self.ocupadas += 1
+            if unidade is None:
+                # Outra janela ainda está num item e pode se perder: o item dela voltaria para a fila sem ninguém.
+                time.sleep(0.2)
+                continue
             try:
-                unidade = self.fila.popleft()
-            except IndexError:
-                return
-            for feitos, item in enumerate(unidade):
-                if self.encerrar.is_set():
-                    self.fila.appendleft(unidade[feitos:])
-                    return
-                try:
-                    self.fazer(item, recurso)
-                except JanelaPerdida as exc:
-                    # Devolvido: o próprio item volta, na frente, para a próxima janela que ficar livre.
-                    resto = unidade[feitos if getattr(exc, "devolvido", False) else feitos + 1:]
-                    if resto:
-                        self.fila.appendleft(resto)
-                    raise
-                if self.fatal is not None:
-                    self.encerrar.set()
-                    return
+                self.fazer_unidade(unidade, recurso)
+            finally:
                 with self.contando:
-                    self.terminados += 1
-                    self.a.progresso(self.terminados, self.resultado.total, f"em {self.quantas} janelas")
-                if item.chave not in self.resultado.erros:
-                    self.liberadas.set()
+                    self.ocupadas -= 1
+
+    def fazer_unidade(self, unidade: list[Item], recurso: tuple[Any, ...]) -> None:
+        for feitos, item in enumerate(unidade):
+            if self.encerrar.is_set():
+                self.fila.appendleft(unidade[feitos:])
+                return
+            try:
+                self.fazer(item, recurso)
+            except JanelaPerdida as exc:
+                # Devolvido: o próprio item volta, na frente, para a próxima janela que ficar livre.
+                resto = unidade[feitos if getattr(exc, "devolvido", False) else feitos + 1:]
+                if resto:
+                    self.fila.appendleft(resto)
+                raise
+            self.local.feitos = getattr(self.local, "feitos", 0) + 1
+            if self.fatal is not None:
+                self.encerrar.set()
+                return
+            with self.contando:
+                self.terminados += 1
+                self.a.progresso(self.terminados, self.resultado.total, f"em {self.quantas} janelas")
+            if item.chave not in self.resultado.erros:
+                self.liberadas.set()
 
     # -- um item --------------------------------------------------------------------------
     def fazer(self, item: Item, recurso: tuple[Any, ...]) -> None:
@@ -393,9 +411,23 @@ class _Lote:
 
 
     def devolver(self, item: Item) -> bool:
-        """Outra janela ainda pode fazer o item (e ele não voltou antes): volta para a fila em vez de ficar com erro."""
+        """Outra janela ainda pode fazer o item: volta para a fila em vez de ficar com erro.
+
+        Uma janela que sai no primeiro item dela (não entrou, foi fechada logo) tem o problema nela, não no item:
+        isso não conta. Fora disso o item volta uma vez só, para um item que derruba janelas não levar todas.
+        """
         with self.contando:
-            if self.quantas < 2 or self.vivas < 2 or item.chave in self.devolvidos or self.encerrar.is_set():
+            # Esta janela sai de qualquer jeito: deixa de contar já, para duas que caem juntas não contarem uma com a outra.
+            if self.quantas > 1 and not getattr(self.local, "saiu", True):
+                self.vivas -= 1
+                self.local.saiu = True
+            if self.quantas < 2 or self.vivas < 1 or self.encerrar.is_set():
+                return False
+            if getattr(self.local, "numero", 1) == 1 and not self.liberadas.is_set():
+                return False  # a primeira saiu antes de algum item dar certo: as outras nem abrem
+            if getattr(self.local, "feitos", 1) == 0:
+                return True
+            if item.chave in self.devolvidos:
                 return False
             self.devolvidos.add(item.chave)
             return True

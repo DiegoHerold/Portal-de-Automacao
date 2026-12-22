@@ -397,6 +397,18 @@ class Segredos:
         self.repo.apagar(segredo)
         self._auditar_gestao(ator, "segredo.apagado", segredo_id, antes=antes)
 
+    def apagar_valores_da_automacao(self, ator: Any, chave_do_proprio: str) -> int:
+        """Apagar a automação leva junto os valores digitados para ela (o segredo próprio ``ambiente.<chave>`` e os
+        valores por máquina). Os segredos de reuso, da tela Segredos, ficam. Devolve quantos saíram."""
+        apagados = 0
+        for segredo in self.repo.da_chave_e_maquinas(normalizar_chave(chave_do_proprio)):
+            antes = {"chave": segredo.key, "nome": segredo.name, "campos": campos_de(segredo), "motivo": "automação apagada"}
+            segredo_id = segredo.id
+            self.repo.apagar(segredo)
+            self._auditar_gestao(ator, "segredo.apagado", segredo_id, antes=antes)
+            apagados += 1
+        return apagados
+
     def versoes(self, segredo_id: str) -> list[dict[str, Any]]:
         segredo = self._segredo(segredo_id)
         return [{"versao": v.version, "criada_em": v.created_at, "criada_por": v.created_by, "expira_em": v.expires_at,

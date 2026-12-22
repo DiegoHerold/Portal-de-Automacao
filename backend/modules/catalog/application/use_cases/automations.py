@@ -199,6 +199,8 @@ class ApagarAutomacao:
     desligar_disparos: Callable[[int, datetime], dict[str, int]] = field(
         default=lambda _automation_id, _agora: {"agendamentos": 0, "webhooks": 0})
     revogar_instancias: Callable[[int, str | None, datetime], int] = _sem_efeito
+    # Os valores digitados para a automação (o cofre dela) saem junto; os segredos de reuso ficam.
+    apagar_valores: Callable[[str], int] = field(default=lambda _chave: 0)
     agora: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
 
     def execute(self, automation_id: int, actor: ActorDTO) -> dict[str, Any]:
@@ -214,9 +216,11 @@ class ApagarAutomacao:
         canceladas = int(self.cancelar_esperando(automation_id, agora) or 0)
         disparos = self.desligar_disparos(automation_id, agora)
         instancias = int(self.revogar_instancias(automation_id, por, agora) or 0)
+        valores = int(self.apagar_valores(before.key) or 0) if before.key else 0  # antes da chave mudar
         self.catalog.apagar_automation(automation_id, agora)
         resumo = {"canceladas_na_fila": canceladas, "agendamentos_arquivados": int(disparos.get("agendamentos", 0)),
-                  "webhooks_desligados": int(disparos.get("webhooks", 0)), "instancias_revogadas": instancias}
+                  "webhooks_desligados": int(disparos.get("webhooks", 0)), "instancias_revogadas": instancias,
+                  "valores_apagados": valores}
         self.audit.append(
             AuditEvent(
                 id=str(uuid4()),

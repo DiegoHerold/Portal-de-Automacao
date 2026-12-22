@@ -92,7 +92,7 @@ a.rodar_lote(processar, janelas=int(a.config("janelas")), abrir_janela=abrir, pr
 - As janelas abrem uma de cada vez e pegam o próximo item da mesma fila; um grupo fica inteiro na mesma janela.
   `primeira_sozinha=True`: as outras esperam a primeira terminar um item sem erro (o login vale para todas).
 - `JanelaPerdida("motivo")`: a janela fechou ou perdeu o acesso. Ela sai, o item volta para a fila e outra janela faz
-  (SDK 0.16.3; uma vez só, depois fica com erro), e as outras seguem; `a.tentar` não repete. Sem nenhuma janela, o lote para com esse motivo.
+  (SDK 0.16.3; uma vez só, depois fica com erro; janela que sai no primeiro item dela não conta, 0.16.4), e as outras seguem; `a.tentar` não repete. Sem nenhuma janela, o lote para com esse motivo.
 - Dicionário, lista ou arquivo usado por mais de uma janela: `threading.Lock`. Nada de Playwright, COM ou conexão
   SQLite aberto numa janela e usado em outra.
 - Print da janela (a página), nunca da tela inteira. As janelas não podem ficar minimizadas nem cobertas por inteiro.

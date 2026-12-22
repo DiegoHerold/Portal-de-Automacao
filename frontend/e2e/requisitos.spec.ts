@@ -150,27 +150,32 @@ test("Requisitos: a pessoa só preenche os valores, a senha fica oculta e a auto
   const linha = (nome: string) => tela.locator(`[data-testid='linha-do-ambiente'][data-nome='${nome}']`);
   await expect(linha("EMAIL_COPIA")).toContainText("opcional");
   await expect(linha("AMBIENTE")).toContainText("falta");
-  await expect(linha("AMBIENTE")).toContainText("cofre da automação");
-  await expect(linha("DOMINIO_DB_PASSWORD")).toContainText("segredo dominio");
-  await expect(page.getByLabel("Valor de DOMINIO_DB_PASSWORD")).toHaveAttribute("type", "password");
+  await expect(linha("AMBIENTE")).toContainText("valor digitado");
+  // A linha de um segredo mostra o nome do segredo e o campo, nunca o valor, e não tem campo para digitar.
+  await expect(linha("DOMINIO_DB_PASSWORD").getByTestId("valor-do-segredo")).toContainText("segredo dominio · campo senha");
+  await expect(linha("DOMINIO_DB_PASSWORD")).toContainText("não existe: crie na tela Segredos");
+  await expect(linha("DOMINIO_DB_PASSWORD")).toContainText("a automação pede este segredo");
+  await expect(page.getByLabel("Valor de DOMINIO_DB_PASSWORD")).toHaveCount(0);
   await page.screenshot({ path: `${TELAS}/faltando-1440.png`, fullPage: true, animations: "disabled" });
 
   // Só os valores, num Salvar só: o PUT leva só o que mudou, sem nomes de variável digitados.
   await expect(tela.getByTestId("salvar-ambiente")).toBeDisabled();
   await page.getByLabel("Valor de AMBIENTE").fill("teste");
   await page.getByLabel("Valor de EMAIL_ADMIN").fill("ti@biason.invalid");
-  await page.getByLabel("Valor de DOMINIO_DB_USER").fill("folha");
-  await page.getByLabel("Valor de DOMINIO_DB_PASSWORD").fill("S3nh@-da-Dominio");
-  await page.getByLabel("Valor de DOMINIO_DB_NAME").fill("Contabil");
   await tela.getByTestId("salvar-ambiente").click();
-  await expect(tela.getByTestId("pronto")).toHaveText("Tudo preenchido: a automação pode executar.");
-  await expect(page.getByLabel("Valor de DOMINIO_DB_PASSWORD")).toHaveValue("");
-  await expect(page.getByLabel("Valor de DOMINIO_DB_PASSWORD")).toHaveAttribute("placeholder", "guardado (digite para trocar)");
-  await expect(page.getByLabel("Valor de DOMINIO_DB_USER")).toHaveValue("folha");
+  await expect(tela.getByTestId("faltando")).not.toContainText("AMBIENTE");
   const puts = pedidos.filter((p) => p.metodo === "PUT").map((p) => p.corpo);
-  expect(puts).toEqual([
-    { valores: { [PROPRIO]: { ambiente: "teste", email_admin: "ti@biason.invalid" }, dominio: { usuario: "folha", senha: "S3nh@-da-Dominio", banco: "Contabil" } } },
-  ]);
+  expect(puts).toEqual([{ valores: { [PROPRIO]: { ambiente: "teste", email_admin: "ti@biason.invalid" } } }]);
+  // O segredo dominio criado na tela Segredos, mas ainda não ligado: a linha oferece Ligar (salvar liga todo segredo em uso).
+  atual = requisitos({ proprio: ["ambiente", "email_admin"], dominio: ["usuario", "senha", "banco"] });
+  atual.segredos.dominio = { ...atual.segredos.dominio, ligado: false };
+  await page.reload();
+  await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
+  await expect(linha("DOMINIO_DB_PASSWORD")).toContainText("ainda não ligado a esta automação");
+  await linha("DOMINIO_DB_PASSWORD").getByTestId("ligar-segredo").click();
+  await expect(tela.getByTestId("pronto")).toHaveText("Tudo preenchido: a automação pode executar.");
+  await expect(linha("DOMINIO_DB_USER")).not.toContainText("folha");
+  expect(pedidos.filter((p) => p.metodo === "PUT").at(-1)?.corpo).toEqual({ valores: {} });
   await page.screenshot({ path: `${TELAS}/pronto-1440.png`, fullPage: true, animations: "disabled" });
 
   // Valor só numa máquina.
@@ -209,8 +214,9 @@ test("Requisitos: quem só vê não tem campos; a senha nunca aparece", async ({
   await expect(tela).toHaveAttribute("data-pode-editar", "nao");
   await expect(tela.getByTestId("so-ver")).toBeVisible();
   await expect(tela.locator("input")).toHaveCount(0);
-  await expect(tela.locator("[data-testid='linha-do-ambiente'][data-nome='DOMINIO_DB_USER']")).toContainText("folha");
-  await expect(tela.locator("[data-testid='linha-do-ambiente'][data-nome='DOMINIO_DB_PASSWORD']")).toContainText("guardado");
+  // Segredo: só o nome e o campo, nem os campos visíveis aparecem.
+  await expect(tela.locator("[data-testid='linha-do-ambiente'][data-nome='DOMINIO_DB_USER']")).toContainText("segredo dominio · campo usuario");
+  await expect(tela.locator("[data-testid='linha-do-ambiente'][data-nome='DOMINIO_DB_USER']")).not.toContainText("folha");
   expect(pedidos.some((p) => p.caminho === "/publicacao/automacoes/7")).toBe(false);
   expect(erros).toEqual([]);
 });

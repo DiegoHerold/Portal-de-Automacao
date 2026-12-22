@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState, type DragEvent } from "react";
-import { AlertTriangle, CheckCircle2, Eye, EyeOff, FileUp, KeyRound, Plus, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Eye, EyeOff, FileUp, KeyRound, X } from "lucide-react";
 
 import { useGuardaDeSaida } from "@/components/publicar/guarda-de-saida";
 
@@ -27,6 +27,9 @@ import { cn } from "@/lib/utils";
  * valor é conferido enquanto se digita, pelas regras do automation.yaml (as mesmas que o Portal confere ao salvar), e
  * valor com erro não deixa salvar. No assistente, trocar de passo com valores sem salvar pergunta antes
  * (`guarda-de-saida.tsx`); fechar ou recarregar a aba também avisa.
+ * 22/12/2026: segredo e valor digitado não se misturam. A linha que vem de um segredo (os de reuso, da tela Segredos)
+ * mostra só o nome do segredo e o campo, nunca o valor, e não tem campo para digitar: trocar o valor é na tela Segredos.
+ * Valor digitado fica no cofre da automação (sai junto quando ela é apagada). O .env só preenche as linhas digitadas.
  */
 
 type Trocar = (novo: RequisitosDaAutomacao | undefined) => void;
@@ -102,7 +105,7 @@ export function FormularioDoAmbiente({ id, r, podeEditar, trocar }: { id: string
   const arquivo = useRef<HTMLInputElement>(null);
 
   const [soFaltando, setSoFaltando] = useState(false);
-  const mudadas = linhas.filter((l) => (valores[l.chave] ?? "") !== "" && valores[l.chave] !== l.visivel);
+  const mudadas = linhas.filter((l) => l.proprio && (valores[l.chave] ?? "") !== "" && valores[l.chave] !== l.visivel);
   const incluidas = novas.filter((n) => n.incluir && n.valor !== "");
   const pendentes = mudadas.length + incluidas.length;
   const comErro = mudadas.filter((l) => problemaDaLinha(l, valores[l.chave]));
@@ -124,9 +127,11 @@ export function FormularioDoAmbiente({ id, r, podeEditar, trocar }: { id: string
     const outras: Nova[] = [];
     let porMaquina = 0;
     let padrao = 0;
+    let deSegredo = 0;
     for (const [nome, valor] of pares) {
       const linha = porNome.get(nome);
       if (linha?.porMaquina) porMaquina += 1;
+      else if (linha && !linha.proprio) deSegredo += 1;  // o valor de um segredo de reuso não se troca por aqui
       else if (linha) preenchidos[linha.chave] = valor;
       else if (padroes.some((v) => v.nome === nome)) padrao += 1;
       else if (NOME.test(nome)) outras.push({ nome, valor, sensivel: SENSIVEL.test(nome), incluir: valor !== "" });
@@ -137,6 +142,7 @@ export function FormularioDoAmbiente({ id, r, podeEditar, trocar }: { id: string
     if (outras.length) partes.push(`${outras.length} nova(s) para incluir`);
     if (porMaquina) partes.push(`${porMaquina} com valor por máquina (preencha em Por máquina)`);
     if (padrao) partes.push(`${padrao} usando o padrão do automation.yaml`);
+    if (deSegredo) partes.push(`${deSegredo} vêm de um segredo e ficam como estão`);
     if (problemas.length) partes.push(problemas.join("; "));
     setLido(`${origem}: ${pares.length} variável(is) lida(s) — ${partes.join(", ")}. Confira e clique em Salvar.`);
     setColando(false);
@@ -198,8 +204,9 @@ export function FormularioDoAmbiente({ id, r, podeEditar, trocar }: { id: string
       <div className="space-y-1 border-b border-border p-5">
         <h3 className="titulo-condensado text-xl">Variáveis de ambiente</h3>
         <p className="text-sm text-muted-foreground">
-          Digite os valores, ou arraste o .env da automação: os campos se preenchem e você confere antes de salvar. Tudo fica no cofre
-          do Portal; as sensíveis ficam ocultas e nunca vão para o pacote nem para os logs.
+          Cada variável recebe um <b className="text-foreground">valor digitado</b> (fica no cofre desta automação e sai junto se ela for
+          apagada) ou um <b className="text-foreground">segredo</b> (os de reuso, da tela Segredos: aqui aparece só o nome, nunca o valor).
+          Arraste o .env para preencher os valores digitados; as sensíveis nunca vão para o pacote nem para os logs.
         </p>
       </div>
       <div className="space-y-5 p-5">
@@ -320,9 +327,39 @@ function LinhaDoAmbiente({ id, r, l, valor, podeEditar, trocar, onValor, problem
   /** A primeira das opcionais: ganha o título "Opcionais" acima. */
   primeiraOpcional: boolean;
 }) {
+  const { token } = useAuth();
   const [ver, setVer] = useState(false);
   const [segredoAberto, setSegredoAberto] = useState(false);
+  const [ligando, setLigando] = useState(false);
+  const [erroDaLinha, setErroDaLinha] = useState<string | null>(null);
   const decidida = l.variavel ? r.decisoes.variaveis?.[l.variavel.nome]?.fonte : undefined;
+  // Escolhido pela pessoa (pode trocar ou voltar a digitar); sem decisão, quem pede o segredo é o código da automação.
+  const escolhido = decidida?.tipo === "segredo";
+  const situacao = r.segredos[l.segredo];
+  const podeTrocar = podeEditar && Boolean(l.variavel) && l.variavel?.origem !== "pessoa" && !l.porMaquina && (l.proprio || escolhido);
+
+  async function voltarADigitar() {
+    if (!l.variavel) return;
+    setErroDaLinha(null);
+    try {
+      const decisoes: Decisoes = { ...r.decisoes, variaveis: { ...(r.decisoes.variaveis ?? {}), [l.variavel.nome]: { usar: true, fonte: { tipo: "valor" } } } };
+      trocar(await salvarRequisitos(token, id, { decisoes }));
+    } catch (e) {
+      setErroDaLinha(e instanceof Error ? e.message : "Não foi possível trocar.");
+    }
+  }
+
+  async function ligar() {
+    setLigando(true);
+    setErroDaLinha(null);
+    try {
+      trocar(await salvarRequisitos(token, id, { valores: {} }));  // salvar liga à automação todo segredo em uso
+    } catch (e) {
+      setErroDaLinha(e instanceof Error ? e.message : "Não foi possível ligar.");
+    } finally {
+      setLigando(false);
+    }
+  }
   const espacos = !l.oculto && valor !== "" && valor !== l.visivel && valor !== valor.trim();
   const exemplo = l.variavel ? exemploDoTipo(l.variavel) : null;
   const idDoProblema = `problema-${l.chave.replace(/[^A-Za-z0-9_-]/g, "_")}`;
@@ -342,6 +379,22 @@ function LinhaDoAmbiente({ id, r, l, valor, podeEditar, trocar, onValor, problem
         </div>
         {l.porMaquina ? (
           <p className="min-w-[12rem] flex-1 text-sm text-muted-foreground">Um valor por máquina: preencha em Por máquina, logo abaixo.</p>
+        ) : !l.proprio ? (
+          <div className="flex min-h-10 min-w-[12rem] flex-1 flex-wrap items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-2"
+            data-testid="valor-do-segredo">
+            <KeyRound className="h-4 w-4 text-muted-foreground" aria-hidden />
+            <span className="text-base">segredo <b className="font-mono">{l.segredo}</b> · campo <b className="font-mono">{l.campo}</b></span>
+            <span className={cn("text-sm", !situacao?.existe || situacao.ligado === false || !l.temValor ? "text-warning" : "text-muted-foreground")}>
+              {!situacao?.existe ? "— não existe: crie na tela Segredos"
+                : situacao.ligado === false ? "— ainda não ligado a esta automação"
+                  : !l.temValor ? "— o segredo não tem este campo: complete na tela Segredos" : "— o valor fica no segredo"}
+            </span>
+            {podeEditar && situacao?.existe && situacao.ligado === false && (
+              <Button size="sm" variant="outline" onClick={() => void ligar()} disabled={ligando} data-testid="ligar-segredo">
+                {ligando ? "Ligando…" : "Ligar"}
+              </Button>
+            )}
+          </div>
         ) : podeEditar ? (
           <div className="relative min-w-[12rem] flex-1">
             <Input type={l.oculto && !ver ? "password" : "text"} value={valor} onChange={(e) => onValor(e.target.value)} autoComplete="off" spellCheck={false}
@@ -359,17 +412,21 @@ function LinhaDoAmbiente({ id, r, l, valor, podeEditar, trocar, onValor, problem
           <p className="min-w-[12rem] flex-1 text-base">{l.oculto ? (l.temValor ? "guardado" : "sem valor") : (l.visivel || (l.temValor ? "guardado" : "sem valor"))}</p>
         )}
         <span className="flex items-center gap-2 text-sm text-muted-foreground">
-          {l.proprio ? "cofre da automação" : <><KeyRound className="h-3.5 w-3.5" aria-hidden /> segredo <b className="font-mono text-foreground">{l.segredo}</b></>}
-          {podeEditar && l.variavel && l.variavel.origem !== "pessoa" && !l.porMaquina && (
+          {l.proprio ? "valor digitado" : escolhido ? null : "a automação pede este segredo"}
+          {podeTrocar && (
             <Button size="sm" variant="ghost" onClick={() => setSegredoAberto((a) => !a)} data-testid="usar-segredo">
-              {l.proprio ? "Guardar num segredo" : "Trocar"}
+              {l.proprio ? "Usar um segredo" : "Trocar segredo"}
             </Button>
+          )}
+          {podeTrocar && !l.proprio && (
+            <Button size="sm" variant="ghost" onClick={() => void voltarADigitar()} data-testid="digitar-valor">Digitar um valor</Button>
           )}
         </span>
       </div>
       {segredoAberto && l.variavel && (
-        <EscolherSegredo id={id} r={r} v={l.variavel} decidida={Boolean(decidida)} trocar={trocar} fechar={() => setSegredoAberto(false)} />
+        <EscolherSegredo id={id} r={r} v={l.variavel} trocar={trocar} fechar={() => setSegredoAberto(false)} />
       )}
+      {erroDaLinha && <p role="alert" className="text-sm text-destructive">{erroDaLinha}</p>}
       {problema && <p id={idDoProblema} role="alert" className="text-sm text-destructive" data-testid="problema-do-valor">{problema}</p>}
       {!problema && espacos && <p className="text-sm text-warning">O valor começa ou termina com espaço: confira se é isso mesmo.</p>}
       {l.variavel?.descricao && !l.porMaquina && (
@@ -379,30 +436,29 @@ function LinhaDoAmbiente({ id, r, l, valor, podeEditar, trocar, onValor, problem
   );
 }
 
-/** O atalho do segredo: um que já existe no cofre (com os campos dele) ou um novo, que nasce no primeiro valor salvo. */
-function EscolherSegredo({ id, r, v, decidida, trocar, fechar }: {
-  id: string; r: RequisitosDaAutomacao; v: VariavelDoPlano; decidida: boolean; trocar: Trocar; fechar: () => void;
+/** Escolher um segredo que já existe (os de reuso, da tela Segredos) e o campo. O valor nunca aparece aqui. */
+function EscolherSegredo({ id, r, v, trocar, fechar }: {
+  id: string; r: RequisitosDaAutomacao; v: VariavelDoPlano; trocar: Trocar; fechar: () => void;
 }) {
   const { token } = useAuth();
   const lista = useApi<{ segredos: Segredo[] }>("/segredos");
   const segredos = (lista.data?.segredos ?? []).filter((s) => !s.chave.startsWith("ambiente."));
-  const sugestao = v.nome.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
-  const [novo, setNovo] = useState(segredos.length === 0);
   const [chave, setChave] = useState("");
-  const [campo, setCampo] = useState("valor");
+  const [campo, setCampo] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
   const escolhido = segredos.find((s) => s.chave === chave);
 
-  async function aplicar(fonte: FonteDaVariavel) {
+  async function usar() {
     setSalvando(true);
     setErro(null);
     try {
+      const fonte: FonteDaVariavel = { tipo: "segredo", segredo: chave, campo };
       const decisoes: Decisoes = { ...r.decisoes, variaveis: { ...(r.decisoes.variaveis ?? {}), [v.nome]: { usar: true, fonte } } };
-      trocar(await salvarRequisitos(token, id, { decisoes }));
+      trocar(await salvarRequisitos(token, id, { decisoes }));  // salvar já liga o segredo à automação
       fechar();
     } catch (e) {
-      setErro(e instanceof Error ? e.message : "Não foi possível trocar.");
+      setErro(e instanceof Error ? e.message : "Não foi possível usar o segredo.");
     } finally {
       setSalvando(false);
     }
@@ -410,46 +466,27 @@ function EscolherSegredo({ id, r, v, decidida, trocar, fechar }: {
 
   return (
     <div className="space-y-3 rounded-lg border border-border bg-muted/30 p-3" data-testid="escolher-segredo">
-      <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant={novo ? "ghost" : "outline"} onClick={() => setNovo(false)} disabled={segredos.length === 0}>Segredo que já existe</Button>
-        <Button size="sm" variant={novo ? "outline" : "ghost"} onClick={() => { setNovo(true); setChave(sugestao); }} data-testid="novo-segredo">
-          <Plus className="h-4 w-4" /> Novo segredo
-        </Button>
-        <span className="flex-1" />
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="flex min-w-[12rem] flex-1 flex-col gap-1 text-sm">Segredo
+          <select className="h-10 rounded-md border border-input bg-background px-3" value={chave} data-testid="segredo-escolhido"
+            onChange={(e) => { setChave(e.target.value); setCampo(""); }}>
+            <option value="">{lista.loading ? "Carregando…" : "Escolha"}</option>
+            {segredos.map((s) => <option key={s.chave} value={s.chave}>{s.nome} ({s.chave})</option>)}
+          </select>
+        </label>
+        <label className="flex w-48 flex-col gap-1 text-sm">Campo
+          <select className="h-10 rounded-md border border-input bg-background px-3" value={campo} onChange={(e) => setCampo(e.target.value)}
+            disabled={!escolhido} data-testid="campo-escolhido">
+            <option value="">Escolha</option>
+            {(escolhido?.campos ?? []).map((c) => <option key={c.nome} value={c.nome}>{c.nome}</option>)}
+          </select>
+        </label>
+        <Button size="sm" onClick={() => void usar()} disabled={!chave || !campo || salvando} data-testid="aplicar-segredo">Usar</Button>
         <Button size="sm" variant="ghost" onClick={fechar} aria-label="Fechar"><X className="h-4 w-4" /></Button>
       </div>
-      <div className="flex flex-wrap items-end gap-3">
-        {novo ? (
-          <>
-            <label className="flex min-w-[12rem] flex-1 flex-col gap-1 text-sm">Chave do segredo novo
-              <Input value={chave} onChange={(e) => setChave(e.target.value.toLowerCase())} placeholder={sugestao} data-testid="chave-do-segredo" />
-            </label>
-            <label className="flex w-40 flex-col gap-1 text-sm">Campo
-              <Input value={campo} onChange={(e) => setCampo(e.target.value.toLowerCase())} />
-            </label>
-          </>
-        ) : (
-          <>
-            <label className="flex min-w-[12rem] flex-1 flex-col gap-1 text-sm">Segredo
-              <select className="h-10 rounded-md border border-input bg-background px-3" value={chave} onChange={(e) => { setChave(e.target.value); setCampo(""); }}>
-                <option value="">Escolha</option>
-                {segredos.map((s) => <option key={s.chave} value={s.chave}>{s.nome} ({s.chave})</option>)}
-              </select>
-            </label>
-            <label className="flex w-48 flex-col gap-1 text-sm">Campo
-              <select className="h-10 rounded-md border border-input bg-background px-3" value={campo} onChange={(e) => setCampo(e.target.value)} disabled={!escolhido}>
-                <option value="">Escolha</option>
-                {(escolhido?.campos ?? []).map((c) => <option key={c.nome} value={c.nome}>{c.nome}</option>)}
-              </select>
-            </label>
-          </>
-        )}
-        <Button size="sm" onClick={() => void aplicar({ tipo: "segredo", segredo: chave, campo })} disabled={!chave || !campo || salvando}
-          data-testid="aplicar-segredo">Usar</Button>
-        {decidida && <Button size="sm" variant="ghost" onClick={() => void aplicar({ tipo: "valor" })} disabled={salvando}>Voltar ao cofre da automação</Button>}
-      </div>
       <p className="text-sm text-muted-foreground">
-        {novo ? "O segredo nasce quando você salvar o primeiro valor desta linha, e outras automações podem usar o mesmo." : "O valor passa a vir deste campo do segredo, sem cópia."}
+        {lista.data && segredos.length === 0 ? "Nenhum segredo cadastrado: crie na tela Segredos, para reusar em várias automações."
+          : "O valor vem deste campo do segredo, sem cópia e sem aparecer aqui. Para trocar o valor, use a tela Segredos."}
       </p>
       {erro && <p role="alert" className="text-sm text-destructive">{erro}</p>}
     </div>

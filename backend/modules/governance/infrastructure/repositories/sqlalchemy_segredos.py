@@ -60,6 +60,11 @@ class SqlAlchemySegredos:
         return list(self.db.scalars(select(SecretGrantRecord).where(and_(*filtro))
                                     .order_by(SecretGrantRecord.created_at)).all())
 
+    def da_chave_e_maquinas(self, chave: str) -> list[SecretRecord]:
+        """O segredo ``chave`` e os valores por máquina dele (``<chave>.maquina.<id>``)."""
+        return list(self.db.scalars(select(SecretRecord).where(
+            (SecretRecord.key == chave) | SecretRecord.key.startswith(f"{chave}.maquina.", autoescape=True))).all())
+
     def segredos_por_chave(self, chaves: list[str]) -> dict[str, SecretRecord]:
         if not chaves:
             return {}

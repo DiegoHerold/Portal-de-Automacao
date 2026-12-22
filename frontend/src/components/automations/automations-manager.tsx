@@ -422,6 +422,7 @@ function ApagarAutomacao({ automacao, fechar, apagada }: { automacao: Automation
         <ul className="list-disc space-y-1 pl-5">
           <li>O que espera na fila é cancelado. Com execução rodando, não apaga: espere terminar ou pare antes.</li>
           <li>Agendamentos e webhooks dela são desligados, e as máquinas deixam de receber esta automação.</li>
+          <li>Os valores digitados nas variáveis dela são apagados; os segredos da tela Segredos continuam.</li>
           <li>O histórico das execuções e a auditoria continuam guardados.</li>
           <li>Publicar a mesma automação de novo cria uma automação nova, sem o histórico desta.</li>
         </ul>

@@ -312,12 +312,14 @@ def archive_automation(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
-def _apagar(db: Session) -> ApagarAutomacao:
+def _apagar(db: Session, user: Any = None) -> ApagarAutomacao:
     """O Catalog apaga; a Orquestração cancela o que espera e desliga os disparos; o Fleet revoga as
     instâncias diretas. Tudo na mesma transação (ninguém faz commit antes do Catalog)."""
     from modules.dispatch.infrastructure.repositories import SqlAlchemyResourceLockRepository
     from modules.fleet.application.use_cases.instancias_diretas import revogar_instancias_da_automacao
     from modules.fleet.infrastructure.repositories.sqlalchemy_direct_instances import SqlAlchemyDirectInstanceStore
+    from modules.catalog.domain.requisitos import segredo_proprio
+    from modules.catalog.infrastructure.requisitos import cofre
     from modules.governance.infrastructure.adapters import build_governance_adapters
     from modules.orchestration.application.use_cases.queue import CancelarEsperandoDaAutomacao
     from modules.orchestration.infrastructure.adapters import build_orchestration_adapters
@@ -337,6 +339,7 @@ def _apagar(db: Session) -> ApagarAutomacao:
         desligar_disparos=trabalho.desligar_disparos,
         revogar_instancias=lambda automation_id, por, agora: revogar_instancias_da_automacao(
             instancias, audit_fleet, automation_id=automation_id, por=por, agora=agora),
+        apagar_valores=lambda chave: cofre(db).apagar_valores_da_automacao(user, segredo_proprio(chave)),
     )
 
 
@@ -350,7 +353,7 @@ def apagar_automation(
     rodando; 404 se não existe ou já foi apagada."""
     ensure_automation_action(db, user, automation_id, "can_delete")
     try:
-        return _apagar(db).execute(automation_id, _actor(user))
+        return _apagar(db, user).execute(automation_id, _actor(user))
     except AutomacaoRodando as exc:
         db.rollback()
         raise HTTPException(status_code=409, detail=str(exc)) from exc

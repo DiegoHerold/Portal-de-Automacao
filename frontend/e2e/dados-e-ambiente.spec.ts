@@ -266,7 +266,11 @@ test("Assistente de publicação: importar o .env com prévia, acrescentar vari�
     if (caminho === "/automations/7") return resposta(AUTOMACAO_7);
     if (caminho === "/publicacao/automacoes/7") return resposta({ ...PUBLICACAO, versoes: { 32: { estado: "aguardando", pode_assinar: true,
       assinada_em: null, key_id: null, hash_do_manifesto: null } } });
-    if (caminho === "/segredos") return resposta({ segredos: [] });
+    if (caminho === "/segredos") return resposta({ segredos: [
+      { id: "s9", chave: "smtp_biason", nome: "SMTP da Biason", descricao: null, situacao: "active", campos: [{ nome: "host", oculto: false }],
+        versao: 1, versao_criada_em: null, expira_em: null, vencido: false, atualizado_em: null, automacoes: [], ultimo_uso: null },
+      { id: "s0", chave: "ambiente.outra", nome: "Ambiente de outra", descricao: null, situacao: "active", campos: [], versao: 1,
+        versao_criada_em: null, expira_em: null, vencido: false, atualizado_em: null, automacoes: [], ultimo_uso: null }] });
     if (caminho === "/automations/7/requisitos" && r.method() === "GET") return resposta(req);
     if (caminho === "/automations/7/requisitos" && r.method() === "PUT") {
       req = { ...req, decisoes: { ...(req.decisoes as object), ...(corpo as { decisoes: object }).decisoes } };
@@ -348,15 +352,18 @@ test("Assistente de publicação: importar o .env com prévia, acrescentar vari�
   expect((puts[0].corpo as { decisoes: { extras: unknown[] } }).decisoes.extras).toEqual([{ nome: "API_SENHA", sensivel: true, obrigatorio: true }]);
   expect((puts[1].corpo as { valores: Record<string, Record<string, string>> }).valores[PROPRIO]).toMatchObject({ ambiente: "producao" });
 
-  // Atalho do segredo: guardar SMTP_HOST num segredo novo.
+  // Usar um segredo de reuso (da tela Segredos) em SMTP_HOST: só os que existem, sem o cofre de outra automação.
+  await expect(page.locator("[data-testid=linha-do-ambiente][data-nome=SMTP_HOST]")).toContainText("valor digitado");
   await page.locator("[data-testid=linha-do-ambiente][data-nome=SMTP_HOST]").getByTestId("usar-segredo").click();
-  await page.getByTestId("novo-segredo").click();
-  await expect(page.getByTestId("chave-do-segredo")).toHaveValue("smtp_host");
-  await page.getByTestId("chave-do-segredo").fill("smtp_biason");
+  await expect(page.getByTestId("novo-segredo")).toHaveCount(0);
+  await expect(page.getByTestId("segredo-escolhido").locator("option")).toHaveText(["Escolha", "SMTP da Biason (smtp_biason)"]);
+  await page.getByTestId("segredo-escolhido").selectOption("smtp_biason");
+  await page.getByTestId("campo-escolhido").selectOption("host");
   await page.getByTestId("aplicar-segredo").click();
+  await expect(page.getByTestId("escolher-segredo")).toHaveCount(0);
   const fonte = pedidos.filter((p) => p.caminho === "/automations/7/requisitos" && p.metodo === "PUT").pop();
   expect((fonte?.corpo as { decisoes: { variaveis: Record<string, unknown> } }).decisoes.variaveis.SMTP_HOST)
-    .toEqual({ usar: true, fonte: { tipo: "segredo", segredo: "smtp_biason", campo: "valor" } });
+    .toEqual({ usar: true, fonte: { tipo: "segredo", segredo: "smtp_biason", campo: "host" } });
 
   // Variável acrescentada à mão (opcional), em Mais opções.
   await page.getByTestId("mais-opcoes").locator("summary").click();

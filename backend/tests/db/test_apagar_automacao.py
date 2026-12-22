@@ -4,7 +4,11 @@ com execução rodando, não apaga."""
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from sqlalchemy import text
+
+from modules.catalog.infrastructure.requisitos import cofre
 
 from tests.db.semente import automacao, execucao, instancia_direta, maquina, publicar
 from tests.db.test_fase7_campos import _admin
@@ -37,11 +41,22 @@ def test_apagar_some_de_tudo_cancela_a_fila_desliga_disparos_e_libera_a_chave(cl
     instancia = instancia_direta(sessao, automation_id, maquina(sessao))
     codigo = cliente.post(f"{base}/instancias-diretas/codigos", json={})
     assert codigo.status_code in (200, 201), codigo.text
+    # Os valores digitados para a automação (o cofre dela, também por máquina) e um segredo de reuso ligado a ela.
+    cofre_ = cofre(sessao)
+    ninguem = SimpleNamespace(id=None, organization_id=None)
+    for chave_do_segredo in (f"ambiente.{chave}", f"ambiente.{chave}.maquina.m1", "gob-de-reuso"):
+        criado = cofre_.criar(ninguem, {"chave": chave_do_segredo, "nome": chave_do_segredo,
+                                        "campos": [{"nome": "senha", "oculto": True, "valor": "x"}]})
+        cofre_.ligar(ninguem, criado["id"], automation_id)
+    sessao.commit()
 
     apagada = cliente.post(f"{base}/apagar")
     assert apagada.status_code == 200, apagada.text
     assert apagada.json() == {"id": automation_id, "nome": nome, "canceladas_na_fila": 1, "agendamentos_arquivados": 1,
-                              "webhooks_desligados": 1, "instancias_revogadas": 1}
+                              "webhooks_desligados": 1, "instancias_revogadas": 1, "valores_apagados": 2}
+    restantes = sessao.execute(text("SELECT key FROM secrets WHERE key LIKE :a OR key = 'gob-de-reuso'"),
+                               {"a": f"ambiente.{chave}%"}).scalars().all()
+    assert restantes == ["gob-de-reuso"]
 
     # Some de todas as telas, também das Arquivadas, e não volta.
     assert automation_id not in [a["id"] for a in cliente.get("/api/v1/automations").json()]

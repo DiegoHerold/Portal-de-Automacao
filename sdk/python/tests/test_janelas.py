@@ -146,6 +146,25 @@ def test_janela_perdida_sai_e_as_outras_terminam(transporte: TransporteMemoria, 
     assert fim(transporte)["situacao"] == "ok"
 
 
+def test_janela_que_acabou_a_fila_espera_o_item_que_pode_voltar(transporte: TransporteMemoria, tmp_path: Path) -> None:
+    """A janela 1 termina a fila enquanto a 2 ainda está no item dela; a 2 cai: a 1 não pode ter ido embora."""
+    @contextmanager
+    def abrir(numero: int) -> Iterator[int]:
+        yield numero
+
+    feitos: list[tuple[int, str]] = []
+
+    def processar(item: Any, janela: int) -> None:
+        if janela == 2:
+            time.sleep(0.5)  # a 1 acaba os outros antes
+            raise JanelaPerdida("a janela caiu")
+        feitos.append((janela, item.chave))
+
+    with nova(transporte, tmp_path, job(4)) as a:
+        r = a.rodar_lote(processar, janelas=2, abrir_janela=abrir)
+    assert r.erros == {} and sorted(r.ok) == ["1", "2", "3", "4"] and all(j == 1 for j, _ in feitos)
+
+
 def test_item_devolvido_volta_uma_vez_so(transporte: TransporteMemoria, tmp_path: Path) -> None:
     """Se o item derruba também a segunda janela, não roda a fila inteira: na segunda vez fica com erro."""
     @contextmanager
@@ -157,22 +176,43 @@ def test_item_devolvido_volta_uma_vez_so(transporte: TransporteMemoria, tmp_path
     def processar(item: Any, janela: int) -> None:
         feitos.append(item.chave)
         time.sleep(0.02)
-        if item.chave == "3":
+        if item.chave == "7":  # perto do fim: todas as janelas já terminaram um item
             raise JanelaPerdida("a janela caiu")
 
     with nova(transporte, tmp_path, job(8)) as a:
         r = a.rodar_lote(processar, janelas=3, abrir_janela=abrir)
-    assert feitos.count("3") == 2 and list(r.erros) == ["3"] and len(r.ok) == 7
+    assert feitos.count("7") == 2 and list(r.erros) == ["7"] and len(r.ok) == 7
+
+
+def test_janelas_que_saem_no_primeiro_item_nao_gastam_a_volta(transporte: TransporteMemoria, tmp_path: Path) -> None:
+    """As janelas 2 e 3 não entram (abrem uma depois da outra e pegam o mesmo item): o item segue para a janela 1."""
+    @contextmanager
+    def abrir(numero: int) -> Iterator[int]:
+        yield numero
+
+    def processar(item: Any, janela: int) -> None:
+        time.sleep(0.02)
+        if janela > 1:
+            raise JanelaPerdida(f"a janela {janela} não entrou")
+
+    with nova(transporte, tmp_path, job(8)) as a:
+        r = a.rodar_lote(processar, janelas=3, abrir_janela=abrir)
+    assert r.erros == {} and len(r.ok) == 8
 
 
 def test_sem_nenhuma_janela_o_lote_para_com_erro(transporte: TransporteMemoria, tmp_path: Path) -> None:
+    chamadas: list[str] = []
+
     def processar(item: Any) -> None:
+        chamadas.append(item.chave)
         raise JanelaPerdida("a janela foi fechada")
 
     with pytest.raises(ErroFatal, match="a janela foi fechada"):
         with nova(transporte, tmp_path, job(8)) as a:
             a.rodar_lote(processar, janelas=3)
-    assert fim(transporte)["situacao"] == "erro" and len(itens_concluidos(transporte)) == 3
+    # Cada janela perde um item e sai; o item de uma janela que caiu pode ter ido para outra.
+    assert fim(transporte)["situacao"] == "erro" and len(chamadas) == 3
+    assert set(itens_concluidos(transporte)) == set(chamadas)
 
 
 def test_tentar_nao_repete_janela_perdida(transporte: TransporteMemoria, tmp_path: Path) -> None:
