@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using Biason.Agent.Comum;
@@ -174,6 +175,10 @@ public sealed class Tentativa
     {
         CancellationToken fim = _fim.Token;
         Task? renovacao = null;
+        Task<JsonObject>? pedidoDaEntrada = null;
+        Task<Implantacao.ValoresDoAmbiente?>? pedidoDoAmbiente = null;
+        var cronometro = Stopwatch.StartNew();
+        var tempos = new Dictionary<string, long>(StringComparer.Ordinal);
         try
         {
             if (!await RenovarAsync(rodando: false, fim))
@@ -184,7 +189,11 @@ public sealed class Tentativa
 
             // O lease é renovado desde já: a primeira vez de uma versão Python baixa o runtime e monta o venv.
             renovacao = ManterLeaseAsync(fim);
-            JsonObject entrada = await BuscarEntradaAsync(fim);
+            tempos["lease_ms"] = cronometro.ElapsedMilliseconds;
+            // 0.5.3: a entrada e as variáveis de ambiente vêm do Portal enquanto o pacote e o Python são conferidos (os
+            // pedidos não dependem um do outro); antes iam um depois do outro, e cada ida ao Portal somava.
+            pedidoDaEntrada = BuscarEntradaAsync(fim);
+            pedidoDoAmbiente = PedirAmbienteAsync(fim);
             JsonObject automacao = _oferta["automation"] as JsonObject ?? throw new FalhaDoPacote("PACKAGE_UNAVAILABLE", "oferta sem a automação");
             PacoteInstalado? pacote = null;
             EntradaDaAutomacao comoRodar;
@@ -217,14 +226,19 @@ public sealed class Tentativa
                     P.Texto(_oferta["package"], "sha256") ?? "",
                     fim);
                 comoRodar = EntradaDaAutomacao.Do(pacote.Manifesto.Manifesto);
+                tempos["pacote_ms"] = cronometro.ElapsedMilliseconds;
                 python = comoRodar.UsaOCanal
                     ? await _python.PrepararAsync(_saida.Https, Sessao(), pacote, comoRodar.Modulo ?? "", fim)
                     : null;
+                tempos["python_ms"] = cronometro.ElapsedMilliseconds;
             }
+
+            JsonObject entrada = await pedidoDaEntrada;
+            tempos["entrada_ms"] = cronometro.ElapsedMilliseconds;
 
             ContaDeExecucao conta = _lancador.Conta ?? throw new FalhaAoLancar("HOST_DE_SESSAO_AUSENTE", "o host de sessão desconectou");
             Pastas pastas = CriarPastas(conta.Sid);
-            Termino termino = await RodarAsync(comoRodar, pacote, python, conta, pastas, entrada, fim);
+            Termino termino = await RodarAsync(comoRodar, pacote, python, conta, pastas, entrada, pedidoDoAmbiente, cronometro, tempos, fim);
             if (_paradaLocal is not null)
             {
                 // A árvore já encerrou. A confirmação deve entrar na fila mesmo se os uploads estiverem sem rede.
@@ -267,6 +281,8 @@ public sealed class Tentativa
         }
         finally
         {
+            Observar(pedidoDaEntrada);
+            Observar(pedidoDoAmbiente);
             await _fim.CancelAsync();
             if (renovacao is not null)
             {
@@ -291,6 +307,9 @@ public sealed class Tentativa
         ContaDeExecucao conta,
         Pastas pastas,
         JsonObject entrada,
+        Task<Implantacao.ValoresDoAmbiente?> pedidoDoAmbiente,
+        Stopwatch cronometro,
+        Dictionary<string, long> tempos,
         CancellationToken fim)
     {
         string arquivoDoJob = Path.Combine(pastas.Trabalho, "job.json");
@@ -314,19 +333,19 @@ public sealed class Tentativa
         };
         // Agent 0.5.0: as variáveis de ambiente da versão (os valores vêm do Portal agora, só para este processo). As da
         // plataforma, postas acima e abaixo, valem por cima; os valores sensíveis entram na máscara antes de a automação rodar.
-        if (!Local && _pedeAmbiente && P.Texto(_oferta["automation"], "key") is { } chaveDoAmbiente
-            && P.Texto(_oferta["automation"], "version") is { } versaoDoAmbiente)
+        Implantacao.ValoresDoAmbiente? pedidos;
+        try
         {
-            Implantacao.ValoresDoAmbiente valores;
-            try
-            {
-                valores = await Implantacao.AmbienteDaAutomacao.PedirAsync(_saida.Https, Sessao(), chaveDoAmbiente, versaoDoAmbiente, "execucao", Id, fim);
-            }
-            catch (Implantacao.FalhaDoAmbiente ex)
-            {
-                throw new FalhaAoLancar(ex.Codigo, ex.Detalhe);
-            }
+            pedidos = await pedidoDoAmbiente;
+        }
+        catch (Implantacao.FalhaDoAmbiente ex)
+        {
+            throw new FalhaAoLancar(ex.Codigo, ex.Detalhe);
+        }
 
+        tempos["ambiente_ms"] = cronometro.ElapsedMilliseconds;
+        if (pedidos is { } valores)
+        {
             if (valores.Faltando.Count > 0)
             {
                 throw new FalhaAoLancar(Implantacao.FalhaDoAmbiente.Faltando,
@@ -412,7 +431,11 @@ public sealed class Tentativa
             Emitir("execucao.iniciada", new JsonObject { ["versao_automacao"] = pacote?.Manifesto.Manifesto.Versao });
         }
 
+        tempos["conferencia_ms"] = cronometro.ElapsedMilliseconds;
         IProcessoLancado processo = await _lancador.LancarAsync(pedido, AoSair, fim);
+        tempos["lancada_ms"] = cronometro.ElapsedMilliseconds;
+        // Quanto levou cada passo, do commit ao processo aberto (marcas acumuladas desde o commit).
+        _registro.Info("execucao.preparo", "do commit ao lançamento", new { tentativa = Id, tempos });
         lock (_trava)
         {
             _processo = processo;
@@ -795,6 +818,22 @@ public sealed class Tentativa
         ["code"] = codigo,
         ["message"] = mensagem.Length > 500 ? mensagem[..500] : mensagem,
     };
+
+    /// <summary>As variáveis de ambiente da versão (Agent 0.5.0), ou <c>null</c> se esta tentativa não as pede.</summary>
+    private async Task<Implantacao.ValoresDoAmbiente?> PedirAmbienteAsync(CancellationToken fim)
+    {
+        if (Local || !_pedeAmbiente || P.Texto(_oferta["automation"], "key") is not { } chave
+            || P.Texto(_oferta["automation"], "version") is not { } versao)
+        {
+            return null;
+        }
+
+        return await Implantacao.AmbienteDaAutomacao.PedirAsync(_saida.Https, Sessao(), chave, versao, "execucao", Id, fim);
+    }
+
+    /// <summary>Um pedido que ninguém mais vai esperar (a tentativa falhou antes) não deixa exceção sem observar.</summary>
+    private static void Observar(Task? pedido) =>
+        pedido?.ContinueWith(t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
 
     private async Task<JsonObject> BuscarEntradaAsync(CancellationToken fim)
     {

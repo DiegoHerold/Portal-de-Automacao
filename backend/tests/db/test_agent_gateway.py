@@ -524,3 +524,22 @@ def test_conexao_substituida_nao_deixa_o_agent_desconectado(cliente, gateway, se
     sessao.expire_all()
     assert sessao.execute(text("SELECT connectivity_status FROM agents WHERE id = :a"), {"a": m.agent_id}).scalar_one() == "disconnected"
     print("\nsubstituída: a antiga recebe replaced_by_new_connection e 4000; o Agent segue online até a nova cair")
+
+
+def test_comando_novo_chega_na_hora_e_nao_na_volta_de_2_s(cliente, gateway) -> None:
+    """ADR-089: o aviso do commit acorda a entrega; antes, o comando esperava até 2 s pela volta seguinte."""
+    with conectado(cliente) as a:
+        a.nada_chega(2.5)  # o que vem logo ao conectar já saiu; o laço está esperando
+        tempos = []
+        for _ in range(3):
+            inicio = time.monotonic()
+            pedido = cliente.post(f"/api/v1/agents/{a.m.agent_id}/capabilities/refresh")
+            assert pedido.status_code == 200, pedido.text
+            corpo = a.mensagem()
+            assert corpo["message_type"] == "agent.capabilities.request", corpo
+            tempos.append(time.monotonic() - inicio)
+            a.enviar("agent.command.ack", {"command_id": corpo["command"]["command_id"],
+                                           "command_sequence": corpo["command"]["command_sequence"], "status": "completed"})
+            a.mensagem()  # o portal.ack
+            time.sleep(0.7)
+        assert max(tempos) < 0.6, tempos

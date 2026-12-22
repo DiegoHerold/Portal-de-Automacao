@@ -269,9 +269,12 @@ public sealed class PacotesDeAutomacao
         await _umPorVez.WaitAsync(cancelamento);
         try
         {
-            byte[] envelope = await pedido.Portal.ObterAsync(pedido.RotaDoManifesto, pedido.Sessao, Limites.BytesDoEnvelope, cancelamento)
+            // Os dois pedidos ao mesmo tempo (0.5.3): um não depende do outro.
+            Task<byte[]?> pedidoDoEnvelope = pedido.Portal.ObterAsync(pedido.RotaDoManifesto, pedido.Sessao, Limites.BytesDoEnvelope, cancelamento);
+            Task<byte[]?> pedidoDaDeclaracao = pedido.Portal.ObterAsync($"{PortalHttps.Base}/confianca/declaracao", pedido.Sessao, Limites.BytesDaDeclaracao, cancelamento);
+            byte[] envelope = await pedidoDoEnvelope
                 ?? throw new FalhaDoPacote(pedido.CodigoIndisponivel, $"o Portal não entregou o manifesto assinado de {pedido.Chave} {pedido.Versao}");
-            byte[] declaracao = await pedido.Portal.ObterAsync($"{PortalHttps.Base}/confianca/declaracao", pedido.Sessao, Limites.BytesDaDeclaracao, cancelamento)
+            byte[] declaracao = await pedidoDaDeclaracao
                 ?? throw new FalhaDoPacote(pedido.CodigoIndisponivel, "o Portal não tem declaração de chaves");
 
             bool comPiso = pedido.Tipo == TipoDePublicacao.Automacao;

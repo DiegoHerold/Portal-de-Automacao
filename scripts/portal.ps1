@@ -373,7 +373,7 @@ function Get-ProcessDefinitions {
            Arguments = $apiArguments }
         # prefork nao funciona no Windows; threads mantem tarefas concorrentes.
         @{ Name = 'worker'; File = $python; Directory = $backendDir
-           Arguments = '-m celery -A workers.celery_app.celery_app worker --loglevel=info --pool=threads --concurrency=4 -Q critical,high,normal,low' }
+           Arguments = '-m celery -A workers.celery_app.celery_app worker --loglevel=info --pool=threads --concurrency=6 -Q critical,high,normal,low' }
         # Sem o beat, Schedules sao apenas cadastro e nada dispara sozinho.
         @{ Name = 'beat'; File = $python; Directory = $backendDir
            Arguments = "-m celery -A workers.celery_app.celery_app beat --loglevel=info --schedule=`"$schedule`"" }

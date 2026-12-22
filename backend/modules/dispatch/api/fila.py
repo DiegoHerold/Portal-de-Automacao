@@ -44,7 +44,10 @@ def _admin(user: Any) -> bool:
 
 
 def _mudou() -> None:
+    from modules.shared.infrastructure.avisos import CANAL_DESPACHO
+
     notificar(CANAL_FILA)
+    notificar(CANAL_DESPACHO)  # o despacho acorda: cancelou, mudou a prioridade, voltou um perdido...
 
 
 def _job_da_fila(db: Session, fila: Any, job_id: str, user: Any, acao: str) -> Any:

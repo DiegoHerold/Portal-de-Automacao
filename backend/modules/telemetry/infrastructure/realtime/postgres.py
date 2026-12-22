@@ -26,7 +26,9 @@ CANAL_EXECUCAO = "portal_execucao"
 CANAL_FILA = "portal_fila"
 # Identidade do Agent mudou (quarentena, revogado, desligado): a conexão dele relê e cai na hora.
 CANAL_AGENT = "portal_agent"
-CANAIS = (CANAL_EXECUCAO, CANAL_FILA, CANAL_AGENT)
+from modules.shared.infrastructure.avisos import CANAL_COMANDOS, CANAL_DESPACHO  # noqa: E402
+
+CANAIS = (CANAL_EXECUCAO, CANAL_FILA, CANAL_AGENT, CANAL_COMANDOS)
 
 
 _motor: Any = None

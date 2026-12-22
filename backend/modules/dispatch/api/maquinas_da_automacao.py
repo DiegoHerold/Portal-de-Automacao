@@ -33,6 +33,7 @@ from modules.dispatch.infrastructure.repositories.sqlalchemy_politica import (
     SqlAlchemyPoliticaDeDespacho,
 )
 from modules.dispatch.infrastructure.repositories.sqlalchemy_queue_view import SqlAlchemyQueueReader
+from modules.shared.infrastructure.avisos import CANAL_DESPACHO
 from modules.telemetry.infrastructure.realtime.postgres import CANAL_FILA, notificar
 
 log = logging.getLogger(__name__)
@@ -192,6 +193,7 @@ def gravar(automation_id: int, corpo: dict[str, Any] = Body(...), db: Session = 
              {"modo": modo, "maquinas": [{"id": m["id"], "habilitada": bool(m.get("habilitada", True))} for m in pedidas]})
     db.commit()
     notificar(CANAL_FILA)
+    notificar(CANAL_DESPACHO)
     return visao(db, automation_id, user)
 
 
@@ -227,4 +229,5 @@ def remover(automation_id: int, machine_id: str, db: Session = Depends(get_db),
             db.rollback()
             log.exception("remover máquina da automação: erro ao avisar o Agent")
     notificar(CANAL_FILA)
+    notificar(CANAL_DESPACHO)
     return visao(db, automation_id, user)

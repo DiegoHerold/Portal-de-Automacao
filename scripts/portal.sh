@@ -441,7 +441,7 @@ $(hardening)
 WorkingDirectory=$(p "$BACKEND_DIR")
 $python_env
 # --pool=threads: o mesmo do Windows (o banco e aberto na importacao; prefork dividiria as conexoes entre processos).
-ExecStart=$(q "$VENV_PYTHON") -m celery -A workers.celery_app.celery_app worker --loglevel=info --pool=threads --concurrency=4 -Q critical,high,normal,low
+ExecStart=$(q "$VENV_PYTHON") -m celery -A workers.celery_app.celery_app worker --loglevel=info --pool=threads --concurrency=6 -Q critical,high,normal,low
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=60

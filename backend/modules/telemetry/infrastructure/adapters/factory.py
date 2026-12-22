@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import SimpleNamespace
 
 from sqlalchemy.orm import Session
 
@@ -45,8 +46,16 @@ def _concluir_direta(db: Session):
     from modules.orchestration.application.use_cases.queue import ConcluirTentativaDireta
     from modules.orchestration.infrastructure.adapters import build_orchestration_adapters
 
+    from modules.shared.infrastructure.avisos import CANAL_DESPACHO, avisar_no_commit
+
     orch = build_orchestration_adapters(db)
-    return ConcluirTentativaDireta(orch.executions, orch.tasks, orch.attempts, SqlAlchemyResourceLockRepository(db))
+    concluir = ConcluirTentativaDireta(orch.executions, orch.tasks, orch.attempts, SqlAlchemyResourceLockRepository(db))
+
+    def execute(**kwargs) -> None:
+        concluir.execute(**kwargs)
+        avisar_no_commit(db, CANAL_DESPACHO)  # a máquina ficou livre: o próximo job sai sem esperar a volta
+
+    return SimpleNamespace(execute=execute)
 
 
 def build_registrar_imagem(db: Session):

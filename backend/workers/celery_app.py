@@ -60,6 +60,8 @@ celery_app.conf.beat_schedule = {
     "dispatch-queue-every-5-seconds": {
         "task": "workers.tasks.dispatch_tasks.dispatch_queue",
         "schedule": 5.0,
+        # Cada volta escuta os avisos até a seguinte (ADR-089): uma volta atrasada não vale mais a pena rodar.
+        "options": {"expires": 5.0},
     },
     "schedule-ready-tasks-every-5-seconds": {
         "task": "workers.tasks.dispatch_tasks.schedule_ready_tasks",

@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from modules.dispatch.application.ports import AgentCommand, AgentCommandStatus
 from modules.dispatch.infrastructure.orm.models import AgentCommandRecord
+from modules.shared.infrastructure.avisos import CANAL_COMANDOS, avisar_no_commit
 
 
 class SqlAlchemyAgentCommandStore:
@@ -30,6 +31,7 @@ class SqlAlchemyAgentCommandStore:
         )
         self.db.add(row)
         self.db.flush()
+        avisar_no_commit(self.db, CANAL_COMANDOS, command.agent_id)  # a conexão do Agent entrega sem esperar a volta
 
     def next_pending_for_agent(self, agent_id: str) -> AgentCommand | None:
         row = self.db.scalar(

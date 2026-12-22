@@ -156,6 +156,10 @@ básico. O que a máquina faz é o mesmo nos dois casos.
 - **Log:** `implantacao.configuracao`, `implantacao.configuracoes_reserva`, `implantacao.testes`,
   `implantacao.testes_nao_rodaram`, `implantacao.reprovada`, `implantacao.aguardando_configuracao` e
   `implantacao.registro_ilegivel`; só as chaves da configuração, nunca os valores.
+- **Do commit ao lançamento (0.5.3, ADR-089):** confirmado o lease, a entrada da tentativa e as variáveis de ambiente
+  são pedidas ao Portal enquanto o pacote e o Python são conferidos; manifesto e declaração de chaves vão juntos. O log
+  `execucao.preparo` diz, em milissegundos desde o commit, quando terminou cada passo (`lease_ms`, `pacote_ms`,
+  `python_ms`, `entrada_ms`, `ambiente_ms`, `conferencia_ms`, `lancada_ms`).
 
 ## Dados das automações
 

@@ -101,7 +101,9 @@ Quem não tem a funcionalidade **Detalhes técnicos** (o Operator; ver Papéis, 
 - Automação de tela: no máximo um job por máquina, somando modo agente e modo direto.
 - Job que retoma um job perdido (Continuar) só vai para a máquina onde parou, a não ser que a
   automação guarde o progresso fora da máquina.
-- A previsão e o despacho usam as mesmas regras. O despacho roda a cada 5 s.
+- A previsão e o despacho usam as mesmas regras. O despacho roda na hora quando algo muda (job novo, cancelar, máquina
+  que fica livre, Agent que conecta) e, de reserva, a cada 5 s. O job entregue a um Agent já recebe a oferta na mesma
+  rodada, e a oferta e o "pode começar" chegam ao Agent na hora (ADR-089).
 - O limite do sistema "execuções ao mesmo tempo" (tela Limites) segura os jobs na fila.
 - Publicação assinada (Fase 2 do Agent novo): job de versão com pacote só vai a um Agent se a versão
   estiver assinada e a assinatura valer pela cadeia da raiz. Senão, fica na fila com o motivo "a

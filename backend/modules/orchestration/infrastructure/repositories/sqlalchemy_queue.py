@@ -30,6 +30,9 @@ class SqlAlchemyQueueStore:
             .returning(TaskExecutionRecord.id)
         ).scalar_one_or_none()
         if criado is not None:
+            from modules.shared.infrastructure.avisos import CANAL_DESPACHO, avisar_no_commit
+
+            avisar_no_commit(self.db, CANAL_DESPACHO)  # o despacho não espera a próxima volta
             return criado, True
         existente = self.db.scalar(select(TaskExecutionRecord.id).where(
             TaskExecutionRecord.dedup_key == task.dedup_key,

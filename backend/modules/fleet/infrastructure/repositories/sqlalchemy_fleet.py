@@ -545,6 +545,9 @@ class SqlAlchemyAgentCommandRepository:
             antigo.last_error = f"{comandos.SUBSTITUIDO}:{row.id}"
             self.db.add(antigo)
         self.db.flush()
+        from modules.shared.infrastructure.avisos import CANAL_COMANDOS, avisar_no_commit
+
+        avisar_no_commit(self.db, CANAL_COMANDOS, agent_id)  # a conexão do Agent entrega sem esperar a volta
         return _command_to_dto(row)
 
     def claim_for_delivery(self, agent_id: str, agent_instance_id: str, limit: int, now: datetime,

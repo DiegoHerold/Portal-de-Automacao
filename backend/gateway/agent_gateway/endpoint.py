@@ -63,7 +63,12 @@ from modules.fleet.infrastructure.adapters import build_fleet_adapters
 from modules.fleet.infrastructure.repositories.sqlalchemy_agent_cadastro import SqlAlchemyAgentCadastroStore
 from modules.shared.infrastructure.contracts import AGENT_TO_PORTAL, ContractViolation, validate_message
 from modules.telemetry.infrastructure.orm.models import EventAcknowledgementRecord, ExecutionEventRecord
+from modules.shared.infrastructure.avisos import CANAL_COMANDOS, CANAL_DESPACHO
 from modules.telemetry.infrastructure.realtime.postgres import CANAL_AGENT, esperar_aviso, notificar, ouvinte
+
+# O fim de uma tentativa (ou a recusa da oferta) muda o que a fila pode entregar.
+TERMINAIS_DO_AGENT = frozenset({"execution.completed", "execution.failed", "execution.cancelled", "execution.timed_out",
+                                "execution.rejected"})
 
 logger = logging.getLogger(__name__)
 
@@ -259,7 +264,9 @@ class AgentConnection:
         except OutboundInvalid:
             await self._close(1011)
             return False
-        return await self._send(connected)
+        enviado = await self._send(connected)
+        await asyncio.to_thread(notificar, CANAL_DESPACHO)  # a máquina voltou: o que espera por ela sai na hora
+        return enviado
 
     def _record_connected(self, payload: dict[str, Any]) -> dict[str, Any]:
         with self._session() as db:
@@ -368,6 +375,8 @@ class AgentConnection:
             return await self._refuse(GatewayError("Falha pontual do Portal; reenvie com espera.",
                                                    code="GATEWAY_INTERNAL_ERROR"), message_id)
         self.database_failures = 0
+        if envelope["message_type"] in TERMINAIS_DO_AGENT:
+            await asyncio.to_thread(notificar, CANAL_DESPACHO)  # a máquina ficou livre: o próximo job sai na hora
         ack = portal_ack(self.agent_id, self.agent_instance_id, envelope["message_id"], envelope["message_type"],
                          duplicate=routed.duplicate, result=routed.result)
         try:
@@ -439,17 +448,21 @@ class AgentConnection:
     # ------------------------------------------------------------------ tarefas paralelas
 
     async def _delivery_loop(self) -> None:
-        while not self.closed:
-            try:
-                espera = await deliver_pending_commands(self._session, self._send, self.agent_id,
-                                                        self.agent_instance_id, self.limits,
-                                                        protocol_version=self.protocol_version, trava=self._db_lock)
-            except ContractViolation:
-                raise
-            except Exception:  # noqa: BLE001 - banco fora: tenta na próxima volta
-                logger.exception("falha na entrega de comandos ao Agent %s", self.agent_id)
-                espera = MAX_WAIT_SECONDS
-            await asyncio.sleep(espera)
+        # Comando novo para este Agent (oferta, commit, cancelamento) acorda a entrega na hora (ADR-089); sem aviso,
+        # a volta continua a cada 2 s no máximo.
+        async with ouvinte.assinar(CANAL_COMANDOS, self.agent_id) as sinal:
+            while not self.closed:
+                sinal.clear()
+                try:
+                    espera = await deliver_pending_commands(self._session, self._send, self.agent_id,
+                                                            self.agent_instance_id, self.limits,
+                                                            protocol_version=self.protocol_version, trava=self._db_lock)
+                except ContractViolation:
+                    raise
+                except Exception:  # noqa: BLE001 - banco fora: tenta na próxima volta
+                    logger.exception("falha na entrega de comandos ao Agent %s", self.agent_id)
+                    espera = MAX_WAIT_SECONDS
+                await esperar_aviso(sinal, espera)
 
     async def _watch_identity(self) -> None:
         """Quarentena, revogação, desligamento ou sessão vencida sem sucessora derrubam a conexão:
