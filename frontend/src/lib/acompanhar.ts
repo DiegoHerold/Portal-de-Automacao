@@ -141,6 +141,9 @@ export type LinhaDeLog = {
   espera: boolean;
   quando: string;
   imagem_id?: string | null;
+  /** Nível ``marco`` (só no Painel): qual marco foi e como terminou, para a cor. */
+  marco?: "etapa.concluida" | "item.concluido" | "atencao";
+  situacao?: string;
 };
 
 export const SITUACOES: Record<string, { texto: string; tom: "success" | "warning" | "destructive" | "info" | "neutral" }> = {

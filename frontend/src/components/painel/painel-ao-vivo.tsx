@@ -17,6 +17,7 @@ import type { ExecucaoAoVivo, JobEsperando, MaquinaNoPainel, Painel } from "@/li
 import { cn } from "@/lib/utils";
 import { ErrorState } from "@/components/shared/error-state";
 import { ImagemDoPasso } from "@/components/acompanhar/imagem-do-passo";
+import { LogDoPainel } from "@/components/painel/log-do-painel";
 import { AvisoDePendencias } from "@/components/pendencias/aviso-de-pendencias";
 import { BotaoExecutar, UltimasAutomacoes, useDisparo } from "@/components/painel/disparo-rapido";
 import { BotaoEncerrar, BotaoParar, LinhaDaSituacao } from "@/components/painel/controle-da-execucao";
@@ -312,20 +313,50 @@ function nomeDaEtapa(chave: string): string {
   return texto.charAt(0).toUpperCase() + texto.slice(1);
 }
 
-/** Vários itens ao mesmo tempo (ADR-083): a tela de cada janela, com o item dela. */
+type Janela = NonNullable<ExecucaoAoVivo["janelas"]>[number];
+
+function nomeDaJanela(j: Janela): string {
+  return j.pausa ? `Esperando: ${j.rotulo ?? j.item}` : j.item ? j.rotulo ?? j.item : "Entre um item e outro";
+}
+
+/**
+ * Vários itens ao mesmo tempo (ADR-083): uma janela inteira e as outras pequenas por cima, no canto de cima.
+ * A grande é a escolhida (clique numa pequena), senão a que espera uma pessoa, senão a primeira com item.
+ */
 function TelasJuntas({ e }: { e: ExecucaoAoVivo }) {
   const janelas = e.janelas ?? [];
+  const [escolhida, setEscolhida] = useState<number | null>(null);
+  const principal = janelas.find((j) => j.numero === escolhida) ?? janelas.find((j) => j.pausa)
+    ?? janelas.find((j) => j.item) ?? janelas[0];
+  const outras = janelas.filter((j) => j !== principal);
+  const vistas = outras.slice(0, 3);
   return (
-    <div className={cn("grid gap-px", janelas.length === 2 || janelas.length === 4 ? "grid-cols-2" : "grid-cols-3")} data-testid="telas-juntas">
-      {janelas.map((j) => (
-        <div key={j.numero} className={cn("relative", j.pausa && "ring-2 ring-inset ring-warning")} title={j.rotulo ?? j.item ?? undefined}>
-          <ImagemDoPasso execucao={e.execucao_id} imagem={j.tela?.imagem_id ?? null} tamanho="media" alt={`Tela ${j.numero}: ${j.tela?.rotulo ?? "sem imagem ainda"}`}
-            recusada={semImagem(j.tela?.imagem)} pronta={j.tela?.imagem?.situacao === "pronta"} className="aspect-video w-full" />
-          <span className={cn("absolute inset-x-0 bottom-0 truncate px-2 py-0.5 text-xs text-white", j.pausa ? "bg-warning font-semibold text-warning-foreground" : "bg-[#0e1729]/85")}>
-            {j.pausa ? `Esperando: ${j.rotulo ?? j.item}` : j.item ? j.rotulo ?? j.item : "Entre um item e outro"}
-          </span>
-        </div>
-      ))}
+    <div className="relative" data-testid="telas-juntas">
+      <ImagemDoPasso execucao={e.execucao_id} imagem={principal.tela?.imagem_id ?? null} tamanho="media"
+        alt={`Tela ${principal.numero}: ${principal.tela?.rotulo ?? "sem imagem ainda"}`} recusada={semImagem(principal.tela?.imagem)}
+        pronta={principal.tela?.imagem?.situacao === "pronta"} className="aspect-video w-full" />
+      <span className={cn("absolute inset-x-0 bottom-0 flex items-center gap-2 truncate px-3 py-1 text-sm text-white",
+        principal.pausa ? "bg-warning font-semibold text-warning-foreground" : "bg-[#0e1729]/85")}>
+        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-white/20 text-xs font-semibold">{principal.numero}</span>
+        <span className="truncate">{nomeDaJanela(principal)}</span>
+      </span>
+      <div className="absolute right-2 top-2 flex w-[66%] justify-end gap-1.5">
+        {vistas.map((j) => (
+          <button key={j.numero} type="button" title={`Janela ${j.numero}: ${nomeDaJanela(j)}`} aria-label={`Ver a janela ${j.numero} grande`}
+            onClick={(ev) => { ev.preventDefault(); ev.stopPropagation(); setEscolhida(j.numero); }}
+            className={cn("pointer-events-auto relative z-10 w-1/3 overflow-hidden rounded-md shadow-lg ring-1 ring-white/40 transition hover:ring-2 hover:ring-white",
+              j.pausa && "ring-2 ring-warning")}>
+            <ImagemDoPasso execucao={e.execucao_id} imagem={j.tela?.imagem_id ?? null} tamanho="media" alt={`Tela ${j.numero}: ${j.tela?.rotulo ?? "sem imagem ainda"}`}
+              recusada={semImagem(j.tela?.imagem)} pronta={j.tela?.imagem?.situacao === "pronta"} className="aspect-video w-full" />
+            <span className="absolute inset-x-0 bottom-0 flex items-center gap-1 truncate bg-[#0e1729]/85 px-1.5 text-[11px] leading-5 text-white">
+              <b>{j.numero}</b> <span className="truncate">{j.item ? j.rotulo ?? j.item : "livre"}</span>
+            </span>
+          </button>
+        ))}
+        {outras.length > vistas.length && (
+          <span className="self-start rounded-md bg-[#0e1729]/85 px-2 py-1 text-xs font-semibold text-white">+{outras.length - vistas.length}</span>
+        )}
+      </div>
     </div>
   );
 }
@@ -393,15 +424,7 @@ export function Monitor({ e, passou, aoMudar }: { e: ExecucaoAoVivo; passou: num
         <LinhaDaSituacao situacao={e.situacao} />
         <Progresso e={e} />
         <Tempos e={e} passou={passou} />
-        {e.log && e.log.length > 0 && (
-          <div className="space-y-0.5 rounded-lg bg-muted px-3 py-2 font-mono text-sm text-muted-foreground">
-            {e.log.slice(-3).map((l) => (
-              <p key={l.id} className={cn("truncate", l.nivel === "erro" && "text-destructive", l.nivel === "aviso" && "text-warning")}>
-                {l.texto}
-              </p>
-            ))}
-          </div>
-        )}
+        {e.log && e.log.length > 0 && <LogDoPainel e={{ ...e, log: e.log.slice(-4) }} className="rounded-lg bg-muted p-1.5" />}
       </div>
       </div>
     </article>
@@ -445,13 +468,8 @@ function QuadroAoVivo({ e, passou, compacto }: { e: ExecucaoAoVivo; passou: numb
           )}
         </div>
         {!compacto && (
-          <div className="flex max-h-72 flex-col gap-0.5 overflow-hidden border-t border-border bg-muted/50 px-3 py-2 font-mono text-sm md:border-l md:border-t-0">
-            {(e.log ?? []).map((l) => (
-              <p key={l.id} className={cn("line-clamp-2 break-words text-muted-foreground", l.nivel === "erro" && "text-destructive", l.nivel === "aviso" && "text-warning")}>
-                {l.texto}
-              </p>
-            ))}
-            {(e.log ?? []).length === 0 && <p className="font-sans text-muted-foreground">Sem log ainda.</p>}
+          <div className="max-h-80 overflow-hidden border-t border-border bg-muted/40 p-2 md:border-l md:border-t-0">
+            <LogDoPainel e={e} />
           </div>
         )}
       </div>

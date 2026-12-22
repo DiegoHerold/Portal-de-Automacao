@@ -72,7 +72,7 @@ function acompanhamento(rodando: boolean) {
 
 const LOGS = Object.entries(EMPRESAS).map(([item, nome]) => ({ id: `l${item}`, nivel: "info", texto: `Conferindo ${nome}`, item, espera: false, quando: em(-100) }));
 
-async function preparar(page: Page, { rodando = true, tema = "light" } = {}) {
+async function preparar(page: Page, { rodando = true, tema = "light", central = false } = {}) {
   const erros: string[] = [];
   page.on("console", (m) => m.type() === "error" && erros.push(m.text()));
   page.on("pageerror", (e) => erros.push(String(e)));
@@ -91,12 +91,14 @@ async function preparar(page: Page, { rodando = true, tema = "light" } = {}) {
     const imagem = caminho.match(/\/imagens\/(\w+)$/);
     if (imagem) return route.fulfill({ status: 200, contentType: "image/jpeg", body: imagens.get(imagem[1])! });
     if (caminho === "/painel") return json({
-      gerado_em: em(0), central: false, fila: { esperando: 0, perdidos: 0, termina_em: null, sem_previsao: 0 }, aguardando: { fila: [], perdidos: [] },
+      gerado_em: em(0), central, fila: { esperando: 0, perdidos: 0, termina_em: null, sem_previsao: 0 }, aguardando: { fila: [], perdidos: [] },
       maquinas: [{ id: "m", nome: "FISCAL-01", online: true, sessao_bloqueada: false, job_perdido: false, ocupada: true, rodando: "Conferência do DET", proximo: null }],
       execucoes: [{ execucao_id: "exe_1", job_id: "job_1", automation_id: 7, automacao: "Conferência do DET", maquina_id: "m", maquina: "FISCAL-01", modo: "agent",
         itens: Object.entries(EMPRESAS).map(([chave, rotulo]) => ({ chave, rotulo })), tentativa: 1, desde: em(-300), decorrido_s: 300, falta_s: 620, motivo_sem_previsao: null,
         termino_previsto: em(620), etapa: { etapa: "notificacao", item: "3" }, item: { item: "4", rotulo: EMPRESAS["4"] }, progresso: { atual: 1, total: 4, rotulo: null },
-        pausa: null, atencoes: 0, situacao: SITUACAO, pode_controlar: true, pode_ver_tela: true, tela: JANELAS[2].tela, janelas: JANELAS, log: LOGS }],
+        pausa: null, atencoes: 0, situacao: SITUACAO, pode_controlar: true, pode_ver_tela: true, tela: JANELAS[2].tela, janelas: JANELAS, log: [...LOGS,
+          { id: "m1", nivel: "marco", marco: "etapa.concluida", situacao: "ok", texto: "Notificacao concluída", item: "3", espera: false, quando: em(-2) },
+          { id: "m2", nivel: "marco", marco: "item.concluido", situacao: "erro", texto: "Item com erro: CNPJ não encontrado", item: "4", espera: false, quando: em(-1) }] }],
     });
     if (caminho === "/painel/recentes") return json({ maquinas: [], automacoes: [] });
     if (caminho === "/notificacoes") return json({ avisos: [], nao_lidas: 0 });
@@ -156,7 +158,25 @@ test("painel: o cartão mostra as três telas e continua em 'rodando'", async ({
   const cartao = page.getByTestId("secao-rodando").getByTestId("monitor");
   await expect(cartao.getByTestId("telas-juntas").locator("img")).toHaveCount(3);
   await expect(cartao).toContainText("3 itens ao mesmo tempo");
-  await expect(cartao).toContainText("Esperando: Oficina Norte ME");
+  await expect(cartao).toContainText("Esperando: Oficina Norte ME");  // a que espera fica grande
+  const log = cartao.getByTestId("log-do-painel");
+  await expect(log.locator('[data-tom="sucesso"]')).toContainText("Notificacao concluída");
+  await expect(log.locator('[data-tom="erro"]')).toContainText("CNPJ não encontrado");
   await foto(page, "painel");
+  await cartao.getByRole("button", { name: "Ver a janela 1 grande" }).click();  // a pequena vira a grande
+  await expect(page).toHaveURL(/dashboard/);
+  await expect(cartao.getByRole("button", { name: "Ver a janela 2 grande" })).toBeVisible();
+  expect(erros).toEqual([]);
+});
+
+test("central de telas: uma janela grande, as outras pequenas por cima e o log com os marcos em cor", async ({ page }) => {
+  await page.setViewportSize({ width: 1840, height: 900 });
+  const erros = await preparar(page, { tema: "dark", central: true });
+  await page.goto("/dashboard");
+  await page.getByRole("tab", { name: "Central de telas" }).click();
+  const quadro = page.getByTestId("central").getByTestId("quadro");
+  await expect(quadro.getByTestId("telas-juntas").locator("img")).toHaveCount(3);
+  await expect(quadro.getByTestId("log-do-painel").locator('[data-tom="erro"]')).toContainText("CNPJ não encontrado");
+  await foto(page, "central-de-telas");
   expect(erros).toEqual([]);
 });

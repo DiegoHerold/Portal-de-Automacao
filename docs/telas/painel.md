@@ -15,14 +15,18 @@ tela do grupo Monitorar (título "Agora").
   no navegador. Ao lado, o link "Linha do tempo das máquinas" leva a Máquinas.
 - **Rodando agora**: um cartão (monitor) por execução rodando normal, com:
   - a tela atual e "N s nesta tela" (só com "Ver telas e logs" na automação);
-  - com várias janelas ao mesmo tempo (ADR-083), um print por janela lado a lado, com o item de cada uma (a
-    que espera uma pessoa fica destacada), e "N itens ao mesmo tempo" no lugar da etapa. A Central de telas
-    faz igual;
+  - com várias janelas ao mesmo tempo (ADR-083), uma janela grande e as outras pequenas por cima, no canto
+    de cima, cada uma com o número e o item. A grande é a que espera uma pessoa (destacada em laranja),
+    senão a primeira com item; clicar numa pequena a põe grande. No lugar da etapa, "N itens ao mesmo
+    tempo". A Central de telas faz igual;
   - automação, máquina e itens; contador de atenções (itens que precisam de uma pessoa);
   - etapa e item atuais, barra de progresso (atual/total);
   - **Falta**, **Termina** (horário previsto) e **Rodando há**. Sem base de histórico, "Falta"
     mostra "Sem previsão" e o motivo;
-  - as 3 últimas linhas do log (só com "Ver telas e logs").
+  - as 4 últimas linhas do log (só com "Ver telas e logs"), em letra normal, uma por acontecimento. Os marcos
+    entram no meio do log e ficam em cor: etapa ou item concluído em verde, item com erro em vermelho, item
+    que precisa de uma pessoa em laranja; avisos e erros do log também. Com várias janelas, cada linha
+    leva o número da janela do item. Um prefixo como "[Arquivos]" vira uma etiqueta pequena.
 - **Pausadas ou esperando**: os mesmos cartões, para execuções paradas em algo. Uma linha
   colorida diz o quê: cancelamento sem resposta, comunicação não ativa (modo direto, com o
   horário em que será cancelada), cancelando, parada pedida, pausa declarada, espera declarada
@@ -35,7 +39,8 @@ tela do grupo Monitorar (título "Agora").
 - **Últimas automações**: até 3 cartões, um por automação, com a situação da última execução,
   quando, em qual máquina e quais itens. Relê a cada 60 s. Link para o Histórico.
 - **Central de telas** (só para quem gerencia o Painel): botão "Monitores / Central de telas" e
-  escolha de 1, 2, 4, 6 ou 9 telas por vez. Cada quadro é uma máquina: a tela ao vivo, o log, a
+  escolha de 1, 2, 4, 6 ou 9 telas por vez. Cada quadro é uma máquina: a tela ao vivo, o log (as 8 últimas
+  linhas, com os marcos em cor como no cartão), a
   situação, o progresso e os tempos (de 6 telas em diante, sem log nem tempos). Máquina sem
   execução mostra "Livre" (ou a situação) e o próximo job previsto. O modo e a grade ficam
   lembrados no navegador.
@@ -91,11 +96,13 @@ Parar, encerrar e continuar ficam registrados na auditoria.
 
 - Tela: `frontend/src/app/(dashboard)/dashboard/page.tsx`,
   `frontend/src/components/painel/painel-ao-vivo.tsx`,
+  `frontend/src/components/painel/log-do-painel.tsx`,
   `frontend/src/components/painel/disparo-rapido.tsx`,
   `frontend/src/components/painel/controle-da-execucao.tsx`,
   `frontend/src/components/automacao/executar-automacao.tsx`
 - API:
-  - `GET /painel` — execuções rodando, máquinas, fila e perdidos (relida a cada 30 s).
+  - `GET /painel` — execuções rodando, máquinas, fila e perdidos (relida a cada 30 s). O `log` de cada
+    execução traz as 8 últimas linhas, com os marcos (`nivel: "marco"`, `marco` e `situacao`).
   - `GET /painel/avisos` — SSE que avisa "mudou" quando qualquer execução ou a fila muda.
   - `GET /painel/recentes?limite=3&maquina=` — últimas automações.
   - `GET /painel/executaveis` — automações que a pessoa pode executar.

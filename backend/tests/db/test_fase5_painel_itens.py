@@ -204,7 +204,7 @@ def rodando(cliente, sessao, admin):
     r.emitir("execucao.iniciada").emitir("item.iniciado", item="5066", rotulo="Empresa 5066")
     r.emitir("etapa.iniciada", etapa="rubricas", item="5066", tarefas_previstas=50)
     r.emitir("progresso", atual=18, total=50, rotulo="centro 18 de 50", item="5066")
-    for n in range(8):
+    for n in range(10):
         r.emitir("log", nivel="info", texto=f"linha {n}", item="5066")
     resposta = cliente.post(f"/api/v1/direto/jobs/{job_id}/eventos", json={"eventos": r.eventos},
                             headers={"Authorization": f"Bearer {token}"})
@@ -217,7 +217,7 @@ def test_painel_mostra_o_que_roda_e_respeita_as_permissoes(cliente, sessao, admi
     assert painel["central"] is True
     e = next(x for x in painel["execucoes"] if x["execucao_id"] == rodando.execution_id)
     assert e["etapa"]["etapa"] == "rubricas" and e["progresso"]["atual"] == 18 and e["maquina"].startswith("PAINEL-")
-    assert [l["texto"] for l in e["log"]] == [f"linha {n}" for n in range(2, 8)]  # as últimas 6
+    assert [l["texto"] for l in e["log"]] == [f"linha {n}" for n in range(2, 10)]  # as últimas 8
     assert e["decorrido_s"] >= 230
     assert next(m for m in painel["maquinas"] if m["id"] == rodando.maquina)["ocupada"] is True
 
@@ -232,7 +232,7 @@ def test_painel_mostra_o_que_roda_e_respeita_as_permissoes(cliente, sessao, admi
     with como(cliente, pessoa, "viewer"):
         so_andamento = next(x for x in cliente.get("/api/v1/painel").json()["execucoes"] if x["execucao_id"] == rodando.execution_id)
         assert so_andamento["progresso"]["atual"] == 18 and so_andamento["log"] is None and so_andamento["tela"] is None
-    print("\npainel: admin vê etapa, progresso 18/50 e as últimas 6 linhas; sem concessão a máquina aparece ocupada "
+    print("\npainel: admin vê etapa, progresso 18/50 e as últimas 8 linhas; sem concessão a máquina aparece ocupada "
           "sem dizer com o quê; com ver_execucoes vê o andamento, sem tela e log")
 
 
@@ -245,7 +245,7 @@ def test_linha_do_tempo_e_historico(cliente, sessao, admin, rodando) -> None:
     r = Roteiro(datetime.now(UTC))
     r.emitir("item.concluido", item="5066", situacao="ok").emitir("execucao.concluida", situacao="ok", resumo="1 empresa")
     for i, ev in enumerate(r.eventos):
-        ev["sequence"] = 13 + i
+        ev["sequence"] = 15 + i
     cliente.post(f"/api/v1/direto/jobs/{rodando.job_id}/eventos", json={"eventos": r.eventos},
                  headers={"Authorization": f"Bearer {rodando.token}"})
     sessao.execute(text("UPDATE orchestration_executions SET status = 'succeeded', completed_at = now(), "

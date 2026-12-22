@@ -36,7 +36,7 @@ from modules.telemetry.infrastructure.repositories.sqlalchemy_painel import SqlA
 
 router = APIRouter(tags=["painel"])
 
-LINHAS_DE_LOG = 6
+LINHAS_DE_LOG = 8
 EVENTOS_DO_AGORA = 800
 
 
@@ -166,7 +166,8 @@ def painel(db: Session = Depends(get_db), user: Any = Depends(get_current_user))
             "pode_ver_tela": telas, "tela": tela,
             "janelas": [{k: j[k] for k in ("numero", "item", "rotulo", "pausa")} | {"tela": j["tela"] if telas else None}
                         for j in agora_da_tela["janelas"]],
-            "log": imagens.logs(r["execucao_id"], depois_de=None, limite=LINHAS_DE_LOG, esconder_espera=True)[0] if telas else None,
+            "log": imagens.logs(r["execucao_id"], depois_de=None, limite=LINHAS_DE_LOG, esconder_espera=True,
+                                 com_marcos=True)[0] if telas else None,
         })
 
     visao = _fila(db, agora)
