@@ -1,0 +1,94 @@
+{
+  "manifesto": {
+    "formato": "biason-release/1",
+    "tipo": "agent",
+    "chave": "portal-biason",
+    "versao": "0.5.3",
+    "versao_minima": "0.0.0",
+    "publicado_em": "2026-12-22T14:25:01Z",
+    "pacote": {
+      "sha256": "7f4c0738307a804714f81a2eca62238d609ec1a68fc8b5ed274f915ba3934939",
+      "tamanho": 1746783
+    },
+    "arquivos": [
+      {
+        "caminho": "Biason.Agent.Comum.dll",
+        "sha256": "14703cfc414c331f35fecc87dd796c24c6137749bebe4f2a0fc1514813a5e56a",
+        "tamanho": 108032
+      },
+      {
+        "caminho": "Biason.Agent.Confianca.dll",
+        "sha256": "8706831d915a20fa0efd5e7d6e6987487fdd2615969b25496794cb7309b06bc6",
+        "tamanho": 95232
+      },
+      {
+        "caminho": "Microsoft.Data.Sqlite.dll",
+        "sha256": "6db4849bbdfd10a8f675cbd30f188903b9e1c193894c9d30f84bdbc41442e202",
+        "tamanho": 177504
+      },
+      {
+        "caminho": "PortalBiason.Nucleo.deps.json",
+        "sha256": "da6baacae6eaf78d6f656aed32af599c811ba5802f9da069e20d49c43e8629cc",
+        "tamanho": 6758
+      },
+      {
+        "caminho": "PortalBiason.Nucleo.dll",
+        "sha256": "3c58e834785f4dcb975ec51cf2e3b5dd9fecfe220ccffd05b6a5d0029723d723",
+        "tamanho": 809984
+      },
+      {
+        "caminho": "PortalBiason.Nucleo.exe",
+        "sha256": "49f3bfc1c6642e29b7386d030776d52e775aaaf1026829995ce1b6997a013e4d",
+        "tamanho": 162816
+      },
+      {
+        "caminho": "PortalBiason.Nucleo.runtimeconfig.json",
+        "sha256": "59a7facbb38ea932bc4ca560d45a71c44959f2f09c1437c5c4b2f82d63e13acb",
+        "tamanho": 506
+      },
+      {
+        "caminho": "SQLitePCLRaw.batteries_v2.dll",
+        "sha256": "bc69777001eb4db81c580f62835396f67e74aaa381eef446193a904499d5310b",
+        "tamanho": 5120
+      },
+      {
+        "caminho": "SQLitePCLRaw.core.dll",
+        "sha256": "50c999a1ab2afeacc93bce5ac2948d3bb630d99d23efc3cfcbd8bc11d3426eb7",
+        "tamanho": 51200
+      },
+      {
+        "caminho": "SQLitePCLRaw.provider.e_sqlite3.dll",
+        "sha256": "369ea2a63067ca06328774191e0e6dc604aec8621d09b7f7c283fbbcaf533265",
+        "tamanho": 36864
+      },
+      {
+        "caminho": "System.Diagnostics.EventLog.Messages.dll",
+        "sha256": "b7b798826d1bbca2c8b05114874deadfc5b420778c8cc1ced1ea53f76b2b16e1",
+        "tamanho": 801040
+      },
+      {
+        "caminho": "System.Diagnostics.EventLog.dll",
+        "sha256": "3238054eca635f6b0b5be1dee8f8b59c703c4244f07eae8b8a2a94be7f1a47e5",
+        "tamanho": 176912
+      },
+      {
+        "caminho": "System.Security.Cryptography.ProtectedData.dll",
+        "sha256": "7ccc461b061d8e45acf41219809c8773028274037906180c77495571a305734b",
+        "tamanho": 40208
+      },
+      {
+        "caminho": "e_sqlite3.dll",
+        "sha256": "b7385d722c83fb52142a00477a726723745916d22a555711ee89834c1111fb2e",
+        "tamanho": 1978880
+      }
+    ],
+    "commit": "e2201b89b702a1e7d8a1d31a4cd119c85ad9c6ea"
+  },
+  "assinaturas": [
+    {
+      "key_id": "ab7a6601ed577a59",
+      "alg": "ES256",
+      "assinatura": "w1IdYGrPTUKNhUXQ-N_lKttQ_b2_Z-8T2iIEVaCmz08cqqwBIzhbpvH8IqpR-3G7Kw8yA4o3jlYo5asUip7OrA"
+    }
+  ]
+}
