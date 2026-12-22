@@ -150,11 +150,11 @@ test("Requisitos: a pessoa só preenche os valores, a senha fica oculta e a auto
   const linha = (nome: string) => tela.locator(`[data-testid='linha-do-ambiente'][data-nome='${nome}']`);
   await expect(linha("EMAIL_COPIA")).toContainText("opcional");
   await expect(linha("AMBIENTE")).toContainText("falta");
-  await expect(linha("AMBIENTE")).toContainText("valor digitado");
-  // A linha de um segredo mostra o nome do segredo e o campo, nunca o valor, e não tem campo para digitar.
-  await expect(linha("DOMINIO_DB_PASSWORD").getByTestId("valor-do-segredo")).toContainText("segredo dominio · campo senha");
+  await expect(page.getByLabel("Valor de AMBIENTE")).toHaveAttribute("placeholder", /\\ para usar um segredo/);
+  // A linha de um segredo mostra o nome do segredo e o campo, nunca o valor; o X troca por um valor digitado.
+  await expect(linha("DOMINIO_DB_PASSWORD").getByTestId("valor-do-segredo")).toContainText("dominio · senha");
   await expect(linha("DOMINIO_DB_PASSWORD")).toContainText("não existe: crie na tela Segredos");
-  await expect(linha("DOMINIO_DB_PASSWORD")).toContainText("a automação pede este segredo");
+  await expect(linha("DOMINIO_DB_PASSWORD").getByTestId("tirar-segredo")).toBeVisible();
   await expect(page.getByLabel("Valor de DOMINIO_DB_PASSWORD")).toHaveCount(0);
   await page.screenshot({ path: `${TELAS}/faltando-1440.png`, fullPage: true, animations: "disabled" });
 
@@ -215,7 +215,7 @@ test("Requisitos: quem só vê não tem campos; a senha nunca aparece", async ({
   await expect(tela.getByTestId("so-ver")).toBeVisible();
   await expect(tela.locator("input")).toHaveCount(0);
   // Segredo: só o nome e o campo, nem os campos visíveis aparecem.
-  await expect(tela.locator("[data-testid='linha-do-ambiente'][data-nome='DOMINIO_DB_USER']")).toContainText("segredo dominio · campo usuario");
+  await expect(tela.locator("[data-testid='linha-do-ambiente'][data-nome='DOMINIO_DB_USER']")).toContainText("dominio · usuario");
   await expect(tela.locator("[data-testid='linha-do-ambiente'][data-nome='DOMINIO_DB_USER']")).not.toContainText("folha");
   expect(pedidos.some((p) => p.caminho === "/publicacao/automacoes/7")).toBe(false);
   expect(erros).toEqual([]);

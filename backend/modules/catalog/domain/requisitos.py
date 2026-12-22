@@ -89,12 +89,16 @@ class VariavelDoPlano:
     escopo: str = "geral"  # ou "maquina": cada máquina precisa do seu valor
     declarada: bool = False  # no ambiente: do automation.yaml (1.3)
     fonte: str = "valor"  # valor | segredo | padrao
+    # A automação pede este valor num segredo dela (``fornecida_por``, ex.: ``gob.senha``) e a pessoa escolheu outra
+    # fonte (22/12/2026, ADR-093): o pedido daquele campo, na execução, é respondido com a fonte escolhida.
+    substitui: tuple[str, str] | None = None
 
     def como_dict(self) -> dict[str, Any]:
         return {"nome": self.nome, "segredo": self.segredo, "campo": self.campo, "sensivel": self.sensivel,
                 "obrigatorio": self.obrigatorio, "usar": self.usar, "descricao": self.descricao, "origem": self.origem,
                 "na_execucao": self.na_execucao, "tipo": self.tipo, "padrao": self.padrao, "validacao": self.validacao,
-                "escopo": self.escopo, "declarada": self.declarada, "fonte": self.fonte}
+                "escopo": self.escopo, "declarada": self.declarada, "fonte": self.fonte,
+                "substitui": {"segredo": self.substitui[0], "campo": self.substitui[1]} if self.substitui else None}
 
 
 @dataclass(frozen=True)
@@ -136,6 +140,16 @@ class Plano:
         for segredo in self.segredos:
             if segredo.usar:
                 saida[segredo.chave] = [c for c, _ in segredo.campos]
+        return saida
+
+    def substituicoes(self) -> dict[str, dict[str, tuple[str, str]]]:
+        """Para o pedido de segredo na execução: ``{segredo pedido: {campo: (segredo de onde vem, campo)}}``. Só as
+        variáveis em uso cuja fonte a pessoa trocou (valor digitado ou outro segredo; o padrão não é segredo; o valor
+        por máquina segue só pelas variáveis de ambiente)."""
+        saida: dict[str, dict[str, tuple[str, str]]] = {}
+        for v in self.em_uso():
+            if v.substitui and v.fonte != "padrao" and v.escopo != "maquina" and (v.segredo, v.campo) != v.substitui:
+                saida.setdefault(v.substitui[0], {})[v.substitui[1]] = (v.segredo, v.campo)
         return saida
 
     def para_o_agent(self, versoes: dict[str, int | None]) -> dict[str, Any] | None:
@@ -242,6 +256,9 @@ def montar_plano(analise: dict[str, Any] | None, decisoes: dict[str, Any] | None
         na_execucao = bruta.get("na_execucao")
         decisao = decisoes["variaveis"].get(nome, {})
         escolhida = decisao.get("fonte") or {}
+        valida = (fornecida if fornecida and SEGREDO.match(str(fornecida.get("segredo") or ""))
+                  and CAMPO.match(str(fornecida.get("campo") or "")) else None)
+        pedida = (str(valida["segredo"]), str(valida["campo"])) if valida else None
         tipo = bruta.get("tipo") if bruta.get("tipo") in TIPOS_DE_VALOR else "texto"
         padrao_declarado = None if sensivel or bruta.get("padrao") is None else _como_texto(bruta.get("padrao"))
         escopo = "maquina" if bruta.get("escopo") == "maquina" else "geral"
@@ -249,8 +266,8 @@ def montar_plano(analise: dict[str, Any] | None, decisoes: dict[str, Any] | None
             segredo, campo, fonte = escolhida["segredo"], escolhida["campo"], "segredo"
             sensivel_do_campo[(segredo, campo)] = sensivel_do_campo.get((segredo, campo), False) or sensivel
             padrao = True
-        elif fornecida and SEGREDO.match(str(fornecida.get("segredo") or "")) and CAMPO.match(str(fornecida.get("campo") or "")):
-            segredo, campo, fonte = str(fornecida["segredo"]), str(fornecida["campo"]), "segredo"
+        elif pedida and escolhida.get("tipo") not in ("valor", "padrao"):
+            segredo, campo, fonte = pedida[0], pedida[1], "segredo"
             sensivel_do_campo[(segredo, campo)] = sensivel_do_campo.get((segredo, campo), False) or sensivel
             padrao = True
         else:
@@ -267,7 +284,8 @@ def montar_plano(analise: dict[str, Any] | None, decisoes: dict[str, Any] | None
                                          descricao=_texto(bruta.get("descricao")), na_execucao=na_execucao,
                                          tipo=tipo, padrao=padrao_declarado,
                                          validacao=bruta.get("validacao") if isinstance(bruta.get("validacao"), dict) else None,
-                                         escopo=escopo, declarada=declarada, fonte=fonte))
+                                         escopo=escopo, declarada=declarada, fonte=fonte,
+                                         substitui=pedida if pedida and (segredo, campo) != pedida else None))
     for extra in decisoes["extras"]:
         if any(v.nome == extra["nome"] for v in variaveis):
             continue
@@ -346,6 +364,8 @@ def faltando(plano: Plano, situacoes: dict[str, dict[str, Any]],
         if segredo.obrigatorio and not segredo.proprio:
             dispensados = {v.campo for v in plano.em_uso() if v.segredo == segredo.chave
                            and (v.padrao is not None or (v.segredo, v.campo) in por_maquina)}
+            # O campo que a pessoa trocou por outra fonte não precisa estar neste segredo.
+            dispensados |= {c for s, c in (v.substitui for v in plano.em_uso() if v.substitui) if s == segredo.chave}
             campos |= {c for c, _ in segredo.campos if c not in dispensados}
         if not campos:
             continue

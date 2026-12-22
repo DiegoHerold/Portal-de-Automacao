@@ -58,6 +58,7 @@ def _contexto(db: Any, tentativa: TentativaDoAgent, agente: AgentAutenticado) ->
 @router.post("/attempts/{attempt_id}/segredos")
 async def segredos_da_tentativa(attempt_id: str, request: Request, agente: AgentAutenticado = Depends(agent_autenticado),
                                 fabrica: Any = Depends(get_session_factory)) -> Any:
+    from modules.catalog.infrastructure.requisitos import montar_requisitos
     from modules.governance.api.segredos import segredos
     from modules.governance.application.segredos import QuemPede, SegredoInvalido
 
@@ -73,7 +74,7 @@ async def segredos_da_tentativa(attempt_id: str, request: Request, agente: Agent
                             instancia_id=agente.agent_id, ip=request.client.host if request.client else None,
                             user_agent=request.headers.get("user-agent"), tipo="agent")
             try:
-                resposta = segredos(db).entregar(quem, corpo.get("chaves"))
+                resposta = segredos(db).entregar(quem, corpo.get("chaves"), substituicoes=montar_requisitos(db).substituicoes)
                 db.commit()
             except SegredoInvalido as exc:
                 db.rollback()

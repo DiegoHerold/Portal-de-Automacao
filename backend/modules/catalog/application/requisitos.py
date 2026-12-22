@@ -22,6 +22,7 @@ from modules.catalog.domain.requisitos import (
     novidades,
     parece_sensivel,
     segredo_da_maquina,
+    segredo_proprio,
     validar_decisoes,
     validar_valor,
 )
@@ -48,6 +49,7 @@ class CofreDeSegredos(Protocol):
                   automation_id: int, descricao: str | None = None) -> dict[str, Any]: ...
     def situacao(self, automation_id: int, pedidos: dict[str, list[str]]) -> dict[str, dict[str, Any]]: ...
     def entregar_ao_agent(self, quem: Any, automation_id: int, chave: str, motivo: str) -> dict[str, str]: ...
+    def revelar(self, ator: Any, automation_id: int, chave: str, campo: str) -> str: ...
 
 
 def juntar(geral: dict[str, Any] | None, da_maquina: dict[str, Any] | None) -> dict[str, Any]:
@@ -284,7 +286,29 @@ class ServicoDeRequisitos:
                 raise RequisitosRecusados(str(exc)) from exc
         return {machine_id} if machine_id else set(maquinas)
 
+    def revelar(self, automation_id: int, nome: str, ator: Any) -> str:
+        """O valor digitado de uma variável (22/12/2026, ADR-093), para a pessoa conferir o que salvou. Só o do cofre
+        desta automação: o valor de um segredo de reuso continua só na tela Segredos. Auditado pela Governança."""
+        chave, _ = self._automacao(automation_id)
+        versao = self.repo.versao_mais_nova(automation_id)
+        variavel = next((v for v in self.plano(automation_id, versao[2] if versao else None).em_uso() if v.nome == nome), None)
+        if variavel is None:
+            raise RequisitosRecusados("Esta variável não faz parte do ambiente da automação.", 404, "NOT_FOUND")
+        if variavel.segredo != segredo_proprio(chave) or variavel.fonte == "padrao":
+            raise RequisitosRecusados("Aqui só aparece o valor digitado nesta automação; o de um segredo fica na tela "
+                                      "Segredos.", 403, "FORBIDDEN")
+        return self.cofre.revelar(ator, automation_id, variavel.segredo, variavel.campo)
+
     # -- execução e Agent ---------------------------------------------------------------------------------------
+    def substituicoes(self, automation_id: int) -> dict[str, dict[str, tuple[str, str]]]:
+        """Os campos de segredo que a automação pede e a pessoa trocou por outra fonte (ADR-093): o pedido de segredo
+        na execução responde com a fonte escolhida. Sem plano (automação sem versão), nada muda."""
+        try:
+            versao = self.repo.versao_mais_nova(automation_id)
+            return self.plano(automation_id, versao[2] if versao else None).substituicoes()
+        except RequisitosRecusados:
+            return {}
+
     def faltando_para_executar(self, version_id: int, machine_id: str | None) -> list[dict[str, Any]]:
         """O que falta para a versão rodar (na máquina, se dita; senão, em alguma das máquinas dela ou no geral)."""
         versao = self.repo.versao(version_id)

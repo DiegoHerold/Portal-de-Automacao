@@ -20,6 +20,7 @@ import json
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from collections.abc import Callable
 from typing import Any, Protocol
 from uuid import uuid4
 
@@ -168,7 +169,12 @@ class Segredos:
         self._agora = agora or (lambda: datetime.now(UTC))
 
     # -- entrega à automação ------------------------------------------------------------
-    def entregar(self, quem: QuemPede, chaves: Any) -> dict[str, Any]:
+    def entregar(self, quem: QuemPede, chaves: Any,
+                 substituicoes: Callable[[int], dict[str, dict[str, tuple[str, str]]]] | None = None) -> dict[str, Any]:
+        """Os segredos pedidos pela execução. ``substituicoes`` (ADR-093, vem do plano do ambiente): para cada segredo
+        pedido, os campos que a pessoa trocou por outra fonte no ENV da automação, ``{campo: (segredo, campo)}``; o
+        campo vem de lá (o valor digitado, no cofre da automação, ou outro segredo ligado), mesmo que o segredo pedido
+        nem exista."""
         if not isinstance(chaves, list) or not 1 <= len(chaves) <= LIMITE_POR_PEDIDO:
             raise SegredoInvalido(f"Envie 'chaves' com 1 a {LIMITE_POR_PEDIDO} chaves.")
         pedidas: list[str] = []
@@ -183,27 +189,60 @@ class Segredos:
         if contexto is None or contexto[2] not in ATIVAS:
             raise SegredoInvalido("Esta execução não está ativa: segredos só são entregues durante a execução.")
         automation_id, execucao_id, _ = contexto
+        trocas = {c: t for c, t in (substituicoes(automation_id) if substituicoes else {}).items() if c in pedidas}
+        fontes = [f for t in trocas.values() for f, _ in t.values()]
         ligados = {g.secret_id for g in self.repo.ligacoes(automation_id=automation_id, agora=agora)}
-        por_chave = self.repo.segredos_por_chave(pedidas)
+        por_chave = self.repo.segredos_por_chave(list(dict.fromkeys([*pedidas, *fontes])))
+        abertos: dict[str, tuple[dict[str, str], set[str], Any] | str] = {}
+
+        def abrir_ligado(chave: str) -> tuple[dict[str, str], set[str], Any] | str:
+            """(valores, campos ocultos, versão) do segredo ligado e ativo, ou o motivo de não entregar."""
+            if chave not in abertos:
+                segredo = por_chave.get(chave)
+                if segredo is None or segredo.id not in ligados:
+                    abertos[chave] = NAO_LIBERADO
+                elif segredo.status != "active":
+                    abertos[chave] = "está desativado no Portal"
+                else:
+                    versao = self.repo.versao_atual(segredo)
+                    if _vencida(versao, agora):
+                        abertos[chave] = "a versão atual venceu ou foi revogada; troque o valor no Portal"
+                    else:
+                        abertos[chave] = (abrir(self.cifra, versao), {c["nome"] for c in campos_de(segredo) if c["oculto"]},
+                                          versao)
+            return abertos[chave]
+
         entregues: dict[str, dict[str, Any]] = {}
         negados: dict[str, str] = {}
         for chave in pedidas:
             segredo = por_chave.get(chave)
-            if segredo is None or segredo.id not in ligados:
-                negados[chave] = NAO_LIBERADO
-            elif segredo.status != "active":
-                negados[chave] = "está desativado no Portal"
-            else:
-                versao = self.repo.versao_atual(segredo)
-                if _vencida(versao, agora):
-                    negados[chave] = "a versão atual venceu ou foi revogada; troque o valor no Portal"
-                else:
-                    valores = abrir(self.cifra, versao)
-                    entregues[chave] = {"campos": valores,
-                                        "ocultos": [c["nome"] for c in campos_de(segredo) if c["oculto"] and c["nome"] in valores]}
-                    self._auditar(quem, "segredo.entregue", segredo.id, agora, chave=chave, versao=versao.version,
-                                  campos=sorted(valores), automacao=str(automation_id), execucao=execucao_id)
+            aberto = abrir_ligado(chave)
+            if chave in trocas:
+                valores, ocultos = (dict(aberto[0]), set(aberto[1])) if not isinstance(aberto, str) else ({}, set())
+                de: dict[str, str] = {}
+                for campo, (fonte, campo_da_fonte) in trocas[chave].items():
+                    origem = abrir_ligado(fonte)
+                    valores.pop(campo, None)  # nunca o valor antigo do segredo pedido
+                    if not isinstance(origem, str) and campo_da_fonte in origem[0]:
+                        valores[campo] = origem[0][campo_da_fonte]
+                        if campo_da_fonte in origem[1] or campo in ocultos:
+                            ocultos.add(campo)
+                        de[campo] = fonte
+                if valores:
+                    entregues[chave] = {"campos": valores, "ocultos": sorted(c for c in ocultos if c in valores)}
+                    self._auditar(quem, "segredo.entregue", segredo.id if segredo else f"chave:{chave}", agora, chave=chave,
+                                  versao=aberto[2].version if not isinstance(aberto, str) else None, campos=sorted(valores),
+                                  trocados=de, automacao=str(automation_id), execucao=execucao_id)
                     continue
+                negados[chave] = aberto if isinstance(aberto, str) else "o valor escolhido no ENV da automação está vazio"
+            elif isinstance(aberto, str):
+                negados[chave] = aberto
+            else:
+                valores, ocultos, versao = aberto
+                entregues[chave] = {"campos": valores, "ocultos": sorted(c for c in ocultos if c in valores)}
+                self._auditar(quem, "segredo.entregue", segredo.id, agora, chave=chave, versao=versao.version,
+                              campos=sorted(valores), automacao=str(automation_id), execucao=execucao_id)
+                continue
             self._auditar(quem, "segredo.negado", segredo.id if segredo else f"chave:{chave}", agora, chave=chave,
                           motivo=negados[chave], automacao=str(automation_id), execucao=execucao_id)
         return {"segredos": entregues, "negados": negados}
@@ -408,6 +447,21 @@ class Segredos:
             self._auditar_gestao(ator, "segredo.apagado", segredo_id, antes=antes)
             apagados += 1
         return apagados
+
+    def revelar(self, ator: Any, automation_id: int, chave: str, campo: str) -> str:
+        """O valor de um campo do cofre da automação (o valor digitado no ENV, ``ambiente.<chave>``), para quem edita
+        os requisitos conferir o que salvou (22/12/2026, ADR-093). Segredo de reuso nunca: o valor oculto dele não
+        aparece em tela nenhuma. Auditado como ``segredo.revelado`` (sem o valor)."""
+        chave = normalizar_chave(chave)
+        if not chave.startswith("ambiente."):
+            raise SegredoInvalido("Só o valor digitado na automação pode ser visto.")
+        segredo = self.repo.segredos_por_chave([chave]).get(chave)
+        versao = self.repo.versao_atual(segredo) if segredo is not None else None
+        if versao is None:
+            return ""
+        valor = abrir(self.cifra, versao).get(campo, "")
+        self._auditar_gestao(ator, "segredo.revelado", segredo.id, campo=campo, automacao=str(automation_id))
+        return valor
 
     def versoes(self, segredo_id: str) -> list[dict[str, Any]]:
         segredo = self._segredo(segredo_id)

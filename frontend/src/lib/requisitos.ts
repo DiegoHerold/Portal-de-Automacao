@@ -25,6 +25,9 @@ export type VariavelDoPlano = {
   declarada?: boolean;
   /** De onde vem o valor: digitado (segredo próprio), campo de um segredo do cofre ou o padrão declarado. */
   fonte?: "valor" | "segredo" | "padrao";
+  /** A automação pede este valor num segredo dela e a pessoa escolheu outra fonte (ADR-093): na execução, o pedido
+   * daquele campo recebe o valor escolhido. */
+  substitui?: { segredo: string; campo: string } | null;
 };
 
 export type FonteDaVariavel = { tipo: "valor" } | { tipo: "padrao" } | { tipo: "segredo"; segredo: string; campo: string };
@@ -92,6 +95,13 @@ export function salvarRequisitos(token: string | null, automationId: number | st
   maquina_id?: string;
 }) {
   return apiRequest<RequisitosDaAutomacao>(caminhoDosRequisitos(automationId), { method: "PUT", token, body: JSON.stringify(corpo) });
+}
+
+/** O valor digitado de uma variável, para conferir o que foi salvo (só o do cofre da automação; auditado). */
+export async function revelarValor(token: string | null, automationId: number | string, variavel: string): Promise<string> {
+  const r = await apiRequest<{ valor: string }>(`${caminhoDosRequisitos(automationId)}/revelar`,
+    { method: "POST", token, body: JSON.stringify({ variavel }) });
+  return r.valor;
 }
 
 /** O rótulo de um campo: no segredo próprio, o nome da variável; nos outros, o campo e a variável que ele vira. */

@@ -256,6 +256,7 @@ async def entregar_segredos(job_id: str, request: Request, db: Session = Depends
 
     Corpo ``{"chaves": ["dominio.senha_banco"]}``. Resposta ``{"segredos": {chave: valor},
     "negados": {chave: motivo}}``, sem cache. Cada entrega e cada recusa ficam na auditoria."""
+    from modules.catalog.infrastructure.requisitos import montar_requisitos
     from modules.governance.api.segredos import segredos
 
     grant = await run_in_threadpool(_autenticar, db, request, job_id)
@@ -269,7 +270,7 @@ async def entregar_segredos(job_id: str, request: Request, db: Session = Depends
                         instancia_id=grant.direct_instance_id, ip=request.client.host if request.client else None,
                         user_agent=request.headers.get("user-agent"))
         try:
-            resposta = segredos(db).entregar(quem, corpo.get("chaves"))
+            resposta = segredos(db).entregar(quem, corpo.get("chaves"), substituicoes=montar_requisitos(db).substituicoes)
             db.commit()
         except SegredoInvalido as exc:
             db.rollback()
