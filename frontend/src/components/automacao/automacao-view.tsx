@@ -186,11 +186,11 @@ function VisaoGeral({ id, rodando, naFila, painel, aoVivo, verHistorico, verEntr
             {verEntradas && <button onClick={verEntradas} className="text-sm font-medium text-primary hover:underline">Ver as entradas</button>}
           </div>
           <p className="flex flex-wrap items-center gap-2 text-muted-foreground">
-            {form.data.item && <span className="rounded-md border border-border bg-card px-2.5 py-1 font-medium text-foreground">{form.data.item.nome}s</span>}
+            {form.data.item && form.data.item.selecionar !== false && <span className="rounded-md border border-border bg-card px-2.5 py-1 font-medium text-foreground">{form.data.item.nome}s</span>}
             {pede.map((c) => (
               <span key={c.chave} className="rounded-md bg-secondary px-2.5 py-1 text-secondary-foreground">{c.rotulo}{c.obrigatorio ? " *" : ""}</span>
             ))}
-            {!form.data.item && pede.length === 0 && <span>Não pede nenhuma informação.</span>}
+            {(!form.data.item || form.data.item.selecionar === false) && pede.length === 0 && <span>Não pede nenhuma informação.</span>}
           </p>
         </section>
       )}

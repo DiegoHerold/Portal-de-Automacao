@@ -47,10 +47,16 @@ export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = []
   // As máquinas deste pedido, em ordem de prioridade (17/12/2026): vazio = a ordem da automação (Técnico › Como roda).
   const [ordem, setOrdem] = useState<string[]>([]);
   const temItens = !!form.data?.item;
+  const cadastroInteiro = temItens && form.data?.item?.selecionar === false;
+  // 22/12/2026: a caixa das filiais só para quem declara matriz e filial (itens.grupo), como a Integração Contábil.
+  const temGrupo = !!form.data?.item?.grupo;
+  // itens.juntos (ex.: o DET): roda a lista inteira a cada vez; escolher alguns itens é opcional.
+  const juntos = !!form.data?.item?.juntos;
   // Sempre a lista de agora (16/12/2026): a da memória da sessão pode ser de antes de o dump entrar no cadastro.
-  const lista = useApi<ListaDeItens>(aberto && temItens ? `/automations/${id}/itens?ativos=true&limite=500` : null, { semMemoria: true });
+  const lista = useApi<ListaDeItens>(aberto && temItens ? `/automations/${id}/itens?ativos=true&limite=${cadastroInteiro ? 1 : 500}` : null, { semMemoria: true });
   const [escolhidos, setEscolhidos] = useState<Set<string>>(new Set(preEscolhidos));
   const [comFiliais, setComFiliais] = useState(true);
+  const [escolher, setEscolher] = useState(preEscolhidos.length > 0);
   const [busca, setBusca] = useState("");
   const [valores, setValores] = useState<Record<string, unknown>>({});
   const [erros, setErros] = useState<Record<string, string>>({});
@@ -60,6 +66,7 @@ export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = []
   useEffect(() => {
     if (aberto) {
       setEscolhidos(new Set(preEscolhidos));
+      setEscolher(preEscolhidos.length > 0);
       setOrdem([]);
       setErros({});
       setGeral(null);
@@ -77,8 +84,12 @@ export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = []
     return termo ? itens.filter((i) => i.chave.toLowerCase().includes(termo) || i.rotulo.toLowerCase().includes(termo)) : itens;
   }, [itens, busca]);
   const larguraDoCodigo = useMemo(() => colunaDoCodigo(itens), [itens]);
+  const filiais = !cadastroInteiro && temGrupo && comFiliais;
+  const todos = temItens && (cadastroInteiro || (juntos && !escolher));  // o pedido vai com todos os itens ativos
+  const ativos = lista.data?.contagem.ativos ?? 0;
   const filiaisDe = (chave: string) => itens.filter((i) => i.grupo === chave).length;
-  const comAsFiliais = comFiliais ? [...escolhidos].reduce((n, c) => n + filiaisDe(c), 0) : 0;
+  const comAsFiliais = filiais ? [...escolhidos].reduce((n, c) => n + filiaisDe(c), 0) : 0;
+  const quantos = todos ? ativos : escolhidos.size + comAsFiliais;
 
   const nomeDaMaquina = (m: string) => destinos.data?.find((d) => d.id === m)?.nome ?? m;
   function alternarMaquina(m: string) {
@@ -110,7 +121,7 @@ export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = []
     try {
       if (confirmarLocal && !(await confirmarLocal())) return;
       const r = await enviar<{ jobs: Array<{ existente: boolean }> }>(`/automations/${id}/itens/pedir-execucao`, "POST", {
-        chaves: [...escolhidos], com_filiais: comFiliais, parametros: valores,
+        ...(todos ? { todos: true } : { chaves: [...escolhidos], com_filiais: filiais }), parametros: valores,
         ...(maquinaId ? { maquina_id: maquinaId } : ordem.length ? { maquinas: ordem } : {}),
         ...(confirmarLocal ? { local: true } : {}) }, token);
       const repetidos = r.jobs.filter((j) => j.existente).length;
@@ -130,25 +141,53 @@ export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = []
     }
   }
 
-  const faltaItem = temItens && escolhidos.size === 0;
+  const faltaItem = temItens && (todos ? ativos === 0 : escolhidos.size === 0);
   return (
     <Modal open={aberto} onClose={fechar} title={`${confirmarLocal ? "Rodar" : "Executar"} ${nome}`} className="max-w-3xl"
-      description={temItens ? `Escolha ${nomeItem.toLowerCase()}s e confira as informações do pedido.` : "Confira as informações do pedido."}
+      description={temItens && !todos ? `Escolha ${nomeItem.toLowerCase()}s e confira as informações do pedido.` : "Confira as informações do pedido."}
       footer={<>
         <Button variant="ghost" onClick={fechar}>Cancelar</Button>
         <Button onClick={() => void acionar()} disabled={enviando || faltaItem || !form.data}>
-          <Play className="h-4 w-4" /> {enviando ? (confirmarLocal ? "Confirme na janela…" : "Pedindo…") : temItens ? `${confirmarLocal ? "Rodar" : "Executar"} ${escolhidos.size + comAsFiliais} ${nomeItem.toLowerCase()}(s)` : confirmarLocal ? "Rodar" : "Executar"}
+          <Play className="h-4 w-4" /> {enviando ? (confirmarLocal ? "Confirme na janela…" : "Pedindo…") : temItens && !cadastroInteiro ? `${confirmarLocal ? "Rodar" : "Executar"} ${quantos} ${nomeItem.toLowerCase()}(s)` : confirmarLocal ? "Rodar" : "Executar"}
         </Button>
       </>}>
       {!form.data ? (
         <div className="skeleton h-48 rounded-xl" />
       ) : (
         <div className="space-y-6" data-testid="executar">
-          {temItens && (
+          {cadastroInteiro && (
+            <p className="text-sm text-muted-foreground" data-testid="cadastro-completo">
+              {!lista.data && !lista.error ? "Conferindo o cadastro…" : ativos === 0
+                ? `Nenhum ${nomeItem.toLowerCase()} ativo. Cadastre ou importe na aba Itens.`
+                : `Executa todos os ${nomeItem.toLowerCase()}s ativos do cadastro (${ativos}).`}
+            </p>
+          )}
+          {todos && !cadastroInteiro && (
+            <section className="space-y-3" data-testid="lista-inteira">
+              <h3 className="titulo-condensado text-xl">1. {nomeItem}s</h3>
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border px-4 py-3">
+                {!lista.data && !lista.error ? (
+                  <span className="flex items-center gap-2 text-muted-foreground"><Spinner className="h-4 w-4" /> Carregando {nomeItem.toLowerCase()}s…</span>
+                ) : ativos === 0 ? (
+                  <span className="text-muted-foreground">Nenhum {nomeItem.toLowerCase()} ativo. Cadastre ou importe na aba Itens.</span>
+                ) : (
+                  <span>Executa a lista inteira da aba Itens: <strong className="tabular">{ativos}</strong> {nomeItem.toLowerCase()}(s).</span>
+                )}
+                <Button variant="ghost" onClick={() => setEscolher(true)}>Escolher {nomeItem.toLowerCase()}s (opcional)</Button>
+              </div>
+            </section>
+          )}
+          {temItens && !todos && (
             <section className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="titulo-condensado text-xl">1. {nomeItem}s</h3>
-                <span className="text-sm text-muted-foreground">{escolhidos.size} escolhido(s){comAsFiliais ? ` + ${comAsFiliais} filial(is)` : ""}</span>
+                <span className="text-sm text-muted-foreground">
+                  {escolhidos.size} escolhido(s){comAsFiliais ? ` + ${comAsFiliais} filial(is)` : ""}
+                  {juntos && (
+                    <button type="button" className="ml-3 text-primary hover:underline"
+                      onClick={() => { setEscolher(false); setEscolhidos(new Set()); }}>Voltar à lista inteira</button>
+                  )}
+                </span>
               </div>
               <div className="flex flex-wrap gap-2">
                 <label className="relative min-w-[14rem] flex-1">
@@ -156,15 +195,17 @@ export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = []
                   <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por código ou nome"
                     className="h-10 w-full rounded-md border border-input bg-background pl-9 pr-3" aria-label={`Buscar ${nomeItem.toLowerCase()}`} />
                 </label>
-                <Button variant="outline" onClick={() => setEscolhidos(new Set([...escolhidos, ...visiveis.filter((i) => !i.grupo || !comFiliais).map((i) => i.chave)]))}>
+                <Button variant="outline" onClick={() => setEscolhidos(new Set([...escolhidos, ...visiveis.filter((i) => !i.grupo || !filiais).map((i) => i.chave)]))}>
                   Marcar {busca ? "os achados" : "todos"}
                 </Button>
                 {escolhidos.size > 0 && <Button variant="ghost" onClick={() => setEscolhidos(new Set())}>Limpar</Button>}
               </div>
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" className="h-4 w-4 accent-[hsl(var(--primary))]" checked={comFiliais} onChange={(e) => setComFiliais(e.target.checked)} />
-                Incluir as filiais de cada matriz escolhida
-              </label>
+              {temGrupo && (
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" className="h-4 w-4 accent-[hsl(var(--primary))]" checked={comFiliais} onChange={(e) => setComFiliais(e.target.checked)} />
+                  Incluir as filiais de cada matriz escolhida
+                </label>
+              )}
               {!lista.data && !lista.error ? (
                 <p className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-border px-4 py-6 text-muted-foreground"
                   data-testid="carregando-itens">
@@ -177,7 +218,7 @@ export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = []
               ) : (
                 <ul className="max-h-72 divide-y divide-border overflow-y-auto rounded-lg border border-border">
                   {visiveis.map((i) => {
-                    const vaiJunto = comFiliais && !!i.grupo && escolhidos.has(i.grupo);  // filial da matriz escolhida
+                    const vaiJunto = filiais && !!i.grupo && escolhidos.has(i.grupo);  // filial da matriz escolhida
                     return (
                     <li key={i.chave}>
                       <label className={cn("flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-muted", i.grupo && "pl-8")}
@@ -186,7 +227,7 @@ export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = []
                           disabled={vaiJunto} onChange={() => alternar(i.chave)} aria-label={`Escolher ${i.rotulo}`} />
                         {i.grupo && <CornerDownRight className="h-4 w-4 shrink-0 text-muted-foreground" />}
                         {codigoAoLado(i) && <span className="tabular shrink-0 whitespace-nowrap text-muted-foreground" style={larguraDoCodigo}>{i.chave}</span>}
-                        <span className="min-w-0 truncate" title={`${i.chave} ${i.rotulo}`}>{i.rotulo}</span>
+                        <span className="min-w-0 truncate" title={i.rotulo || i.chave}>{i.rotulo}</span>
                         {!i.grupo && filiaisDe(i.chave) > 0 && <span className="ml-auto text-xs text-muted-foreground">{filiaisDe(i.chave)} filial(is)</span>}
                         {vaiJunto && <span className="ml-auto text-xs text-muted-foreground">vai com a matriz</span>}
                       </label>
@@ -197,13 +238,9 @@ export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = []
               )}
             </section>
           )}
-          <section className="space-y-3">
-            <h3 className="titulo-condensado text-xl">{temItens ? "2. " : ""}Informações do pedido</h3>
-            {form.data.entrada.filter((c) => !c.fora_de_uso).length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                Esta automação não pede nenhuma informação. Para criar campos (ex.: competência), use a aba Entradas.
-              </p>
-            ) : (
+          {form.data.entrada.some((c) => !c.fora_de_uso) && (
+            <section className="space-y-3">
+              <h3 className="titulo-condensado text-xl">{temItens && !cadastroInteiro ? "2. " : ""}Informações do pedido</h3>
               <div className="grid gap-4 sm:grid-cols-2">
                 {form.data.entrada.filter((c) => !c.fora_de_uso).map((c) => (
                   <CampoDeEntrada key={c.chave} campo={c} valor={valores[c.chave]} erro={erros[c.chave]}
@@ -213,8 +250,8 @@ export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = []
                     }} />
                 ))}
               </div>
-            )}
-          </section>
+            </section>
+          )}
           {escolheMaquina && (
             // Opcional e fechada: normalmente o pedido segue a ordem de máquinas da automação (Técnico › Como roda).
             <details className="group rounded-lg border border-border px-4 py-3" data-testid="maquina-opcional">

@@ -38,7 +38,8 @@ export type Formulario = {
   origem: "manifesto" | "portal";
   versao: number;
   pode_editar: boolean;
-  item: { nome: string; chave: string; grupo: string | null } | null;
+  /** juntos: a automação roda a lista inteira (itens.juntos); o Executar pede todos por padrão. */
+  item: { nome: string; chave: string; grupo: string | null; juntos?: boolean; selecionar?: boolean } | null;
   entrada: Campo[];
   colunas: Campo[];
   tipos: Array<{ tipo: TipoDeCampo; rotulo: string }>;

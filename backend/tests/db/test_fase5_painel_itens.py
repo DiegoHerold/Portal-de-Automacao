@@ -165,6 +165,30 @@ def test_pedir_execucao_pelo_cadastro_leva_as_filiais_e_o_retrato_dos_itens(clie
     print("\npedido pelo cadastro: 5081 com filiais -> 1 job (5081, 5076) com o retrato dos itens; mudar o cadastro depois não mexe no job")
 
 
+def test_automacao_que_roda_a_lista_inteira_pede_todos_os_ativos(cliente, sessao, admin, tmp_path) -> None:
+    """22/12/2026 (o DET): ``itens.juntos`` faz o Executar pedir todos por padrão; ``todos`` leva os ativos de agora."""
+    base = f"/api/v1/automations/{admin.automation_id}/itens"
+    formulario = f"/api/v1/automations/{admin.automation_id}/formulario"
+    assert cliente.get(formulario).json()["item"]["juntos"] is False  # a Integração Contábil escolhe as empresas
+    sessao.execute(text("UPDATE automation_versions SET manifest = jsonb_set(manifest, '{items,together}', 'true') "
+                        "WHERE id = :v"), {"v": admin.version_id})  # itens: {juntos: true} no automation.yaml
+    sessao.commit()
+    assert cliente.get(formulario).json()["item"]["juntos"] is True
+    vazio = cliente.post(f"{base}/pedir-execucao", json={"todos": True, "parametros": {"competencia": "10/2026"}})
+    assert vazio.status_code == 422 and "Nenhum item ativo" in vazio.text
+    novos = cliente.post(f"{base}/importar/previa", files={"arquivo": ("empresas.db", _empresas_db(tmp_path), "x")}).json()["novos"]
+    cliente.post(f"{base}/importar", json={"itens": novos})
+    ativos = sorted(i["chave"] for i in novos if i["ativo"])
+    assert cliente.post(f"{base}/{ativos[0]}/situacao", json={"ativo": False}).status_code == 200
+    dois = cliente.post(f"{base}/pedir-execucao", json={"todos": True, "chaves": ["5081"], "parametros": {"competencia": "10/2026"}})
+    assert dois.status_code == 422 and "não os dois" in dois.text
+    pedido = cliente.post(f"{base}/pedir-execucao", json={"todos": True, "parametros": {"competencia": "10/2026"}})
+    assert pedido.status_code == 201, pedido.text
+    corpo = pedido.json()
+    assert sorted(corpo["itens"]) == ativos[1:] and len(corpo["jobs"]) == 1  # todos os ativos, num job só
+    print(f"\nlista inteira: todos=true -> {len(ativos) - 1} itens ativos num job; o inativo ficou fora")
+
+
 # -- Painel, linha do tempo e Histórico --------------------------------------------------------------
 
 @pytest.fixture

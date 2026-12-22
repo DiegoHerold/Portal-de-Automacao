@@ -34,6 +34,7 @@ export function ItensDaAutomacao({ id, embutido = false, nome = "Automação" }:
   const [importando, setImportando] = useState(false);
   const [executando, setExecutando] = useState(false);
   const form = useApi<Formulario>(`/automations/${id}/formulario`);
+  const permiteEscolha = form.data?.item?.selecionar !== false;
   const colunas = form.data?.colunas ?? [];
   const listas = colunas.filter((c) => c.tipo === "json" && c.estrutura?.length);
 
@@ -111,11 +112,11 @@ export function ItensDaAutomacao({ id, embutido = false, nome = "Automação" }:
         <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card shadow-sm" data-testid="itens">
           {dados.itens.map((item) => (
             <li key={item.chave} className={cn("flex items-center gap-4 px-5 py-3.5", !item.ativo && "opacity-60")}>
-              <input type="checkbox" className="h-5 w-5 accent-[hsl(var(--primary))]" checked={marcados.has(item.chave)}
-                onChange={() => alternar(item.chave)} aria-label={`Escolher ${item.rotulo}`} disabled={!item.ativo} />
+              {permiteEscolha && <input type="checkbox" className="h-5 w-5 accent-[hsl(var(--primary))]" checked={marcados.has(item.chave)}
+                onChange={() => alternar(item.chave)} aria-label={`Escolher ${item.rotulo}`} disabled={!item.ativo} />}
               {item.grupo && <CornerDownRight className="h-4 w-4 shrink-0 text-muted-foreground" />}
               <div className="min-w-0 flex-1">
-                <p className="truncate text-base font-medium text-titulo" title={`${item.chave} ${item.rotulo}`}>
+                <p className="truncate text-base font-medium text-titulo" title={item.rotulo || item.chave}>
                   {codigoAoLado(item) && <span className="tabular mr-2 text-muted-foreground">{item.chave}</span>}{item.rotulo}
                 </p>
                 {(item.grupo || (dados.pode_editar && listas.length > 0)) && (
@@ -146,7 +147,7 @@ export function ItensDaAutomacao({ id, embutido = false, nome = "Automação" }:
         </ul>
       )}
 
-      {marcados.size > 0 && (
+      {permiteEscolha && marcados.size > 0 && (
         <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card/95 px-6 py-4 shadow-[0_-8px_24px_rgba(20,30,55,0.12)] backdrop-blur lg:left-[16.5rem]">
           <div className="mx-auto flex max-w-[110rem] flex-wrap items-center gap-4">
             <p className="text-base font-semibold text-titulo">{marcados.size} escolhido(s)</p>

@@ -83,8 +83,7 @@ export function ItensDaExecucao({ automacao, rotulo, grupo, escolhidos, filiais,
             <input type="checkbox" className="size-4 shrink-0 accent-[hsl(var(--primary))]"
               checked={porGrupo || escolhidos.includes(item.chave)} disabled={porGrupo}
               onChange={e => escolher(item.chave, e.target.checked)} />
-            <span className="min-w-0 flex-1 break-words">{item.rotulo}</span>
-            <span className="shrink-0 tabular-nums text-muted-foreground">{item.chave}</span>
+            <span className="min-w-0 flex-1 break-words">{item.rotulo || item.chave}</span>
           </label>
         </li>;
       })}

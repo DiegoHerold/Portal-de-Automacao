@@ -152,3 +152,11 @@ def test_itens_juntos_num_job_so() -> None:
     juntos, resultado = _parse(itens={**BASE["itens"], "juntos": True})
     assert resultado.is_valid and juntos.items.together and juntos.normalized["items"]["together"] is True
     assert not _parse(itens={**BASE["itens"], "juntos": "sim"})[1].is_valid
+
+
+def test_itens_sem_selecao_usam_o_cadastro_inteiro():
+    manifesto, resultado = _parse(itens={**BASE["itens"], "selecionar": False, "juntos": True})
+    assert resultado.is_valid and manifesto.items.selectable is False
+    assert manifesto.normalized["items"]["selectable"] is False
+    assert _parse()[0].items.selectable is True
+    assert not _parse(itens={**BASE["itens"], "selecionar": "não"})[1].is_valid

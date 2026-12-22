@@ -152,7 +152,7 @@ def test_automacao_externa_de_ponta_a_ponta_em_http(portal_http, cliente, sessao
     form = cliente.get(f"/api/v1/automations/{automacao['id']}/formulario").json()
     assert [(c["chave"], c["origem"]) for c in form["entrada"]] == [("competencia", "automacao")]
     # Sem itens no manifesto, vale o item declarado: o Executar mostra a escolha das empresas, que o pedido exige.
-    assert form["item"] == {"nome": "Empresa", "chave": "codigo", "grupo": None}
+    assert form["item"] == {"nome": "Empresa", "chave": "codigo", "grupo": None, "juntos": False}
     sem_itens = cliente.post(f"/api/v1/automations/{automacao['id']}/itens/pedir-execucao",
                              json={"chaves": [], "parametros": {"competencia": "10/2026"}})
     assert sem_itens.status_code == 422

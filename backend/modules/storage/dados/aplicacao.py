@@ -100,7 +100,7 @@ def _texto(valor: Any, limite: int = 500) -> str | None:
     return texto[:limite] or None
 
 
-LIMITE_DO_CADASTRO = 50 * 1024 * 1024  # um empresas.db maior que isto não é um cadastro de empresas
+LIMITE_DO_CADASTRO = 50 * 1024 * 1024  # limite de leitura dos bancos de cadastro importados
 
 
 class ServicoDeDados:
@@ -512,7 +512,8 @@ class ServicoDeDados:
         """ADR-076: os dados que a máquina restaurou viram também o cadastro de itens do Portal (as empresas do
         ``empresas.db`` do dump), para executar em seguida. O resultado fica na operação, para a tela mostrar; um erro
         aqui não desfaz a restauração. Desde o ADR-078 o cadastro entra já na escolha do dump; aqui só quando não entrou."""
-        if "cadastro" in (operacao.argumentos or {}):
+        cadastro_anterior = (operacao.argumentos or {}).get("cadastro")
+        if isinstance(cadastro_anterior, dict) and "erro" not in cadastro_anterior:
             return
         conjunto = self.repo.conjunto_por_id(operacao.conjunto_id)
         if conjunto is None:
@@ -522,17 +523,31 @@ class ServicoDeDados:
             operacao.argumentos = {**(operacao.argumentos or {}), "cadastro": resultado}
 
     def _cadastro_do_envio(self, automation_id: int, envio_id: str, ator_id: int | None) -> dict[str, Any] | None:
-        """As empresas do ``empresas.db`` do dump no cadastro de itens do Portal: ``{criados, alterados, iguais}``,
-        ``{erro}`` ou ``None`` (sem cadastro na automação, ou o dump não traz um ``empresas.db``)."""
+        """Os bancos declarados no dump alimentam o Catalog: contagens, erro ou None quando não há cadastro."""
         if self.cadastro is None or self.envios is None:
             return None
         try:
-            conteudo = self.envios.extrair(envio_id, "empresas.db", LIMITE_DO_CADASTRO)
-            if conteudo is None:
-                return None  # o dump não traz um empresas.db (ou ele é grande demais para ser um cadastro)
-            return self.cadastro(automation_id, conteudo, ator_id)
+            declaracao, _ = self.declaracao(automation_id)
+            nomes = []
+            for caminho in (declaracao.arquivos if declaracao else ()):
+                nome = caminho.replace("\\", "/").rsplit("/", 1)[-1]
+                if nome.lower().endswith((".db", ".sqlite", ".sqlite3", ".db3")) and nome.lower() not in {n.lower() for n in nomes}:
+                    nomes.append(nome)
+            if "empresas.db" not in {n.lower() for n in nomes}:
+                nomes.append("empresas.db")
+            erros = []
+            for nome in nomes:
+                conteudo = self.envios.extrair(envio_id, nome, LIMITE_DO_CADASTRO)
+                if conteudo is None:
+                    continue
+                resultado = self.cadastro(automation_id, conteudo, ator_id)
+                if resultado is not None and "erro" not in resultado:
+                    return resultado
+                if resultado and resultado.get("erro"):
+                    erros.append(resultado)
+            return erros[0] if erros else None
         except Exception as exc:  # noqa: BLE001 - o dump continua valendo para a máquina; só o cadastro não entrou
-            return {"erro": f"não deu para ler o empresas.db do dump ({type(exc).__name__})."}
+            return {"erro": f"não deu para ler o cadastro SQLite do dump ({type(exc).__name__})."}
 
     def _falhar(self, operacao: Any, conjunto: Any, codigo: str | None, detalhe: str | None, efeito: Efeito) -> None:
         if operacao.estado == "recuperando":

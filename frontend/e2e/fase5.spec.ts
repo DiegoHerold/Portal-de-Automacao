@@ -271,6 +271,38 @@ test("itens: escolher, pedir execução e importar com prévia", async ({ page }
   expect(erros).toEqual([]);
 });
 
+test("lista inteira: automação que roda todos os itens (como o DET) pede todos; escolher é opcional e sem filiais", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const { erros, pedidos } = await preparar(page);
+  await page.route((url) => url.href.startsWith(API_DE_TESTE) && url.pathname.endsWith("/automations/7/formulario"), (rota) => rota.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify({ origem: "manifesto", versao: 0, pode_editar: true,
+      item: { nome: "Empresa", chave: "cnpj", grupo: null, juntos: true }, entrada: [], tipos: [], colunas: [] }) }));
+  const enviados = () => pedidos.filter((p) => p.caminho.endsWith("/pedir-execucao")).map((p) => p.corpo);
+  // Com uma empresa marcada na aba Itens, a janela abre na escolha; sem a caixa das filiais (não há matriz e filial).
+  await abrir(page, "/automations/7/itens");
+  await page.getByLabel("Escolher Matriz de teste").check();
+  await page.getByRole("button", { name: "Executar", exact: true }).click();
+  await expect(page.getByRole("button", { name: /Executar 1 empresa/ })).toBeVisible();
+  await expect(page.getByText("Incluir as filiais de cada matriz escolhida")).toHaveCount(0);
+  // Voltar à lista inteira: o padrão de quem roda todos os itens.
+  await page.getByRole("button", { name: "Voltar à lista inteira" }).click();
+  await expect(page.getByTestId("lista-inteira")).toContainText("Executa a lista inteira da aba Itens: 4 empresa(s).");
+  await expect(page.getByRole("heading", { name: /Informações do pedido/ })).toHaveCount(0);
+  await expect(page.getByLabel("Competência", { exact: true })).toHaveCount(0);
+  await expect(page.getByTestId("executar").getByLabel("Escolher Matriz de teste")).toHaveCount(0);
+  await page.screenshot({ path: `${TELAS}/executar-lista-inteira.png`, animations: "disabled" });
+  await page.getByRole("button", { name: /Executar 4 empresa/ }).click();
+  await expect.poll(enviados).toEqual([{ todos: true, parametros: {} }]);
+
+  // Execução específica, opcional: só a empresa escolhida, sem filiais.
+  await abrir(page, "/automations/7/itens");
+  await page.getByLabel("Escolher Matriz de teste").check();
+  await page.getByRole("button", { name: "Executar", exact: true }).click();
+  await page.getByRole("button", { name: /Executar 1 empresa/ }).click();
+  await expect.poll(enviados).toEqual([{ todos: true, parametros: {} }, { chaves: ["5081"], com_filiais: false, parametros: {} }]);
+  expect(erros).toEqual([]);
+});
+
 for (const largura of [1280, 390]) {
   test(`código comprido não passa por cima do nome em ${largura}px`, async ({ page }) => {
     await page.setViewportSize({ width: largura, height: 800 });
@@ -285,27 +317,17 @@ for (const largura of [1280, 390]) {
     await page.getByLabel(`Escolher ${itens[0][1]}`).check();
     await page.getByRole("button", { name: "Executar", exact: true }).click();
     const janela = page.getByTestId("executar");
-    await expect(janela.getByText(itens[0][0], { exact: true })).toBeVisible();
-    // A janela parou de abrir: duas leituras seguidas no mesmo lugar.
-    let antes = -1;
-    await expect.poll(async () => {
-      const x = (await janela.getByText(itens[0][0], { exact: true }).boundingBox())!.x;
-      const parada = x === antes;
-      antes = x;
-      return parada;
-    }).toBe(true);
-    const nomes: number[] = [];
     for (const [codigo, nome] of itens) {
-      const texto = await janela.getByText(codigo, { exact: true }).evaluate((el) => {
-        const r = document.createRange();  // a tinta do texto, não a caixa: era ela que vazava por cima do nome
-        r.selectNodeContents(el);
-        return r.getBoundingClientRect().right;
-      });
+      await expect(janela.getByText(codigo, { exact: true })).toHaveCount(0);
+      await expect(janela.getByText(nome, { exact: true })).toBeVisible();
+    }
+    const nomes = [];
+    for (const [, nome] of itens) {
       const caixa = (await janela.getByText(nome, { exact: true }).boundingBox())!;
-      expect(texto).toBeLessThan(caixa.x);
+      expect(caixa.width).toBeGreaterThan(0);
       nomes.push(Math.round(caixa.x));
     }
-    expect(new Set(nomes).size).toBe(1);  // os nomes continuam alinhados
+    expect(new Set(nomes).size).toBe(1);
     await page.screenshot({ path: `${TELAS}/executar-codigo-${largura}.png`, animations: "disabled" });
     expect(erros).toEqual([]);
   });
@@ -409,5 +431,29 @@ test("menu lateral: recolher só esconde o texto; ícones e o B do logo não se 
   expect(recolhido.imagem.x).toBeCloseTo(aberto.imagem.x, 0);  // o B não anda
   expect(recolhido.imagem.height).toBeCloseTo(aberto.imagem.height, 0);
   await page.locator("aside").screenshot({ path: `${TELAS}/menu-recolhido.png`, animations: "disabled" });
+  expect(erros).toEqual([]);
+});
+
+
+test("GOB: cadastro inteiro sem empresas, filiais ou data para selecionar", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  const { erros, pedidos } = await preparar(page);
+  await page.route((url) => url.href.startsWith(API_DE_TESTE) && url.pathname.endsWith("/automations/7/formulario"), (rota) => rota.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify({ origem: "manifesto", versao: 0, pode_editar: true,
+      item: { nome: "Parcelamento", chave: "chave", grupo: null, juntos: true, selecionar: false }, entrada: [], tipos: [], colunas: [] }) }));
+  await abrir(page, "/automations/7/itens");
+  await expect(page.getByTestId("itens").getByRole("checkbox")).toHaveCount(0);
+  await abrir(page, "/automations/7");
+  await page.getByRole("button", { name: "Executar", exact: true }).click();
+  const janela = page.getByRole("dialog");
+  await expect(janela.getByTestId("cadastro-completo")).toContainText("Executa todos os parcelamentos ativos do cadastro (4).");
+  await expect(janela.getByText(/Incluir as filiais|Escolher .*opcional/)).toHaveCount(0);
+  await expect(janela.getByRole("checkbox")).toHaveCount(0);
+  await expect(janela.getByPlaceholder("Buscar por código ou nome")).toHaveCount(0);
+  await expect(janela.getByRole("heading", { name: /Informações do pedido/ })).toHaveCount(0);
+  await page.screenshot({ path: `${TELAS}/executar-gob-cadastro-inteiro.png`, animations: "disabled" });
+  await janela.getByRole("button", { name: "Executar", exact: true }).click();
+  await expect.poll(() => pedidos.filter((p) => p.caminho.endsWith("/pedir-execucao")).map((p) => p.corpo))
+    .toEqual([{ todos: true, parametros: {} }]);
   expect(erros).toEqual([]);
 });

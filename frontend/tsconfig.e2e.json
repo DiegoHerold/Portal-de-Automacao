@@ -3,9 +3,10 @@
   "include": [
     "**/*.ts",
     "**/*.tsx",
+    ".next-e2e-fluxos/types/**/*.ts",
     ".next-e2e/types/**/*.ts",
     "next-env.d.ts",
-    ".next-e2e-fluxos/types/**/*.ts"
+    ".next-e2e-3117/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"

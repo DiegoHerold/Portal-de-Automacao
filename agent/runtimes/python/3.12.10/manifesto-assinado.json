@@ -1,0 +1,3298 @@
+{
+  "manifesto": {
+    "formato": "biason-release/1",
+    "tipo": "runtime",
+    "chave": "python",
+    "versao": "3.12.10",
+    "versao_minima": "0.0.0",
+    "publicado_em": "2026-12-10T17:16:51Z",
+    "pacote": {
+      "sha256": "8a55290a9224df26b5dba24c0938e3b69289b14cc3bc5474b1d6ded9ce4795c8",
+      "tamanho": 13377069
+    },
+    "arquivos": [
+      {
+        "caminho": "DLLs/_asyncio.pyd",
+        "sha256": "671460d8bb7b27cb728311660d53a2309fc31cd47c41700108f70504d33d7e37",
+        "tamanho": 59392
+      },
+      {
+        "caminho": "DLLs/_bz2.pyd",
+        "sha256": "dcb02503d4852ab20408c40905afb7fb7a13fd65553cc3d2b317dc70cc30c441",
+        "tamanho": 73216
+      },
+      {
+        "caminho": "DLLs/_ctypes.pyd",
+        "sha256": "7997de77e4deac49ae50b87c9be67d70f7843f9736f4a2b9e00e5ef5b5e87044",
+        "tamanho": 116224
+      },
+      {
+        "caminho": "DLLs/_ctypes_test.pyd",
+        "sha256": "8cd5d0b7e3268cfd78035d1f3c45b0610b949a349e6aa7868160f293a87468e5",
+        "tamanho": 25088
+      },
+      {
+        "caminho": "DLLs/_decimal.pyd",
+        "sha256": "3db8bb541750c40ea67eeaf1685d118dd5010ce3aa2a661c8a55be10b7b93d80",
+        "tamanho": 244736
+      },
+      {
+        "caminho": "DLLs/_elementtree.pyd",
+        "sha256": "ab33a9ed01db346af8ce44d63dcacbd528e8bbbb7127edfedce3472245645aa1",
+        "tamanho": 121856
+      },
+      {
+        "caminho": "DLLs/_hashlib.pyd",
+        "sha256": "89666e8822feeddd1ac267a2ffe18edd32490c78221e4fef23ca2c458c9e1fb9",
+        "tamanho": 54784
+      },
+      {
+        "caminho": "DLLs/_lzma.pyd",
+        "sha256": "28dbf1f546e13fa089d276113f3b1247146b3501e50dee816291f5ccd1ae1259",
+        "tamanho": 147968
+      },
+      {
+        "caminho": "DLLs/_msi.pyd",
+        "sha256": "5c7456e4a3a18acb37fa0edb31471326ada6e5a6e8e3abed451e8fc4c1e690cd",
+        "tamanho": 33280
+      },
+      {
+        "caminho": "DLLs/_multiprocessing.pyd",
+        "sha256": "747829d4d14f73636ea7d9917d547b6a34731829aabf27f86a4dcee911f4302e",
+        "tamanho": 24064
+      },
+      {
+        "caminho": "DLLs/_overlapped.pyd",
+        "sha256": "56d5aa165cb3695e50afc68687ed96509de38942791f6608f48a1f77063ca7a0",
+        "tamanho": 44032
+      },
+      {
+        "caminho": "DLLs/_queue.pyd",
+        "sha256": "5b8d1fda6ad09c027e6cf5f8b0e3c6ee450819365f7152396687f7f9fe849c4c",
+        "tamanho": 20992
+      },
+      {
+        "caminho": "DLLs/_socket.pyd",
+        "sha256": "6890f898273dd5182a4b76297d1f2ed4fe8babc3cc64ab08df8dee7343862d93",
+        "tamanho": 71680
+      },
+      {
+        "caminho": "DLLs/_sqlite3.pyd",
+        "sha256": "1efd928b8fe8469c542f07cf2c9612a44f7524ab40d3f56c7eb56e3569cd2bb5",
+        "tamanho": 112128
+      },
+      {
+        "caminho": "DLLs/_ssl.pyd",
+        "sha256": "30a94cf016ca25f323b55c97d63ba5bced9abeda0b6e38647f118844f905e00c",
+        "tamanho": 165376
+      },
+      {
+        "caminho": "DLLs/_testbuffer.pyd",
+        "sha256": "92170b91f7a4ab3c64b81f5d10a992923fb22b46dfd30b6eba3c077958cf66ba",
+        "tamanho": 44544
+      },
+      {
+        "caminho": "DLLs/_testcapi.pyd",
+        "sha256": "5a3d7bee75c7e6d967bf8b96773017094ea0dee744188e0ff67b5ffa0f776669",
+        "tamanho": 297984
+      },
+      {
+        "caminho": "DLLs/_testclinic.pyd",
+        "sha256": "b700a30d785031d5a7582f6d19291cde062c30338d1d23103c6874ffcf9a65f2",
+        "tamanho": 55808
+      },
+      {
+        "caminho": "DLLs/_testconsole.pyd",
+        "sha256": "d684daae1abb2ed197231349c4415b2f111462149ba38fe22a499dd986c7e7a7",
+        "tamanho": 15872
+      },
+      {
+        "caminho": "DLLs/_testimportmultiple.pyd",
+        "sha256": "b93de03f4c1b5ca6bafcc0da7b120b924d61b5715deba14f90169f4f0f77a640",
+        "tamanho": 13312
+      },
+      {
+        "caminho": "DLLs/_testinternalcapi.pyd",
+        "sha256": "6e8cdfe5088bbd3f4ef9a983a1f9b5a73a7d43734540723425a3df07204f54e5",
+        "tamanho": 39936
+      },
+      {
+        "caminho": "DLLs/_testmultiphase.pyd",
+        "sha256": "9d2102a7db24ac4471f4ed93f2aaaf6e853679d7652486d973a4d3d87fea04ce",
+        "tamanho": 27648
+      },
+      {
+        "caminho": "DLLs/_testsinglephase.pyd",
+        "sha256": "6a09fa227939ab60147bc0eaef4ff1cc9c7fe1053e0990b50c24150a9ace5930",
+        "tamanho": 18432
+      },
+      {
+        "caminho": "DLLs/_tkinter.pyd",
+        "sha256": "ac4ef17c70a255fca2aacc86396c2060389f8390614417cb2882502d03481faa",
+        "tamanho": 55296
+      },
+      {
+        "caminho": "DLLs/_uuid.pyd",
+        "sha256": "52b497f42592b3d3471a7f1dc4a76f4838fc8e55ebacacd3b2945fceddd53629",
+        "tamanho": 13824
+      },
+      {
+        "caminho": "DLLs/_wmi.pyd",
+        "sha256": "863e21a8b0c6005162af336065b2508304bd7bc72fc65b87e4d95f7ff81486ff",
+        "tamanho": 26112
+      },
+      {
+        "caminho": "DLLs/_zoneinfo.pyd",
+        "sha256": "474b4684fe487cab80f83ee6ed0b6073e8f3439e3ca23e9f9469c1e85af04eea",
+        "tamanho": 36352
+      },
+      {
+        "caminho": "DLLs/libcrypto-3-x64.dll",
+        "sha256": "3a3994bb62f57ba409a8ce3faaadd75231898b27c07c1852691737f1999f8065",
+        "tamanho": 5932032
+      },
+      {
+        "caminho": "DLLs/libffi-8.dll",
+        "sha256": "b14c8b63ec7938fd91e00ded3d127b4b743d4d423e0f6960f92ac68234146404",
+        "tamanho": 27648
+      },
+      {
+        "caminho": "DLLs/libssl-3-x64.dll",
+        "sha256": "23ac1fb5c450cfba330b00e8c33d84f71b19f9bf055ec34b13cb9afaa3474611",
+        "tamanho": 936448
+      },
+      {
+        "caminho": "DLLs/pyexpat.pyd",
+        "sha256": "19a602336498565419737cfe49f777a5d08f6f294a2794af0b6e320655ec296f",
+        "tamanho": 192000
+      },
+      {
+        "caminho": "DLLs/select.pyd",
+        "sha256": "4893d621cc93f4cdae98a07bac86d871ec7f642b1b039e6dcf12c9ae66dc9352",
+        "tamanho": 18944
+      },
+      {
+        "caminho": "DLLs/sqlite3.dll",
+        "sha256": "0c9d8267348f41fe87ec8b6a45323e56140fd13cc185f46ccfd41bf874583901",
+        "tamanho": 1558528
+      },
+      {
+        "caminho": "DLLs/tcl86t.dll",
+        "sha256": "fbfd065f861ec0a90dd513bc209c56bbc23c54d2839964a0ec2df95848af7860",
+        "tamanho": 1866480
+      },
+      {
+        "caminho": "DLLs/tk86t.dll",
+        "sha256": "cd2f60075064dfc2e65c88b239a970cb4bd07cb3eec7cc26fb1bf978d4356b08",
+        "tamanho": 1541872
+      },
+      {
+        "caminho": "DLLs/unicodedata.pyd",
+        "sha256": "f15feca63a267a1d4e503e21ba2ec0f55fd5a94bd0096698c6d08b3410883194",
+        "tamanho": 1126400
+      },
+      {
+        "caminho": "DLLs/winsound.pyd",
+        "sha256": "38a0ae222ed80f02469aa34bf02caa97715d350d3d2b96de0b200a6c3ac521c5",
+        "tamanho": 18432
+      },
+      {
+        "caminho": "LICENSE.txt",
+        "sha256": "886a0ead2d89030ee62dbff52b04e47ab91998341295bb9c56fb952b4e081c7a",
+        "tamanho": 25066
+      },
+      {
+        "caminho": "Lib/__future__.py",
+        "sha256": "981d4c398849f9ebcab72300d9c1fe288fd6d7f28957b3b3fa3a493a5836d95c",
+        "tamanho": 5218
+      },
+      {
+        "caminho": "Lib/__hello__.py",
+        "sha256": "a8ce70b199497950f0f06def93115a6814daf1f961934457f59046909901487f",
+        "tamanho": 227
+      },
+      {
+        "caminho": "Lib/__phello__/__init__.py",
+        "sha256": "56f7ed595e767c558ded05def14b682893105daf504500c3443b458ca2431bc6",
+        "tamanho": 97
+      },
+      {
+        "caminho": "Lib/__phello__/ham/__init__.py",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "tamanho": 0
+      },
+      {
+        "caminho": "Lib/__phello__/ham/eggs.py",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "tamanho": 0
+      },
+      {
+        "caminho": "Lib/__phello__/spam.py",
+        "sha256": "56f7ed595e767c558ded05def14b682893105daf504500c3443b458ca2431bc6",
+        "tamanho": 97
+      },
+      {
+        "caminho": "Lib/_aix_support.py",
+        "sha256": "0982f187c62fbfc1e8d368c8eb4104b56df71009a6b2823565a699e7b4cd945c",
+        "tamanho": 4021
+      },
+      {
+        "caminho": "Lib/_collections_abc.py",
+        "sha256": "d4945c8410c4bab351741b04bca3de066f7c27ed7e38df89e206a96617102ffb",
+        "tamanho": 32089
+      },
+      {
+        "caminho": "Lib/_compat_pickle.py",
+        "sha256": "12c8356a3d40bd0a336f13d7c6e2bed50d5c1a876563766a3175a6b328b5855e",
+        "tamanho": 8761
+      },
+      {
+        "caminho": "Lib/_compression.py",
+        "sha256": "3ad5d60627477a60939ee44fc1bb3a05dbe8fb52f0f75039b8f5d8f1a278b981",
+        "tamanho": 5681
+      },
+      {
+        "caminho": "Lib/_markupbase.py",
+        "sha256": "cb14dd6f2e2439eb70b806cd49d19911363d424c2b6b9f4b73c9c08022d47030",
+        "tamanho": 14653
+      },
+      {
+        "caminho": "Lib/_osx_support.py",
+        "sha256": "363d3240acbba18a270bd3161f1ddb478f8492dc14fc451b2dc314db5c5ee09c",
+        "tamanho": 22023
+      },
+      {
+        "caminho": "Lib/_py_abc.py",
+        "sha256": "f9c6fe3dd9b51bd7d93f867356e9d362600c924febfd903ee1c6e298860dca92",
+        "tamanho": 6189
+      },
+      {
+        "caminho": "Lib/_pydatetime.py",
+        "sha256": "a03268abe53ccab406fa29cdfcf75b89f7f485d9e6523e00c448ff7a9961dd26",
+        "tamanho": 92087
+      },
+      {
+        "caminho": "Lib/_pydecimal.py",
+        "sha256": "87a3372df4c4269adcdac5725e04675d306abcfa8d65e8dda59c1846e3d202ac",
+        "tamanho": 227283
+      },
+      {
+        "caminho": "Lib/_pyio.py",
+        "sha256": "22a2730be3230802593c75c930387e635809c6d82420e5234ef8d9cd1166ac8d",
+        "tamanho": 93593
+      },
+      {
+        "caminho": "Lib/_pylong.py",
+        "sha256": "05da132ba902633430bf12b5007fa1983630de423e29402998e9edc349bdf591",
+        "tamanho": 10790
+      },
+      {
+        "caminho": "Lib/_sitebuiltins.py",
+        "sha256": "b9388bc1d6d12ed6be12da420ab1feca40f99c0e33ec315d92b1e01cb69b25bc",
+        "tamanho": 3128
+      },
+      {
+        "caminho": "Lib/_strptime.py",
+        "sha256": "dcec0ad5efc41dd29fb125b477530ef22c70da117b59fa49cec39aae04e1f868",
+        "tamanho": 28393
+      },
+      {
+        "caminho": "Lib/_threading_local.py",
+        "sha256": "e1bf3dae66d0bfa63c8bb8a1d10c611203c35c636f7f5191fd56105788ef29cb",
+        "tamanho": 7220
+      },
+      {
+        "caminho": "Lib/_weakrefset.py",
+        "sha256": "91895a451d06e9f521a1171b31b9b19bc9740f35af00d4fa106338ab7167c9ac",
+        "tamanho": 5893
+      },
+      {
+        "caminho": "Lib/abc.py",
+        "sha256": "e558702a95cdce3febd289da021715d2b92bc43995b8a1bc58dfa1c3d8010287",
+        "tamanho": 6538
+      },
+      {
+        "caminho": "Lib/aifc.py",
+        "sha256": "e027e8a33567890ad7f84fea3be423cc0f6e49a33a31bbf279c2d0f64b6f8345",
+        "tamanho": 34211
+      },
+      {
+        "caminho": "Lib/antigravity.py",
+        "sha256": "8a5ee63e1b79ba2733e7ff4290b6eefea60e7f3a1ccb6bb519535aaf92b44967",
+        "tamanho": 500
+      },
+      {
+        "caminho": "Lib/argparse.py",
+        "sha256": "7cc582dcb3b76e2c957f78a3f74e9809d6c311d6aab7bcaa2c9954d0cbff5f30",
+        "tamanho": 101155
+      },
+      {
+        "caminho": "Lib/ast.py",
+        "sha256": "b515c23dbbc459329d3b802a3aac742cc456d7472e66f7ed6e9dc97e40596d7d",
+        "tamanho": 64452
+      },
+      {
+        "caminho": "Lib/asyncio/__init__.py",
+        "sha256": "61102f2b5f8fb832f0558cb66391f227970b3dd34ea2a621455587b4295e89a1",
+        "tamanho": 1220
+      },
+      {
+        "caminho": "Lib/asyncio/__main__.py",
+        "sha256": "c1e67c3b5f5d964029b407e71397d9d93d8b545abde482ffb0eab02dd16ad820",
+        "tamanho": 3491
+      },
+      {
+        "caminho": "Lib/asyncio/base_events.py",
+        "sha256": "53b71bbbd79e7fb2251460119afc379ebd71bbc599d9018313cc62ef218ae795",
+        "tamanho": 78567
+      },
+      {
+        "caminho": "Lib/asyncio/base_futures.py",
+        "sha256": "2f3798c4b82f5ac77647908b157c924f734f36871d98970e72849ea9a9a07856",
+        "tamanho": 1974
+      },
+      {
+        "caminho": "Lib/asyncio/base_subprocess.py",
+        "sha256": "d69ba8f97bf8c89564cadce49427574ddb98103a5db6f04b98798240332e7adf",
+        "tamanho": 8869
+      },
+      {
+        "caminho": "Lib/asyncio/base_tasks.py",
+        "sha256": "56efac65b63db927af336fa55eb5bda93c97a2defa4734ea8d695ed20fd6712a",
+        "tamanho": 2672
+      },
+      {
+        "caminho": "Lib/asyncio/constants.py",
+        "sha256": "873fc2f9e66313c3c19c337269e704f204b59f9e91d6ecbec59f68335484d338",
+        "tamanho": 1413
+      },
+      {
+        "caminho": "Lib/asyncio/coroutines.py",
+        "sha256": "2feec17557c230a80cc2a6391bbb1c44b9f3341820b05667e36a4eb12b749436",
+        "tamanho": 3342
+      },
+      {
+        "caminho": "Lib/asyncio/events.py",
+        "sha256": "6a18b7eee5926622c146e61a7eb39726b4656e07ca41d36b06936ffb2354f0ed",
+        "tamanho": 29339
+      },
+      {
+        "caminho": "Lib/asyncio/exceptions.py",
+        "sha256": "a5971f88be14cd1417d59adf539ae48c5d818f95362a4e0eb00017e3690ab37b",
+        "tamanho": 1752
+      },
+      {
+        "caminho": "Lib/asyncio/format_helpers.py",
+        "sha256": "6377b672b3f4ba8b6f0f7a5f0ea00cde24c8cddc0ca764e3329f302763477f59",
+        "tamanho": 2404
+      },
+      {
+        "caminho": "Lib/asyncio/futures.py",
+        "sha256": "f6daaf2a051fc61ea146811d7d4b4db1cac31d7f4777aa4d10617812d78bd943",
+        "tamanho": 14340
+      },
+      {
+        "caminho": "Lib/asyncio/locks.py",
+        "sha256": "5234295a0456e9a6ba2e80446848b602cd9195bca4fca2c711c6e3f41989cd86",
+        "tamanho": 18995
+      },
+      {
+        "caminho": "Lib/asyncio/log.py",
+        "sha256": "80e4cc3ded4b138baba486519e7444801a23d6ac35f229d336a407a96af7e8d2",
+        "tamanho": 124
+      },
+      {
+        "caminho": "Lib/asyncio/mixins.py",
+        "sha256": "8f4a3e16eca845ebfba422550cbcee7340ec8166d2bff6b750a8ed0de6b9ae3c",
+        "tamanho": 481
+      },
+      {
+        "caminho": "Lib/asyncio/proactor_events.py",
+        "sha256": "62d15e99315cae52e8548f487391ae6c46827bf8e5b4bcf3382c777a494a759b",
+        "tamanho": 33500
+      },
+      {
+        "caminho": "Lib/asyncio/protocols.py",
+        "sha256": "1d1b49988c338b4ef06e30f9e92d9db2e00080c341f0a3f573bb8312deb8aff6",
+        "tamanho": 6957
+      },
+      {
+        "caminho": "Lib/asyncio/queues.py",
+        "sha256": "8f020744ebd1f557dcb051a1530b504447660df906c2127a94bbcc8450ea7ef9",
+        "tamanho": 7974
+      },
+      {
+        "caminho": "Lib/asyncio/runners.py",
+        "sha256": "739e0ecbb335cfec821a39f9e225583b5911bb6e3894ef93782005f852c54263",
+        "tamanho": 7230
+      },
+      {
+        "caminho": "Lib/asyncio/selector_events.py",
+        "sha256": "b77c4b8a85f1e1e2882a2bf3bd85a4b1c1fcfd7cb37ed0d8d8eb5f9a2ea44231",
+        "tamanho": 48332
+      },
+      {
+        "caminho": "Lib/asyncio/sslproto.py",
+        "sha256": "6c7fa1b81dc41850281cbf284c99ca18e824939fa5778860327040f3a80f6218",
+        "tamanho": 31899
+      },
+      {
+        "caminho": "Lib/asyncio/staggered.py",
+        "sha256": "3998d04fcff2c8052af03f3f34dbd3bd510b2dadddd5f2629a2c1cccbecd136d",
+        "tamanho": 7077
+      },
+      {
+        "caminho": "Lib/asyncio/streams.py",
+        "sha256": "6ec5c70fd95b0d51cc1e81cd21e8abe8c1b69650148d6bb75ab4aa4797319bd4",
+        "tamanho": 27619
+      },
+      {
+        "caminho": "Lib/asyncio/subprocess.py",
+        "sha256": "7b70605716334f63cc482123b2aaa3b7c5bb7138eeab63a037bd8068d43307c1",
+        "tamanho": 7737
+      },
+      {
+        "caminho": "Lib/asyncio/taskgroups.py",
+        "sha256": "1d2bcd2da66524b45024841b94100cd6e7a7825a1b8f8ee125bf16b4ad0ca9bc",
+        "tamanho": 9559
+      },
+      {
+        "caminho": "Lib/asyncio/tasks.py",
+        "sha256": "6f6aad82d597fea1800004075b9a2481604da0035f1143af1eb267823ec460e3",
+        "tamanho": 37362
+      },
+      {
+        "caminho": "Lib/asyncio/threads.py",
+        "sha256": "39d37295383641565f0c08bd992e2f661dc8051eb17e890b834fce96bde0910e",
+        "tamanho": 790
+      },
+      {
+        "caminho": "Lib/asyncio/timeouts.py",
+        "sha256": "3e40ca0dca3e54776579797837cd4936d73d04aae09fe0cf83ce1e5449d00163",
+        "tamanho": 5321
+      },
+      {
+        "caminho": "Lib/asyncio/transports.py",
+        "sha256": "940108bc133de399f38928cad3274f463096168d8a3ee5148f2478d3cb636f1c",
+        "tamanho": 10722
+      },
+      {
+        "caminho": "Lib/asyncio/trsock.py",
+        "sha256": "c0eac37debcc51b702b808f6b7ed3e417343f5ff5f57125dad600a27eb082328",
+        "tamanho": 2475
+      },
+      {
+        "caminho": "Lib/asyncio/unix_events.py",
+        "sha256": "1fff06cce78763800f05f4d2bebfcdbc07ebf9564ca7e7222e0d91e39dee08c9",
+        "tamanho": 53124
+      },
+      {
+        "caminho": "Lib/asyncio/windows_events.py",
+        "sha256": "163927e5834c10c6c106d81cf3cfd568fd1ced7fa34d857836447d3c4cc7a9d3",
+        "tamanho": 32587
+      },
+      {
+        "caminho": "Lib/asyncio/windows_utils.py",
+        "sha256": "e6fcffefa2521666bc2aed0f5caf8e862c1c1014ad12d2ab5fbce09c2df9c6f0",
+        "tamanho": 5060
+      },
+      {
+        "caminho": "Lib/base64.py",
+        "sha256": "8d1f608dbf030d11d6ec4df9e4c55b73fb68cdfbd9f53a7c91684a93b55564b5",
+        "tamanho": 20635
+      },
+      {
+        "caminho": "Lib/bdb.py",
+        "sha256": "171ba6b07dc5d3b9f718f3890fedc97e1fe750e39855f4342d71514169ccc29a",
+        "tamanho": 33573
+      },
+      {
+        "caminho": "Lib/bisect.py",
+        "sha256": "f1cf7b85fc36b5da249813fc5ab97d9464f8cc1bc817f7146206fa2713e35999",
+        "tamanho": 3423
+      },
+      {
+        "caminho": "Lib/bz2.py",
+        "sha256": "76ab3252924e71e859d7d90e8d3db13b6554975cfcac0fdadced4de7f8779330",
+        "tamanho": 11847
+      },
+      {
+        "caminho": "Lib/cProfile.py",
+        "sha256": "c4c3edb84862431dffd6c044f5c02bb27f94e5b79a708bce195a7981efcb43bc",
+        "tamanho": 6556
+      },
+      {
+        "caminho": "Lib/calendar.py",
+        "sha256": "0010004d32c694e4afa554db2434952040819c09c438e88d465dcf6d9fb63718",
+        "tamanho": 25864
+      },
+      {
+        "caminho": "Lib/cgi.py",
+        "sha256": "f132666784c29a3e275f50596f87bb8abc388a94fcdb70be130000e01a9a6b78",
+        "tamanho": 34420
+      },
+      {
+        "caminho": "Lib/cgitb.py",
+        "sha256": "08bbcca13a431551da73a2144c13f21e68cb79ac82223fbe5e60fcf89ce10f9c",
+        "tamanho": 12421
+      },
+      {
+        "caminho": "Lib/chunk.py",
+        "sha256": "4817eb94eeb8835c3325433f68f17e0ebbf7c96065ecf6aba3af7852f9a5314b",
+        "tamanho": 5500
+      },
+      {
+        "caminho": "Lib/cmd.py",
+        "sha256": "fb82a8c4e44e5b559c88d516d79051534cec69a463df97defe05ac8a261f0a0d",
+        "tamanho": 14873
+      },
+      {
+        "caminho": "Lib/code.py",
+        "sha256": "dab54e60985a3770782a7f031b6a80f91009c372465a09cdd1221b2ca03080eb",
+        "tamanho": 10962
+      },
+      {
+        "caminho": "Lib/codecs.py",
+        "sha256": "7b7839e53a77961153240aecfe11edc8054d05b1dedd83894450dae21ec05785",
+        "tamanho": 36870
+      },
+      {
+        "caminho": "Lib/codeop.py",
+        "sha256": "3fb545862a1f9030c0d8f1ae6c72457d14a26d67a9b45de455e49900ff84a3a9",
+        "tamanho": 5908
+      },
+      {
+        "caminho": "Lib/collections/__init__.py",
+        "sha256": "7fdb04dd248ab37909f46d2085bfee56b32d7e91e49ad3a2fad99c453295659b",
+        "tamanho": 52378
+      },
+      {
+        "caminho": "Lib/collections/abc.py",
+        "sha256": "9cb4208f99128a0489b6c8e6c61637617dd7d4250c59e065491957eda084dd10",
+        "tamanho": 119
+      },
+      {
+        "caminho": "Lib/colorsys.py",
+        "sha256": "65e3dfbf7bad61d4d7d7731a69dd7e75a347fd350d91327a51010a94e6fd2f1d",
+        "tamanho": 4062
+      },
+      {
+        "caminho": "Lib/compileall.py",
+        "sha256": "588f003bb5088ce380f3c335febaec1318811d275e5554b106655c4ceebabcfb",
+        "tamanho": 20507
+      },
+      {
+        "caminho": "Lib/concurrent/__init__.py",
+        "sha256": "87ad5c8954dd56fbbca04517bf87477ff4dce575170c7dd1281d7ef1f4214ac8",
+        "tamanho": 38
+      },
+      {
+        "caminho": "Lib/concurrent/futures/__init__.py",
+        "sha256": "9b597f6de7da771109ca7bf96a1af5ea4d5fda69b27b39312d34966d987f73cd",
+        "tamanho": 1583
+      },
+      {
+        "caminho": "Lib/concurrent/futures/_base.py",
+        "sha256": "8c6d5f09f7c535d40fa1c30ebfcb35e0601c2abf32286a82cf151af7ddf72473",
+        "tamanho": 22833
+      },
+      {
+        "caminho": "Lib/concurrent/futures/process.py",
+        "sha256": "66b4fe880563a604ac4a094b72c6535b56b3bb8b14f4b6025705d53d28816fba",
+        "tamanho": 35854
+      },
+      {
+        "caminho": "Lib/concurrent/futures/thread.py",
+        "sha256": "fe940a20adc4d3e66a8ea42a4c7e6c16957b011e8ada50c4e7a7bddbcbbffa0d",
+        "tamanho": 8946
+      },
+      {
+        "caminho": "Lib/configparser.py",
+        "sha256": "8d822edd41d1085e0c697f1926f3f98e5c7889b4072361ae88726464b37f6460",
+        "tamanho": 53789
+      },
+      {
+        "caminho": "Lib/contextlib.py",
+        "sha256": "8b7a477f978a8532852fd81e241c78182516bc4975d672d580a5848a76e11eb6",
+        "tamanho": 27637
+      },
+      {
+        "caminho": "Lib/contextvars.py",
+        "sha256": "5ed260be8d1f4fe92261b7810b4bb1e8539c42093d7493f677d076e1a87f459a",
+        "tamanho": 129
+      },
+      {
+        "caminho": "Lib/copy.py",
+        "sha256": "cbd25547933176fcf6bb05c2adc9f4796d15ac20b9b82dcf890daea7203daeab",
+        "tamanho": 8412
+      },
+      {
+        "caminho": "Lib/copyreg.py",
+        "sha256": "c8eda41f05c6bf95a4da4726a530409d2485ae060b8d019b3a8034389a15d3e9",
+        "tamanho": 7614
+      },
+      {
+        "caminho": "Lib/crypt.py",
+        "sha256": "208df2ff33c19056345dcf5474abef1a58da799e2f3bab09d1d28b77ad3c623d",
+        "tamanho": 3913
+      },
+      {
+        "caminho": "Lib/csv.py",
+        "sha256": "46004923196e98a67f87d30da64d070027c81f144f5ac91242fbfae33507dda8",
+        "tamanho": 16386
+      },
+      {
+        "caminho": "Lib/ctypes/__init__.py",
+        "sha256": "e0db1242e78267cba0124ee9fe5963b72d1c8a1832bb51a88abcf012a9cbce76",
+        "tamanho": 18210
+      },
+      {
+        "caminho": "Lib/ctypes/_aix.py",
+        "sha256": "540e2821fa36981bde5c6ffb8f972474b06db4a37c1854c0e0e379b75d2b0fa3",
+        "tamanho": 12505
+      },
+      {
+        "caminho": "Lib/ctypes/_endian.py",
+        "sha256": "c5d692bdce10dfee242752620061bab684633bc72445a3def484961ef1bdbf3a",
+        "tamanho": 2535
+      },
+      {
+        "caminho": "Lib/ctypes/macholib/README.ctypes",
+        "sha256": "dc29d1da83b6a0a09a41647e4111eee878ed079c2d6b54a98fd6d8b88dd581f2",
+        "tamanho": 296
+      },
+      {
+        "caminho": "Lib/ctypes/macholib/__init__.py",
+        "sha256": "1e77c01eec8f167ed10b754f153c0c743c8e5196ae9c81dffc08f129ab56dbfd",
+        "tamanho": 154
+      },
+      {
+        "caminho": "Lib/ctypes/macholib/dyld.py",
+        "sha256": "eb8e7b17f1533bc3e86e23e8695f7a5e4b7a99ef1b1575d10af54f389161b655",
+        "tamanho": 5024
+      },
+      {
+        "caminho": "Lib/ctypes/macholib/dylib.py",
+        "sha256": "f19ee056b18165cc6735efab0b4ca3508be9405b9646c38113316c15e8278a6f",
+        "tamanho": 960
+      },
+      {
+        "caminho": "Lib/ctypes/macholib/fetch_macholib",
+        "sha256": "a9f6faacdb1aa00ac2f68043cd445171de9639a732b861bd5e64090a2865ab23",
+        "tamanho": 84
+      },
+      {
+        "caminho": "Lib/ctypes/macholib/fetch_macholib.bat",
+        "sha256": "7497fbdbb98afca4ac455e3a057c59bcdebaf1280e25c94741dc301f05cb53e5",
+        "tamanho": 75
+      },
+      {
+        "caminho": "Lib/ctypes/macholib/framework.py",
+        "sha256": "302439e40d9cbdd61b8b7cffd0b7e1278a6811b635044ee366a36e0d991f62da",
+        "tamanho": 1105
+      },
+      {
+        "caminho": "Lib/ctypes/util.py",
+        "sha256": "a54310b64a080b0103f3de5df86b21d884bc2985760f3596ab85d458eae8cba5",
+        "tamanho": 13959
+      },
+      {
+        "caminho": "Lib/ctypes/wintypes.py",
+        "sha256": "5c4d9ba1a21683838ed1d1f007b6038304e42aacf34c576e820311d26cb243f3",
+        "tamanho": 5629
+      },
+      {
+        "caminho": "Lib/curses/__init__.py",
+        "sha256": "d8730e360dd00ec046bdd85cae41fe83c907c6ae3716a964158fce8f31ab28b0",
+        "tamanho": 3369
+      },
+      {
+        "caminho": "Lib/curses/ascii.py",
+        "sha256": "780dd8bbaf0ee7e832f164c1772953e694a9cd1031d1ab1471af65344d3645e6",
+        "tamanho": 2543
+      },
+      {
+        "caminho": "Lib/curses/has_key.py",
+        "sha256": "15a052812d9ae80124bb25b3f5b9ffae38e2b03073774e163abf3d773140cfb3",
+        "tamanho": 5634
+      },
+      {
+        "caminho": "Lib/curses/panel.py",
+        "sha256": "13ef404a30da1825a612ca3e453db88c305d45deef4441c4c9e2ef7ee0ef50c7",
+        "tamanho": 87
+      },
+      {
+        "caminho": "Lib/curses/textpad.py",
+        "sha256": "6fd91c3fd9f4a6f213979a2c1df6b737c49c95d9c3acf22cf40cfdb1f88fb737",
+        "tamanho": 7754
+      },
+      {
+        "caminho": "Lib/dataclasses.py",
+        "sha256": "d242aea5fcf6408b1c1f622442f88f68b9526ce1f8bd2890d74a144677c427d9",
+        "tamanho": 62085
+      },
+      {
+        "caminho": "Lib/datetime.py",
+        "sha256": "ef20dc6b3554cd585dddffdc573f1f9a7a54c522f2a3fb4576c44edbb1e14238",
+        "tamanho": 268
+      },
+      {
+        "caminho": "Lib/dbm/__init__.py",
+        "sha256": "389407b292f30c38a334599d2546ca1fea316b038a5252f985bbccfce6c8453b",
+        "tamanho": 5882
+      },
+      {
+        "caminho": "Lib/dbm/dumb.py",
+        "sha256": "c99202d9eb4e25a023715a1b804c886fdb7d9f957730959bb071a57d607443b5",
+        "tamanho": 11594
+      },
+      {
+        "caminho": "Lib/dbm/gnu.py",
+        "sha256": "36cd4904f50e00c4df4ad9d450b3970e150957425f47c00cf979ba73eff49778",
+        "tamanho": 72
+      },
+      {
+        "caminho": "Lib/dbm/ndbm.py",
+        "sha256": "1bcc2d9b2fad1901f3421a174eeecb5b8ccc6763283b87bbe0705b404c71904b",
+        "tamanho": 70
+      },
+      {
+        "caminho": "Lib/decimal.py",
+        "sha256": "c3e37c55ef72b3dd6cb7b466a907b966467b6a9c58d85302193e64cbb5fd53d0",
+        "tamanho": 2805
+      },
+      {
+        "caminho": "Lib/difflib.py",
+        "sha256": "3eb2d371b4a171b063921de6bbf115108bc39de8bf72866315868ce2599213b7",
+        "tamanho": 83368
+      },
+      {
+        "caminho": "Lib/dis.py",
+        "sha256": "44c0b389c96124d8fb5cb0bc41c7a2aa7a6848ef4001b4000dcbd858efa4a1a2",
+        "tamanho": 30227
+      },
+      {
+        "caminho": "Lib/doctest.py",
+        "sha256": "8fb954ef7e775270461f1baf1331749cab6765a4006d0183cb8a0dfede1bbdc8",
+        "tamanho": 106749
+      },
+      {
+        "caminho": "Lib/email/__init__.py",
+        "sha256": "e4f46e3414c4602c9abb8b404a45e84412fc49dbe38a3d163f9575132dc7c93e",
+        "tamanho": 1764
+      },
+      {
+        "caminho": "Lib/email/_encoded_words.py",
+        "sha256": "4178321600c0a19ca04cfe8542ce44487f339d15d89a473b58cea63c0b230217",
+        "tamanho": 8541
+      },
+      {
+        "caminho": "Lib/email/_header_value_parser.py",
+        "sha256": "f63e90ce5f1d418cce74cd036e224f226f0ccd1ec94e2b771899a4199581e2d4",
+        "tamanho": 111120
+      },
+      {
+        "caminho": "Lib/email/_parseaddr.py",
+        "sha256": "4308932872acbf4a674312a45a49b870e48026e3dfedc878ee2f512ddf2f30ba",
+        "tamanho": 17821
+      },
+      {
+        "caminho": "Lib/email/_policybase.py",
+        "sha256": "284be073d7fe99d1021958e6dbeefe4c98a6c00021ea465d01aac71338d1579f",
+        "tamanho": 15535
+      },
+      {
+        "caminho": "Lib/email/architecture.rst",
+        "sha256": "f2b2ba7497fd02d13abcfc2a98099283a94b09e8b4f2c1c822ecacde3bec3eae",
+        "tamanho": 9561
+      },
+      {
+        "caminho": "Lib/email/base64mime.py",
+        "sha256": "e2b4b87a5f42a8c5780e343f675513bbcc6abdd23fa14f8f1a7d4f7d72304770",
+        "tamanho": 3551
+      },
+      {
+        "caminho": "Lib/email/charset.py",
+        "sha256": "a90653f13a4dc5eb3205079dda1d62561a8bf9a7b45585f5dbf90aa31a966680",
+        "tamanho": 17063
+      },
+      {
+        "caminho": "Lib/email/contentmanager.py",
+        "sha256": "2d81026aef17e4786b15d9ec0629304987e3f275a0fd0a421a81b4ed87234b2c",
+        "tamanho": 10588
+      },
+      {
+        "caminho": "Lib/email/encoders.py",
+        "sha256": "690b275529788cc48e8f541a2aef321dc31e92f75764ac7924896db72d8a9555",
+        "tamanho": 1778
+      },
+      {
+        "caminho": "Lib/email/errors.py",
+        "sha256": "dbfb4bbfc85e9d556d3385dc6356518846d8a122bc643b171ea61b6e8dc42c8b",
+        "tamanho": 3814
+      },
+      {
+        "caminho": "Lib/email/feedparser.py",
+        "sha256": "6046239fcdd6977d1c25841581cabedaeec8046cc5fedcb8ff2d6450a36442bd",
+        "tamanho": 22796
+      },
+      {
+        "caminho": "Lib/email/generator.py",
+        "sha256": "e5b7a15b4ae8208991d3ed8358c0a4482f727d393285dafeb2a0d77df9ee627e",
+        "tamanho": 20815
+      },
+      {
+        "caminho": "Lib/email/header.py",
+        "sha256": "4d9baa908ad5288dd8fad8cf20b3802ffac77ba1642727804a633b201c56e5ca",
+        "tamanho": 24092
+      },
+      {
+        "caminho": "Lib/email/headerregistry.py",
+        "sha256": "fada56c25b6a457c6a62af43f9f929bbc29424103ce65f40f114adb4fdf3d39f",
+        "tamanho": 20819
+      },
+      {
+        "caminho": "Lib/email/iterators.py",
+        "sha256": "1080a2d03779176d6d45f6ecd976dbe69f5579f7e4e83b75224c3f92fd258102",
+        "tamanho": 2129
+      },
+      {
+        "caminho": "Lib/email/message.py",
+        "sha256": "57fc451e7bc431389706dc00c0ff2456aee2c41f4786a5bce8475b9870f70684",
+        "tamanho": 48215
+      },
+      {
+        "caminho": "Lib/email/mime/__init__.py",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "tamanho": 0
+      },
+      {
+        "caminho": "Lib/email/mime/application.py",
+        "sha256": "b82a944ccba03e7e7eec46232e50ffe4ce2c32f4b0e26662e6bde30d533584ae",
+        "tamanho": 1321
+      },
+      {
+        "caminho": "Lib/email/mime/audio.py",
+        "sha256": "856263b25a3384a7450a1a0b9869fb897b84f893b2e7147c7e045ae50d132cd3",
+        "tamanho": 3094
+      },
+      {
+        "caminho": "Lib/email/mime/base.py",
+        "sha256": "9a7b36653b5657525a0aeeaa72d4a0b09f598e6edc29c139c2dc2612b7d29fb8",
+        "tamanho": 914
+      },
+      {
+        "caminho": "Lib/email/mime/image.py",
+        "sha256": "460be5b50cfcaab8e72a73f24f14ab062cedf1a40a775b8b0d80c13aed44bb5e",
+        "tamanho": 3726
+      },
+      {
+        "caminho": "Lib/email/mime/message.py",
+        "sha256": "30fccea73b874b5ddaccbd3c64936833749ff039f08d40524c1b0b25b8e8e2b8",
+        "tamanho": 1315
+      },
+      {
+        "caminho": "Lib/email/mime/multipart.py",
+        "sha256": "8bf2beca6de95d66f12968380a428d3bb0a28a8a6ea2078da521511e1ed80a38",
+        "tamanho": 1619
+      },
+      {
+        "caminho": "Lib/email/mime/nonmultipart.py",
+        "sha256": "4eb9ad32603d66fc9d55aebcc4d3cf759edd9e95a591d38690659afb2e57b050",
+        "tamanho": 689
+      },
+      {
+        "caminho": "Lib/email/mime/text.py",
+        "sha256": "71c56a41675a36801259c9946f7b7bf838e6c29c453ba8c34d89401f2b972d6c",
+        "tamanho": 1394
+      },
+      {
+        "caminho": "Lib/email/parser.py",
+        "sha256": "88890ea9994c55ff7d6c1fd570fece2785f51ed407ee95df4aff946e250bcd66",
+        "tamanho": 4975
+      },
+      {
+        "caminho": "Lib/email/policy.py",
+        "sha256": "35fcbece24fac56fdefe15c93351eefda47c3440204746b8519e71d4633b0f3e",
+        "tamanho": 10614
+      },
+      {
+        "caminho": "Lib/email/quoprimime.py",
+        "sha256": "77b454bd3ba3b5e3776be28ae3a0fd8de5d1e50d5b8ee10dd539c37c2bd68082",
+        "tamanho": 9864
+      },
+      {
+        "caminho": "Lib/email/utils.py",
+        "sha256": "65d259aded3b7d29609d320decdb59cb0a0f7f0e5c453e1d3c380e8a4a5d61c9",
+        "tamanho": 16071
+      },
+      {
+        "caminho": "Lib/encodings/__init__.py",
+        "sha256": "78c4744d407690f321565488710b5aaf6486b5afa8d185637aa1e7633ab59cd8",
+        "tamanho": 5884
+      },
+      {
+        "caminho": "Lib/encodings/aliases.py",
+        "sha256": "6fdcc49ba23a0203ae6cf28e608f8e6297d7c4d77d52e651db3cb49b9564c6d2",
+        "tamanho": 15677
+      },
+      {
+        "caminho": "Lib/encodings/ascii.py",
+        "sha256": "578aa1173f7cc60dad2895071287fe6182bd14787b3fbf47a6c7983dfe3675e3",
+        "tamanho": 1248
+      },
+      {
+        "caminho": "Lib/encodings/base64_codec.py",
+        "sha256": "cf9ac7a464f541492486241d1b4bf33e37b45c6499275cc4d69c5a8e564e5976",
+        "tamanho": 1533
+      },
+      {
+        "caminho": "Lib/encodings/big5.py",
+        "sha256": "98fac6f86a20dd05da197e2058176ebfd47edee7074c3248f5f48fe0fb672d7c",
+        "tamanho": 1019
+      },
+      {
+        "caminho": "Lib/encodings/big5hkscs.py",
+        "sha256": "21d051a00fb5c6a86ba187e0c50e811d659ce00991fd5f5b408f71ebb2ef0f16",
+        "tamanho": 1039
+      },
+      {
+        "caminho": "Lib/encodings/bz2_codec.py",
+        "sha256": "1181a2a89102a2b1d2b2f1f4473236d5d1ececdd0be8fdaa498a3dbe21a185ab",
+        "tamanho": 2249
+      },
+      {
+        "caminho": "Lib/encodings/charmap.py",
+        "sha256": "1b8b5fdb36ce3becc62a6115ed904a17083949ec8aaef5a80f7078cec232f43b",
+        "tamanho": 2084
+      },
+      {
+        "caminho": "Lib/encodings/cp037.py",
+        "sha256": "fda6ca994d710e4e0c760e0204c29a4273fc0f14ebe3169306d2eb54c9953f58",
+        "tamanho": 13121
+      },
+      {
+        "caminho": "Lib/encodings/cp1006.py",
+        "sha256": "eaded38b427841bdf280e878f1e26da506e743eaa9429075332af60cce429473",
+        "tamanho": 13568
+      },
+      {
+        "caminho": "Lib/encodings/cp1026.py",
+        "sha256": "f5227237dd7ce5005b16a8e4d8342f0d193193c878e3cf35b9305d22b3b1aaf9",
+        "tamanho": 13113
+      },
+      {
+        "caminho": "Lib/encodings/cp1125.py",
+        "sha256": "f84c7d30ce222e6a50cff1a4c9737173411da108cbd2c9bb57c854480103c470",
+        "tamanho": 34597
+      },
+      {
+        "caminho": "Lib/encodings/cp1140.py",
+        "sha256": "3379d78b244aa905ffe1171a968caaf41b9a0154d1ddc76c05a2abaca2b289fd",
+        "tamanho": 13105
+      },
+      {
+        "caminho": "Lib/encodings/cp1250.py",
+        "sha256": "ebcec1adf9167863fb0bab29708c546300c80a77ef07838c9e0437a59e265970",
+        "tamanho": 13686
+      },
+      {
+        "caminho": "Lib/encodings/cp1251.py",
+        "sha256": "d57f8cfa34494c5acb6692ddb31f616ae2dd89a075d2af6d36b0b7ec2ffe7af1",
+        "tamanho": 13361
+      },
+      {
+        "caminho": "Lib/encodings/cp1252.py",
+        "sha256": "19aa5bee667f5fb387924a813aec9fa1dda47769d09e8483a748bdb202be6a84",
+        "tamanho": 13511
+      },
+      {
+        "caminho": "Lib/encodings/cp1253.py",
+        "sha256": "8c27696dcfb6894b378869bc89f113703fbd1e9b13a83934463d5999b055d1e8",
+        "tamanho": 13094
+      },
+      {
+        "caminho": "Lib/encodings/cp1254.py",
+        "sha256": "06517ec2f74f1c6562d0a1a500c48ba43f2e6e9d0c3d28356d747f274f1a4c8d",
+        "tamanho": 13502
+      },
+      {
+        "caminho": "Lib/encodings/cp1255.py",
+        "sha256": "54a1b5087578fa78e5bdd0afa6a9e80e8c5467c1e4226cf6e586cfe7a674a653",
+        "tamanho": 12466
+      },
+      {
+        "caminho": "Lib/encodings/cp1256.py",
+        "sha256": "ad3768ac2fef2a646b3301c20af705f4d4a1544f22fa8a84241bada27ab84133",
+        "tamanho": 12814
+      },
+      {
+        "caminho": "Lib/encodings/cp1257.py",
+        "sha256": "d9149d2925b3f719809ef2297e541461079f15c658af207a3e498be314ab2c6b",
+        "tamanho": 13374
+      },
+      {
+        "caminho": "Lib/encodings/cp1258.py",
+        "sha256": "672e05b51952a82c8dbd5603769195fcedf565e457bb86c0d5bae04955d04630",
+        "tamanho": 13364
+      },
+      {
+        "caminho": "Lib/encodings/cp273.py",
+        "sha256": "6c6aec3b213ea3aebc2c526dd4d121c95d4a25a2fc928a87cd80f8448988185f",
+        "tamanho": 14132
+      },
+      {
+        "caminho": "Lib/encodings/cp424.py",
+        "sha256": "30414c2186ea0802bbf3db034122ddec1f8a10061b97c50871e14b74ee36d0ca",
+        "tamanho": 12055
+      },
+      {
+        "caminho": "Lib/encodings/cp437.py",
+        "sha256": "5c2a5015cd36cf7f561269f33dec4c323093d3d88b0673969accdabdcb9ce2cb",
+        "tamanho": 34564
+      },
+      {
+        "caminho": "Lib/encodings/cp500.py",
+        "sha256": "630f503f9110d98ea3e1529f2f965ebc275a2f78d3de47f8e9b69d35589d764b",
+        "tamanho": 13121
+      },
+      {
+        "caminho": "Lib/encodings/cp720.py",
+        "sha256": "395496001271b92efe5df07fc0ae7c3410d1dd2bdfebbd3e4d8e806c8166beb0",
+        "tamanho": 13686
+      },
+      {
+        "caminho": "Lib/encodings/cp737.py",
+        "sha256": "be3ca1785a3970ec62310710eaf7de82932181b04d06fe4528f8adaba9fb8c4b",
+        "tamanho": 34681
+      },
+      {
+        "caminho": "Lib/encodings/cp775.py",
+        "sha256": "e0dba85b99329d7f16907e620adada06be5216abcb964406c827b569b2cf1aeb",
+        "tamanho": 34476
+      },
+      {
+        "caminho": "Lib/encodings/cp850.py",
+        "sha256": "257e29f235e2a8790dd68cee45668776648bab809ce8584f893cdd8fd007993c",
+        "tamanho": 34105
+      },
+      {
+        "caminho": "Lib/encodings/cp852.py",
+        "sha256": "cc6faaa9dc4a933127da0aaacd1dc7a44c09266051af56bfe3215ff228636b6b",
+        "tamanho": 35002
+      },
+      {
+        "caminho": "Lib/encodings/cp855.py",
+        "sha256": "7b25c61c9e8c47b218d3fbb801541a2861926ac712843d2113fff90e2074f5ba",
+        "tamanho": 33850
+      },
+      {
+        "caminho": "Lib/encodings/cp856.py",
+        "sha256": "2e52ec5cb1eafa6739b5569b0b98ee89df5f7358b84ccdc8da64e86f017d359f",
+        "tamanho": 12423
+      },
+      {
+        "caminho": "Lib/encodings/cp857.py",
+        "sha256": "8d1b769058bfccdb3c6c70c49a104f5081a2fcc9fad68f7b5eb3e4f67f0b33da",
+        "tamanho": 33908
+      },
+      {
+        "caminho": "Lib/encodings/cp858.py",
+        "sha256": "a24930c4a6ad0ff66dde9a69f2027e4b92c2c9c61dcda2992e940654c606577b",
+        "tamanho": 34015
+      },
+      {
+        "caminho": "Lib/encodings/cp860.py",
+        "sha256": "2dfae7e31d3d9aa3013cff44a4d7ad842f257ac63765a9998436701b629cd86a",
+        "tamanho": 34681
+      },
+      {
+        "caminho": "Lib/encodings/cp861.py",
+        "sha256": "701930d77a2177497586e99bc3fe60f2d4beffb645608f167c76874a72ff405e",
+        "tamanho": 34633
+      },
+      {
+        "caminho": "Lib/encodings/cp862.py",
+        "sha256": "15a2844b6ed9544c6400cf7299b42d0c2bef93c9bee70a9e89f66b8610ad6d6d",
+        "tamanho": 33370
+      },
+      {
+        "caminho": "Lib/encodings/cp863.py",
+        "sha256": "a3d57f61fce1b98fc81ea8e4ebebaf402fae40bbcdd35d4b8297b9bb49a79aa2",
+        "tamanho": 34252
+      },
+      {
+        "caminho": "Lib/encodings/cp864.py",
+        "sha256": "15ad8f1fdfdd842c7522241372e7eddda7df687e815692a89157c5f256f21a08",
+        "tamanho": 33663
+      },
+      {
+        "caminho": "Lib/encodings/cp865.py",
+        "sha256": "bdbaded987242ed2a8de7133ec2f61ddcc1c2e9de27816ab7cd0a4c678a3a907",
+        "tamanho": 34618
+      },
+      {
+        "caminho": "Lib/encodings/cp866.py",
+        "sha256": "9efcc8e85bbd1687272a0991f6d0429a4c06679db2d114b2ac95db27a70f9d13",
+        "tamanho": 34396
+      },
+      {
+        "caminho": "Lib/encodings/cp869.py",
+        "sha256": "52582d9fb769b24eac7154f18d7dae856588297d6da98f37fb5efd8da883826d",
+        "tamanho": 32965
+      },
+      {
+        "caminho": "Lib/encodings/cp874.py",
+        "sha256": "fe4752fa2e65741e08a563a31ff914fe71068942ce9c6f4070b1dfd7b25e5e7f",
+        "tamanho": 12595
+      },
+      {
+        "caminho": "Lib/encodings/cp875.py",
+        "sha256": "2fe72632015db2cba2bb4367055551da6fe22051b96d170c7b96fa271c46b257",
+        "tamanho": 12854
+      },
+      {
+        "caminho": "Lib/encodings/cp932.py",
+        "sha256": "99748e28113d2d49f5d666b49b78accd2c6e10a7852f7dd6dece9b5b71aa83c4",
+        "tamanho": 1023
+      },
+      {
+        "caminho": "Lib/encodings/cp949.py",
+        "sha256": "950a7d29467ce0590b4a1137830d43d88d8f20e4035dcaaa8b2a5c3c3f1de962",
+        "tamanho": 1023
+      },
+      {
+        "caminho": "Lib/encodings/cp950.py",
+        "sha256": "27811178b450731fc955b1247656a605d04e5ee98e0d585e4596b94b703a27f6",
+        "tamanho": 1023
+      },
+      {
+        "caminho": "Lib/encodings/euc_jis_2004.py",
+        "sha256": "9fa426cd9f17629f6320700ed18baa94839304cf1bcabbee7edb501747dc055d",
+        "tamanho": 1051
+      },
+      {
+        "caminho": "Lib/encodings/euc_jisx0213.py",
+        "sha256": "e28315910da20218dae8b7d5becd81de1e283dfd8b0415a4980d67065de73a0b",
+        "tamanho": 1051
+      },
+      {
+        "caminho": "Lib/encodings/euc_jp.py",
+        "sha256": "b453a439787b0efa031e43416a7d852a6be705c985e1200693eb96d87ea79cdc",
+        "tamanho": 1027
+      },
+      {
+        "caminho": "Lib/encodings/euc_kr.py",
+        "sha256": "633a1a5504bfad04b1ec9c96d44d4ebb3bb99066a218318e7d67d866e20887a6",
+        "tamanho": 1027
+      },
+      {
+        "caminho": "Lib/encodings/gb18030.py",
+        "sha256": "6c10b4dc49bc63724e539137ede6936304fcca1c97c28d16d89f381e10849521",
+        "tamanho": 1031
+      },
+      {
+        "caminho": "Lib/encodings/gb2312.py",
+        "sha256": "3d2d567d8d079b78f3f3b566ed52ad2f38af61bf832b7dc28858b0039a032d6b",
+        "tamanho": 1027
+      },
+      {
+        "caminho": "Lib/encodings/gbk.py",
+        "sha256": "eff9b8cbc9ad2ef2e10e96afa83d3db1f775ea044aed275b7a35574ae0d8645b",
+        "tamanho": 1015
+      },
+      {
+        "caminho": "Lib/encodings/hex_codec.py",
+        "sha256": "fc5f0a31b59efe990b86efb98936769f33dd91d912ce55b49a5a4cfc516cd047",
+        "tamanho": 1508
+      },
+      {
+        "caminho": "Lib/encodings/hp_roman8.py",
+        "sha256": "c43cce763d12e8f71a63dbc16641bd87147eaf5f9d9054ea856864b216b2735b",
+        "tamanho": 13475
+      },
+      {
+        "caminho": "Lib/encodings/hz.py",
+        "sha256": "025a9531e3046e52d3e039c0be04f9a5a74651d7683a13c7c7ebd4c7dfb5996a",
+        "tamanho": 1011
+      },
+      {
+        "caminho": "Lib/encodings/idna.py",
+        "sha256": "9ca58e82d12b171f25d57239ad237dae5c44214a70f2f4f39358c2759b8b9013",
+        "tamanho": 9710
+      },
+      {
+        "caminho": "Lib/encodings/iso2022_jp.py",
+        "sha256": "461a0e7f72eccb8b29f351c4e7926cfbda58e0edd6d0770bd82e0b36c5febe77",
+        "tamanho": 1053
+      },
+      {
+        "caminho": "Lib/encodings/iso2022_jp_1.py",
+        "sha256": "63bacad13a979a5519fcaa4f1e1e07b2c7415005167fac3a689408c7d886fabd",
+        "tamanho": 1061
+      },
+      {
+        "caminho": "Lib/encodings/iso2022_jp_2.py",
+        "sha256": "5d4248181548b0fc89a9f5ee9cf52ebecb235708ba87d47896ad14130884ef9f",
+        "tamanho": 1061
+      },
+      {
+        "caminho": "Lib/encodings/iso2022_jp_2004.py",
+        "sha256": "b4d1468bcd608b46f38cb0c6ef115510dcf9aa0f71e590792f407efc6e165164",
+        "tamanho": 1073
+      },
+      {
+        "caminho": "Lib/encodings/iso2022_jp_3.py",
+        "sha256": "3aceaa5661909de14e2861d864443b8472460ce39b99cce5c6965346d47aa5ac",
+        "tamanho": 1061
+      },
+      {
+        "caminho": "Lib/encodings/iso2022_jp_ext.py",
+        "sha256": "f4c9ed8f3031995faa224bcb10153d2b6144944477d1f27d1a6cc4a879fac34c",
+        "tamanho": 1069
+      },
+      {
+        "caminho": "Lib/encodings/iso2022_kr.py",
+        "sha256": "1c86362e17944f0bcf68db02f4995bdeea605867795fff7ab4079073f96705e4",
+        "tamanho": 1053
+      },
+      {
+        "caminho": "Lib/encodings/iso8859_1.py",
+        "sha256": "b5cebd515e057d670bf54e10b8a6f162ef3daa7f21b146aee3249160caf3c32d",
+        "tamanho": 13176
+      },
+      {
+        "caminho": "Lib/encodings/iso8859_10.py",
+        "sha256": "54c886b41819ebb7f4fb34b8dbae1c45f4fc0864f019ecd772676ccfac5fae7b",
+        "tamanho": 13589
+      },
+      {
+        "caminho": "Lib/encodings/iso8859_11.py",
+        "sha256": "ed5a964470a241b4da7a6cfb718e4149d09644933af38f0497602baab6e563ef",
+        "tamanho": 12335
+      },
+      {
+        "caminho": "Lib/encodings/iso8859_13.py",
+        "sha256": "7312237e8e5d201d920b4130f057cfdf1b0be9baafaa246826e6d93204fcc206",
+        "tamanho": 13271
+      },
+      {
+        "caminho": "Lib/encodings/iso8859_14.py",
+        "sha256": "82778b995a0ee87c5f1180fcc52900359eee15bd9a6e3a0e25f0d963e0b2a343",
+        "tamanho": 13652
+      },
+      {
+        "caminho": "Lib/encodings/iso8859_15.py",
+        "sha256": "01976a81811873dc9a0c79db9fc00d1c30103487f3c6bc3a6d81b4043cd48e02",
+        "tamanho": 13212
+      },
+      {
+        "caminho": "Lib/encodings/iso8859_16.py",
+        "sha256": "b5ac8f5a5d8f84c0f903b2b7c342184758d590d8bcf810d561f942fe5b372d66",
+        "tamanho": 13557
+      },
+      {
+        "caminho": "Lib/encodings/iso8859_2.py",
+        "sha256": "2b57cab6111cae9021505e3ae1b2adbbfc344ec48165fda322f6b069fbb18adc",
+        "tamanho": 13404
+      },
+      {
+        "caminho": "Lib/encodings/iso8859_3.py",
+        "sha256": "4ffdf89004bf0c5230caa7079f7ca3142fc112f8b923ddb2c7358369d2d3c242",
+        "tamanho": 13089
+      },
+      {
+        "caminho": "Lib/encodings/iso8859_4.py",
+        "sha256": "87bd130daa0eaef3e4cb465e10cffb2bcd194ff74097e0c186b4b8eb7be41ac5",
+        "tamanho": 13376
+      },
+      {
+        "caminho": "Lib/encodings/iso8859_5.py",
+        "sha256": "9961d96cc7b9fdf011ebcaaeaeca7b50b8670fadbd7b75fde66192f8c1f68f30",
+        "tamanho": 13015
+      },
+      {
+        "caminho": "Lib/encodings/iso8859_6.py",
+        "sha256": "4840e68014346517680f593ca22f67133c39ba7e46f34b9be62c980a728448c6",
+        "tamanho": 10833
+      },
+      {
+        "caminho": "Lib/encodings/iso8859_7.py",
+        "sha256": "b352eca3b819488f64fb3338fd93f39c1e30f32bb13f2f9c577925e58f2960e4",
+        "tamanho": 12844
+      },
+      {
+        "caminho": "Lib/encodings/iso8859_8.py",
+        "sha256": "4cf9e8a8bbe04accb1c1a80853efb19ae0772d18f81e270adefc1b2386cb368e",
+        "tamanho": 11036
+      },
+      {
+        "caminho": "Lib/encodings/iso8859_9.py",
+        "sha256": "84d9b15263e81685f7513c5ab45caf80b2f73c301c68e659f7162c1b1882d359",
+        "tamanho": 13156
+      },
+      {
+        "caminho": "Lib/encodings/johab.py",
+        "sha256": "9586615917afd3d848c1c4328656603b2834af6115f2aec932fccc935e1a60fb",
+        "tamanho": 1023
+      },
+      {
+        "caminho": "Lib/encodings/koi8_r.py",
+        "sha256": "4d4e353aee8039bb71e2145a6e68fe1e6833a1b4250b70ee0ac5ec70bbb8c51d",
+        "tamanho": 13779
+      },
+      {
+        "caminho": "Lib/encodings/koi8_t.py",
+        "sha256": "9c9043814abdbe7dc39ff98f3857d5d110a84c978ad2304158d810a4e9eacef1",
+        "tamanho": 13193
+      },
+      {
+        "caminho": "Lib/encodings/koi8_u.py",
+        "sha256": "d449f9858e357fa8c2edbd4b9fe739337e9f201cac3ded20f99bfcecd4970ff7",
+        "tamanho": 13762
+      },
+      {
+        "caminho": "Lib/encodings/kz1048.py",
+        "sha256": "76beb30e98a911f72f97609a2373782573c17c88a5fb3537db338aa382979ffc",
+        "tamanho": 13723
+      },
+      {
+        "caminho": "Lib/encodings/latin_1.py",
+        "sha256": "b75503e532a27c636477396c855209ff5f3036536d2a4bede0a576c89382b60c",
+        "tamanho": 1264
+      },
+      {
+        "caminho": "Lib/encodings/mac_arabic.py",
+        "sha256": "5eafd9a3136abfbd8ed52df9c90203c7a283e7429ed60502a87a02511e0fb777",
+        "tamanho": 36467
+      },
+      {
+        "caminho": "Lib/encodings/mac_croatian.py",
+        "sha256": "a880cd05c82a8d11a29c65ee86a396def3344465dd71441b0bb4a73826024953",
+        "tamanho": 13633
+      },
+      {
+        "caminho": "Lib/encodings/mac_cyrillic.py",
+        "sha256": "83616786a1c6308b03a0dc82536908d24d0974b2248d67393d613fe558cea4bd",
+        "tamanho": 13454
+      },
+      {
+        "caminho": "Lib/encodings/mac_farsi.py",
+        "sha256": "f5763c38fb4ab0423fafe2fdca34d6f9932ac7f1a74c0cd8109d60234c7dc624",
+        "tamanho": 15170
+      },
+      {
+        "caminho": "Lib/encodings/mac_greek.py",
+        "sha256": "63016a323ddf98cb3aa9cfa78f3bab4768bedbfe9a5262a36a5aecb13d291f6e",
+        "tamanho": 13721
+      },
+      {
+        "caminho": "Lib/encodings/mac_iceland.py",
+        "sha256": "753cc1ac635caa7e1b4630fbcebef8db8db332c098154a5b11f652912bf64f37",
+        "tamanho": 13498
+      },
+      {
+        "caminho": "Lib/encodings/mac_latin2.py",
+        "sha256": "31670da18ce8b5394cd53fe6bf216268e7e8eae4c0247532e420e2e103727d50",
+        "tamanho": 14118
+      },
+      {
+        "caminho": "Lib/encodings/mac_roman.py",
+        "sha256": "230367d96aef8e8d7f185b4acfb84923714f39ddbcbf9cf38a06bf6f5d621c22",
+        "tamanho": 13480
+      },
+      {
+        "caminho": "Lib/encodings/mac_romanian.py",
+        "sha256": "49630cf035c19e896a123ed6e5fee18b5e485123daf2f15da38bf727ff387bee",
+        "tamanho": 13661
+      },
+      {
+        "caminho": "Lib/encodings/mac_turkish.py",
+        "sha256": "99758a5cad2825cb3be3fa5d031e0821e4eba910a46f417fd890207b9b6be77b",
+        "tamanho": 13513
+      },
+      {
+        "caminho": "Lib/encodings/mbcs.py",
+        "sha256": "f6ed445ed537c9f856d8defe8b56505727737d0dc9348d0a877abedab4bdd864",
+        "tamanho": 1211
+      },
+      {
+        "caminho": "Lib/encodings/oem.py",
+        "sha256": "481656d3a35f792d0e5109e3f821e6dbfcf097163a19b0cdfcbff3b3db99292f",
+        "tamanho": 1019
+      },
+      {
+        "caminho": "Lib/encodings/palmos.py",
+        "sha256": "eccf7418adefcc2a59e9a07fc4e34363bd62f7e878d48c8a02730a8ed1c584c8",
+        "tamanho": 13519
+      },
+      {
+        "caminho": "Lib/encodings/ptcp154.py",
+        "sha256": "0eabcb2c287d335e86b71b0abe5718bd6ddc9aaee234f0f0f2363845d2926d8d",
+        "tamanho": 14015
+      },
+      {
+        "caminho": "Lib/encodings/punycode.py",
+        "sha256": "34edc8fb1c50e4d1cbaa1e008bb491cd7c12116c316e51974f333fe7b628eb7c",
+        "tamanho": 6883
+      },
+      {
+        "caminho": "Lib/encodings/quopri_codec.py",
+        "sha256": "502a213c34c05a94ed063ee03f47680bd6efbb35036e06fb4dc809bf398cfa64",
+        "tamanho": 1525
+      },
+      {
+        "caminho": "Lib/encodings/raw_unicode_escape.py",
+        "sha256": "fa6328486b8f5a5cbd10e377e80adb8cf94acbbe19c38b4e1bf708d831a80a3a",
+        "tamanho": 1332
+      },
+      {
+        "caminho": "Lib/encodings/rot_13.py",
+        "sha256": "14767f475acdc0bf48e6272280dd15b80efaecafb93c06be21136f83dd1ee7e4",
+        "tamanho": 2448
+      },
+      {
+        "caminho": "Lib/encodings/shift_jis.py",
+        "sha256": "ad4ac50ebf58294304e412cc0f1b12980988dd6edc414e4110029c0a1abbe966",
+        "tamanho": 1039
+      },
+      {
+        "caminho": "Lib/encodings/shift_jis_2004.py",
+        "sha256": "d21c5930f21063ea78fea3b0f76dfb8fd92858d2a4a200064a52126a43dd1a99",
+        "tamanho": 1059
+      },
+      {
+        "caminho": "Lib/encodings/shift_jisx0213.py",
+        "sha256": "2c8d0b93bb36edf31c1236b1b4d1c0008553868bd2fc9137570115b96b834f2e",
+        "tamanho": 1059
+      },
+      {
+        "caminho": "Lib/encodings/tis_620.py",
+        "sha256": "647c4719e2c1a7375105e15a89b377c66f6b699977dcabbb71d923a4607b7902",
+        "tamanho": 12300
+      },
+      {
+        "caminho": "Lib/encodings/undefined.py",
+        "sha256": "85bba5c5e1007cd8c1ade5c0214bcc825396d2bbd02054e62a9f162104748b64",
+        "tamanho": 1299
+      },
+      {
+        "caminho": "Lib/encodings/unicode_escape.py",
+        "sha256": "507e7ca8f18df639fd823d7cc23ce4028a3550ceefdfa40b3c76f81d1a94531d",
+        "tamanho": 1304
+      },
+      {
+        "caminho": "Lib/encodings/utf_16.py",
+        "sha256": "6c36257f7b8d214473560d195e71bccef0c69a53e1e52d2800b7a7890aad7e58",
+        "tamanho": 5236
+      },
+      {
+        "caminho": "Lib/encodings/utf_16_be.py",
+        "sha256": "3357196f3fa52433326a6626880e34964e00c5570aee50e9a0a0a7c6d86f6e4f",
+        "tamanho": 1037
+      },
+      {
+        "caminho": "Lib/encodings/utf_16_le.py",
+        "sha256": "3aedaf3eb49769282daef1eaedfd4fa1c31fe5eebeff67fe2307c89dc2e2fd80",
+        "tamanho": 1037
+      },
+      {
+        "caminho": "Lib/encodings/utf_32.py",
+        "sha256": "2072eece5f6026ad2d3549ab193a9e38894ea15ca9d5b3cd408fd6b116acc0c2",
+        "tamanho": 5129
+      },
+      {
+        "caminho": "Lib/encodings/utf_32_be.py",
+        "sha256": "cbba20e1f6d0879c7c4293446c371a9f79e7c90bf3c78a77a9b8fc72b18915dd",
+        "tamanho": 930
+      },
+      {
+        "caminho": "Lib/encodings/utf_32_le.py",
+        "sha256": "9134b91047d85b442898d59effe23e7e0cf4167ca341ae31119a731dbf880a7b",
+        "tamanho": 930
+      },
+      {
+        "caminho": "Lib/encodings/utf_7.py",
+        "sha256": "9ff32314f4f1fa074f206bbf7fdb851504e5313128636d73b4bf75b886e4a87d",
+        "tamanho": 946
+      },
+      {
+        "caminho": "Lib/encodings/utf_8.py",
+        "sha256": "ba0cac060269583523ca9506473a755203037c57d466a11aa89a30a5f6756f3d",
+        "tamanho": 1005
+      },
+      {
+        "caminho": "Lib/encodings/utf_8_sig.py",
+        "sha256": "1ef3da8d8aa08149e7f274dc64dbfce2155da812e5258ca8e8f832428d3b5c2d",
+        "tamanho": 4133
+      },
+      {
+        "caminho": "Lib/encodings/uu_codec.py",
+        "sha256": "45ba92000718abf85f158563c755205e100356ce1b4ab9444b4d0a3d21f061a3",
+        "tamanho": 2851
+      },
+      {
+        "caminho": "Lib/encodings/zlib_codec.py",
+        "sha256": "6ef01e8d3a5fe1cc52f7b5ae008df12f1dbce7304111bf8d4758f1bfc0115759",
+        "tamanho": 2204
+      },
+      {
+        "caminho": "Lib/ensurepip/__init__.py",
+        "sha256": "90f6c76cd9ef7ed6daa198bb9ef771139683487f1b061211be7aa511831b2028",
+        "tamanho": 9445
+      },
+      {
+        "caminho": "Lib/ensurepip/__main__.py",
+        "sha256": "ee735f518d0fc4dfec81f7aa3da1e052372ed4202c0da4eddd2587840beaecd7",
+        "tamanho": 88
+      },
+      {
+        "caminho": "Lib/ensurepip/_bundled/pip-25.0.1-py3-none-any.whl",
+        "sha256": "c46efd13b6aa8279f33f2864459c8ce587ea6a1a59ee20de055868d8f7688f7f",
+        "tamanho": 1841526
+      },
+      {
+        "caminho": "Lib/ensurepip/_uninstall.py",
+        "sha256": "3a6e95d01c45e2e47c05df3c81073b895c97c1eb0e5b90ab175d6d9263fc81f2",
+        "tamanho": 808
+      },
+      {
+        "caminho": "Lib/enum.py",
+        "sha256": "f35e542d8c4c1d2b5e910138d726fa48774925f3c4dc5462793ebcb66aa55501",
+        "tamanho": 81540
+      },
+      {
+        "caminho": "Lib/filecmp.py",
+        "sha256": "803d8494d5ae72f986f3dedaa30360fcc4467f9cb7b3106cf0d434d87a033d60",
+        "tamanho": 10381
+      },
+      {
+        "caminho": "Lib/fileinput.py",
+        "sha256": "b0cd2a3f01c96f594b6038e52bd83d489bfa081cc757103c70aab4e5b2c4fe1f",
+        "tamanho": 15714
+      },
+      {
+        "caminho": "Lib/fnmatch.py",
+        "sha256": "6683da36e47af523f3f41e18ad244d837783e19e98911cc0b7415dea81494ebc",
+        "tamanho": 5999
+      },
+      {
+        "caminho": "Lib/fractions.py",
+        "sha256": "d52d1ab9d5be26924e4914a5e40069c992bbfa68f773694c2e5ee8452d0766a0",
+        "tamanho": 38147
+      },
+      {
+        "caminho": "Lib/ftplib.py",
+        "sha256": "d46af0c591299d304747c661da2fd4fe417cb7e057eee56a1789c54e2ce083bd",
+        "tamanho": 34735
+      },
+      {
+        "caminho": "Lib/functools.py",
+        "sha256": "de4a1d37c795e2a065124b5c49357893433bc6bb111b41277ccc9930ef08d4c9",
+        "tamanho": 37940
+      },
+      {
+        "caminho": "Lib/genericpath.py",
+        "sha256": "6a271770c5e0c0a594075cc0063c807421fac3474df05d91a01c91d12c36eb5f",
+        "tamanho": 5301
+      },
+      {
+        "caminho": "Lib/getopt.py",
+        "sha256": "0ce875700c8798193b8e2748f7a27fc542cc4d525a1e6fc403767450ec92be99",
+        "tamanho": 7488
+      },
+      {
+        "caminho": "Lib/getpass.py",
+        "sha256": "e74fd445337ff503223dd8aa4bdd7d04917067d00c796a10bedb7a1381a4960a",
+        "tamanho": 5990
+      },
+      {
+        "caminho": "Lib/gettext.py",
+        "sha256": "a5c249a522b6b8e3aa6f1b12a8bcc09508b99ad612b58d2fc973db27ea3b7cc3",
+        "tamanho": 21320
+      },
+      {
+        "caminho": "Lib/glob.py",
+        "sha256": "c9e5f9ae0752660ede63328a456f58f87c29500b31f58c1b813458b00fceb6d5",
+        "tamanho": 8732
+      },
+      {
+        "caminho": "Lib/graphlib.py",
+        "sha256": "2a29e0adee584dc76251afef1236d7bedf250aca27911f91a4d442133ce81117",
+        "tamanho": 9648
+      },
+      {
+        "caminho": "Lib/gzip.py",
+        "sha256": "ea6e194b9df26398bf0d5215e63320c7b9d801b2d8b723fb9c80619df48076e9",
+        "tamanho": 25402
+      },
+      {
+        "caminho": "Lib/hashlib.py",
+        "sha256": "6dbdebf270868b391080e21dc9687eddfaf321c965ad979f68d3f5c423c613ab",
+        "tamanho": 9349
+      },
+      {
+        "caminho": "Lib/heapq.py",
+        "sha256": "6d43277e5c76fc0f073cd388fcff852d14d068f6bb6d4886c340f8b75a1229a9",
+        "tamanho": 23024
+      },
+      {
+        "caminho": "Lib/hmac.py",
+        "sha256": "7facd1330e5487ed995eda5c8619df0d3e32f69cb619f97662372fb76325746e",
+        "tamanho": 7716
+      },
+      {
+        "caminho": "Lib/html/__init__.py",
+        "sha256": "923d82d821e75e8d235392c10c145ab8587927b3faf9c952bbd48081eebd8522",
+        "tamanho": 4775
+      },
+      {
+        "caminho": "Lib/html/entities.py",
+        "sha256": "d9c65fb2828dbc1f3e399058a341d51e9375ec5bca95a8e92599c41bd5b78bde",
+        "tamanho": 75512
+      },
+      {
+        "caminho": "Lib/html/parser.py",
+        "sha256": "ab5a0a2fce2bec75d969dbe057b490ef574f9ac57cce9e0eaaf7a220b301e838",
+        "tamanho": 17054
+      },
+      {
+        "caminho": "Lib/http/__init__.py",
+        "sha256": "17f4f6832cfc84b5b9600414bab80b77e67ccb611bdfed10a3f2beca9d0d568b",
+        "tamanho": 8308
+      },
+      {
+        "caminho": "Lib/http/client.py",
+        "sha256": "a34fb28ab2cf55ed3a6a4ee4d78fc235d69f004afba7a6d3308d5bcb30f17dcc",
+        "tamanho": 57304
+      },
+      {
+        "caminho": "Lib/http/cookiejar.py",
+        "sha256": "2a64dbc46edd0173600f32d195531741de562522da28bc76c2f97dccceb37ddb",
+        "tamanho": 77438
+      },
+      {
+        "caminho": "Lib/http/cookies.py",
+        "sha256": "e39ad65347ed123057fe200d06cbed270d026c88ce2ee249b67b8c3847270547",
+        "tamanho": 19951
+      },
+      {
+        "caminho": "Lib/http/server.py",
+        "sha256": "dd84edf960a32b501e768da99d4a1f5ae2bcada3d741cd21c525f4791374d081",
+        "tamanho": 48531
+      },
+      {
+        "caminho": "Lib/imaplib.py",
+        "sha256": "ab3d485f7ee89deaf132533cd135888326be3c92a88ede79a16fa4c0e4709632",
+        "tamanho": 54040
+      },
+      {
+        "caminho": "Lib/imghdr.py",
+        "sha256": "c1bb52ea0816db4c5f3420655ab4a476fb3829709141e91f1a56b9c6fe286d56",
+        "tamanho": 4398
+      },
+      {
+        "caminho": "Lib/importlib/__init__.py",
+        "sha256": "d540b5ac137fcb3e26a8d5f2939649e34373c6685f98a30a9f682cf231be5854",
+        "tamanho": 4784
+      },
+      {
+        "caminho": "Lib/importlib/_abc.py",
+        "sha256": "80aab7931dc999dee581c8b8b56fcd973fe156335a96ceeaf6acfc03cebf10e8",
+        "tamanho": 1354
+      },
+      {
+        "caminho": "Lib/importlib/_bootstrap.py",
+        "sha256": "d112d54b7831cf4a818d4841d5ff8003b54df220a6dabafa61f67d7c7a5603f7",
+        "tamanho": 57057
+      },
+      {
+        "caminho": "Lib/importlib/_bootstrap_external.py",
+        "sha256": "9bde390a6f254cf6641bfdba053084c1d506c7324c142131c695d030662ab63d",
+        "tamanho": 69406
+      },
+      {
+        "caminho": "Lib/importlib/abc.py",
+        "sha256": "5f9cb36ca1bce9d5df00bc8d4d7f46b7ea2353dfa99292ad7f099affddfb5d03",
+        "tamanho": 7612
+      },
+      {
+        "caminho": "Lib/importlib/machinery.py",
+        "sha256": "d045cd7ecf2a12b6ecbfbef79eb114e87ef2ebd756f5b705f73e6f3266e3dede",
+        "tamanho": 880
+      },
+      {
+        "caminho": "Lib/importlib/metadata/__init__.py",
+        "sha256": "1a26dfee8cb302b729501e944626f77e2cbcc4675038f3d18c2d8534751b3e8b",
+        "tamanho": 28757
+      },
+      {
+        "caminho": "Lib/importlib/metadata/_adapters.py",
+        "sha256": "de9a880abc4513af1b69ce150cd5a5093201c39131717cdc2ba6b19f4364c163",
+        "tamanho": 2406
+      },
+      {
+        "caminho": "Lib/importlib/metadata/_collections.py",
+        "sha256": "089d0e4c21c88d6034648552e2fa0e440b27d91e11d9c40112d3ec6442690126",
+        "tamanho": 743
+      },
+      {
+        "caminho": "Lib/importlib/metadata/_functools.py",
+        "sha256": "3ec636fb8aeb297e1155e442d681a9d65075a660bd78a37cf3f7fe6c3f6e3a80",
+        "tamanho": 2895
+      },
+      {
+        "caminho": "Lib/importlib/metadata/_itertools.py",
+        "sha256": "72faffdaff0145bc5c225e71e6575fa9d1e3848f188bcb3cca4e741bf9e6ea34",
+        "tamanho": 2068
+      },
+      {
+        "caminho": "Lib/importlib/metadata/_meta.py",
+        "sha256": "bd3504040497cd049e6b529bde0b461f63cd2be3070f2d0815d4dd7609b266c8",
+        "tamanho": 1590
+      },
+      {
+        "caminho": "Lib/importlib/metadata/_text.py",
+        "sha256": "1c2b0592c66924b7933f734493f9e0ac079755146d4ebb7287d78e001a113f80",
+        "tamanho": 2166
+      },
+      {
+        "caminho": "Lib/importlib/readers.py",
+        "sha256": "d0d57d118d64916f7e6edb04f8bd1a760a1abb879125899ef50a36d09ef54df4",
+        "tamanho": 327
+      },
+      {
+        "caminho": "Lib/importlib/resources/__init__.py",
+        "sha256": "4146e1d00d56a783d4087f15257f0c284fae52e71fa3f20613fa268d911bf6d5",
+        "tamanho": 532
+      },
+      {
+        "caminho": "Lib/importlib/resources/_adapters.py",
+        "sha256": "be9ac919b51e1db6a35fa5c2b8c3fa27794caea0a2f8ffcc4e5ce225447b8df9",
+        "tamanho": 4482
+      },
+      {
+        "caminho": "Lib/importlib/resources/_common.py",
+        "sha256": "a0de4a899a2aa787b052f92f516b39f80b183c3f0d409d1305cc6dc374f18870",
+        "tamanho": 5486
+      },
+      {
+        "caminho": "Lib/importlib/resources/_itertools.py",
+        "sha256": "7838ac57a46a88d64ea202d25dfe8b3861ce61cefd14680faca34bcc52e60ab5",
+        "tamanho": 1277
+      },
+      {
+        "caminho": "Lib/importlib/resources/_legacy.py",
+        "sha256": "79c566fdf1a61129683e38e8c11a660d6233dd84422456ae5dd230e658a7857f",
+        "tamanho": 2949
+      },
+      {
+        "caminho": "Lib/importlib/resources/abc.py",
+        "sha256": "a726c48590b21ba5532f0c654735991571bc0ecafe88145cb8891d82cd364e5e",
+        "tamanho": 5203
+      },
+      {
+        "caminho": "Lib/importlib/resources/readers.py",
+        "sha256": "10884a02b4a97636887fcedc7bae248a4ff42f3e52abb80d613cc0b2190b6ce9",
+        "tamanho": 4370
+      },
+      {
+        "caminho": "Lib/importlib/resources/simple.py",
+        "sha256": "090dd3888305889b3ff34a3eef124bd44a5b5145676b8f8d183ad24d0dc75b66",
+        "tamanho": 2584
+      },
+      {
+        "caminho": "Lib/importlib/simple.py",
+        "sha256": "8e687aeeb1db537d2717cb0352c5f126ff7d4095c6de6dc7f00d5103f3009c40",
+        "tamanho": 354
+      },
+      {
+        "caminho": "Lib/importlib/util.py",
+        "sha256": "671f2995653f673f6d5056a1089debef473bc28ae7114f7a8db71475733d6876",
+        "tamanho": 10994
+      },
+      {
+        "caminho": "Lib/inspect.py",
+        "sha256": "5c54ebf0bfdc25397750e5d0f63800751650ee50e65325ff3ea4069c9bfa5f75",
+        "tamanho": 127125
+      },
+      {
+        "caminho": "Lib/io.py",
+        "sha256": "7cec3cb8ac004058dd0a5af246e6d950fb59c7ddd0058fda48bcb3fcb98d8822",
+        "tamanho": 3582
+      },
+      {
+        "caminho": "Lib/ipaddress.py",
+        "sha256": "4a1e3e176e2d88ec7d767bcd0af7d1c953de47387ba2e42fba2e188882d06064",
+        "tamanho": 79124
+      },
+      {
+        "caminho": "Lib/json/__init__.py",
+        "sha256": "d5d41e2c29049515d295d81a6d40b4890fbec8d8482cfb401630f8ef2f77e4d5",
+        "tamanho": 14020
+      },
+      {
+        "caminho": "Lib/json/decoder.py",
+        "sha256": "382cd02af6f7efede5a6d4abbcda1015e5c7a75794b0016022878f9cf32a24f6",
+        "tamanho": 12525
+      },
+      {
+        "caminho": "Lib/json/encoder.py",
+        "sha256": "52bfb1b66029cc70fa3bd7fe11df9f2e03922d413407a341b387a22c987f24f8",
+        "tamanho": 16075
+      },
+      {
+        "caminho": "Lib/json/scanner.py",
+        "sha256": "572958017eae8842eeddd0e3d18d3c56cc0a197348224915e1d87ce937841764",
+        "tamanho": 2434
+      },
+      {
+        "caminho": "Lib/json/tool.py",
+        "sha256": "d5174b728b376a12cff3f17472d6b9b609c1d3926f7ee02d74d60c80afd60c77",
+        "tamanho": 3339
+      },
+      {
+        "caminho": "Lib/keyword.py",
+        "sha256": "18c2be738c04ad20ad375f6a71db34b3823c7f40b0340f5294d0e89f3c9b093b",
+        "tamanho": 1073
+      },
+      {
+        "caminho": "Lib/lib2to3/Grammar.txt",
+        "sha256": "508e62e787dd756eb0a4eb1b8d128320ca02cd246ab14cc8ce0a476dc88cc5b6",
+        "tamanho": 8696
+      },
+      {
+        "caminho": "Lib/lib2to3/PatternGrammar.txt",
+        "sha256": "ee5ba5db3b6722a0e2fbe2560ebc1c883e72328ef9c3b4da1c7c5d1cc649bce3",
+        "tamanho": 793
+      },
+      {
+        "caminho": "Lib/lib2to3/__init__.py",
+        "sha256": "5373a81ab198cda8e95652dff46ecfee197a0b8901e8432ab448d97b8bc37f87",
+        "tamanho": 156
+      },
+      {
+        "caminho": "Lib/lib2to3/__main__.py",
+        "sha256": "c7b09f90e66dea194ad63dc02c6425dff977d16f1f21a157b7475905c219a707",
+        "tamanho": 67
+      },
+      {
+        "caminho": "Lib/lib2to3/btm_matcher.py",
+        "sha256": "a1aa5d35558acf4b6016054963285cb145f97a764926bea07cbd674563f3248d",
+        "tamanho": 6623
+      },
+      {
+        "caminho": "Lib/lib2to3/btm_utils.py",
+        "sha256": "c0653eb497a1a48195dd9c4ecbbf87e4eab31188be29ab1640e353209741588c",
+        "tamanho": 9945
+      },
+      {
+        "caminho": "Lib/lib2to3/fixer_base.py",
+        "sha256": "c795a53ca849c42212c8ec33a74284e0377df852eb4ea599aba62d5af1df282a",
+        "tamanho": 6690
+      },
+      {
+        "caminho": "Lib/lib2to3/fixer_util.py",
+        "sha256": "306d0b2ea8169bdca711c6a31c0b1a3ce710d38ae2b6568ef519aa38451af608",
+        "tamanho": 15206
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/__init__.py",
+        "sha256": "836cdb388117cf81e78d9fa2a141cca1b14b0179733322e710067749a1b16fe9",
+        "tamanho": 47
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_apply.py",
+        "sha256": "b5171e32758a78450854f40867775d4aca58665bc920ebece04fcfcc153af02a",
+        "tamanho": 2346
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_asserts.py",
+        "sha256": "4c77972812cb5ec0a72afbce3e1d618c27ef7b239329c5c952c2bcbe77dba5dd",
+        "tamanho": 984
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_basestring.py",
+        "sha256": "d041443d6499a735bb78fec9da1bf33b3d034b5192c98bc273b16a44692fc88f",
+        "tamanho": 320
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_buffer.py",
+        "sha256": "2da37b49c30d6a0b4db43146ebb4ac8e5ffcb9814816b4742e464cb856977883",
+        "tamanho": 590
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_dict.py",
+        "sha256": "38f460596ebfb64046aab3d9a65935bd4c76a470118fb7d10a088dc0ecdc53ea",
+        "tamanho": 3760
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_except.py",
+        "sha256": "7ff6f560c3c3d7a5d9ceef5ba31c556341f7ce1bc1b52d96b063f6c2c4765651",
+        "tamanho": 3344
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_exec.py",
+        "sha256": "9e0893327205dea12004e88d18c580286e7977e081b5eda7baf5b7bc93bc6c52",
+        "tamanho": 979
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_execfile.py",
+        "sha256": "6ff65db1192099457cb3d9f2618a893c6ac430028550284f3a34d5c08042b0eb",
+        "tamanho": 2048
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_exitfunc.py",
+        "sha256": "ef4f18f651d32410c43644c27590903d41e38e763b0e108e6c685a3412a7d29c",
+        "tamanho": 2495
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_filter.py",
+        "sha256": "2c7f0121193395750eab2b2abf5059d9a3b1a61f81763f52511265d7bca5cb21",
+        "tamanho": 2765
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_funcattrs.py",
+        "sha256": "111df53fac6a121d61abe33883a68e731820ddc4864b0a4c1000cf2ac5f019cd",
+        "tamanho": 644
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_future.py",
+        "sha256": "baba8cafb48dd9181a0e1f7b0f20b585ce2925e8f347e00b87407a256bb16663",
+        "tamanho": 547
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_getcwdu.py",
+        "sha256": "5bc5252f683a401e7d81c5911617c4af1a1bcdf99a51c4bf1cfccb00446ff220",
+        "tamanho": 451
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_has_key.py",
+        "sha256": "32943d3b921c1c3f0d3776d19e5120806990b817bc99a7e22799847abfda1f63",
+        "tamanho": 3196
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_idioms.py",
+        "sha256": "600e34faf36e14307e59d55088e3979881d497b8fc9d77659e77709f9e8bafd7",
+        "tamanho": 4876
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_import.py",
+        "sha256": "803baf96f9603c957eb974f252b0ad9829c889a293e0ce6829db1bce3da6dd4e",
+        "tamanho": 3256
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_imports.py",
+        "sha256": "cdf7ee6d85e2b148230984cfc4ea3f193be458958ea42ef290854a9672a64370",
+        "tamanho": 5684
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_imports2.py",
+        "sha256": "b6f3c628839ffe7fd72569dd6ca2210e18edae3e180002747ea011b76b7ec0ef",
+        "tamanho": 289
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_input.py",
+        "sha256": "10c5ef3b45a4ee7e88af8852181916a788aae2bea52b08f3473815c1c43598d1",
+        "tamanho": 708
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_intern.py",
+        "sha256": "8d29a162536b99c91bd2f9259dda7f39fec751949d6354d2c1f2e5d070c87d66",
+        "tamanho": 1144
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_isinstance.py",
+        "sha256": "8408c92b99f50d8c4978b47a2b2155588e315f2ebbe58c160dcdcdcb89e19914",
+        "tamanho": 1608
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_itertools.py",
+        "sha256": "578a51b9935020b03a510de15ece55fcd02c9474f37a54c158fb97ba5fd15af1",
+        "tamanho": 1548
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_itertools_imports.py",
+        "sha256": "2e419cfbd7f2a326ae7fa10873aa377112ebec32545238fdf988acb088c3cdb7",
+        "tamanho": 2086
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_long.py",
+        "sha256": "306b80e0a72c0d16dd934b7d51ab0c9a4224f83be5d6cbad8a7158a0a5d73551",
+        "tamanho": 476
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_map.py",
+        "sha256": "b82c0762c44adf2af7745c030afe291e2badfe360925046c8e58d85340717696",
+        "tamanho": 3640
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_metaclass.py",
+        "sha256": "45a30c866aa2ff69e089da147ed09986aad4516b5e5dd943f8dfcb7d3946a3e1",
+        "tamanho": 8197
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_methodattrs.py",
+        "sha256": "8d60082f98ce52ee4955099bfd447cbadfa0e9b24ccb8d135cecc833168d44e8",
+        "tamanho": 606
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_ne.py",
+        "sha256": "4f9cb1388ba86f29422d20979d3423fdf3541ba35a17ed44d6f4a517ff784ecd",
+        "tamanho": 571
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_next.py",
+        "sha256": "5c7d86d9f81b2498486d626c7feced1b92f23171cf9e42881abb78de1a93bccd",
+        "tamanho": 3174
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_nonzero.py",
+        "sha256": "c2cd7e3ba44508643a20eec4ea4c19f2f1adfd36f6b974d7c143e449571ae736",
+        "tamanho": 591
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_numliterals.py",
+        "sha256": "1c4dd0f7881999abde6cf4d232836fa3e55fc41a7d5aa2b9866092f65707db7f",
+        "tamanho": 768
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_operator.py",
+        "sha256": "023872fe9f03a25387cf2c17fc950cf0f990353df66e603c3a1cd3199dbccd86",
+        "tamanho": 3426
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_paren.py",
+        "sha256": "53734f1d7778ad28a4ec3ab4415923e2da8f230de4cd527589829f570e9f254d",
+        "tamanho": 1226
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_print.py",
+        "sha256": "cf2690f1b502249289f52cd544190db0b94d59df5eca139829cd2bf0742e9dba",
+        "tamanho": 2844
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_raise.py",
+        "sha256": "c38ffec5862597ee8f9dac50385af943ee312bfc394366be08b2fc12563ca1a5",
+        "tamanho": 2926
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_raw_input.py",
+        "sha256": "ce04cbaa76d414949afc230360dd9a29ff579bd868cc7f8805230d126ac9ce9b",
+        "tamanho": 454
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_reduce.py",
+        "sha256": "9a03910a6c183586e1db01863fcde6417d06745fb3e63032333d71c5e82e7919",
+        "tamanho": 837
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_reload.py",
+        "sha256": "17570148167e43b2155b6e1c814a3cca9e3ef53750c504932a9c7d62a8b68a3f",
+        "tamanho": 1081
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_renames.py",
+        "sha256": "8b71472317bf3adabf819e665c725d03e3064baa45f6ffbfd78cca83eaa46e8d",
+        "tamanho": 2221
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_repr.py",
+        "sha256": "d16930b7ef8577747cfef602aba854c64ce85d4ae1e54a18a456eaa202643e3d",
+        "tamanho": 613
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_set_literal.py",
+        "sha256": "33f2c0b6e16357e083c3a98877e7317abe1578a44c288e5979c9d96fb5aa6727",
+        "tamanho": 1697
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_standarderror.py",
+        "sha256": "ce7eb37bc7fb29aa138b1cec6656ae8b4886cbfa700e119a1bb8484284cb717a",
+        "tamanho": 449
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_sys_exc.py",
+        "sha256": "0143830586d09d702ca3eeaa8f86698e5fd18af69fd28147e71a1a77600d356a",
+        "tamanho": 1034
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_throw.py",
+        "sha256": "fec731ed523d5cdfa21893833b52b2844eabfd1549792c1c9f8ceac2d0e8e901",
+        "tamanho": 1582
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_tuple_params.py",
+        "sha256": "f3307d4750d0657d9c42b857d5f37bdb5824f9358939da7d16d13f61eb8abc72",
+        "tamanho": 5565
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_types.py",
+        "sha256": "a0a133cfc78e82e1f71ce628408e7d10a38552ba3e3228ebd113838c1ce44484",
+        "tamanho": 1774
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_unicode.py",
+        "sha256": "01b2a9b1084b6a0424f27eec488c761f75f053a409608ec36a9ee0ede0d38097",
+        "tamanho": 1256
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_urllib.py",
+        "sha256": "3d1c04d976ff4d2841025a785aaab0cc4ee06c9c9b4e09d1e2456949fa273856",
+        "tamanho": 8367
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_ws_comma.py",
+        "sha256": "5e7a16daec0b2619110516804bf90cac459a4d0315198fd4eff69c36c54378dd",
+        "tamanho": 1090
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_xrange.py",
+        "sha256": "60d8ce92db6f399606d2e40a3c631ba566127e8cd637ebbf35b822672139cab2",
+        "tamanho": 2694
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_xreadlines.py",
+        "sha256": "e8c2f19f7047bfc7539fd78839929004d8fe0efba1fbcbd9d712d285e43834ba",
+        "tamanho": 689
+      },
+      {
+        "caminho": "Lib/lib2to3/fixes/fix_zip.py",
+        "sha256": "55ce115556c7513dd967364dc6a40c39210c874e8168cf090ddd6dc606df34cb",
+        "tamanho": 1289
+      },
+      {
+        "caminho": "Lib/lib2to3/main.py",
+        "sha256": "8f5dfa77b8c8b375daba8bb88aaa195395674311e2513b29575a70821e3aa0b8",
+        "tamanho": 11854
+      },
+      {
+        "caminho": "Lib/lib2to3/patcomp.py",
+        "sha256": "a033a3eb91a39f96747d4300aa3394965e529c71896cd6503dd27e6b685eede5",
+        "tamanho": 7054
+      },
+      {
+        "caminho": "Lib/lib2to3/pgen2/__init__.py",
+        "sha256": "858eb0f50533bd3bd16fe32815f77fabfed92ede885070b6cb15827ec66ea500",
+        "tamanho": 143
+      },
+      {
+        "caminho": "Lib/lib2to3/pgen2/conv.py",
+        "sha256": "e2946a686c12e02248fafb1a57e7514e0c22bdb2b4a66e644215c86fedc37bff",
+        "tamanho": 9642
+      },
+      {
+        "caminho": "Lib/lib2to3/pgen2/driver.py",
+        "sha256": "57af5e220cd6c6b75e8dead2cea395ead2297dd98e398ad705ca2bce0e9e6594",
+        "tamanho": 5969
+      },
+      {
+        "caminho": "Lib/lib2to3/pgen2/grammar.py",
+        "sha256": "4898d446d6ae73f7259a3f91839eca1a3380670a9f378b80780707f714fad17c",
+        "tamanho": 5552
+      },
+      {
+        "caminho": "Lib/lib2to3/pgen2/literals.py",
+        "sha256": "84bc9d5387a2e20fab844e530358571afa39fa3fc0e8024270b5f7d8ac5a595a",
+        "tamanho": 1635
+      },
+      {
+        "caminho": "Lib/lib2to3/pgen2/parse.py",
+        "sha256": "e245e005e524ab445a570df31f70c6fd7b901ee3b0b68bd3bcf4b41b37fa7bb6",
+        "tamanho": 8155
+      },
+      {
+        "caminho": "Lib/lib2to3/pgen2/pgen.py",
+        "sha256": "8fe2ac7e0303f0110d75832d746e6661fcd5373fa498d929163f557fd1027434",
+        "tamanho": 13830
+      },
+      {
+        "caminho": "Lib/lib2to3/pgen2/token.py",
+        "sha256": "7ee05616410d46d8caed0cb0755bf780c62cccf17e3c93c8ccb8dcaaa1e7094c",
+        "tamanho": 1302
+      },
+      {
+        "caminho": "Lib/lib2to3/pgen2/tokenize.py",
+        "sha256": "aaa0b98f6a65e08e9f8e34358198e329d29554a0d4b5f5059924a252eeb0f5c4",
+        "tamanho": 21119
+      },
+      {
+        "caminho": "Lib/lib2to3/pygram.py",
+        "sha256": "b49d77876a9d1822ff6be04daf464341a8e4c0c3414240abf519254de2a97a48",
+        "tamanho": 1305
+      },
+      {
+        "caminho": "Lib/lib2to3/pytree.py",
+        "sha256": "e53689352fb4fc83d85a09369650389ee01db802ad872a8abfc0bf6603ec38b9",
+        "tamanho": 27974
+      },
+      {
+        "caminho": "Lib/lib2to3/refactor.py",
+        "sha256": "6e9a4262fb65cd4d277f009df73ffa5748f5fe3b963d3c5395c160d5f88b089b",
+        "tamanho": 27507
+      },
+      {
+        "caminho": "Lib/linecache.py",
+        "sha256": "9eb9194707991b49f9fea67a5222b0e6a0e49c865cdffc69fbc80a1f829e77fb",
+        "tamanho": 5800
+      },
+      {
+        "caminho": "Lib/locale.py",
+        "sha256": "3988c5419552d5b9f0bef3695102376f79357f0f440e9cd1f32c501f966e6ef3",
+        "tamanho": 78599
+      },
+      {
+        "caminho": "Lib/logging/__init__.py",
+        "sha256": "43f86bbc08fdd5c7b6e697abffe1381f534a92bb32e1f1aee8360d6a142592a1",
+        "tamanho": 83437
+      },
+      {
+        "caminho": "Lib/logging/config.py",
+        "sha256": "6b4bdac4318ee794f667a5d5df30040abf70b9786ec5ed8bf597bd8ad0b71d27",
+        "tamanho": 42798
+      },
+      {
+        "caminho": "Lib/logging/handlers.py",
+        "sha256": "e0d31066e1d11142dc795af60351ea3610c2a08ff1cedf705743ce4522517495",
+        "tamanho": 62596
+      },
+      {
+        "caminho": "Lib/lzma.py",
+        "sha256": "58fb9d2fdc8a8af7b25e218f17ea3b51bdfa53bdf40f440ab33c605974ca5c2e",
+        "tamanho": 13277
+      },
+      {
+        "caminho": "Lib/mailbox.py",
+        "sha256": "1c356f03e8df0b99d9d40a08ac7f3f5f71e9626c3ee1149cbed7307968ba0a4f",
+        "tamanho": 78911
+      },
+      {
+        "caminho": "Lib/mailcap.py",
+        "sha256": "d3242c92bfedb13c7cf5e7aa116e9a38c07e9c6de58f53d03f72a469e9448ca6",
+        "tamanho": 9333
+      },
+      {
+        "caminho": "Lib/mimetypes.py",
+        "sha256": "ed21537405f4b076318f966b810ae1d9415e16315603ad8003b1ecb24baf5950",
+        "tamanho": 23037
+      },
+      {
+        "caminho": "Lib/modulefinder.py",
+        "sha256": "e07ab000c3698a7530af2c52955ac8bb7647140d22dca1c30f83443faa191e0f",
+        "tamanho": 23699
+      },
+      {
+        "caminho": "Lib/msilib/__init__.py",
+        "sha256": "d024165f8b2d90e2fb428348b2e9548dea43f3539d4dbf91e752bde5a4510c98",
+        "tamanho": 17655
+      },
+      {
+        "caminho": "Lib/msilib/schema.py",
+        "sha256": "a7d6c1a4699a75bb88a8a012adbb64142dc47adcc31212c3c0e7ae092b4161ae",
+        "tamanho": 81579
+      },
+      {
+        "caminho": "Lib/msilib/sequence.py",
+        "sha256": "a68438bacd41b60c5359b5c5ef32163249f69233292fa94acd53535cb08cd65d",
+        "tamanho": 3929
+      },
+      {
+        "caminho": "Lib/msilib/text.py",
+        "sha256": "fe5bc6023fc58e01e1c80fbe21304ccd6aadd8c384fe6afebed279c3d2925de4",
+        "tamanho": 9018
+      },
+      {
+        "caminho": "Lib/multiprocessing/__init__.py",
+        "sha256": "a5a42976033c7d63ee2740acceef949a3582dcb0e0442845f9717e1be771c68b",
+        "tamanho": 916
+      },
+      {
+        "caminho": "Lib/multiprocessing/connection.py",
+        "sha256": "c2f2d6f3d32d48d4d8c51a7d7c98766a04e958cae72a67c7f905438a7c332bdd",
+        "tamanho": 41398
+      },
+      {
+        "caminho": "Lib/multiprocessing/context.py",
+        "sha256": "63f15d3169f4453eb80af4ce673a193a0670941206673ab5192ea16a17e8419f",
+        "tamanho": 11673
+      },
+      {
+        "caminho": "Lib/multiprocessing/dummy/__init__.py",
+        "sha256": "9127a40ea0ff342cb414383b5e7c594a05be2dd835fe246bd3bb0dc036a32a90",
+        "tamanho": 3061
+      },
+      {
+        "caminho": "Lib/multiprocessing/dummy/connection.py",
+        "sha256": "d63dd1979fde9c133efe430ee870e6ba6de43c0a0513866ce3ce475791fe57ab",
+        "tamanho": 1598
+      },
+      {
+        "caminho": "Lib/multiprocessing/forkserver.py",
+        "sha256": "11c9f2e90ae7b0d5882a608ecc074047c10c7360834b026865696a0439bf873f",
+        "tamanho": 12202
+      },
+      {
+        "caminho": "Lib/multiprocessing/heap.py",
+        "sha256": "f6bb79bb99b9ae484935f0d68822e9603a1622dd0b6c4966c79db232a93ba614",
+        "tamanho": 11626
+      },
+      {
+        "caminho": "Lib/multiprocessing/managers.py",
+        "sha256": "2cb074d33a3085904e1702b0b521b22fd3428d499fc656cd740e338f6e129333",
+        "tamanho": 47893
+      },
+      {
+        "caminho": "Lib/multiprocessing/pool.py",
+        "sha256": "418cd41ea5c341e66c6979a38070f6f552cbbdf0539073022b6d15c67e53f480",
+        "tamanho": 32760
+      },
+      {
+        "caminho": "Lib/multiprocessing/popen_fork.py",
+        "sha256": "0a09db57e7fab7061c01a61778feea6e2b6bb02ccbc150332f2960b05258ef95",
+        "tamanho": 2377
+      },
+      {
+        "caminho": "Lib/multiprocessing/popen_forkserver.py",
+        "sha256": "0588ad0e5a36718b4377dc2a2a97864a10986c25a33dc3bfed12595711b0cdab",
+        "tamanho": 2230
+      },
+      {
+        "caminho": "Lib/multiprocessing/popen_spawn_posix.py",
+        "sha256": "97b5d25aa479516894489877e6a7921252ee35f51e118c2f1f91f32919e7caa8",
+        "tamanho": 2029
+      },
+      {
+        "caminho": "Lib/multiprocessing/popen_spawn_win32.py",
+        "sha256": "6ef8efd9cd4e99c64a6778f7ad0957e924de9eb4aa167337ed121a2621b1ffaa",
+        "tamanho": 4515
+      },
+      {
+        "caminho": "Lib/multiprocessing/process.py",
+        "sha256": "67f0c2a7a3a83c92dd024705bac18619a2e123c9df77c414beb81035ea4a0e18",
+        "tamanho": 12139
+      },
+      {
+        "caminho": "Lib/multiprocessing/queues.py",
+        "sha256": "f4721a323ab2981a172dd2b853d2cfeded696e9716fba340cf6e168f5ed95f83",
+        "tamanho": 12693
+      },
+      {
+        "caminho": "Lib/multiprocessing/reduction.py",
+        "sha256": "4999f8b9ae7b3e8a7f5de302612b4131498dc2e238a2c47f894905c1c63294fe",
+        "tamanho": 9512
+      },
+      {
+        "caminho": "Lib/multiprocessing/resource_sharer.py",
+        "sha256": "bba3c7f2b76a9cf4e8ceb642801c405411da95adf91947d81b0043586038290e",
+        "tamanho": 5145
+      },
+      {
+        "caminho": "Lib/multiprocessing/resource_tracker.py",
+        "sha256": "f9d73a8145f8026ec48ebe4127e7e84960e297cb2e247159f8df4f858cfccbf6",
+        "tamanho": 11077
+      },
+      {
+        "caminho": "Lib/multiprocessing/shared_memory.py",
+        "sha256": "51301e70710220e1c494ff5383ac94442a38a4a6622f2eb94e40128c45de1aeb",
+        "tamanho": 18458
+      },
+      {
+        "caminho": "Lib/multiprocessing/sharedctypes.py",
+        "sha256": "77ef522912474652490b7df523112858e51721e63dcf109b8567a35ce9b31b0d",
+        "tamanho": 6306
+      },
+      {
+        "caminho": "Lib/multiprocessing/spawn.py",
+        "sha256": "ebf9fa40eb622384c37690d8c78e7208744df031155ab4ceedab0fc791a1669b",
+        "tamanho": 9644
+      },
+      {
+        "caminho": "Lib/multiprocessing/synchronize.py",
+        "sha256": "78ff49cff58c0c590324e5097241371f25d61d592c598a8b2c2788f2de32a53e",
+        "tamanho": 12272
+      },
+      {
+        "caminho": "Lib/multiprocessing/util.py",
+        "sha256": "6752c4515ec69f82e9df64e017da490c3754e51d818c270ea1ad2d64e09268be",
+        "tamanho": 14261
+      },
+      {
+        "caminho": "Lib/netrc.py",
+        "sha256": "229da6d0cbe6a10295be6c64ac3806420ea018124c09e4887410548fc2fc8b5d",
+        "tamanho": 6922
+      },
+      {
+        "caminho": "Lib/nntplib.py",
+        "sha256": "6a76a94b951b273aa87335d7c9c4d7273e4c59485c784b057f681443b32d9004",
+        "tamanho": 41087
+      },
+      {
+        "caminho": "Lib/ntpath.py",
+        "sha256": "0ddb6ebfe8cb6e2d2af73136a0792bd99c951a909635d79fe9d931980ed2986e",
+        "tamanho": 31860
+      },
+      {
+        "caminho": "Lib/nturl2path.py",
+        "sha256": "560e42264a337d0d41b42713fbda072890997161aca8b7397cca8967a23f8b63",
+        "tamanho": 2374
+      },
+      {
+        "caminho": "Lib/numbers.py",
+        "sha256": "ac381960a3dc1db0498b0bd43d8ef278d6599713121a186b153ff09d9552e0db",
+        "tamanho": 11467
+      },
+      {
+        "caminho": "Lib/opcode.py",
+        "sha256": "192f6008508f28d3273bff42eaea9b01c8394dab1607cd36aea778bdd166c3a6",
+        "tamanho": 13174
+      },
+      {
+        "caminho": "Lib/operator.py",
+        "sha256": "b2af20f67667203c1730e686cc5d0427becc94db4c97f1d3efe3ed2158473f6a",
+        "tamanho": 10965
+      },
+      {
+        "caminho": "Lib/optparse.py",
+        "sha256": "07d224301cba312fa0697bff9cd5a4bb4f778a90629632091b3f4ae874d89af5",
+        "tamanho": 60369
+      },
+      {
+        "caminho": "Lib/os.py",
+        "sha256": "54c43a1fc69c979c70d8f7d097174cee163bfe59937723ee353043dd4a0211e1",
+        "tamanho": 40821
+      },
+      {
+        "caminho": "Lib/pathlib.py",
+        "sha256": "10ba48ae8063cfe7589436041d0d4628c05f427c7709cf8e75e486f8930cc32c",
+        "tamanho": 51052
+      },
+      {
+        "caminho": "Lib/pdb.py",
+        "sha256": "c87944ee79327e534816bf8fb72b79b89ad9ef9d3664d2a7b90f8fb961450f25",
+        "tamanho": 70298
+      },
+      {
+        "caminho": "Lib/pickle.py",
+        "sha256": "7e3447b6d993a6306a7893fd2fba916010ed79f8e09ceb56158a550fa8099a14",
+        "tamanho": 66911
+      },
+      {
+        "caminho": "Lib/pickletools.py",
+        "sha256": "a4242b8728b0c29d15d9534fac4f7303d9c562a8edb65c87f6bc09f764953412",
+        "tamanho": 94052
+      },
+      {
+        "caminho": "Lib/pipes.py",
+        "sha256": "153f2d249d954b5536c6a049202617ff43ba2f9b109c426e06676c577ddedc61",
+        "tamanho": 8978
+      },
+      {
+        "caminho": "Lib/pkgutil.py",
+        "sha256": "44300bc77f6f52ef2ad74d26e5053309c04f49eaa91c099356eb61426cde504f",
+        "tamanho": 18281
+      },
+      {
+        "caminho": "Lib/platform.py",
+        "sha256": "f5ff83f15c841792be42709a6710dc8d7a9f72791c1ae4cad719b1fb0abe0a05",
+        "tamanho": 43388
+      },
+      {
+        "caminho": "Lib/plistlib.py",
+        "sha256": "502ea7953e190f0bb03c6acec41c6ab54eb51bbdbd9d8e1c41e53a2d2191aebf",
+        "tamanho": 28342
+      },
+      {
+        "caminho": "Lib/poplib.py",
+        "sha256": "e1596878e408b1702dea74ca55f13b367f93b12fd9950fc62f70d8e7b47fce83",
+        "tamanho": 14619
+      },
+      {
+        "caminho": "Lib/posixpath.py",
+        "sha256": "b75ea9ed24b7cef9ce3200ceba48c00bda14d3feced74502c91f473c2d471b41",
+        "tamanho": 17297
+      },
+      {
+        "caminho": "Lib/pprint.py",
+        "sha256": "1585c8d74d7f485590db2af46680ae0a73737ca9fb66022b2bcbbc4c4925e203",
+        "tamanho": 24158
+      },
+      {
+        "caminho": "Lib/profile.py",
+        "sha256": "dee2125b2a0913fcfd0330b75d7fb752f2dbbe1bf43e479fb0cba117b9ae6e17",
+        "tamanho": 23093
+      },
+      {
+        "caminho": "Lib/pstats.py",
+        "sha256": "476a7f4298d02d7445f65f464b1eeca3b1de7a74ce104e91f75c10a7eb1f9aee",
+        "tamanho": 29289
+      },
+      {
+        "caminho": "Lib/pty.py",
+        "sha256": "ddbb1749387539c2929957c7ec1235fd201d7ec15d285fe5246e88b35c722a4a",
+        "tamanho": 6137
+      },
+      {
+        "caminho": "Lib/py_compile.py",
+        "sha256": "3464f04938b57a7aafbc5c394ccd4c46823ee607f7fe36b48b91ecbc30ff4e48",
+        "tamanho": 7837
+      },
+      {
+        "caminho": "Lib/pyclbr.py",
+        "sha256": "e8ca09333701ba41244e20b8c2c37b7ed0499b88c4b2ca82cac51ef89ca9e647",
+        "tamanho": 11396
+      },
+      {
+        "caminho": "Lib/pydoc.py",
+        "sha256": "d181676eadd154121c64ffdc908b0fe520da2be4095fd13f8b4c6d1bb1897797",
+        "tamanho": 113508
+      },
+      {
+        "caminho": "Lib/pydoc_data/__init__.py",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "tamanho": 0
+      },
+      {
+        "caminho": "Lib/pydoc_data/_pydoc.css",
+        "sha256": "038d4bf51b4d373284640f3658d70eaa856def24d8d02b8e29b289beaabf1cc9",
+        "tamanho": 1325
+      },
+      {
+        "caminho": "Lib/pydoc_data/topics.py",
+        "sha256": "39d79e6d8213245cbe99fe9387e9af9499737941c3153798cde8943fb4cd8b94",
+        "tamanho": 519590
+      },
+      {
+        "caminho": "Lib/queue.py",
+        "sha256": "f6c37fc37cd7440979f7d22d40ee818fa3b714c573610c08fa52911d541193f0",
+        "tamanho": 11496
+      },
+      {
+        "caminho": "Lib/quopri.py",
+        "sha256": "a1cd7f3b22033d32151209886cc855d4b71cc4c83530769f920097582339013a",
+        "tamanho": 7184
+      },
+      {
+        "caminho": "Lib/random.py",
+        "sha256": "de48263a837339c7e01cf9f3c4d756696e0e0775f7778eb9cf81ad5b00134569",
+        "tamanho": 34689
+      },
+      {
+        "caminho": "Lib/re/__init__.py",
+        "sha256": "8ff3c37c63b917fcf8dc8d50993a502292a3dc159e41de4f4018c72a53d1c07b",
+        "tamanho": 16315
+      },
+      {
+        "caminho": "Lib/re/_casefix.py",
+        "sha256": "1b12d9136f23db6c3f6f26053fefc15ca964b886838c7b9c1fabf8d2efc1e5c8",
+        "tamanho": 5444
+      },
+      {
+        "caminho": "Lib/re/_compiler.py",
+        "sha256": "c75620761098a70ed75b9accef63ef2881d8abb6d4e5cbfd10074bd165eefe4d",
+        "tamanho": 26399
+      },
+      {
+        "caminho": "Lib/re/_constants.py",
+        "sha256": "fa4fdb200f238f9e7817b63892b0d69833d8165134801e775e10cc113348a375",
+        "tamanho": 5930
+      },
+      {
+        "caminho": "Lib/re/_parser.py",
+        "sha256": "a51a85b37cf3f44ba7ff25754da5f31306e4ccfa6eb3c017f9d37bdf4e770840",
+        "tamanho": 41201
+      },
+      {
+        "caminho": "Lib/reprlib.py",
+        "sha256": "e177bc70da83a7fbcde6fd261dc15da34e8a20873b1cccd4f9a1f8f27cca3779",
+        "tamanho": 7148
+      },
+      {
+        "caminho": "Lib/rlcompleter.py",
+        "sha256": "fee9ad9c55529be48329b78e982fbba0201bd218326eaf80a87996c9f8c805bb",
+        "tamanho": 7827
+      },
+      {
+        "caminho": "Lib/runpy.py",
+        "sha256": "81e07da29bb2235111079bb64efea7d291639c5d2cf163e7af187d6a38cef389",
+        "tamanho": 12885
+      },
+      {
+        "caminho": "Lib/sched.py",
+        "sha256": "56588f00a68ef953014f41baf36e0dbb7ed7793f8aa883ebcb1a8bd3787c06a6",
+        "tamanho": 6351
+      },
+      {
+        "caminho": "Lib/secrets.py",
+        "sha256": "277000574358a6ecda4bb40e73332ae81a3bc1c8e1fa36f50e5c6a7d4d3f0f17",
+        "tamanho": 1984
+      },
+      {
+        "caminho": "Lib/selectors.py",
+        "sha256": "1eeb102373e18c96311203f30c516e785bd8642275aa0bd66e43a284c9692385",
+        "tamanho": 19671
+      },
+      {
+        "caminho": "Lib/shelve.py",
+        "sha256": "b978c6f0ffa901b041d6518afed03f2938a62168066013ee7d23baac31c356c0",
+        "tamanho": 8560
+      },
+      {
+        "caminho": "Lib/shlex.py",
+        "sha256": "f927227de5ba5b1b2bdd75e3d9c8cb72b602b3bba3cc8edbf8fb554de0dc1fd7",
+        "tamanho": 13353
+      },
+      {
+        "caminho": "Lib/shutil.py",
+        "sha256": "f9f0102a9ed087271f914d74b07866464d3e716afe9ee10760a5eb90f7db0f33",
+        "tamanho": 56762
+      },
+      {
+        "caminho": "Lib/signal.py",
+        "sha256": "0363c964c90ac0b3e515de5749205e6e6454051a1211058375d84d91eab6071a",
+        "tamanho": 2495
+      },
+      {
+        "caminho": "Lib/site.py",
+        "sha256": "b39ab288cc7a6d0cb3bb2655179221411340b22418e4efdee4c20175537a5fa2",
+        "tamanho": 23198
+      },
+      {
+        "caminho": "Lib/smtplib.py",
+        "sha256": "f19369e751e199f5dfc05882e2f77b6a692719cebd8a18c84552544a0b93e963",
+        "tamanho": 43532
+      },
+      {
+        "caminho": "Lib/sndhdr.py",
+        "sha256": "d1cb49f6545ef831a69322275ef26f6ca6964953e70d81a8a80fcca8d600ffc0",
+        "tamanho": 7448
+      },
+      {
+        "caminho": "Lib/socket.py",
+        "sha256": "7d4d4c66e6f4bcc961ab462c4f08002ca97def8713a4be1c7373bdbd970a5274",
+        "tamanho": 37815
+      },
+      {
+        "caminho": "Lib/socketserver.py",
+        "sha256": "ecbbe1a633801460399a8f10b39007aa0e13cdbdad507e39414000f097b769b5",
+        "tamanho": 28065
+      },
+      {
+        "caminho": "Lib/sqlite3/__init__.py",
+        "sha256": "f7cc982617b68e147540ef352d38310fe4d25c2c9c2542b67d0590c871df09a8",
+        "tamanho": 2501
+      },
+      {
+        "caminho": "Lib/sqlite3/__main__.py",
+        "sha256": "495a939623e825a487cde07b62a68aeefdbb1704b53a8b5388af070dc3fac690",
+        "tamanho": 3855
+      },
+      {
+        "caminho": "Lib/sqlite3/dbapi2.py",
+        "sha256": "7c5c8d98df1f2c50c4062a3be2c0f0499190c179fa4fc281507a1ef763a98f28",
+        "tamanho": 3631
+      },
+      {
+        "caminho": "Lib/sqlite3/dump.py",
+        "sha256": "bbd9b9d14affcb013f8bd996e30e2cfd1b214d40a37916b9a67fce5b11820eff",
+        "tamanho": 3538
+      },
+      {
+        "caminho": "Lib/sre_compile.py",
+        "sha256": "f7fd87f8ac9dad7d1387e2401761ec05806c5108201a6d1ede6ab2f481f6df54",
+        "tamanho": 231
+      },
+      {
+        "caminho": "Lib/sre_constants.py",
+        "sha256": "87013dc0b349c2c044100f70a8daa9d713e60a527e26f6ab8ee1fc978a6d3234",
+        "tamanho": 232
+      },
+      {
+        "caminho": "Lib/sre_parse.py",
+        "sha256": "c4929134532306081918f185c99305c6f55213bc16b32f8c259bc60f7f81e810",
+        "tamanho": 229
+      },
+      {
+        "caminho": "Lib/ssl.py",
+        "sha256": "039a0e3f1782e14824b1624c7ffefc2de31714b4a9994424be45a4271966097c",
+        "tamanho": 50904
+      },
+      {
+        "caminho": "Lib/stat.py",
+        "sha256": "052af0327eae6941b69b05c088b3e748f79995635f80ac4cc7125eb333eb4c77",
+        "tamanho": 5485
+      },
+      {
+        "caminho": "Lib/statistics.py",
+        "sha256": "5845851a5833a1436bfdfd19001f7cd6b4d95a438b76c47162897106d29449c6",
+        "tamanho": 50227
+      },
+      {
+        "caminho": "Lib/string.py",
+        "sha256": "24aeae1f0526250f442022022bf98df9a823b1cb330543ee79e70e44907462e9",
+        "tamanho": 11786
+      },
+      {
+        "caminho": "Lib/stringprep.py",
+        "sha256": "60b6c83581093029312efb6670b11c540090b3f78bcf72264467b494f02f21a5",
+        "tamanho": 12917
+      },
+      {
+        "caminho": "Lib/struct.py",
+        "sha256": "9c231f9497caf513a22dee8f790b07f969b0e45854a0bdd6dd84b492e08c2856",
+        "tamanho": 257
+      },
+      {
+        "caminho": "Lib/subprocess.py",
+        "sha256": "85d29b2bf0249f5436838298c9a60ee93508b1102e9ac43b001f8a7e7ae8f375",
+        "tamanho": 88747
+      },
+      {
+        "caminho": "Lib/sunau.py",
+        "sha256": "7e4f850f6460bcd302439d6d2a9fc1bfc31f88f87ad86c508489f5612b346b7a",
+        "tamanho": 18478
+      },
+      {
+        "caminho": "Lib/symtable.py",
+        "sha256": "3858ba5f1bd23175cf36a4b774c4e3d937d7cf15181fe49085b7a2f1cac76af8",
+        "tamanho": 12477
+      },
+      {
+        "caminho": "Lib/sysconfig.py",
+        "sha256": "ce56212ba89be181fb90fe62496e6d2e436befaf2dffd10e87ce37d1685271a8",
+        "tamanho": 31850
+      },
+      {
+        "caminho": "Lib/tabnanny.py",
+        "sha256": "5dae83b384db40d6ebadc7af0cbb8396343e8ab289ce30de784a4cb41d5fbdab",
+        "tamanho": 11532
+      },
+      {
+        "caminho": "Lib/tarfile.py",
+        "sha256": "b133c7b6da239f816541ca9487ada8afdd13068aac0db94c984a5affac41dc58",
+        "tamanho": 108488
+      },
+      {
+        "caminho": "Lib/telnetlib.py",
+        "sha256": "9b0e127e2d0853cc90a596a7b26a2df4ee49dc66c44ac30372aae64d015fd0f9",
+        "tamanho": 23334
+      },
+      {
+        "caminho": "Lib/tempfile.py",
+        "sha256": "2eea4401f4f29d0d3647ed6fc8bcf6aa1daf879c8aa407a8ea310edac9dfc317",
+        "tamanho": 32386
+      },
+      {
+        "caminho": "Lib/textwrap.py",
+        "sha256": "62867e40cdea6669b361f72af4d7daf0359f207c92cbeddfc7c7506397c1f31c",
+        "tamanho": 19718
+      },
+      {
+        "caminho": "Lib/this.py",
+        "sha256": "481d0cb3de511eae0b5713dad18542b07eafd9c013bb7690f7497bad49923a71",
+        "tamanho": 1003
+      },
+      {
+        "caminho": "Lib/threading.py",
+        "sha256": "846f450ae794e4aab823a163f8c71d27751148af33e91dd3de886686a4e8ebfb",
+        "tamanho": 60200
+      },
+      {
+        "caminho": "Lib/timeit.py",
+        "sha256": "d47d9deb6be0136d817e04d0e4824aa66c66efa01fe61cf62860fff08ecfe83a",
+        "tamanho": 13464
+      },
+      {
+        "caminho": "Lib/token.py",
+        "sha256": "1a4d994ce9744f4bfe2d964fc24d112a1e76796a08c2e45a2d73c82a8587f922",
+        "tamanho": 2511
+      },
+      {
+        "caminho": "Lib/tokenize.py",
+        "sha256": "026f566ac63e60d69c8185a3880831b657accc5eac984fadf271fc99a5e5825d",
+        "tamanho": 21570
+      },
+      {
+        "caminho": "Lib/tomllib/__init__.py",
+        "sha256": "71f67036895f4c5acab942618af0cbd3d814451ba61e967f358d0f341a5b8f51",
+        "tamanho": 308
+      },
+      {
+        "caminho": "Lib/tomllib/_parser.py",
+        "sha256": "4579b04a7566452304781ccce37d3ebc1c36e810b058bdb1f33c0e51ddab0397",
+        "tamanho": 22631
+      },
+      {
+        "caminho": "Lib/tomllib/_re.py",
+        "sha256": "75b8e0e428594f6dca6bdcfd0c73977ddb52a4fc147dd80c5e78fc34ea25cbec",
+        "tamanho": 2943
+      },
+      {
+        "caminho": "Lib/tomllib/_types.py",
+        "sha256": "f864c6d9552a929c7032ace654ee05ef26ca75d21b027b801d77e65907138b74",
+        "tamanho": 254
+      },
+      {
+        "caminho": "Lib/trace.py",
+        "sha256": "cbed87376cb326ad5c02e6152597d16f4229e96ddb2d8299bfb403ba4d804ba5",
+        "tamanho": 29352
+      },
+      {
+        "caminho": "Lib/traceback.py",
+        "sha256": "2c44af2848836d9af0c7b3547469695cd22586c64274d362eafcf466af284bd6",
+        "tamanho": 46393
+      },
+      {
+        "caminho": "Lib/tracemalloc.py",
+        "sha256": "c2cc84a05b824df79840c98729a0e94ef8909b11c528a1b2c5a00aa436b97b25",
+        "tamanho": 18047
+      },
+      {
+        "caminho": "Lib/tty.py",
+        "sha256": "1ab5e5e047130b310355e907a3306178299b9f2044fb526ac63bd116e9a16d2b",
+        "tamanho": 2035
+      },
+      {
+        "caminho": "Lib/turtle.py",
+        "sha256": "5e0e21a736c0d20fc49df5f08a69f544e54efa5d9516e1b73d3bfb50da1c6323",
+        "tamanho": 146363
+      },
+      {
+        "caminho": "Lib/types.py",
+        "sha256": "345474ef027a1273f353da9bdc1f7c18f65335e72e681bcc0376774cc51f2405",
+        "tamanho": 10993
+      },
+      {
+        "caminho": "Lib/typing.py",
+        "sha256": "be92d60fb8382bb29ead21c128825d7c96d0e8c915b44f840791e49f5a8d554c",
+        "tamanho": 118836
+      },
+      {
+        "caminho": "Lib/unittest/__init__.py",
+        "sha256": "32ed48385c0377bc2900a76e9a6acc3705aeef402c72de8554b3c637420506f0",
+        "tamanho": 3487
+      },
+      {
+        "caminho": "Lib/unittest/__main__.py",
+        "sha256": "ff6b9a100d32001715b40d61bc4d613623b139edb1fdc3566427b83c331caae3",
+        "tamanho": 472
+      },
+      {
+        "caminho": "Lib/unittest/_log.py",
+        "sha256": "905672317ab26c656c600defce25d477728068f597f00a7f94e22e8128c323b9",
+        "tamanho": 2746
+      },
+      {
+        "caminho": "Lib/unittest/async_case.py",
+        "sha256": "c600343ffa27eac746001b2f35df2e4e2e52b90f14026dcfb4c43b25dfd7b261",
+        "tamanho": 5483
+      },
+      {
+        "caminho": "Lib/unittest/case.py",
+        "sha256": "45bac6d80a4fc3a0dea8340a80681e30b263f017b4a5002cb8f489a632e0f987",
+        "tamanho": 57531
+      },
+      {
+        "caminho": "Lib/unittest/loader.py",
+        "sha256": "7f0af414bfa7fe8612a424b14cfcf8a3c34fcac999d976461beb738ef8b211b8",
+        "tamanho": 21116
+      },
+      {
+        "caminho": "Lib/unittest/main.py",
+        "sha256": "db58280574389c0d6cba9559cc51e1787f5b418c4e85d354aa55ca43335c487a",
+        "tamanho": 11991
+      },
+      {
+        "caminho": "Lib/unittest/mock.py",
+        "sha256": "1de18141992c6742bff27e77c0cbe46d53d6a5ab1850574a536910508823fc5c",
+        "tamanho": 106317
+      },
+      {
+        "caminho": "Lib/unittest/result.py",
+        "sha256": "5db286bdd3821d64150377e554d7edbdd58db7bb8b950772f977e9ec1d535617",
+        "tamanho": 9130
+      },
+      {
+        "caminho": "Lib/unittest/runner.py",
+        "sha256": "76d9beb9c21d0d367a1b040a921ad43f90b7971fcc8cacfccd6f9760bedf1ce2",
+        "tamanho": 10368
+      },
+      {
+        "caminho": "Lib/unittest/signals.py",
+        "sha256": "f8286e818ca56e10e03745bc056cdfd31147678f9a1dc8cb6b0fe96ef9a4362a",
+        "tamanho": 2403
+      },
+      {
+        "caminho": "Lib/unittest/suite.py",
+        "sha256": "ed2da92bc9f97c53403ee2d3d12cc53b16a96e85d596ebc887b5a93458f3f6bc",
+        "tamanho": 13512
+      },
+      {
+        "caminho": "Lib/unittest/util.py",
+        "sha256": "fdcc640c3505d16deab9c32eae7c3f5f67c3b5e81c563dc6698fa7fcf403854d",
+        "tamanho": 5215
+      },
+      {
+        "caminho": "Lib/urllib/__init__.py",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "tamanho": 0
+      },
+      {
+        "caminho": "Lib/urllib/error.py",
+        "sha256": "d12b3cc66af3f42a8ebe63e1c91d24f92c6237b6a93a3702938dffabd812d77b",
+        "tamanho": 2415
+      },
+      {
+        "caminho": "Lib/urllib/parse.py",
+        "sha256": "e6af7f475262f1de335bb2e41e26adb94d6103977cf5fe1ddc430dc6a3b1623f",
+        "tamanho": 45676
+      },
+      {
+        "caminho": "Lib/urllib/request.py",
+        "sha256": "b9e541ae5703eb881128a4f76ebc0f00ef7ea56e8724883df413d6447ea59729",
+        "tamanho": 103515
+      },
+      {
+        "caminho": "Lib/urllib/response.py",
+        "sha256": "7e6c3b6d7a95f0d74f5968f51a87adae8a51bf42390cdfec98c7a99203e7bb76",
+        "tamanho": 2361
+      },
+      {
+        "caminho": "Lib/urllib/robotparser.py",
+        "sha256": "644cc6d2b09948e8782cb1e7dea3bb39a2d83932c67e7a8eae65a711318c002c",
+        "tamanho": 9468
+      },
+      {
+        "caminho": "Lib/uu.py",
+        "sha256": "dd1f5be33fb25a1b0832891ea07db4a4a2ae41b466e37e24e204604fdc6d18cf",
+        "tamanho": 7365
+      },
+      {
+        "caminho": "Lib/uuid.py",
+        "sha256": "fe357bff7241e9fd6f86ee81567fd20aeec2e17460428ea9b7924bebf57301fc",
+        "tamanho": 29656
+      },
+      {
+        "caminho": "Lib/venv/__init__.py",
+        "sha256": "976ba2fbc7b22cd2ed315d679aef096d8ddadebbc65492cf892ff29e41860c58",
+        "tamanho": 26750
+      },
+      {
+        "caminho": "Lib/venv/__main__.py",
+        "sha256": "722537c68c0622f8293d39bb6ab1288f3637d8dc45d6f9aae96e49af8145ca36",
+        "tamanho": 145
+      },
+      {
+        "caminho": "Lib/venv/scripts/common/Activate.ps1",
+        "sha256": "3795a060dea7d621320d6d841deb37591fadf7f5592c5cb2286f9867af0e91df",
+        "tamanho": 9033
+      },
+      {
+        "caminho": "Lib/venv/scripts/common/activate",
+        "sha256": "aba58c76034e4c5ddf9e2351070827d3082606c302d0174d387d2b7e97811b0b",
+        "tamanho": 2170
+      },
+      {
+        "caminho": "Lib/venv/scripts/nt/activate.bat",
+        "sha256": "ac8e386773f56be2821d6200ec3190bcc432ce2e3648ff95acd2f725070bc830",
+        "tamanho": 1013
+      },
+      {
+        "caminho": "Lib/venv/scripts/nt/deactivate.bat",
+        "sha256": "fb53ed45866fee40f01c907c1f67555a399f98361722d89120d05a2580e9e563",
+        "tamanho": 393
+      },
+      {
+        "caminho": "Lib/venv/scripts/nt/python.exe",
+        "sha256": "85605a5300315338c5b51cba637cbed3a18d58ca0505560ff979cb85fa835ca9",
+        "tamanho": 257536
+      },
+      {
+        "caminho": "Lib/venv/scripts/nt/pythonw.exe",
+        "sha256": "61c5ecc3209c10c0b8c3ac56173277142d48fcbf5c3fd3a036227a40ba6408bd",
+        "tamanho": 245248
+      },
+      {
+        "caminho": "Lib/venv/scripts/posix/activate.csh",
+        "sha256": "2b48fcd78f4a7f4437caa76284030d69969be6e56c25cc8acc8c9610bc8ecfcc",
+        "tamanho": 934
+      },
+      {
+        "caminho": "Lib/venv/scripts/posix/activate.fish",
+        "sha256": "179d0e20caf4c36d0c6a4457c487dceb51bd5bd379939362b76759ef324c7930",
+        "tamanho": 2209
+      },
+      {
+        "caminho": "Lib/warnings.py",
+        "sha256": "6405e281882932205eae641b2d31fba7776f94517a206d289465a1caffbf310e",
+        "tamanho": 21909
+      },
+      {
+        "caminho": "Lib/wave.py",
+        "sha256": "0330428ea9e45fee49acc4ae5bdca4c235f4236c51dab09f30442ccafa25c1f8",
+        "tamanho": 22769
+      },
+      {
+        "caminho": "Lib/weakref.py",
+        "sha256": "56f8d313fb74019e53eb9287400702fbce788b7fe30e097b0b6e06296f3f080c",
+        "tamanho": 21513
+      },
+      {
+        "caminho": "Lib/webbrowser.py",
+        "sha256": "cc1eccbff96cf8ce0edbeaf98b5950306cb502aab9062a08e0ec5d8aa837ea4b",
+        "tamanho": 23733
+      },
+      {
+        "caminho": "Lib/wsgiref/__init__.py",
+        "sha256": "c30e144025a63d267778d92f2f066fa592b476e789d888f79b96c059bf0bef60",
+        "tamanho": 657
+      },
+      {
+        "caminho": "Lib/wsgiref/handlers.py",
+        "sha256": "b4ed08869ab79d7c17065993875cdc6eb1b2a0b3645b74325bc0aab44e97cfc5",
+        "tamanho": 21664
+      },
+      {
+        "caminho": "Lib/wsgiref/headers.py",
+        "sha256": "0fbf95a47d8e4c0d831fd52312ec43076cbf503c190269876f170a5cf5585fb9",
+        "tamanho": 6766
+      },
+      {
+        "caminho": "Lib/wsgiref/simple_server.py",
+        "sha256": "d435cad48b5f63c0356e1ac70755e6e35eb94b02f9844b813e5762199110bc2b",
+        "tamanho": 5171
+      },
+      {
+        "caminho": "Lib/wsgiref/types.py",
+        "sha256": "ba66d30ce511a88eba9b809616c51e12bf89c67972102e7d976b18557f7a6387",
+        "tamanho": 1717
+      },
+      {
+        "caminho": "Lib/wsgiref/util.py",
+        "sha256": "93783cda348368538525f52a5e9a5a43a3de93caec26b6a030ecfb3aedf98b98",
+        "tamanho": 5472
+      },
+      {
+        "caminho": "Lib/wsgiref/validate.py",
+        "sha256": "4132f87dcf11a332f6ec5b051e68e59ff493dd6fdcc4f716ea72373734977a0a",
+        "tamanho": 15036
+      },
+      {
+        "caminho": "Lib/xdrlib.py",
+        "sha256": "983c5e8e3090bdbeb94bf4faf841c1f8c916bcbca423863f6870a142d16a4fb8",
+        "tamanho": 5942
+      },
+      {
+        "caminho": "Lib/xml/__init__.py",
+        "sha256": "34296f728e7fe68cccb97a9f6edbf3bf3a686f44044c744fe85f207a92ed4811",
+        "tamanho": 557
+      },
+      {
+        "caminho": "Lib/xml/dom/NodeFilter.py",
+        "sha256": "9bfacbbb64e239a75591a7260b3ed86748eeb4366e6c40f3542753e79bace9a7",
+        "tamanho": 936
+      },
+      {
+        "caminho": "Lib/xml/dom/__init__.py",
+        "sha256": "b415a6f3d3663c3ac332ee4a0f4213eadad9281508dc97410e258a03633b063a",
+        "tamanho": 4019
+      },
+      {
+        "caminho": "Lib/xml/dom/domreg.py",
+        "sha256": "826b02a803930834b96b1086cbee7db1d21c684f65dd3073706dc7bb5ba1a3e8",
+        "tamanho": 3451
+      },
+      {
+        "caminho": "Lib/xml/dom/expatbuilder.py",
+        "sha256": "80598dbc5970feaa36ea2b7549e3e76dd018fb80cf79e4a5e27e9e71af60c82c",
+        "tamanho": 35693
+      },
+      {
+        "caminho": "Lib/xml/dom/minicompat.py",
+        "sha256": "42974c4c67803dfe80b016ff8aeea0d1e5c751703ab3aec5be765f4e534367be",
+        "tamanho": 3367
+      },
+      {
+        "caminho": "Lib/xml/dom/minidom.py",
+        "sha256": "af4ee09b06efc54e7fe58032d8338c4bc8578094946d03a200740deab25d97cb",
+        "tamanho": 68140
+      },
+      {
+        "caminho": "Lib/xml/dom/pulldom.py",
+        "sha256": "614b88673d496a360e6b10efe8d733c7c0826fb214470ff12f24a1e597699870",
+        "tamanho": 11637
+      },
+      {
+        "caminho": "Lib/xml/dom/xmlbuilder.py",
+        "sha256": "26883dc30a461cb6a3583bd79d363858059569c04e94e3787d4d028f5fab7354",
+        "tamanho": 12420
+      },
+      {
+        "caminho": "Lib/xml/etree/ElementInclude.py",
+        "sha256": "8e10c99668216701224831c82f13b36d29cd408554c19e34d290c351595df4ce",
+        "tamanho": 6952
+      },
+      {
+        "caminho": "Lib/xml/etree/ElementPath.py",
+        "sha256": "ae8a80a8b51567b4f0965481682705e70c73dd6bfa145283f630d6833f1b4975",
+        "tamanho": 13997
+      },
+      {
+        "caminho": "Lib/xml/etree/ElementTree.py",
+        "sha256": "897618a09d05dadfa9d1707b39533526be69bf01d133747395d27fdc23db3f9f",
+        "tamanho": 74017
+      },
+      {
+        "caminho": "Lib/xml/etree/__init__.py",
+        "sha256": "91950edfb196c105d93886f8af7ea3c0a79e06a6b63be3e5a4ea09804e8672a6",
+        "tamanho": 1605
+      },
+      {
+        "caminho": "Lib/xml/etree/cElementTree.py",
+        "sha256": "d0f57acab07fe4f9c116c3392d85946bac8e78608f409cea70005f16ea019b57",
+        "tamanho": 82
+      },
+      {
+        "caminho": "Lib/xml/parsers/__init__.py",
+        "sha256": "b88497adc30d5d5eda7789c25a2206ee9270c932d584d7ac42680325651da45c",
+        "tamanho": 167
+      },
+      {
+        "caminho": "Lib/xml/parsers/expat.py",
+        "sha256": "64e1947747c2874117a7458bba1f07c86620cc0ed9a4a4116d262878e4a2aa09",
+        "tamanho": 248
+      },
+      {
+        "caminho": "Lib/xml/sax/__init__.py",
+        "sha256": "2f949d27b9eda6284482b43f4c202830fb35ea94f4101d70452119d3210bdbe0",
+        "tamanho": 3238
+      },
+      {
+        "caminho": "Lib/xml/sax/_exceptions.py",
+        "sha256": "26564d5742496196d17a4a0ee135d28f652ec81742cf2fa4bff83e64323578ac",
+        "tamanho": 4699
+      },
+      {
+        "caminho": "Lib/xml/sax/expatreader.py",
+        "sha256": "5b6750ae591cffa303b20f092b13409a92df5ee1c403adac08dd5320eafee0be",
+        "tamanho": 16034
+      },
+      {
+        "caminho": "Lib/xml/sax/handler.py",
+        "sha256": "64c7aae49f1dd382a7b9012610307bfa1d43a14a5dc09a5c8da30903f6805c3d",
+        "tamanho": 15617
+      },
+      {
+        "caminho": "Lib/xml/sax/saxutils.py",
+        "sha256": "3fe2cdb6386e0c4d42d37c657bbecb78b69c57aedb1610dbd8bf4043944130ab",
+        "tamanho": 12255
+      },
+      {
+        "caminho": "Lib/xml/sax/xmlreader.py",
+        "sha256": "0962c8d64ac8b03148d4ae62a531f544c4fd1be2116c6f4a53b480cff463dbba",
+        "tamanho": 12624
+      },
+      {
+        "caminho": "Lib/xmlrpc/__init__.py",
+        "sha256": "87ad5c8954dd56fbbca04517bf87477ff4dce575170c7dd1281d7ef1f4214ac8",
+        "tamanho": 38
+      },
+      {
+        "caminho": "Lib/xmlrpc/client.py",
+        "sha256": "c77e7072ab9aaab6c6f16f89f2e7d528183b816df5d9f80e490f773ab45fe238",
+        "tamanho": 49331
+      },
+      {
+        "caminho": "Lib/xmlrpc/server.py",
+        "sha256": "6781c25a6224b8bafe13050d26456c8a8b480c96e7974bcf60d4deb0c4ad454c",
+        "tamanho": 36822
+      },
+      {
+        "caminho": "Lib/zipapp.py",
+        "sha256": "56e098b62cef6c39944bb898326dd920b70be461fe644139e2b699977d2997a1",
+        "tamanho": 7543
+      },
+      {
+        "caminho": "Lib/zipfile/__init__.py",
+        "sha256": "2d3544279370694f33640d640639c48ad9a4b47f090b299c8cc3b5c646b2a6a7",
+        "tamanho": 88339
+      },
+      {
+        "caminho": "Lib/zipfile/__main__.py",
+        "sha256": "e418cdbb27adf0063e3cec28179ac6b7bdb6ac743bb49d157f450551fcf38be2",
+        "tamanho": 58
+      },
+      {
+        "caminho": "Lib/zipfile/_path/__init__.py",
+        "sha256": "63fc930890d38a662253bcf7ae50a1bfa06ce38bade19084f9c89f964dcd0e12",
+        "tamanho": 10860
+      },
+      {
+        "caminho": "Lib/zipfile/_path/glob.py",
+        "sha256": "64e27d3872da2ea18b901718c91297d32b9610ebdad058de8561344b0a10e8d7",
+        "tamanho": 1158
+      },
+      {
+        "caminho": "Lib/zipimport.py",
+        "sha256": "a96f1d7a7b6aaf421a3cf382b94b1422f4f0ad452fdd0bb61d635b560d7a4e91",
+        "tamanho": 27840
+      },
+      {
+        "caminho": "Lib/zoneinfo/__init__.py",
+        "sha256": "ac7fb403e4371d07482ef2fda81dbcf6879484e9fc41d4be42c156d7e54c68a8",
+        "tamanho": 703
+      },
+      {
+        "caminho": "Lib/zoneinfo/_common.py",
+        "sha256": "67deaf0ba41aa4865e007297677207485a89b75629eea0ee5c472be8a3e83bf6",
+        "tamanho": 5294
+      },
+      {
+        "caminho": "Lib/zoneinfo/_tzpath.py",
+        "sha256": "5dc473af6f6ae35e5531cc9705a1e4923aa07e7d35f6b4c275b90c6a3c2591c4",
+        "tamanho": 5388
+      },
+      {
+        "caminho": "Lib/zoneinfo/_zoneinfo.py",
+        "sha256": "ebb9b679519a23252eb90541003a2fdbb3f2d7bc36713fd70672baa575dcdcb6",
+        "tamanho": 24674
+      },
+      {
+        "caminho": "python.exe",
+        "sha256": "cd95d2c1f2d58d81a44bf040589434028e297eb0a8ffed10cdad3dfba88e83cb",
+        "tamanho": 91648
+      },
+      {
+        "caminho": "python3.dll",
+        "sha256": "0b5fa519adb0c81370faf1de1079acade170be34f0268c5678e8d32090a3870b",
+        "tamanho": 56320
+      },
+      {
+        "caminho": "python312.dll",
+        "sha256": "9097e4f769984698d998a1d0f88a780b6b6d96f3427fbdbedcf96edfdd97ac63",
+        "tamanho": 6959616
+      },
+      {
+        "caminho": "pythonw.exe",
+        "sha256": "e6cea5dabe65a1697387e6ef3d5927be5f7a487526f5fbbd94e47e59693498fa",
+        "tamanho": 90112
+      },
+      {
+        "caminho": "vcruntime140.dll",
+        "sha256": "052ad6a20d375957e82aa6a3c441ea548d89be0981516ca7eb306e063d5027f4",
+        "tamanho": 120400
+      },
+      {
+        "caminho": "vcruntime140_1.dll",
+        "sha256": "6a99bc0128e0c7d6cbbf615fcc26909565e17d4ca3451b97f8987f9c6acbc6c8",
+        "tamanho": 49776
+      }
+    ]
+  },
+  "assinaturas": [
+    {
+      "key_id": "5cc8fd3f7f702680",
+      "alg": "ES256",
+      "assinatura": "GP93RgjgAvXdHmw1-pq1jRktguRdY33GDnD2VPgQX7L_BvedCUNU2Q_DebcdoEFtYCDAE-GOsVD1czY7iXtSGg"
+    }
+  ]
+}

@@ -138,6 +138,7 @@ class ItemSpec:
     work_attributes: tuple[str, ...] = ()
     # Todos os itens do pedido num job só (ADR-083), em vez de um job por grupo.
     together: bool = False
+    selectable: bool = True
 
 
 @dataclass(frozen=True)
@@ -287,6 +288,7 @@ def parse_automation_manifest(raw_yaml: str, conferir_contrato: bool = True) -> 
             "attributes_schema": items.attributes_schema,
             "work_attributes": list(items.work_attributes),
             "together": items.together,
+            "selectable": items.selectable,
         },
         "steps": [
             {"key": s.key, "name": s.name, "per_item": s.per_item, "per_task": s.per_task} for s in steps
@@ -641,6 +643,9 @@ def _parse_items(raw: Any, result: ValidationResult) -> ItemSpec | None:
             result.add("MANIFEST_ITEMS_ATTRIBUTE_INVALID", f"itens.{field_name}", f"itens.{field_name} deve ser um nome de atributo.")
             value = None
         optional[field_name] = value
+    selectable = raw.get("selecionar", True)
+    if not isinstance(selectable, bool):
+        result.add("MANIFEST_ITEMS_FLAG_INVALID", "itens.selecionar", "selecionar deve ser true ou false.")
     together = raw.get("juntos", False)
     if not isinstance(together, bool):
         result.add("MANIFEST_ITEMS_FLAG_INVALID", "itens.juntos", "juntos deve ser true ou false.")
@@ -667,6 +672,7 @@ def _parse_items(raw: Any, result: ValidationResult) -> ItemSpec | None:
         attributes_schema=schema,
         work_attributes=tuple(dict.fromkeys(work)),
         together=together is True,
+        selectable=selectable is not False,
     )
 
 

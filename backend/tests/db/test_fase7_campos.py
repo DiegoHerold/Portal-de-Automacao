@@ -42,7 +42,7 @@ def test_campos_editados_no_portal_valem_nos_itens_e_no_pedido(cliente, sessao) 
     inicio = cliente.get(f"{base}/formulario").json()
     assert inicio["origem"] == "manifesto" and inicio["versao"] == 0 and inicio["entrada"] == []
     assert [c["chave"] for c in inicio["colunas"]] == ["codigo", "matriz_codigo", "separar_por_custo"]
-    assert inicio["item"] == {"nome": "Empresa", "chave": "codigo", "grupo": "matriz_codigo"} and inicio["pode_editar"]
+    assert inicio["item"] == {"nome": "Empresa", "chave": "codigo", "grupo": "matriz_codigo", "juntos": False} and inicio["pode_editar"]
 
     # Campo inválido: diz qual e por quê, e não grava nada.
     ruim = cliente.put(f"{base}/formulario", json={"entrada": [{"chave": "Comp", "rotulo": ""}], "colunas": []})

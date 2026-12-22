@@ -14,7 +14,8 @@ from uuid import uuid4
 from sqlalchemy.orm import Session
 
 from modules.catalog.domain.itens import previa, validar
-from modules.catalog.infrastructure.repositories.sqlalchemy_itens import SqlAlchemyItemRegistry, ler_empresas_db
+from modules.catalog.infrastructure.repositories.sqlalchemy_itens import SqlAlchemyItemRegistry
+from modules.catalog.infrastructure.cadastro_sqlite import ler_cadastro_db as ler_empresas_db
 from modules.governance.domain.audit import AuditEvent
 from modules.governance.infrastructure.adapters import build_governance_adapters
 

@@ -371,6 +371,11 @@
         "chave": { "$ref": "#/$defs/atributo" },
         "rotulo": { "$ref": "#/$defs/atributo" },
         "grupo": { "$ref": "#/$defs/atributo" },
+        "selecionar": {
+          "description": "false: executar usa todos os itens ativos do cadastro, sem seleção de itens ou filiais. true (padrão): permite escolher itens.",
+          "type": "boolean",
+          "default": true
+        },
         "juntos": {
           "description": "true: todos os itens do pedido vão num job só (uma execução da automação com a lista inteira). Para quem trata vários itens ao mesmo tempo (rodar_lote com janelas) ou entrega um resultado do conjunto, como uma planilha. false (padrão): um job por grupo, ou por item sem grupo.",
           "type": "boolean"

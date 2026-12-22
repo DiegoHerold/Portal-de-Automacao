@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import datetime
 from typing import Any
 from uuid import uuid4
@@ -54,7 +55,8 @@ class SqlAlchemyItemRegistry:
         colunas = de_guardados(form.colunas)
         return ItemSpec(label=base.label, key=base.key, label_attribute=base.label_attribute,
                         group_attribute=base.group_attribute, attributes_schema=para_esquema_json(colunas),
-                        work_attributes=tuple(c.chave for c in colunas if c.afeta_trabalho))
+                        work_attributes=tuple(c.chave for c in colunas if c.afeta_trabalho),
+                        together=base.together, selectable=base.selectable)
 
     def spec_do_manifesto(self, automation_id: int) -> Any:
         """``ItemSpec`` da versão mais recente da automação (None se ela não declara itens)."""
@@ -68,7 +70,9 @@ class SqlAlchemyItemRegistry:
                             label_attribute=normalizado.get("label_attribute"),
                             group_attribute=normalizado.get("group_attribute"),
                             attributes_schema=normalizado.get("attributes_schema"),
-                            work_attributes=tuple(normalizado.get("work_attributes") or ()))
+                            work_attributes=tuple(normalizado.get("work_attributes") or ()),
+                            together=normalizado.get("together") is True,
+                            selectable=normalizado.get("selectable", True) is not False)
         # Manifesto ainda no formato de origem, já guardado: relido sem a conferência do contrato (vale para o que entra).
         lido, _ = parse_automation_manifest(json.dumps(manifesto), conferir_contrato=False)
         return getattr(lido, "items", None) if lido is not None else None
@@ -80,14 +84,39 @@ class SqlAlchemyItemRegistry:
         spec = self.spec_do_manifesto(automation_id)
         do_manifesto = de_esquema_json(spec.attributes_schema, spec.work_attributes) if spec is not None else []
         if form is not None:
-            return Formulario(de_guardados(form.entrada), completar_estrutura(de_guardados(form.colunas), do_manifesto),
+            entrada = de_guardados(form.entrada)
+            manifesto = self.manifesto(automation_id)
+            presentes = {c.chave for c in entrada_do_manifesto(manifesto)}
+            # A versão nova já pode executar sem o campo removido, antes de o SDK se conectar.
+            # Campos criados no Portal ou declarados só em runtime permanecem como estão.
+            retiraveis = {c.chave for c in entrada if c.origem == "automacao" and c.chave not in presentes
+                         and not c.fora_de_uso}
+            if retiraveis and isinstance(manifesto, dict) and any(k in manifesto for k in ("parametros", "parameters")):
+                historicos = self.db.scalars(select(CatalogAutomationVersionRecord.manifest).where(
+                    CatalogAutomationVersionRecord.automation_id == automation_id))
+                declaradas_antes = {c.chave for m in historicos for c in entrada_do_manifesto(m)}
+                entrada = [replace(c, fora_de_uso=True) if c.chave in retiraveis & declaradas_antes else c for c in entrada]
+            return Formulario(entrada, completar_estrutura(de_guardados(form.colunas), do_manifesto),
                               "portal")
         return Formulario(entrada_do_manifesto(self.manifesto(automation_id)), do_manifesto, "manifesto")
 
     def item_da_automacao(self, automation_id: int) -> dict[str, Any] | None:
-        """Nome, chave e grupo do item: do manifesto ou, sem ele, da declaração."""
+        """Nome, chave e grupo do item: do manifesto ou, sem ele, da declaração.
+
+        ``juntos`` (``itens.juntos`` no manifesto, ADR-083): a automação trata a lista inteira numa execução, e o
+        Executar pede todos os itens ativos por padrão (22/12/2026); escolher alguns fica opcional."""
         spec = self.spec(automation_id)
-        return None if spec is None else {"nome": spec.label, "chave": spec.key, "grupo": spec.group_attribute}
+        if spec is None:
+            return None
+        itens = (self.manifesto(automation_id) or {}).get("items")
+        juntos = isinstance(itens, dict) and itens.get("together") is True
+        return {"nome": spec.label, "chave": spec.key, "grupo": spec.group_attribute, "juntos": juntos,
+                **({"selecionar": False} if not spec.selectable else {})}
+
+    def chaves_ativas(self, automation_id: int) -> list[str]:
+        """As chaves de todos os itens ativos: o pedido de "todos" (22/12/2026)."""
+        return list(self.db.scalars(select(AutomationItemRecord.chave).where(
+            AutomationItemRecord.automation_id == automation_id, AutomationItemRecord.ativo.is_(True))))
 
     def versao_do_formulario(self, automation_id: int) -> int:
         form = self.db.get(AutomationFormRecord, automation_id)

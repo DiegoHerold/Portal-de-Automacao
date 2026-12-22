@@ -22,7 +22,8 @@ from modules.catalog.application.itens_importados import ItensComErro, gravar_it
 from modules.catalog.domain.formulario import FormularioInvalido, valores
 from modules.catalog.domain.itens import ItemInvalido, configuracao_de_trabalho, conferir_grupos, previa, validar
 from modules.catalog.infrastructure.orm.models import CatalogAutomationVersionRecord
-from modules.catalog.infrastructure.repositories.sqlalchemy_itens import SqlAlchemyItemRegistry, ler_empresas_db
+from modules.catalog.infrastructure.repositories.sqlalchemy_itens import SqlAlchemyItemRegistry
+from modules.catalog.infrastructure.cadastro_sqlite import ler_cadastro_db as ler_empresas_db
 from modules.governance.domain.audit import AuditEvent
 from modules.governance.infrastructure.adapters import build_governance_adapters
 
@@ -257,7 +258,7 @@ def pedir_execucao_da_automacao(db: Session, automation_id: int, corpo: dict[str
     """O pedido do Executar, sem a checagem de quem pede (a rota confere a pessoa; o webhook, o token).
 
     ``corpo``: ``{"chaves": [...], "com_filiais": bool, "parametros": {...}, "prioridade": int, "maquina_id": str,
-    "maquinas": [str]}``.
+    "maquinas": [str]}``. ``"todos": true`` no lugar de ``chaves``: todos os itens ativos.
     ``maquina_id`` (a janela da máquina): cada job só roda naquela máquina, que precisa poder rodar a automação.
     ``maquinas`` (17/12/2026, o Executar): as máquinas em ordem de prioridade; o job vai à primeira livre da lista
     e a nenhuma outra. Cada uma precisa poder rodar a automação e ter o que ela pede (valores e dados).
@@ -275,6 +276,16 @@ def pedir_execucao_da_automacao(db: Session, automation_id: int, corpo: dict[str
     registro = SqlAlchemyItemRegistry(db)
     spec = registro.spec(automation_id)
     chaves = corpo.get("chaves") or []
+    cadastro_inteiro = spec is not None and not spec.selectable and origem != "pendencia"
+    if cadastro_inteiro and chaves:
+        raise HTTPException(status_code=422, detail="Esta automação executa todos os itens ativos do cadastro; não envie chaves.")
+    if (corpo.get("todos") is True or cadastro_inteiro) and spec is not None:
+        # 22/12/2026: todos os itens ativos de agora (ex.: o DET, que confere todas as empresas a cada execução).
+        if chaves:
+            raise HTTPException(status_code=422, detail="Envie chaves ou todos, não os dois.")
+        chaves = registro.chaves_ativas(automation_id)
+        if not chaves:
+            raise HTTPException(status_code=422, detail="Nenhum item ativo. Cadastre ou importe na aba Itens.")
     # Automação sem itens (ex.: uma conferência geral) roda sem escolher nada.
     minimo = 0 if spec is None else 1
     if not isinstance(chaves, list) or not minimo <= len(chaves) <= 2000:

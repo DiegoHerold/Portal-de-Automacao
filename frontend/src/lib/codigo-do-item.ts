@@ -3,15 +3,12 @@ import type { CSSProperties } from "react";
 const MINIMO = 7;
 const MAXIMO = 20;
 
-/** CNPJ (com letras, no formato novo) ou CPF. */
-const DOCUMENTO = /^(\d{11}|[0-9A-Z]{12}\d{2})$/;
-
 /**
- * O código que vai ao lado do nome numa lista de itens. CNPJ e CPF não vão: basta o nome, e o código fica no `title`.
- * Código curto, como o da Domínio, vai. Item sem nome mostra sempre o código.
+ * Listas mostram apenas o rótulo do item. A chave permanece interna para seleção e execução.
+ * Sem rótulo, a chave é o único valor exibido.
  */
 export function codigoAoLado(item: { chave: string; rotulo?: string | null }): string | null {
-  return item.rotulo && DOCUMENTO.test(item.chave) ? null : item.chave;
+  return item.rotulo?.trim() ? null : item.chave;
 }
 
 /**
