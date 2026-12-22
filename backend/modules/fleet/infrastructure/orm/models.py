@@ -348,6 +348,27 @@ class DistribuicaoRecord(Base):
     criada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     cancelada_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     cancelada_por: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    # ADR-095: fechada por alguém com pendências resolvidas ou aceitas (a aba Distribuição some).
+    encerrada_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    encerrada_por: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+
+class DistribuicaoRascunhoRecord(Base):
+    """A distribuição em configuração (ADR-095): a versão, as máquinas escolhidas e a etapa, guardadas a cada mudança
+    para retomar de qualquer sessão. Uma por automação: duas pessoas não configuram duas ao mesmo tempo."""
+
+    __tablename__ = "distribuicao_rascunhos"
+
+    automation_id: Mapped[int] = mapped_column(ForeignKey("automations.id", ondelete="CASCADE"), primary_key=True)
+    automation_version_id: Mapped[int] = mapped_column(ForeignKey("automation_versions.id", ondelete="CASCADE"),
+                                                       nullable=False)
+    maquinas: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    filtros: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    etapa: Mapped[str] = mapped_column(String(20), nullable=False, default="escolha")
+    criado_por: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    atualizado_por: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
 class DistribuicaoMaquinaRecord(Base):

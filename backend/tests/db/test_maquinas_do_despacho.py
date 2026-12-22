@@ -403,12 +403,13 @@ def test_aviso_e_texto_de_quem_nao_comecou_a_tempo() -> None:
     from datetime import UTC, datetime
 
     from modules.telemetry.application.visao_simples import falha_para_pessoa
-    from modules.telemetry.domain.notificacoes import ERRO, TERMINO, fim_de_execucao
+    from modules.telemetry.domain.notificacoes import FALHA, fim_de_execucao
 
     resumo = "Não começou a tempo: ficou 15 min na fila com máquina livre."
     aviso = fim_de_execucao("exe_1", "cancelled", 1, "DET", datetime.now(UTC), resumo)
-    assert aviso.tipos == {ERRO, TERMINO} and aviso.titulo == "DET: não começou"
-    assert fim_de_execucao("exe_1", "cancelled", 1, "DET", datetime.now(UTC)).tipos == {TERMINO}
+    # ADR-095: um aviso só, de falha (nunca falha e término juntos); cancelada por uma pessoa não avisa.
+    assert aviso is not None and aviso.evento == FALHA and aviso.titulo == "DET" and "fila" in aviso.texto
+    assert fim_de_execucao("exe_1", "cancelled", 1, "DET", datetime.now(UTC)) is None
     texto = falha_para_pessoa("cancelled", resumo)
     assert "fila" in texto["o_que_aconteceu"] and "Continuar" in texto["o_que_fazer"]
     assert falha_para_pessoa("cancelled", None)["o_que_aconteceu"] == "A execução foi cancelada."

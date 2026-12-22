@@ -108,8 +108,10 @@ como mudança do item, com a pendência de origem.
 ## Quem recebe o aviso por e-mail
 
 - **Automação esperando alguém agora** (ADR-094): o aviso sai na hora em que ela pede, no sino e, com o envio ligado,
-  por e-mail com o print da tela. Recebe quem marcou "Item aguardando uma pessoa" em Configurações › Notificações e pode
-  ver a automação, e também quem pediu a execução, mesmo sem ter marcado. O aviso leva a esta página.
+  por e-mail com o print da tela. Recebe quem escolheu receber "Intervenção humana necessária" em Configurações ›
+  Notificações e pode ver a automação; o padrão já inclui quem pediu a execução, o dono do agendamento e as pessoas
+  a quem a pendência foi atribuída (ADR-095). Quem desligou não recebe. O aviso leva a esta página; marcá-lo como lido
+  não resolve a pendência.
 - Quem a automação indicar no e-mail dela (com o botão "Continuar processo").
 - Se a execução terminar com itens aguardando e a automação não mandar aviso em 60 s, o Portal
   manda um e-mail para quem pediu a execução. Sem e-mail válido, a pendência fica só nesta

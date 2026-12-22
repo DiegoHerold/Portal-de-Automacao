@@ -26,9 +26,11 @@ CANAL_EXECUCAO = "portal_execucao"
 CANAL_FILA = "portal_fila"
 # Identidade do Agent mudou (quarentena, revogado, desligado): a conexão dele relê e cai na hora.
 CANAL_AGENT = "portal_agent"
+# Sininho (ADR-095): a chave é o user_id de quem recebeu, leu ou desmarcou um aviso.
+CANAL_SININHO = "portal_sininho"
 from modules.shared.infrastructure.avisos import CANAL_COMANDOS, CANAL_DESPACHO  # noqa: E402
 
-CANAIS = (CANAL_EXECUCAO, CANAL_FILA, CANAL_AGENT, CANAL_COMANDOS)
+CANAIS = (CANAL_EXECUCAO, CANAL_FILA, CANAL_AGENT, CANAL_COMANDOS, CANAL_SININHO)
 
 
 _motor: Any = None

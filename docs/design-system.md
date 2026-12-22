@@ -152,8 +152,9 @@ Histórico para uma execução.
   situação no canto. `node agent/marca/gerar-icone.cjs` gera o `.ico` do executável, do MSI e do
   Setup e o logo da tela do Setup. As cores da marca são fixas e não mudam com o tema. No console,
   o "B" sem o quadrado também é marca d'água do resumo da máquina.
-- **Sino de avisos** no topo (`sino-de-avisos.tsx`): contagem por ler em vermelho, lista dos
-  últimos 20, "Marcar todos como lidos" e atalho para Configurações > Notificações.
+- **Sininho de notificações** no topo (`sino-de-avisos.tsx`): contagem de não lidas em vermelho, Todas/Não lidas,
+  marcar lida ou não lida por aviso, "Marcar todas como lidas", atalho para Configurações > Notificações; fecha
+  clicando fora, com Esc ou ao navegar. Cor de alerta só no ícone de falha e de intervenção.
 - **Filtros** em telas de lista: `FiltrosEscondidos` (`components/shared/filtros-escondidos.tsx`)
   deixa só a busca à mostra e o resto atrás de "Filtros".
 - O rótulo acima do título (`PageTitle eyebrow`) é a **categoria do menu** da tela:

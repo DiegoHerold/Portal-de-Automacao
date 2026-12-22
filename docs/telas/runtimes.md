@@ -36,7 +36,7 @@ Criação, publicação, depreciação e bloqueio vão para a auditoria.
 - Na hora de distribuir uma execução, o Portal só oferece a versão da automação se a versão de runtime dela continuar publicada. Depreciar ou bloquear o runtime tira essas automações da distribuição.
 - Automações em modo direto (entrypoint `externa`, instaladas na própria máquina) não usam runtime do Portal.
 - O Catálogo inclui `powershell` `5.1.0` para as automações com scripts do Windows PowerShell. O Agent usa o executável que já vem com o Windows.
-- Para uma automação Python enviada a máquinas pela aba **Técnico**, o pacote declara a versão exata em `.python-version`. O Agent baixa e confere o runtime assinado dessa versão e monta o ambiente com as wheels e os hashes do pacote. O andamento aparece em **Enviar e acompanhar**.
+- Para uma automação Python enviada a máquinas pela aba **Técnico**, o pacote declara a versão exata em `.python-version`. O Agent baixa e confere o runtime assinado dessa versão e monta o ambiente com as wheels e os hashes do pacote. O andamento aparece na aba temporária **Distribuição** da automação (ADR-095).
 
 ## Aba Python das máquinas (`/runtimes#python`)
 

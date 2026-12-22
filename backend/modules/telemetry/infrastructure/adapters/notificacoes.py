@@ -24,8 +24,31 @@ class _Transacao:
         self.db.commit()
 
 
+def quem_distribui(db: Session) -> Any:
+    """(usuario) -> tem "Máquinas › Gerenciar" (quem distribui versões; ADR-095)."""
+    from modules.access.application.use_cases import PermissionChecker
+    from modules.access.infrastructure.adapters import build_access_adapters
+
+    checador = PermissionChecker(build_access_adapters(db).access)
+    return lambda usuario: checador.has_permission(usuario, "maquinas.gerenciar")
+
+
+def notificacoes(db: Session) -> SqlAlchemyNotificacoes:
+    return SqlAlchemyNotificacoes(db, distribui=quem_distribui(db))
+
+
+def avisar_sininho(usuarios: list[int]) -> None:
+    """Sininho ao vivo: quem recebeu (ou leu) um aviso tem o contador relido na hora. O aviso é só gatilho."""
+    from modules.telemetry.infrastructure.realtime.postgres import CANAL_SININHO, notificar
+
+    for user_id in usuarios:
+        notificar(CANAL_SININHO, str(user_id))
+
+
 def build_detectar(db: Session) -> DetectarOcorrencias:
-    from modules.access.api.authorization import acesso_por_automacao
+    from fastapi import HTTPException
+
+    from modules.access.api.authorization import acesso_por_automacao, ensure_automation_action
     from modules.access.application.use_cases import PermissionChecker
     from modules.access.domain.concessao import CENTRAL_DE_TELAS, VER_EXECUCOES
     from modules.access.infrastructure.adapters import build_access_adapters
@@ -34,14 +57,20 @@ def build_detectar(db: Session) -> DetectarOcorrencias:
     acesso = acesso_por_automacao(db)
     checador = PermissionChecker(build_access_adapters(db).access)
 
-    def pode_ver(usuario: Any, automation_id: int) -> bool:
+    def pode(usuario: Any, acao: str, automation_id: int) -> bool:
+        if acao == "distribuir":
+            try:
+                ensure_automation_action(db, usuario, automation_id, "can_approve")
+            except HTTPException:
+                return False
+            return checador.has_permission(usuario, "maquinas.gerenciar")
         return checador.has_permission(usuario, CENTRAL_DE_TELAS) or acesso.pode(usuario, automation_id, VER_EXECUCOES)
 
     def ver_fila(agora: datetime) -> dict[str, Any]:
         return build_fila(db).ver.execute(agora)
 
-    return DetectarOcorrencias(SqlAlchemyLeituraDeOcorrencias(db), SqlAlchemyNotificacoes(db), ver_fila, pode_ver,
-                               _Transacao(db))
+    return DetectarOcorrencias(SqlAlchemyLeituraDeOcorrencias(db), notificacoes(db), ver_fila, pode,
+                               _Transacao(db), ao_registrar=avisar_sininho)
 
 
 def build_enviar(db: Session, carteiro: Any | None = None) -> EnviarAvisos:
@@ -52,7 +81,7 @@ def build_enviar(db: Session, carteiro: Any | None = None) -> EnviarAvisos:
     escolhido = carteiro if carteiro is not None else montar_carteiro(settings)
     # E-mail centralizado (13/11/2026): cada aviso enviado também aparece em E-mails.
     escolhido = CarteiroQueRegistra(escolhido, SqlAlchemyCorreio(db)) if escolhido is not None else None
-    return EnviarAvisos(SqlAlchemyNotificacoes(db), escolhido,
+    return EnviarAvisos(notificacoes(db), escolhido,
                         _Transacao(db), settings.frontend_url, anexos=lambda o: anexos_da_ocorrencia(db, o))
 
 

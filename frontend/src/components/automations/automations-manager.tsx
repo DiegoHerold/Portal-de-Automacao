@@ -5,6 +5,7 @@ import { AlertTriangle, ArrowDownUp, Plus, Search, Workflow, X } from "lucide-re
 
 import { AutomationCard, AutomationCardSkeleton, type UltimaExecucao } from "@/components/automations/automation-card";
 import { useDisparo } from "@/components/painel/disparo-rapido";
+import { CAMINHO_DAS_ABERTAS, type ResumoDaAberta } from "@/lib/distribuicao";
 import { podeGerenciar, veDetalhesTecnicos } from "@/lib/permissions";
 import { jobsVisiveis, type VisaoFila } from "@/lib/fila";
 import { AutomationForm, emptyAutomationForm, type AutomationFormState } from "@/components/automations/automation-form";
@@ -79,6 +80,10 @@ export function AutomationsManager() {
   const recentes = useApi<{ automacoes: Array<{ automation_id: number; ultima: UltimaExecucao }> }>("/painel/recentes?limite=200",
     { pollMs: 60000 });
   const fila = useApi<VisaoFila>("/fila", { pollMs: 30000 });
+  // ADR-095: a distribuição aberta de cada automação (o Portal só devolve as de quem distribui).
+  const distribuidor = podeGerenciar(user, "maquinas") && veDetalhesTecnicos(user);
+  const abertas = useApi<Array<ResumoDaAberta & { automation_id: number }>>(distribuidor ? CAMINHO_DAS_ABERTAS : null, { pollMs: 15000 });
+  const abertaPor = new Map((Array.isArray(abertas.data) ? abertas.data : []).map((d) => [d.automation_id, d]));
   const executaveis = useApi<{ automacoes: Array<{ id: number }> }>("/painel/executaveis");
   const ultimaPor = new Map<number, UltimaExecucao>();
   for (const r of Array.isArray(recentes.data?.automacoes) ? recentes.data.automacoes : []) ultimaPor.set(r.automation_id, r.ultima);
@@ -326,6 +331,7 @@ export function AutomationsManager() {
               resumo={resumoPor.get(a.id)}
               rodando={rodandoPor.get(a.id) ?? 0}
               naFila={naFilaPor.get(a.id) ?? 0}
+              distribuicao={abertaPor.get(a.id) ?? null}
               ultima={ultimaPor.get(a.id) ?? null}
               onExecutar={a.status !== "archived" && a.is_active && podeExecutar.has(a.id)
                 ? (x) => disparar({ id: x.id, nome: x.name }) : undefined}

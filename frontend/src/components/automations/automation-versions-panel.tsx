@@ -2,10 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
-import { Archive, Ban, FileArchive, KeyRound, Monitor, Package, Plus, Rocket, Send, ShieldCheck, Upload } from "lucide-react";
+import { Ban, FileArchive, KeyRound, Package, Plus, Rocket, Send, ShieldCheck, Upload } from "lucide-react";
 
 import { AssinarVersao, SeloDaAssinatura } from "@/components/automations/assinar-versao";
-import { DestinosDaVersao } from "@/components/automations/destinos-da-versao";
 
 import { EmptyState } from "@/components/shared/empty-state";
 import { SectionCard } from "@/components/shared/section-card";
@@ -25,7 +24,6 @@ import {
   blockAutomationVersion,
   completePackageUpload,
   createAutomationVersion,
-  deprecateAutomationVersion,
   initiatePackageUpload,
   publishAutomationVersion,
   putPackageFile,
@@ -45,7 +43,6 @@ const AUTOMATION_VERSION_ACTIONS = {
   canUpload: (status: string) => !["published", "deprecated", "blocked"].includes(status),
   canValidate: (status: string) => !["published", "deprecated", "blocked"].includes(status),
   canPublish: (status: string) => !["published", "deprecated", "blocked"].includes(status),
-  canDeprecate: (status: string) => status === "published",
   canBlock: (status: string) => status !== "blocked",
 };
 
@@ -63,7 +60,6 @@ export function AutomationVersionsPanel({ automation }: { automation: Automation
   // Publicação assinada (27/11/2026): estado da assinatura de cada versão e o botão "Assinar e publicar".
   const publicacao = useApi<PublicacaoDaAutomacao>(`/publicacao/automacoes/${automation.id}`);
   const [assinando, setAssinando] = useState<AutomationVersionResponse | null>(null);
-  const [enviando, setEnviando] = useState<AutomationVersionResponse | null>(null);
   const [recusa, setRecusa] = useState<string | null>(null);
   const podeEnviar = podeGerenciar(user, "maquinas") && Boolean(publicacao.data?.pode_publicar);
 
@@ -125,11 +121,6 @@ export function AutomationVersionsPanel({ automation }: { automation: Automation
     const validationText = version.validation_errors?.length ? `${version.validation_errors.length} erro(s) conhecidos` : "sem erros conhecidos";
     if (!window.confirm(`Publicar v${version.version}? Última validação: ${validationText}. A versão ficara disponível para Flows.`)) return;
     await runAction(version, "Versão publicada", (t) => publishAutomationVersion(t, version.id));
-  }
-
-  async function handleDeprecate(version: AutomationVersionResponse) {
-    if (!window.confirm("Depreciar esta versão? Ela deixa de ser recomendada para novos usos, mas não e necessariamente bloqueada.")) return;
-    await runAction(version, "Versão depreciada", (t) => deprecateAutomationVersion(t, version.id));
   }
 
   async function handleBlock(version: AutomationVersionResponse) {
@@ -195,14 +186,11 @@ export function AutomationVersionsPanel({ automation }: { automation: Automation
                     {podeEnviar && version.status === "published" && version.package_id &&
                       publicacao.data?.versoes?.[String(version.id)]?.estado === "assinada" && (
                       <>
-                        {/* Fase 3: a prévia por máquina, a confirmação e o acompanhamento (tela própria). */}
+                        {/* ADR-095: Distribuir abre a aba temporária "Distribuição" da automação (configurar, enviar e acompanhar). */}
                         <Button size="sm" asChild>
                           <Link href={telaDeDistribuir(automation.id, version.id)} data-testid="distribuir-versao">
                             <Send className="h-4 w-4" /> Distribuir
                           </Link>
-                        </Button>
-                        <Button size="sm" variant="outline" onClick={() => setEnviando(version)}>
-                          <Monitor className="h-4 w-4" /> Enviar e acompanhar
                         </Button>
                       </>
                     )}
@@ -216,7 +204,6 @@ export function AutomationVersionsPanel({ automation }: { automation: Automation
                     onUpload={() => setUploadTarget(version)}
                     onValidate={() => handleValidate(version)}
                     onPublish={() => handlePublish(version)}
-                    onDeprecate={() => handleDeprecate(version)}
                     onBlock={() => handleBlock(version)}
                     />
                   </div>
@@ -245,8 +232,6 @@ export function AutomationVersionsPanel({ automation }: { automation: Automation
           onFechar={() => { setAssinando(null); void refetch(); }} />
       )}
 
-      {enviando && <DestinosDaVersao id={enviando.id} versao={enviando.version}
-        sha256={enviando.artifact_sha256} fechar={() => setEnviando(null)} />}
       {uploadTarget && (
         <AutomationPackageUploadModal
           version={uploadTarget}
@@ -280,7 +265,6 @@ function VersionActions({
   onUpload,
   onValidate,
   onPublish,
-  onDeprecate,
   onBlock,
 }: {
   version: AutomationVersionResponse;
@@ -291,7 +275,6 @@ function VersionActions({
   onUpload: () => void;
   onValidate: () => void;
   onPublish: () => void;
-  onDeprecate: () => void;
   onBlock: () => void;
 }) {
   return (
@@ -313,11 +296,6 @@ function VersionActions({
       ) : AUTOMATION_VERSION_ACTIONS.canPublish(version.status) && (
         <Button size="sm" disabled={busy || !version.package_id} onClick={onPublish}>
           <Rocket className="h-3.5 w-3.5" /> Publicar
-        </Button>
-      )}
-      {AUTOMATION_VERSION_ACTIONS.canDeprecate(version.status) && (
-        <Button size="sm" variant="outline" disabled={busy} onClick={onDeprecate}>
-          <Archive className="h-3.5 w-3.5" /> Depreciar
         </Button>
       )}
       {AUTOMATION_VERSION_ACTIONS.canBlock(version.status) && (

@@ -12,6 +12,15 @@ Quem pode: aprovar a automação da versão (``can_approve``) e gerenciar máqui
   da distribuição na máquina, ``{situacao, revisao, iniciada_em, atualizada_em, recebido_em, etapas, testes,
   configuracao_faltando}``; 404 enquanto a máquina não mandou.
 
+ADR-095, a distribuição aberta (a aba temporária da automação):
+- ``GET /distribuicoes/abertas``: a aberta de cada automação que a pessoa distribui (em configuração, distribuindo
+  ou com pendências), para o indicador do Catálogo. Sem "Máquinas › Gerenciar": lista vazia.
+- ``GET /automations/{id}/distribuicao-aberta``: a aberta desta automação, com o rascunho ou o detalhe.
+- ``PUT /automations/{id}/distribuicao-aberta/rascunho`` ``{versao_id, maquinas, filtros, etapa}``: guarda a
+  configuração (a cada mudança). ``DELETE`` descarta.
+- ``POST /distribuicoes/{id}/encerrar``: fecha a com pendências. ``POST /distribuicoes/{id}/tentar-de-novo``: põe
+  de novo na fila só as máquinas que falharam.
+
 Agent 0.5.0: cada máquina com ``erro_codigo`` e cada etapa com ``error_code`` trazem ``erro_explicado`` ``{codigo,
 titulo, o_que_fazer, quem_resolve, tenta_de_novo}``, do catálogo único (``contracts/errors/v1/catalogo.json``).
 """
@@ -28,6 +37,7 @@ from infrastructure.database import get_db
 from modules.access.api.authorization import ensure_automation_action, ensure_permission
 from modules.access.api.dependencies import get_current_user
 from modules.fleet.application.distribuicoes import DistribuicaoRecusada
+from modules.fleet.infrastructure import distribuicao_aberta as aberta
 from modules.fleet.infrastructure.distribuicoes import admitir_na_fila, montar_distribuicoes
 from modules.fleet.infrastructure.implantacoes import montar_implantacoes
 from modules.fleet.infrastructure.versoes_do_agent import avisar
@@ -44,6 +54,10 @@ def _explicado(detalhe: dict[str, Any]) -> dict[str, Any]:
 
 
 def _recusa(exc: DistribuicaoRecusada) -> HTTPException:
+    return http_error(exc.status, exc.codigo, exc.mensagem, exc.detalhes)
+
+
+def _recusa_aberta(exc: aberta.DistribuicaoAbertaRecusada) -> HTTPException:
     return http_error(exc.status, exc.codigo, exc.mensagem, exc.detalhes)
 
 
@@ -85,11 +99,17 @@ def criar(corpo: dict[str, Any] = Body(...), db: Session = Depends(get_db),
     versao_id = corpo.get("versao_id")
     if not isinstance(versao_id, int) or isinstance(versao_id, bool) or versao_id < 1:
         raise http_error(status.HTTP_422_UNPROCESSABLE_ENTITY, "VALIDATION_ERROR", "Informe a versão (versao_id).")
-    _conferir_acesso(db, user, _automacao_da_versao(db, versao_id))
+    automation_id = _automacao_da_versao(db, versao_id)
+    _conferir_acesso(db, user, automation_id)
     servico = montar_distribuicoes(db)
     try:
+        aberta.conferir_antes_de_criar(db, automation_id)
         dist_id = servico.criar(versao_id, corpo, int(user.id))
+        aberta.depois_de_criar(db, automation_id, dist_id, int(user.id))
         db.commit()
+    except aberta.DistribuicaoAbertaRecusada as exc:
+        db.rollback()
+        raise _recusa_aberta(exc) from exc
     except DistribuicaoRecusada as exc:
         db.rollback()
         raise _recusa(exc) from exc
@@ -121,6 +141,94 @@ def listar(versao_id: int | None = Query(None, ge=1), automation_id: int | None 
         return vistas[automacao]
 
     return montar_distribuicoes(db).listar(version_id=versao_id, automation_id=automation_id, pode_ver=pode_ver)
+
+
+@router.get("/distribuicoes/abertas")
+def abertas(db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> Any:
+    try:
+        ensure_permission(db, user, "maquinas.gerenciar")
+    except HTTPException:
+        return []
+    saida = []
+    for automation_id, resumo in aberta.abertas(db).items():
+        try:
+            ensure_automation_action(db, user, automation_id, "can_approve")
+        except HTTPException:
+            continue
+        saida.append({"automation_id": automation_id, **{k: v for k, v in resumo.items() if k != "por"}})
+    return saida
+
+
+@router.get("/automations/{automation_id}/distribuicao-aberta")
+def da_automacao(automation_id: int, db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> Any:
+    """A distribuição aberta desta automação: ``{aberta: null}`` sem nenhuma (ou para quem não distribui)."""
+    try:
+        _conferir_acesso(db, user, automation_id)
+    except HTTPException:
+        return {"aberta": None}
+    resumo = aberta.abertas(db, [automation_id]).get(automation_id)
+    if resumo is None:
+        return {"aberta": None}
+    saida: dict[str, Any] = {"aberta": {k: v for k, v in resumo.items() if k != "por"}}
+    if resumo["tipo"] == aberta.CONFIGURACAO:
+        saida["rascunho"] = aberta.rascunho(db, automation_id)
+    else:
+        saida["distribuicao"] = _explicado(montar_distribuicoes(db).detalhe(resumo["distribuicao_id"]))
+    return saida
+
+
+@router.put("/automations/{automation_id}/distribuicao-aberta/rascunho")
+def guardar_rascunho(automation_id: int, corpo: dict[str, Any] = Body(...), db: Session = Depends(get_db),
+                     user: Any = Depends(get_current_user)) -> Any:
+    _conferir_acesso(db, user, automation_id)
+    versao_id = corpo.get("versao_id")
+    if isinstance(versao_id, int) and not isinstance(versao_id, bool) and _automacao_da_versao(db, versao_id) != automation_id:
+        raise http_error(status.HTTP_422_UNPROCESSABLE_ENTITY, "VALIDATION_ERROR", "A versão é de outra automação.")
+    try:
+        guardado = aberta.guardar_rascunho(db, automation_id, corpo, int(user.id))
+        db.commit()
+    except aberta.DistribuicaoAbertaRecusada as exc:
+        db.rollback()
+        raise _recusa_aberta(exc) from exc
+    return guardado
+
+
+@router.delete("/automations/{automation_id}/distribuicao-aberta/rascunho")
+def descartar_rascunho(automation_id: int, db: Session = Depends(get_db),
+                       user: Any = Depends(get_current_user)) -> dict[str, bool]:
+    _conferir_acesso(db, user, automation_id)
+    descartado = aberta.descartar_rascunho(db, automation_id)
+    db.commit()
+    return {"descartado": descartado}
+
+
+@router.post("/distribuicoes/{dist_id}/encerrar")
+def encerrar(dist_id: str, db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> Any:
+    _distribuicao_permitida(db, user, dist_id)
+    try:
+        aberta.encerrar(db, dist_id, int(user.id))
+        db.commit()
+    except aberta.DistribuicaoAbertaRecusada as exc:
+        db.rollback()
+        raise _recusa_aberta(exc) from exc
+    return _explicado(montar_distribuicoes(db).detalhe(dist_id))
+
+
+@router.post("/distribuicoes/{dist_id}/tentar-de-novo")
+def tentar_de_novo_as_que_falharam(dist_id: str, db: Session = Depends(get_db),
+                                   user: Any = Depends(get_current_user)) -> Any:
+    """Só as máquinas que falharam, não atendem ou foram bloqueadas voltam à fila; as prontas não recebem de novo."""
+    servico = _distribuicao_permitida(db, user, dist_id)
+    recusadas: dict[str, str] = {}
+    for machine_id in aberta.maquinas_para_tentar_de_novo(db, dist_id):
+        try:
+            servico.tentar_de_novo(dist_id, machine_id, int(user.id))
+            db.commit()
+        except DistribuicaoRecusada as exc:
+            db.rollback()
+            recusadas[machine_id] = exc.mensagem
+    admitir_na_fila(db)
+    return {**_explicado(montar_distribuicoes(db).detalhe(dist_id)), "recusadas": recusadas}
 
 
 @router.get("/distribuicoes/{dist_id}")

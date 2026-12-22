@@ -1,11 +1,12 @@
 import Link from "next/link";
-import { Archive, ArrowUpCircle, Pencil, Play, Trash2 } from "lucide-react";
+import { Archive, ArrowUpCircle, Pencil, Play, Send, Trash2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SITUACOES } from "@/lib/acompanhar";
 import { origemDoCartao, type ResumoDoCatalogo } from "@/lib/catalogo";
+import { rotuloDaAberta, telaDaAbaDeDistribuicao, TOM_DA_ABERTA, type ResumoDaAberta } from "@/lib/distribuicao";
 import { relativo } from "@/lib/fila";
 import { cn } from "@/lib/utils";
 import type { Automation } from "@/types/automation";
@@ -25,6 +26,7 @@ export function AutomationCard({
   resumo,
   rodando = 0,
   naFila = 0,
+  distribuicao,
   ultima,
   onExecutar,
   onEdit,
@@ -40,6 +42,8 @@ export function AutomationCard({
   rodando?: number;
   /** Jobs desta automação esperando na Fila. */
   naFila?: number;
+  /** ADR-095: a distribuição aberta (só para quem distribui); o selo leva à aba temporária. */
+  distribuicao?: ResumoDaAberta | null;
   ultima?: UltimaExecucao | null;
   /** Só aparece para quem pode executar. */
   onExecutar?: (automation: Automation) => void;
@@ -92,7 +96,7 @@ export function AutomationCard({
           )}
         </div>
 
-        {(arquivada || !automation.is_active || rodando > 0 || naFila > 0 || resumo?.atualizacao_disponivel) && (
+        {(arquivada || !automation.is_active || rodando > 0 || naFila > 0 || resumo?.atualizacao_disponivel || distribuicao) && (
           <div className="flex flex-wrap items-center gap-2">
             {arquivada && <Badge tone="neutral">Arquivada</Badge>}
             {!arquivada && !automation.is_active && <Badge tone="neutral">Inativa</Badge>}
@@ -102,6 +106,12 @@ export function AutomationCard({
               </span>
             )}
             {naFila > 0 && <Badge tone="info">{naFila} na fila</Badge>}
+            {distribuicao && (
+              <Link href={telaDaAbaDeDistribuicao(automation.id)} data-testid="selo-distribuicao" data-tipo={distribuicao.tipo}
+                className="pointer-events-auto relative z-10 hover:underline" onClick={(e) => e.stopPropagation()}>
+                <Badge tone={TOM_DA_ABERTA[distribuicao.tipo]}><Send className="h-3.5 w-3.5" aria-hidden /> {rotuloDaAberta(distribuicao)}</Badge>
+              </Link>
+            )}
             {resumo?.atualizacao_disponivel && !arquivada && (
               <span className="flex items-center gap-1 rounded-md bg-warning/15 px-2 py-0.5 text-xs font-medium text-warning" data-testid="atualizacao-disponivel"
                 title="A última verificação achou um commit novo no GitHub. Publique a nova versão pela aba Técnico.">

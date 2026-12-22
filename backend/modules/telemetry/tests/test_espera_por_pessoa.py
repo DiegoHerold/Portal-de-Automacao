@@ -6,8 +6,8 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 from modules.telemetry.application.use_cases.notificacoes import EnviarAvisos
-from modules.telemetry.domain.notificacoes import ATENCAO, Pessoa, pessoa_agora
-from modules.telemetry.tests.test_detectar_notificacoes import AGORA, Avisos, Leitor, _detectar, _fila
+from modules.telemetry.domain.notificacoes import INTERVENCAO, NENHUMA, Destino, Escolha, pessoa_agora
+from modules.telemetry.tests.test_detectar_notificacoes import AGORA, Avisos, Leitor, _detectar, _fila, pessoa
 
 
 def _espera(**extra):
@@ -16,54 +16,32 @@ def _espera(**extra):
             "item_rotulo": None, "desde": AGORA - timedelta(seconds=5), "solicitante_id": 9, **extra}
 
 
-class LeitorComEspera(Leitor):
-    def __init__(self, esperas) -> None:
-        super().__init__()
-        self._e = esperas
-
-    def esperas_por_pessoa(self):
-        return self._e
-
-
-class AvisosComSolicitante(Avisos):
-    def __init__(self, pessoas, solicitante=None) -> None:
-        super().__init__(pessoas)
-        self._sol = solicitante
-
-    def pessoa(self, user_id):
-        return (self._sol, f"usuario-{user_id}") if self._sol and self._sol.user_id == user_id else None
-
-
-def test_texto_diz_onde_o_que_fazer_e_o_prazo() -> None:
-    o = pessoa_agora("att_1:7", "exe_1", 3, "DET", "MAQ10", "CAPTCHA no gov.br", "Resolva o desafio no Chrome.", 600,
+def test_texto_diz_o_que_fazer_e_o_prazo_sem_nome_de_maquina() -> None:
+    o = pessoa_agora("att_1:7", "exe_1", 3, "DET", "CAPTCHA no gov.br", "Resolva o desafio no Chrome.", 600,
                      "123", AGORA, 9)
-    assert o.chave == "pessoa:att_1:7" and o.tipos == frozenset({ATENCAO}) and o.link == "/pendencias"
-    assert o.titulo == "DET: precisa de você agora" and o.sempre_para == 9
-    assert o.texto == ("CAPTCHA no gov.br na máquina MAQ10 (item 123). Resolva o desafio no Chrome. "
-                       "Se ninguém resolver em 10 min, a execução é encerrada.")
+    assert o.chave == "pessoa:att_1:7" and o.evento == INTERVENCAO and o.link == "/pendencias"
+    assert o.titulo == "DET" and o.solicitante == 9
+    assert o.texto == ("A execução está aguardando uma pessoa: CAPTCHA no gov.br. Item: 123. "
+                       "Resolva o desafio no Chrome. Se ninguém resolver em 10 min, a execução é encerrada.")
+    assert "MAQ10" not in o.texto
 
 
-def test_quem_ligou_atencao_e_quem_pediu_recebem_uma_vez_cada() -> None:
-    ligou = Pessoa(1, "ana@x.invalid", False, frozenset({ATENCAO}))
-    pediu = Pessoa(9, "bia@x.invalid", False, frozenset())
-    avisos = AvisosComSolicitante([ligou], pediu)
+def test_quem_pediu_recebe_pelo_padrao_e_os_outros_nao() -> None:
+    avisos = Avisos([pessoa(1), pessoa(9)])
     ver, _ = _fila()
-    assert _detectar(LeitorComEspera([_espera()]), avisos, ver).execute() == {"ocorrencias": 1, "avisos": 2}
-    assert avisos.gravadas == [("pessoa:att_1:7", [(1, "ana@x.invalid"), (9, "bia@x.invalid")])]
+    assert _detectar(Leitor(esperas=[_espera()]), avisos, ver).execute() == {"ocorrencias": 1, "avisos": 1}
+    assert avisos.gravadas == [("pessoa:att_1:7", [Destino(9, True, None)])]
 
 
-def test_quem_pediu_e_ja_recebe_pelo_tipo_nao_repete() -> None:
-    pediu = Pessoa(9, "bia@x.invalid", False, frozenset({ATENCAO}))
-    avisos = AvisosComSolicitante([pediu], pediu)
-    ver, _ = _fila()
-    _detectar(LeitorComEspera([_espera()]), avisos, ver).execute()
-    assert avisos.gravadas == [("pessoa:att_1:7", [(9, "bia@x.invalid")])]
+def test_quem_pediu_e_desligou_a_intervencao_nao_recebe() -> None:
+    avisos = Avisos([pessoa(9, intervencao=Escolha(NENHUMA))])
+    _detectar(Leitor(esperas=[_espera()]), avisos, _fila()[0]).execute()
+    assert avisos.gravadas == [("pessoa:att_1:7", [])]
 
 
 def test_quem_pediu_sem_ver_a_automacao_nao_recebe() -> None:
-    avisos = AvisosComSolicitante([], Pessoa(9, "bia@x.invalid", False, frozenset()))
-    ver, _ = _fila()
-    _detectar(LeitorComEspera([_espera()]), avisos, ver, pode=lambda u, a: False).execute()
+    avisos = Avisos([pessoa(9)])
+    _detectar(Leitor(esperas=[_espera()]), avisos, _fila()[0], pode=lambda u, acao, a: False).execute()
     assert avisos.gravadas == [("pessoa:att_1:7", [])]
 
 
@@ -110,9 +88,9 @@ def test_print_vai_no_email_da_espera_e_e_lido_uma_vez_por_ocorrencia() -> None:
 
 
 def test_espera_avisa_uma_vez_so() -> None:
-    avisos = AvisosComSolicitante([Pessoa(1, "ana@x.invalid", False, frozenset({ATENCAO}))])
+    avisos = Avisos([pessoa(9)])
     ver, _f = _fila()
-    leitor = LeitorComEspera([_espera()])
+    leitor = Leitor(esperas=[_espera()])
     _detectar(leitor, avisos, ver).execute()
     _detectar(leitor, avisos, ver).execute()
     assert len(avisos.gravadas) == 1

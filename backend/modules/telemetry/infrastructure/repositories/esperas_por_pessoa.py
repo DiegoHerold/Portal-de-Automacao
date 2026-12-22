@@ -68,10 +68,10 @@ def abertas(db: Session) -> list[dict[str, Any]]:
 
 
 def _solicitante(db: Session, execution_id: str) -> int | None:
-    from modules.orchestration.infrastructure.orm.models import OrchestrationExecutionRecord
+    """Quem pediu; num agendamento, o dono dele (ADR-095). Webhook não tem uma pessoa."""
+    from modules.telemetry.infrastructure.repositories.sqlalchemy_notificacoes import SqlAlchemyLeituraDeOcorrencias
 
-    quem = db.scalar(select(OrchestrationExecutionRecord.requested_by).where(OrchestrationExecutionRecord.id == execution_id))
-    return int(quem) if quem and str(quem).isdigit() else None  # agendamento e webhook não têm uma pessoa
+    return SqlAlchemyLeituraDeOcorrencias(db).solicitantes([execution_id]).get(execution_id)
 
 
 def vencidas(db: Session, agora: datetime, folga: timedelta) -> list[dict[str, Any]]:

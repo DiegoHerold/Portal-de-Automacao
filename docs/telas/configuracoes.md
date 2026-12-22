@@ -21,16 +21,47 @@ Em tela larga, o título e as abas ficam parados: só o conteúdo da aba rola, e
 
 ### Notificações
 
-- O estado do envio por e-mail: desligado ou incompleto (os avisos aparecem só no sino) ou ligado (também chegam por e-mail, um por evento no máximo), e o e-mail da pessoa.
-- Os tipos de aviso, cada um com uma caixa de marcar:
-  - **Erro numa execução**: uma execução que a pessoa pode ver terminou com erro.
-  - **Item aguardando uma pessoa**: um item parou e precisa de alguém. Vale também para a automação que espera alguém
-    agir na máquina agora, como um CAPTCHA (ADR-094): o aviso sai na hora, leva a Pendências e o e-mail traz o print
-    da tela. Quem pediu a execução recebe esse aviso mesmo sem ter marcado o tipo.
-  - **Término de execução**: uma execução que a pessoa pode ver terminou (com ou sem erro).
-  - **Máquina offline** (só gestores): uma máquina parou de dar sinal.
-  - **Fila parada** (só gestores): há jobs esperando e nenhum começa há mais que o tempo escolhido (5 a 1440 minutos; padrão 30).
-- Botão **Salvar notificações**.
+Ter acesso a uma informação não liga aviso dela (ADR-095). Cada pessoa escolhe, por acontecimento, **de quem**
+receber e **por onde**. O perfil só decide quais acontecimentos aparecem para escolher.
+
+- **E-mail para os avisos**: o endereço que recebe os e-mails desta pessoa (vazio: o e-mail da conta). Não há
+  endereço geral de TI. Ao lado, o estado do envio: desligado ou incompleto no Portal (os avisos ficam só no sininho)
+  ou ligado.
+- Grupo **Execuções** (todos):
+  - **Intervenção humana necessária**: uma execução ou item precisa de alguém (CAPTCHA, informação, documento,
+    conferência). Um aviso por motivo e execução; o CAPTCHA (ADR-094) sai na hora e o e-mail traz o print da tela.
+    De quem: Não receber, Minhas execuções e pendências atribuídas a mim, Automações selecionadas, Todas as
+    automações às quais tenho acesso.
+  - **Execução concluída**: terminou com sucesso ("48 itens processados").
+  - **Execução com falha**: terminou com erro, parte dos itens com falha, tempo esgotado, perdida, ou foi encerrada
+    pelo Portal. Um aviso só, com o resumo; nunca falha e concluída juntas. Cancelada por uma pessoa não avisa.
+  - Para concluída e falha, "Minhas" é **Minhas execuções e agendamentos**: as que a pessoa pediu e as dos
+    agendamentos que ela criou.
+- Grupo **Administração e infraestrutura** (só aparece o que a pessoa pode usar):
+  - **Resultado de distribuição** (quem distribui versões): um aviso por distribuição, concluída ou com pendências.
+    De quem: Não receber, Distribuições iniciadas por mim, Todas as distribuições às quais tenho acesso.
+  - **Máquina ou Agent indisponível** e **Fila sem processamento** (administradores e gestores): Não receber ou
+    Receber alertas de infraestrutura. Máquina: um aviso por queda (desativada ou em manutenção não avisa).
+    Fila: só quando há execuções esperando por um motivo anormal há 15 min; máquinas ocupadas não contam.
+- Cada acontecimento tem **No portal** (sininho) e **Por e-mail**. "Não receber" desliga os dois; os dois desligados
+  também valem como não receber.
+- **Automações selecionadas** abre a lista das automações que a pessoa vê, com busca.
+- **Salvar preferências** e **Restaurar padrão**.
+- Padrão de quem nunca escolheu: Minhas para intervenção, concluída e falha (e distribuições iniciadas por mim, para
+  quem distribui), só no portal; infraestrutura desligada. Vale igual para operador, gestor e administrador.
+
+### Sininho de notificações (no topo, em todas as telas)
+
+- O número mostra só as não lidas e some quando não há nenhuma. Atualiza na hora (aviso novo, lida, não lida),
+  também em outra aba ou aparelho, e relê ao voltar a conexão.
+- O painel tem **Notificações**, o atalho para estas preferências, **Fechar**, os filtros **Todas** e **Não lidas**,
+  **Marcar todas como lidas**, a lista e **Carregar anteriores**.
+- Cada aviso: ícone do tipo, título, resumo, há quanto tempo, a ação ("Ver pendência", "Ver execução"...) e o botão
+  de marcar como lida ou não lida, sem abrir. Abrir um aviso marca só ele como lido. Abrir o painel não marca nada.
+- Fecha pelo próprio sininho, pelo X, clicando fora, com Esc, ao abrir um aviso e ao mudar de tela.
+- Ler um aviso não resolve a pendência nem mexe na execução ou na distribuição. Pendência já resolvida por outra
+  pessoa aparece como **Já resolvida**; execução que já terminou, **Execução já encerrada**.
+- Os avisos antigos saem sozinhos pela limpeza do sistema (Governança › Limpeza, "Notificações", 7 dias por padrão).
 
 ### Conta e aparência
 
@@ -70,7 +101,7 @@ O estado de cada versão (aguardando, assinada, sem assinatura) fica na própria
 ## O que dá para fazer
 
 - **Ligar ou desligar uma tela no menu**: vale na hora. A escolha (e a ordem) fica **neste navegador**. **Restaurar padrão** volta itens e ordem ao padrão. Uma tela fora do menu continua acessível por aqui.
-- **Salvar notificações**: grava os tipos marcados e o tempo da fila parada. Nada vem ligado: cada pessoa escolhe. Erro, atenção e término chegam só das automações que a pessoa pode ver.
+- **Salvar preferências**: grava, por acontecimento, de quem e por onde. O Portal confere tudo de novo ao gerar cada aviso: o que a pessoa desligou não chega, e só chega o que ela pode ver.
 - **Trocar a senha**: pede a senha atual. Regras da senha nova: 8 a 128 caracteres, não ser um caractere repetido, não conter o nome do e-mail, e ser diferente da atual. Ao trocar, os navegadores confiáveis e os links de senha pendentes deixam de valer, e chega um e-mail avisando da troca.
 - **Esquecer todos** os navegadores: no próximo login, todos pedem o código por e-mail.
 - **Ligar conta Microsoft**: leva à Microsoft, que pede para escolher a conta; na volta, o Portal grava a ligação e a pessoa passa a poder usar **Entrar com Microsoft** no login. Regras:
@@ -150,7 +181,7 @@ Detalhes que o código confirma:
 - **Conta Microsoft**: qualquer pessoa ativa liga a própria (usuário de conta de serviço não). Desligar é em Usuários, com `usuarios.gerenciar`.
 - **Menu e atalhos** mostra só as telas que o papel da pessoa abre (na visão simples, só as abas de trabalho; regra
   `abaAcessivel` em `frontend/src/lib/permissions.ts`, a mesma da guarda das rotas e da busca).
-- Os avisos **Máquina offline** e **Fila parada** só aparecem para os papéis `admin` e `manager`.
+- Os avisos **Máquina ou Agent indisponível** e **Fila sem processamento** só aparecem para os papéis `admin` e `manager`; **Resultado de distribuição**, para quem gerencia máquinas e publica versões de alguma automação. O backend recusa (`422`) evento fora do perfil.
 - **Integrações**: a página abre para qualquer pessoa logada, mas listar, conectar, testar, trocar o token, desativar, reativar e apagar exigem `automacoes.gerenciar` (sem ela, a lista mostra o erro do backend).
 - **Publicação**: só o papel `admin` vê a aba e usa as rotas (`403` para os outros). Preparar a declaração exige também a conta Microsoft do publicador.
 
@@ -159,7 +190,9 @@ Detalhes que o código confirma:
 - Tela: `frontend/src/app/(dashboard)/settings/page.tsx`, `frontend/src/components/settings/settings-panel.tsx`, `frontend/src/components/settings/areas-do-portal.tsx`, `frontend/src/components/settings/notificacoes.tsx`, `frontend/src/components/settings/senha-e-acesso.tsx`, `frontend/src/components/settings/conta-microsoft.tsx`, `frontend/src/components/settings/publicacao.tsx` e `frontend/src/lib/publicacao.ts`; integrações em `frontend/src/app/(dashboard)/settings/integrations/page.tsx`, `frontend/src/components/settings/github-integrations-panel.tsx` e `frontend/src/components/settings/github-conexoes.tsx` (conectar com token, a linha de cada conexão e Trocar token; situações em `frontend/src/lib/status.ts`) (backend: `backend/modules/catalog/api/github_integrations.py`, `backend/modules/catalog/infrastructure/github_conexao.py`, `backend/infrastructure/github/device.py` e `client.py`)
 - Preferências locais: `frontend/src/lib/menu.ts` (itens e ordem do menu), `frontend/src/components/theme/theme-provider.tsx` (tema), `frontend/src/lib/auth.ts` (navegador confiável)
 - API:
-  - `GET /notificacoes/preferencias` e `PUT /notificacoes/preferencias` (`{"tipos": [...], "fila_minutos": 30}`).
+  - `GET /notificacoes/preferencias` — `{grupos [{id, titulo, eventos [{evento, nome, descricao, abrangencias [{valor, rotulo}], escolha {abrangencia, portal, email, automacoes}, configurada}]}], automacoes [{id, nome}], email_da_conta, email_destino, envio_por_email}`.
+  - `PUT /notificacoes/preferencias` `{eventos {<evento>: {abrangencia, portal, email, automacoes}}, email_destino}` — evento fora do perfil, automação que a pessoa não vê ou e-mail inválido: `422`. `POST /notificacoes/preferencias/padrao` volta ao padrão.
+  - Sininho: `GET /notificacoes?limite=&so_nao_lidas=&antes=` (`{avisos [{id, evento, titulo, texto, link, quando, lida, situacao_atual}], nao_lidas, cursor}`), `POST /notificacoes/lidas` `{ids?}` (sem ids: todas), `POST /notificacoes/nao-lidas` `{ids}` e `GET /notificacoes/avisos` (SSE, "mudou" quando algo muda para a pessoa).
   - `POST /auth/trocar-senha` (`{"atual", "nova"}`).
   - `GET /auth/navegadores` e `DELETE /auth/navegadores`.
   - `GET /auth/opcoes` — `{"microsoft": true|false}`: mostra ou não a Conta Microsoft.
@@ -184,7 +217,7 @@ Detalhes que o código confirma:
   - `GET /publicacao/declaracao/pedidos/{id}` (admin) — o `pedido-de-declaracao.json` (anexo).
   - `POST /publicacao/declaracao` (admin, multipart `arquivo`) — `201 {situacao: "recebida", sequencia, valida_ate, chaves}`, `200 {situacao: "ja_valia"}`, `422 {erro, codigo}` (`MANIFESTO_INVALIDO`, `RAIZ_INVALIDA`, `DECLARACAO_VENCIDA`, `DECLARACAO_ANTIGA`), `409` raiz não criada, `413` acima de 64 KB.
 - Regras no backend:
-  - `backend/modules/telemetry/api/notificacoes.py` e `backend/modules/telemetry/domain/notificacoes.py` (tipos, só gestores, faixa da fila parada)
+  - `backend/modules/telemetry/api/notificacoes.py` e `backend/modules/telemetry/domain/notificacoes.py` (eventos, abrangências, padrões, quem recebe e os textos), `backend/modules/telemetry/application/use_cases/notificacoes.py` (detectar e enviar) e `backend/modules/telemetry/infrastructure/repositories/sqlalchemy_notificacoes.py`; tela do sininho em `frontend/src/components/layout/sino-de-avisos.tsx`
   - `backend/modules/access/api/acesso.py` e `backend/modules/access/application/acesso.py` (trocar senha, navegadores confiáveis)
   - `backend/modules/access/api/login_microsoft.py` e `backend/modules/access/application/login_microsoft.py` (ligar a conta Microsoft; ver [Login](login.md))
   - `backend/modules/catalog/api/github_integrations.py` (conectar por token ou pelo código, testar, trocar, desativar, apagar, callback, `automacoes.gerenciar`)

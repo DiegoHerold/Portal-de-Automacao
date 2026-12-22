@@ -267,7 +267,7 @@ class EfeitosDoPortal:
         self.db.flush()
         link = f"/pendencias/decisoes/{decisao.id}"
         SqlAlchemyNotificacoes(self.db).registrar(
-            Ocorrencia(chave=f"decisao:{decisao.id}", tipos=frozenset({"fluxo"}), titulo=f"Fluxo {self.fluxo_nome}: sua decisão"[:300],
+            Ocorrencia(chave=f"decisao:{decisao.id}", evento="fluxo", titulo=f"Fluxo {self.fluxo_nome}: sua decisão"[:300],
                        texto=pergunta[:2000], quando=self.agora(), link=link), pessoas)
         self._email_da_decisao(decisao, [email for _, email in pessoas if email], get_settings().frontend_url.rstrip("/") + link)
         return {"tipo": "decisao", "decisao": decisao.id}
@@ -323,6 +323,6 @@ class EfeitosDoPortal:
         pessoas = self._pessoas(para)
         chave = f"fluxo:{self.execucao.id}:{bloco}:{self.execucao.estado.get('passos', 0)}:{len(texto_do_aviso)}"
         SqlAlchemyNotificacoes(self.db).registrar(
-            Ocorrencia(chave=chave[:300], tipos=frozenset({"fluxo"}), titulo=f"Fluxo {self.fluxo_nome}"[:300],
+            Ocorrencia(chave=chave[:300], evento="fluxo", titulo=f"Fluxo {self.fluxo_nome}"[:300],
                        texto=texto(texto_do_aviso)[:2000], quando=self.agora(), link=f"/flows/execucoes/{self.execucao.id}"),
             pessoas)

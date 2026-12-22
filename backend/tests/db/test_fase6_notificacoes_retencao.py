@@ -58,54 +58,75 @@ def _eventos(cliente, job, roteiro: Roteiro) -> None:
     assert r.status_code == 200 and r.json()["recusados"] == [], r.text
 
 
-def _avisos(sessao, chave: str) -> list[tuple[str, str]]:
+def _avisos(sessao, chave: str) -> list[tuple[int, bool, str]]:
+    """Quem recebeu o aviso: (pessoa, no portal, situação do e-mail)."""
     return sorted(sessao.execute(text(
-        "SELECT d.email, d.email_status FROM notification_deliveries d JOIN notifications n ON n.id = d.notification_id"
-        " WHERE n.chave = :c"), {"c": chave}).all())
+        "SELECT d.user_id, d.no_portal, d.email_status FROM notification_deliveries d"
+        " JOIN notifications n ON n.id = d.notification_id WHERE n.chave = :c"), {"c": chave}).all())
 
 
-# -- Notificações ----------------------------------------------------------------------------
+def _escolha(abrangencia: str, portal: bool = True, email: bool = False, automacoes: list[int] | None = None) -> dict:
+    return {"abrangencia": abrangencia, "portal": portal, "email": email, "automacoes": automacoes or []}
 
-def test_notificacoes_quem_recebe_sem_repetir_aviso_no_portal_e_email_desligado(cliente, sessao) -> None:
+
+# -- Notificações (ADR-095) ------------------------------------------------------------------
+
+def test_notificacoes_por_evento_respeitam_cada_pessoa_sem_repetir(cliente, sessao) -> None:
+    """Permissão não é aviso: cada pessoa escolhe, por evento, de quem recebe e por onde. O administrador, pelo padrão,
+    só recebe o que é dele; outro escolhe receber tudo. Quem não vê a automação não recebe, mesmo pedindo "todas"."""
     from modules.telemetry.infrastructure.adapters.notificacoes import build_detectar, build_enviar
 
     automation_id, version_id = automacao(sessao)
-    gestor, email_gestor = _usuario(sessao, "admin")
+    outra_id, _ = automacao(sessao)
+    admin_padrao, _ = _usuario(sessao, "admin")
+    admin_tudo, email_admin_tudo = _usuario(sessao, "admin")
     operador, email_operador = _usuario(sessao, "operator")
+    calado, _ = _usuario(sessao, "operator")
     sem_acesso, _ = _usuario(sessao, "sem_permissao")  # papel sem nenhuma permissão (o "operator" padrão vê por categoria)
     _conceder(sessao, automation_id, operador, ["ver_execucoes"])
+    _conceder(sessao, automation_id, calado, ["ver_execucoes"])
 
     with como(cliente, operador, "operator"):
-        recusa = cliente.put("/api/v1/notificacoes/preferencias", json={"tipos": ["maquina_offline"], "fila_minutos": 30})
-        assert recusa.status_code == 422 and "administradores e gestores" in recusa.text
-        pref = cliente.put("/api/v1/notificacoes/preferencias", json={"tipos": ["termino", "erro"], "fila_minutos": 30}).json()
-        assert pref["tipos"] == ["erro", "termino"] and pref["envio_por_email"] == "desligado"
-        assert [d["tipo"] for d in pref["disponiveis"]] == ["erro", "atencao", "termino"]
+        pref = cliente.get("/api/v1/notificacoes/preferencias").json()
+        assert [g["id"] for g in pref["grupos"]] == ["execucoes"]  # sem administração nem infraestrutura
+        padrao = {e["evento"]: e for e in pref["grupos"][0]["eventos"]}
+        assert padrao["concluida"]["escolha"]["abrangencia"] == "minhas" and padrao["concluida"]["configurada"] is False
+        assert padrao["falha"]["escolha"] == _escolha("minhas")  # só no portal: o e-mail é opcional
+        recusa = cliente.put("/api/v1/notificacoes/preferencias", json={"eventos": {"maquina_indisponivel": _escolha("receber")}})
+        assert recusa.status_code == 422
+        recusa = cliente.put("/api/v1/notificacoes/preferencias",
+                             json={"eventos": {"falha": _escolha("selecionadas", automacoes=[outra_id])}})
+        assert recusa.status_code == 422  # automação que ele não vê
+        pref = cliente.put("/api/v1/notificacoes/preferencias", json={
+            "eventos": {"falha": _escolha("minhas", email=True), "intervencao": _escolha("selecionadas", automacoes=[automation_id])},
+            "email_destino": "operador.avisos@teste.invalid"}).json()
+        assert pref["email_destino"] == "operador.avisos@teste.invalid"
+    with como(cliente, calado, "operator"):
+        nada = {e: _escolha("nenhuma") for e in ("intervencao", "concluida", "falha")}
+        assert cliente.put("/api/v1/notificacoes/preferencias", json={"eventos": nada}).status_code == 200
     with como(cliente, sem_acesso, "sem_permissao"):
-        assert cliente.put("/api/v1/notificacoes/preferencias", json={"tipos": ["termino"]}).status_code == 200
-    with como(cliente, gestor, "admin"):
-        pref = cliente.put("/api/v1/notificacoes/preferencias", json={"tipos": ["erro", "maquina_offline"], "fila_minutos": 45}).json()
-        assert [d["tipo"] for d in pref["disponiveis"]] == ["erro", "atencao", "maquina_offline", "fila_parada", "termino"]
-        assert pref["fila_minutos"] == 45
+        assert cliente.put("/api/v1/notificacoes/preferencias", json={"eventos": {"falha": _escolha("todas")}}).status_code == 200
+    with como(cliente, admin_tudo, "admin"):
+        pref = cliente.put("/api/v1/notificacoes/preferencias", json={"eventos": {
+            "falha": _escolha("todas", email=True), "intervencao": _escolha("todas", portal=False, email=True),
+            "maquina_indisponivel": _escolha("receber")}}).json()
+        assert "administracao" in [g["id"] for g in pref["grupos"]]
 
-    # execução que falhou, item aguardando uma pessoa e máquina que parou de dar sinal
+    # a execução do operador falhou; um item espera uma pessoa duas vezes pelo mesmo motivo; uma máquina caiu
     falhou, _ = execucao(sessao, version_id, datetime.now(UTC) - timedelta(minutes=10))
-    sessao.execute(text("UPDATE orchestration_executions SET status = 'failed', completed_at = now(),"
-                        " failure_summary = 'O Total não bateu' WHERE id = :i"), {"i": falhou})
+    sessao.execute(text("UPDATE orchestration_executions SET status = 'failed', completed_at = now(), requested_by = :u,"
+                        " failure_summary = 'O Total não bateu' WHERE id = :i"), {"i": falhou, "u": str(operador)})
     sessao.commit()
     job = _job_direto(sessao, automation_id, version_id)
     _eventos(cliente, job, Roteiro(datetime.now(UTC) - timedelta(seconds=20))
              .emitir("atencao", item="5081", motivo="Rubrica 0450 sem conta contábil")
-             .emitir("atencao", item="5081", motivo="de novo, mesmo item"))
+             .emitir("atencao", item="5082", motivo="Rubrica 0450 sem conta contábil"))
     caida = maquina(sessao, "FISCAL-09")
     ag = agente(sessao, caida)
-    sinal = datetime.now(UTC) - timedelta(minutes=3)
     sessao.execute(text("UPDATE agents SET connectivity_status = 'offline', last_seen_at = :q WHERE id = :i"),
-                   {"q": sinal, "i": ag.agent_id})
+                   {"q": datetime.now(UTC) - timedelta(minutes=3), "i": ag.agent_id})
     sessao.commit()
 
-    # A mesma hora nas duas detecções: o relógio andando entre elas não pode criar ocorrência nova
-    # (ex.: execução de outro teste cruzando os 30 s sem comunicação bem no meio).
     instante = datetime.now(UTC)
 
     def detectar() -> dict:
@@ -115,42 +136,61 @@ def test_notificacoes_quem_recebe_sem_repetir_aviso_no_portal_e_email_desligado(
 
     primeira = detectar()
     fim = f"fim:{falhou}"
-    assert _avisos(sessao, fim) == sorted([(email_gestor, "pendente"), (email_operador, "pendente")])  # sem_acesso não
-    assert _avisos(sessao, f"atencao:{job.execution_id}:5081") == []  # ninguém escolheu "atenção": registrada sem aviso
+    quem = {u for u, _, _ in _avisos(sessao, fim)}
+    # operador: é dele; admin_tudo: escolheu todas. admin_padrao (não é dele), calado (desligou), sem_acesso (não vê): não.
+    assert quem == {operador, admin_tudo}
+    assert dict((u, (portal, email)) for u, portal, email in _avisos(sessao, fim)) == {
+        operador: (True, "pendente"), admin_tudo: (True, "pendente")}
+    atencoes = sessao.execute(text("SELECT chave FROM notifications WHERE execution_id = :e AND chave LIKE 'atencao:%'"),
+                              {"e": job.execution_id}).scalars().all()
+    assert len(atencoes) == 1  # dois itens, o mesmo motivo: um aviso só
+    assert {(u, portal, email) for u, portal, email in _avisos(sessao, atencoes[0])} == {
+        (operador, True, "desligado"), (admin_tudo, False, "pendente")}
     offline = sessao.execute(text("SELECT chave FROM notifications WHERE chave LIKE :c"), {"c": f"offline:{caida}:%"}).scalars().all()
-    assert len(offline) == 1 and _avisos(sessao, offline[0]) == [(email_gestor, "pendente")]
+    assert len(offline) == 1 and [u for u, _, _ in _avisos(sessao, offline[0])] == [admin_tudo]
 
     segunda = detectar()
-    contagem = sessao.execute(text("SELECT count(*) FROM notifications WHERE chave IN (:a, :b, :c)"),
-                              {"a": fim, "b": f"atencao:{job.execution_id}:5081", "c": offline[0]}).scalar_one()
-    assert contagem == 3 and segunda == {"ocorrencias": 0, "avisos": 0}
+    assert segunda == {"ocorrencias": 0, "avisos": 0}
     assert len(_avisos(sessao, fim)) == 2
 
     with como(cliente, operador, "operator"):
         caixa = cliente.get("/api/v1/notificacoes").json()
-        meu = next(a for a in caixa["avisos"] if a["link"] == f"/execucoes/{falhou}")
-        assert meu["titulo"].endswith(": terminou com erro") and "O Total não bateu" in meu["texto"]
-        assert meu["lida"] is False and set(meu["tipos"]) == {"erro", "termino"} and caixa["nao_lidas"] >= 1
-        assert cliente.post("/api/v1/notificacoes/lidas", json={}).json()["marcadas"] >= 1
+        meu = next(a for a in caixa["avisos"] if a["chave"] == fim)
+        assert meu["evento"] == "falha" and meu["link"] == f"/execucoes/{falhou}" and meu["lida"] is False
+        assert "O Total não bateu" in meu["texto"] and falhou not in meu["texto"]
+        pendencia = next(a for a in caixa["avisos"] if a["chave"] == atencoes[0])
+        antes = caixa["nao_lidas"]
+        # marcar uma como lida sem abrir, voltar para não lida, e marcar todas
+        assert cliente.post("/api/v1/notificacoes/lidas", json={"ids": [meu["id"]]}).json()["nao_lidas"] == antes - 1
+        so_nao_lidas = cliente.get("/api/v1/notificacoes?so_nao_lidas=true").json()["avisos"]
+        assert meu["id"] not in [a["id"] for a in so_nao_lidas] and pendencia["id"] in [a["id"] for a in so_nao_lidas]
+        assert cliente.post("/api/v1/notificacoes/nao-lidas", json={"ids": [meu["id"]]}).json()["nao_lidas"] == antes
+        assert cliente.post("/api/v1/notificacoes/lidas", json={}).json()["nao_lidas"] == 0
         assert cliente.get("/api/v1/notificacoes").json()["nao_lidas"] == 0
+    # ler o aviso não resolve a pendência nem mexe na execução: ela segue rodando, à espera de uma pessoa
+    assert sessao.execute(text("SELECT status FROM task_executions WHERE id = :t"), {"t": job.job_id}).scalar_one() == "running"
+    assert sessao.execute(text("SELECT count(*) FROM notifications WHERE chave = :c"), {"c": atencoes[0]}).scalar_one() == 1
+    with como(cliente, admin_padrao, "admin"):
+        assert all(a["chave"] != fim for a in cliente.get("/api/v1/notificacoes").json()["avisos"])
 
-    # e-mail desligado: nada sai, tudo segue pendente
+    # e-mail desligado no Portal: nada sai, tudo segue pendente
     assert build_enviar(sessao).execute() == {"ligado": 0}
-    assert _avisos(sessao, fim) == sorted([(email_gestor, "pendente"), (email_operador, "pendente")])
 
-    # com um carteiro (aqui, um dublê de teste no lugar do Graph): um e-mail por endereço
-    class Carteiro:
+    class Carteiro:  # um dublê de teste no lugar do Graph
         def __init__(self) -> None:
             self.enviados: list[tuple[str, str]] = []
 
-        def enviar(self, para, assunto, texto):
+        def enviar(self, para, assunto, texto, *args, **kwargs):
             self.enviados.append((para, assunto))
 
     carteiro = Carteiro()
     resultado = build_enviar(sessao, carteiro=carteiro).execute()
-    assert _avisos(sessao, fim) == sorted([(email_gestor, "enviado"), (email_operador, "enviado")])
-    print(f"\nnotificações: 1ª detecção {primeira}, 2ª {segunda}; fim -> gestor e operador (sem_acesso não);"
-          f" offline -> só gestor; envio desligado mantém pendente; com carteiro {resultado}")
+    para = sorted(p for p, _ in carteiro.enviados)
+    # o operador recebe no endereço que escolheu; a pendência dele era só no portal; admin_tudo recebe as três
+    assert para.count("operador.avisos@teste.invalid") == 1 and email_operador not in para
+    assert para.count(email_admin_tudo) == 2  # falha e pendência (máquina caída é só no portal)
+    assert {e for _, _, e in _avisos(sessao, fim)} == {"enviado"}
+    print(f"\nnotificações: 1ª detecção {primeira}, 2ª {segunda}; e-mails {resultado}")
 
 
 # -- Retenção ---------------------------------------------------------------------------------

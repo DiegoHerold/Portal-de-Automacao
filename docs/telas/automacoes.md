@@ -164,7 +164,7 @@ Todas as execuções desta automação, 30 por vez, com **Carregar mais**. Cada 
   - **Publicar nova versão** (para quem gerencia automações): abre Publicar automação já com esta automação (`/automations/publicar?automacao={id}`); com origem GitHub, a conexão, o repositório e o ramo dela já vêm escolhidos e, num repositório com várias automações, a dela já vem marcada. Ver "Publicar automação".
   - **Verificar atualização** (só com origem GitHub): compara o último commit da pasta da automação com o importado e avisa se há versão nova. Não importa nada sozinho.
   - **Nova versão**: manifesto YAML (precisa ter `schema_version`, `runtime` e `entrypoint`; o `automation.id` deve ser a chave da automação), notas da versão e origem (repositório, branch, tag, commit, build).
-  - Por versão: **Pacote** (envia o ZIP; limite de tamanho em Governança > Limites), **Validar** (manifesto com erro deixa a versão bloqueada), **Publicar** (exige pacote válido e a versão de runtime publicada, salvo automação externa; a versão publicada anterior passa a depreciada), **Depreciar** e **Bloquear** (motivo opcional). Todas pedem confirmação.
+  - Por versão: **Pacote** (envia o ZIP; limite de tamanho em Governança > Limites), **Validar** (manifesto com erro deixa a versão bloqueada), **Publicar** (exige pacote válido e a versão de runtime publicada, salvo automação externa; a versão publicada anterior passa a depreciada) e **Bloquear** (motivo opcional). Todas pedem confirmação. Desde o ADR-095 não há botão **Depreciar**: a versão anterior fica depreciada sozinha ao publicar a nova.
   - **Assinatura** (publicação assinada, Fase 2 do Agent novo): ao lado da situação, o selo da assinatura de cada versão com pacote:
     - **Aguardando assinatura**: versão com pacote ainda sem assinatura (não vai a nenhuma máquina por um Agent);
     - **Publicada (assinada)**: o manifesto foi assinado pelo Azure Key Vault ou neste PC, com a chave de conteúdo (passe o mouse: a chave e quando);
@@ -178,8 +178,7 @@ Todas as execuções desta automação, 30 por vez, com **Carregar mais**. Cada 
     - **Sem o Key Vault, neste PC** (pedido vale 24 h), três passos na janela: **1. Baixar pedido** (`pedido-de-assinatura.json`), **2. Assinar neste PC** (o comando `python tools\publicacao\publicacao.py assinar-automacao --pedido pedido-de-assinatura.json --saida manifesto-assinado.json`, que mostra o mesmo hash e pede SIM e a senha da chave de conteúdo; `tools/publicacao/README.md`) e **3. Enviar assinatura** (escolher o `manifesto-assinado.json`). O Portal confere a cadeia inteira antes de gravar: deu certo, o aviso "Versão assinada e publicada" e a janela fecha; recusado, o motivo aparece no alto da janela ("O manifesto assinado enviado não confere. Nada foi gravado." com o porquê, pedido vencido ou já usado, a versão mudou), nada é gravado e o pedido continua aberto para enviar de novo.
   - Sem a raiz de confiança criada, a lista avisa "A raiz de confiança ainda não foi criada: nenhuma versão pode ser assinada." A situação da publicação fica em Configurações › Publicação.
   - **Assinar e enviar para máquinas**: com o Key Vault configurado, quem pode publicar e gerenciar máquinas escolhe um ou mais Agents aprovados na janela de assinatura. A janela mostra a origem disponível, a entrada, o manifesto e os hashes. Depois de revisar, confirme os destinos e reautentique-se na Microsoft. O Portal valida o ZIP e confere os bytes com o manifesto antes de assinar e vincular a versão aos destinos. A conferência estrutural não substitui a revisão do código e da origem.
-  - **Distribuir** (botão principal da versão publicada e assinada, para quem gerencia máquinas e publica versões desta automação): abre a tela Distribuir, que mostra o que cada máquina tem e o que falta antes de mandar a versão. Ver "Distribuir uma versão".
-  - **Enviar e acompanhar**: em versão já publicada e assinada, adiciona ou retira destinos e mostra **Aguardando Agent**, **Preparando ambiente**, **Pronta** ou **Falha no preparo**. Cada Agent baixa e confere o pacote. Para Python, baixa também a versão assinada indicada no pacote e monta o ambiente virtual com as wheels locais. Quando ficar pronta, use **Executar** para pedir a execução.
+  - **Distribuir** (botão principal da versão publicada e assinada, para quem gerencia máquinas e publica versões desta automação): guarda no Portal o começo da distribuição e abre a aba temporária **Distribuição** da automação, onde se escolhem as máquinas, confirma e acompanha. É o único caminho para mandar uma versão às máquinas (o antigo **Enviar e acompanhar** saiu, ADR-095). Ver "Aba temporária Distribuição".
   - Clicar numa versão abre o detalhe: Resumo, Pacote, Validação (erros com campo, valor recebido e esperado), Origem e Técnico (JSON).
 - **Ligação na máquina** (só automação direta e só para quem gerencia máquinas): a mesma lista da Nova automação > Instalada numa máquina (máquina inscrita, conectada, se apresentou, primeiro teste), conferida sozinha. A contagem total do Portal e a quantidade enviada na última declaração da máquina aparecem como informações distintas. Durante a consulta ou em caso de erro, a tela indica o estado da contagem. Sem nenhuma máquina inscrita, escolhe-se a máquina e **Gerar código** mostra os comandos para a máquina.
 - **Como roda**: tipo (executor), prioridade padrão, tempo limite e tentativas extras; as **máquinas em ordem de preferência** (17/12/2026, ADR-079); e **Onde roda**: as máquinas inscritas para esta automação no modo direto, com versão, último sinal e situação (Aprovada, Esperando aprovação, Em quarentena, Revogada). Só quem gerencia máquinas vê essa lista, e é aqui que decide cada instância (desde 10/12/2026 a seção saiu da tela Máquinas): **Aprovar** (pendente ou em quarentena, escolhendo a máquina ativa), **Quarentena** (aprovada: deixa de receber jobs até ser aprovada de novo) e **Revogar** (definitivo; para voltar, a automação se inscreve de novo). Link "Gerenciar em Máquinas".
@@ -206,14 +205,34 @@ Todas as execuções desta automação, 30 por vez, com **Carregar mais**. Cada 
 - Sem exceções, valem só as permissões da categoria (pelos times), que dão "Ver execuções" e "Executar", nunca telas e logs.
 - Toda mudança vai para a auditoria.
 
-## Distribuir uma versão (`/automations/{id}/versoes/{versaoId}/distribuir`)
+## Aba temporária Distribuição (`/automations/{id}#distribuicao`, ADR-095)
 
-Manda uma versão assinada para as máquinas escolhidas. Antes, mostra o que cada máquina tem e o que falta para rodar a versão. Entra-se pelo botão **Distribuir** da versão, na aba Técnico.
+Existe só enquanto a automação tem uma distribuição aberta, e só para quem distribui (Máquinas › Gerenciar e publicar
+versões desta automação; o operador nunca vê). Uma por automação.
 
-### O que aparece
+- **Em configuração**: começou pelo botão **Distribuir** (ou por Como roda › Distribuir de uma máquina,
+  `/automations/{id}/versoes/{versaoId}/distribuir?maquina=`, que guarda o começo e abre a aba). Cada mudança (máquinas
+  escolhidas, filtros, a janela de confirmação aberta) fica guardada no Portal: sair da tela, recarregar, fechar o
+  navegador, sair do Portal ou abrir noutro computador volta à mesma etapa. A faixa do alto diz "Guardado há x por
+  quem". **Descartar** apaga a escolha (nada foi enviado) e fecha a aba.
+- **Distribuindo**: confirmada, a distribuição segue no Portal mesmo com a tela fechada. A aba mostra o acompanhamento
+  (o mesmo da tela Distribuição, abaixo), relido a cada 5 s. Não se começa outra distribuição desta automação
+  enquanto esta anda (`409 DISTRIBUICAO_EM_ANDAMENTO`).
+- **Com pendências**: acabou com máquinas que falharam, não atendem, foram bloqueadas ou esperam configuração. A aba
+  fica com **Tentar de novo as que falharam (N)** (só essas voltam à fila; as que já receberam ficam como estão) e
+  **Encerrar** (as que falharam ficam com a versão que tinham; a aba fecha). Começar outra distribuição também
+  encerra esta.
+- Concluída (todas receberam) ou cancelada: a aba some sozinha.
+- O indicador, no cabeçalho da automação e no cartão do Catálogo: **Distribuição em configuração**,
+  **Distribuindo — 3/5 máquinas** ou **Distribuição com pendências**. Clicar abre a aba. Fica ao lado de
+  "Rodando agora"/"Parada", sem trocar.
+- Link guardado para a aba depois que ela fechou (um aviso antigo, por exemplo): "Esta automação não tem
+  distribuição aberta" e **Ver as versões**. Nada é recriado.
+- Não há tela nem menu de distribuições: o registro de cada uma continua no Portal para diagnóstico e auditoria.
 
-- No alto: o link para a aba Técnico, "Distribuir vX" e a versão (chave, modo — Usa a tela, Usa o navegador ou Segundo plano —, o Python que ela pede e o selo **Assinada**).
-- **Distribuições desta versão**: as 5 mais recentes, com a situação, "N de M prontas", problemas, quantas na fila, quem criou e quando. Clicar abre a distribuição.
+### Escolher as máquinas (em configuração)
+
+- No alto: "Escolha as máquinas" e a versão (chave, modo — Usa a tela, Usa o navegador ou Segundo plano —, o Python que ela pede e o selo **Assinada**).
 - Seis quadros, um por classe, com quantas máquinas há em cada uma. Clicar num quadro filtra a lista por ela; clicar de novo desfaz.
   - **Compatível**: tem tudo o que a versão pede.
   - **Compatível com instalação**: falta algo que o Portal Biason instala sozinho (ex.: o Python da versão).
@@ -240,14 +259,15 @@ Manda uma versão assinada para as máquinas escolhidas. Antes, mostra o que cad
   - o que precisa de alguém (essas máquinas ficam como **Não atende** até alguém resolver);
   - as offline (recebem quando voltarem), as não verificadas (conferem ao receber), as que já estão prontas nesta versão (entram já prontas), as que já estão em outra distribuição e as incompatíveis que ficaram de fora;
   - o que acontece: até N máquinas (o limite do Portal todo) baixam ou preparam ao mesmo tempo; as outras esperam na fila.
-- **Distribuir** (no resumo) cria a distribuição e abre a tela dela. Erro do Portal aparece na própria janela, sem fechar.
+- **Distribuir** (no resumo) cria a distribuição e a aba passa a acompanhar. Erro do Portal aparece na própria janela, sem fechar.
   Se uma máquina entrou noutra distribuição desta versão enquanto a tela estava aberta (`MAQUINA_EM_DISTRIBUICAO`), o
   aviso traz **Acompanhar a distribuição aberta**, que leva à tela dela.
 - Versão sem assinatura: a tela mostra o motivo do Portal ("Assine a versão na janela do Portal Biason antes de distribuir.").
 
 ## Distribuição (`/automations/{id}/distribuicoes/{distribuicaoId}`)
 
-Acompanha uma distribuição: em que pé está cada máquina, o que espera e por quê.
+Acompanha uma distribuição: em que pé está cada máquina, o que espera e por quê. É o mesmo conteúdo da aba
+temporária enquanto a distribuição está aberta; o endereço próprio continua valendo para links antigos.
 
 ### O que aparece
 
@@ -412,7 +432,7 @@ Quem não tem a funcionalidade **Detalhes técnicos** (o Operator; ver Papéis, 
   - Acesso da automação: `automacoes.gerenciar`;
   - "Onde roda" (ver e decidir as instâncias diretas): `maquinas.gerenciar`; Segredos que usa: `segredos.ver` / `segredos.gerenciar`.
   - Como roda › máquinas em ordem: ver, quem vê as execuções da automação; mudar a ordem, habilitar, desabilitar, acrescentar, o modo e a prioridade padrão, quem edita a automação (ação "editar" na categoria); Remover, também `maquinas.gerenciar`. O backend confere em cada rota.
-- Na aba Técnico, as ações de versão (Nova versão, Pacote, Validar, Publicar, Depreciar, Bloquear) aparecem para quem abre a aba e, no backend, só exigem login.
+- Na aba Técnico, as ações de versão (Nova versão, Pacote, Validar, Publicar, Bloquear) aparecem para quem abre a aba e, no backend, só exigem login.
 - **Configuração**: vê quem vê a automação; edita quem distribui (`maquinas.gerenciar` **e** publicar versões da automação), conferido também no backend.
 - **Requisitos**: vê quem vê a automação (valor só dos campos visíveis); preenche quem publica versões da automação **e** gerencia segredos (`segredos.gerenciar`), conferido também no backend.
 - **Dados**: vê quem vê a automação; faz as operações, troca os papéis e o backup automático quem publica versões da automação (`can_approve`), conferido também no backend (`pode_mudar` na resposta).
@@ -432,7 +452,7 @@ Quem não tem a funcionalidade **Detalhes técnicos** (o Operator; ver Papéis, 
   - Requisitos: `frontend/src/components/requisitos/requisitos-da-automacao.tsx`, `formulario-do-ambiente.tsx` (o formulário, com a conferência ao digitar), `frontend/src/lib/requisitos.ts` (`problemaNoValor` espelha `validar_valor` do backend)
   - Dados: `frontend/src/components/dados/dados-da-automacao.tsx`, `frontend/src/lib/dados.ts`
   - Acesso: `frontend/src/app/(dashboard)/automations/[id]/acessos/page.tsx`, `frontend/src/components/acessos/acessos-da-automacao.tsx`
-  - Distribuir e Distribuição: `frontend/src/app/(dashboard)/automations/[id]/versoes/[versaoId]/distribuir/page.tsx`, `frontend/src/app/(dashboard)/automations/[id]/distribuicoes/[distribuicaoId]/page.tsx`, `frontend/src/components/distribuicao/distribuir-versao.tsx` (prévia, filtros, escolha e resumo), `acompanhar-distribuicao.tsx` (andamento, tentar de novo, cancelar a fila), `implantacao-da-maquina.tsx` (as dez etapas e os testes; `frontend/src/lib/implantacao.ts`), `distribuicoes-da-versao.tsx`, `motivos.tsx`, `frontend/src/lib/distribuicao.ts` (tipos, chamadas, filtros, resumo da escolha, ordem e "por quê"), classes e estados em `frontend/src/lib/status.ts`
+  - Distribuir e Distribuição: `frontend/src/app/(dashboard)/automations/[id]/versoes/[versaoId]/distribuir/page.tsx`, `frontend/src/app/(dashboard)/automations/[id]/distribuicoes/[distribuicaoId]/page.tsx`, `frontend/src/components/distribuicao/distribuir-versao.tsx` (prévia, filtros, escolha e resumo), `acompanhar-distribuicao.tsx` (andamento, tentar de novo, cancelar a fila), `implantacao-da-maquina.tsx` (as dez etapas e os testes; `frontend/src/lib/implantacao.ts`), `distribuicoes-da-versao.tsx`, `motivos.tsx`, `aba-da-distribuicao.tsx` (a aba temporária), `comecar-distribuicao.tsx` (guardar o começo e abrir a aba), `frontend/src/lib/distribuicao.ts` (tipos, chamadas, filtros, resumo da escolha, ordem e "por quê"), classes e estados em `frontend/src/lib/status.ts`
   - Publicar: `frontend/src/app/(dashboard)/automations/publicar/page.tsx`, `frontend/src/components/publicar/publicar-automacao.tsx` (várias automações, endereço, Preparar de novo), `passos.tsx`, `origem-github.tsx` (o assistente), `frontend/src/lib/github-erros.ts` (as recusas do GitHub na tela), `guarda-de-saida.tsx` (valores sem salvar ao trocar de passo), `configurar-e-implantar.tsx` (ENV, Dados, Assinar e instalar, com a Revisão), `origem-pasta.tsx`, `relatorio-do-rascunho.tsx`, `envio-do-pacote.tsx`, `acao-do-rascunho.tsx`, `texto-para-a-ia.tsx`, `publicado.tsx` (assinar e enviar para as máquinas), `frontend/src/lib/publicar.ts` (lista da pasta, partes do envio, chamadas do GitHub), `frontend/src/lib/prompt-de-correcao.ts` (o texto para a IA), `frontend/src/lib/zip-sem-compressao.ts` (ZIP sem compressão, CRC-32, SHA-256), situações em `frontend/src/lib/status.ts`
 - API (principais):
   - `GET /automations`, `GET /automations/{id}` — lista e uma automação.
@@ -497,10 +517,13 @@ Quem não tem a funcionalidade **Detalhes técnicos** (o Operator; ver Papéis, 
     - `GET /distribuicoes/{id}/maquinas/{maquina_id}/implantacao` — o último relatório da máquina para a versão: `{situacao, revisao, iniciada_em, atualizada_em, recebido_em, etapas, testes, configuracao_faltando}` (formato de `contracts/desired-state/v1/implantacao-relatorio.schema.json`); `404` "A máquina ainda não mandou o relatório da implantação.". Com alguma máquina aguardando configuração, a tela lê também `GET /automations/{id}/configuracao` para mostrar o nome dos campos.
     - `POST /distribuicoes/{id}/maquinas/{maquina_id}/tentar-de-novo` — sem corpo; só em `falhou`, `nao_atende` e `bloqueada` (bloqueada ainda incompatível: `409` com o motivo).
     - `POST /distribuicoes/{id}/cancelar` — as `na_fila` viram `cancelada`; as já enviadas seguem. Volta a distribuição e o `relatorio` (`canceladas`, `seguem`, `mensagem`).
+    - A distribuição aberta (ADR-095): `GET /automations/{id}/distribuicao-aberta` — `{aberta: null}` ou `{aberta {tipo: configuracao|distribuindo|pendencias, distribuicao_id, versao_id, versao, prontas, falhas, aguardando, total, desde}, rascunho {versao_id, maquinas, filtros, etapa, atualizado_em, atualizado_por} | distribuicao {...}}`; quem não distribui recebe `{aberta: null}`. `GET /distribuicoes/abertas` — a de cada automação, para o Catálogo.
+    - `PUT /automations/{id}/distribuicao-aberta/rascunho` `{versao_id, maquinas, filtros, etapa: escolha|confirmacao}` (a cada mudança; `409 DISTRIBUICAO_EM_ANDAMENTO` enquanto outra anda) e `DELETE` (descartar, `{descartado}`).
+    - `POST /distribuicoes/{id}/tentar-de-novo` — só as que falharam, não atendem ou estão bloqueadas; volta a distribuição e `recusadas {maquina: motivo}`. `POST /distribuicoes/{id}/encerrar` — fecha a com pendências (`409` se ainda anda). `POST /distribuicoes` também recusa com `409 DISTRIBUICAO_EM_ANDAMENTO` e, ao criar, apaga o rascunho e encerra a com pendências.
     - `GET /publicacao/automacoes/{id}` (`pode_publicar` e o estado da assinatura) — o botão Distribuir do Técnico.
   - `GET|PUT /automations/{id}/acessos` — exceções de acesso.
 - Regras no backend:
-  - `backend/modules/fleet/domain/compatibilidade.py` (as seis classes e a situação de cada requisito), `backend/modules/fleet/domain/deteccao.py` (como o inventário mostra que um componente está na máquina), `backend/modules/fleet/domain/requisitos.py`, `backend/modules/fleet/domain/distribuicao.py` (estados e situação da distribuição), `backend/modules/fleet/application/distribuicoes.py` (prévia, criar, tentar de novo, cancelar), `backend/modules/fleet/infrastructure/distribuicoes.py` (a fila com o limite: quem sai da fila e é enviada) e `backend/modules/fleet/api/distribuicoes.py` (rotas e quem pode)
+  - `backend/modules/fleet/domain/compatibilidade.py` (as seis classes e a situação de cada requisito), `backend/modules/fleet/domain/deteccao.py` (como o inventário mostra que um componente está na máquina), `backend/modules/fleet/domain/requisitos.py`, `backend/modules/fleet/domain/distribuicao.py` (estados e situação da distribuição), `backend/modules/fleet/application/distribuicoes.py` (prévia, criar, tentar de novo, cancelar), `backend/modules/fleet/infrastructure/distribuicoes.py` (a fila com o limite: quem sai da fila e é enviada) e `backend/modules/fleet/api/distribuicoes.py` (rotas e quem pode) e `backend/modules/fleet/infrastructure/distribuicao_aberta.py` (rascunho, aberta, encerrar)
   - `backend/modules/catalog/domain/componentes.py` (os componentes e as regras que o inventário confere; ver [runtimes.md](runtimes.md))
   - `backend/modules/catalog/api/routes.py`, `backend/modules/catalog/application/use_cases/automations.py`, `versions.py`, `packages.py` (catálogo, versões, publicação)
   - `backend/modules/catalog/api/publicacao.py`, `backend/modules/catalog/application/publicacao.py`, `backend/modules/catalog/domain/publicacao.py`, `backend/modules/catalog/infrastructure/publicacao/` (publicação assinada: pedido, entrada, assinatura no Azure Key Vault por REST ou recebida do PC, envelope; `contracts/release/v1`)

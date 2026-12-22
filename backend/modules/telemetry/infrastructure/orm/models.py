@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -203,13 +203,17 @@ class StepImageRecord(Base):
 
 
 class NotificationPreferenceRecord(Base):
-    """O que cada pessoa quer receber (Fase 6). Sem linha: nada."""
+    """O que cada pessoa quer receber (ADR-095). ``eventos``: a escolha gravada por evento (abrangência, canais e
+    automações); None ou evento ausente: o padrão do perfil. ``tipos`` e ``fila_minutos`` são da Fase 6 (só leitura
+    da migração)."""
 
     __tablename__ = "notification_preferences"
 
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     tipos: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     fila_minutos: Mapped[int] = mapped_column(Integer, nullable=False, default=30)
+    eventos: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    email_destino: Mapped[str | None] = mapped_column(String(255), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
 
@@ -232,11 +236,12 @@ class NotificationRecord(Base):
 
 
 class NotificationDeliveryRecord(Base):
-    """Um aviso por endereço e ocorrência; lido no portal e, quando ligado, enviado por e-mail."""
+    """Um aviso por pessoa e ocorrência (ADR-095): no sininho (``no_portal``) e/ou por e-mail (``email`` preenchido,
+    ``email_status`` pendente → enviado; ``desligado`` quando a pessoa não escolheu e-mail)."""
 
     __tablename__ = "notification_deliveries"
     __table_args__ = (
-        UniqueConstraint("notification_id", "email", name="uq_notification_deliveries_endereco"),
+        UniqueConstraint("notification_id", "user_id", name="uq_notification_deliveries_pessoa"),
         Index("ix_notification_deliveries_usuario", "user_id", "created_at"),
         Index("ix_notification_deliveries_envio", "email_status", "created_at"),
     )
@@ -244,7 +249,8 @@ class NotificationDeliveryRecord(Base):
     id: Mapped[str] = mapped_column(String(80), primary_key=True)
     notification_id: Mapped[str] = mapped_column(ForeignKey("notifications.id", ondelete="CASCADE"), nullable=False)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    email: Mapped[str] = mapped_column(String(255), nullable=False)
+    email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    no_portal: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
     email_status: Mapped[str] = mapped_column(String(20), nullable=False, default="pendente")
     tentativas: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     ultimo_erro: Mapped[str | None] = mapped_column(String(500), nullable=True)

@@ -107,12 +107,15 @@ def test_cancelamento_sem_resposta_mostra_erro_e_encerra_no_portal(cliente, sess
     print("\ncancelamento sem resposta: 2 min -> erro no Painel; Encerrar no Portal cancela, libera a máquina e revoga o token")
 
 
-def test_ocorrencias_de_comunicacao_viram_erro() -> None:
-    from modules.telemetry.domain.notificacoes import ERRO, cancelamento_sem_resposta, sem_comunicacao
+def test_comunicacao_perdida_nao_vira_aviso_mas_o_cancelamento_sem_resposta_pede_alguem() -> None:
+    """ADR-095: a comunicação que cai não avisa sozinha (vira falha se a execução for cancelada); o cancelamento sem
+    resposta precisa de uma pessoa (Encerrar no Portal)."""
+    from modules.telemetry.domain import notificacoes as n
 
     agora = datetime(2026, 11, 12, 14, 0, tzinfo=UTC)
-    a = sem_comunicacao("exe_1", "att_1", 7, "Folha", agora - timedelta(seconds=40))
-    b = cancelamento_sem_resposta("exe_1", "att_1", 7, "Folha", False, agora)
-    assert a.tipos == b.tipos == frozenset({ERRO})
-    assert a.titulo == "Folha: comunicação não está ativa" and a.chave == "sem_comunicacao:att_1"
+    assert not hasattr(n, "sem_comunicacao")
+    b = n.cancelamento_sem_resposta("exe_1", "att_1", 7, "Folha", False, agora, solicitante=3)
+    assert b.evento == n.INTERVENCAO and b.solicitante == 3
     assert "não recebeu o cancelamento" in b.texto and b.link == "/execucoes/exe_1"
+    caiu = n.fim_de_execucao("exe_1", "cancelled", 7, "Folha", agora, "Sem comunicação com a automação por 2 min.")
+    assert caiu is not None and caiu.evento == n.FALHA

@@ -152,37 +152,77 @@ function distribuicao<T extends { estado: string }>(id: number, situacao: string
     criada_em: em(-900), situacao, contagem, limite_simultaneas: 10, maquinas };
 }
 
+/** ADR-095: a distribuição aberta da automação 7 (rascunho guardado, depois distribuindo), como o Portal guarda. */
+function abertaSimulada() {
+  const estado: { rascunho: Record<string, unknown> | null; criada: Record<string, unknown> | null; puts: unknown[] } = { rascunho: null, criada: null, puts: [] };
+  const rota = (r: Request, caminho: string, corpo: unknown): Resposta | undefined => {
+    if (caminho === "/automations/7/distribuicao-aberta/rascunho" && r.method() === "PUT") {
+      estado.puts.push(corpo);
+      estado.rascunho = { automation_id: 7, filtros: {}, maquinas: [], etapa: "escolha", ...(corpo as object), atualizado_em: em(0), atualizado_por: "TI Biason" };
+      return resposta(estado.rascunho);
+    }
+    if (caminho === "/automations/7/distribuicao-aberta/rascunho" && r.method() === "DELETE") { estado.rascunho = null; return resposta({ descartado: true }); }
+    if (caminho === "/automations/7/distribuicao-aberta") {
+      if (estado.criada) {
+        return resposta({ aberta: { tipo: "distribuindo", distribuicao_id: (estado.criada as { id: unknown }).id, versao_id: 11, versao: "2.0.0", prontas: 0, falhas: 0,
+          aguardando: 0, total: 1, desde: em(-5) }, distribuicao: estado.criada });
+      }
+      if (estado.rascunho) {
+        const rascunho = estado.rascunho as { versao_id: number; maquinas: string[] };
+        return resposta({ aberta: { tipo: "configuracao", distribuicao_id: null, versao_id: rascunho.versao_id, versao: rascunho.versao_id === 11 ? "2.0.0" : "2.1.0",
+          prontas: 0, falhas: 0, aguardando: 0, total: rascunho.maquinas.length, desde: em(-60) }, rascunho: estado.rascunho });
+      }
+      return resposta({ aberta: null });
+    }
+    return undefined;
+  };
+  return { estado, rota };
+}
+
 // -----------------------------------------------------------------------------------------------------------------------
 
 test("Distribuir: prévia com as seis classes e os motivos, filtros, marcar todas sem a incompatível, resumo e POST", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
-  const { erros, pedidos } = await preparar(page, (r, caminho, _corpo, busca) => {
+  const aberta = abertaSimulada();
+  const { erros, pedidos } = await preparar(page, (r, caminho, corpo, busca) => {
     const t = tecnico(caminho);
     if (t) return t;
+    const a = aberta.rota(r, caminho, corpo);
+    if (a) return a;
     if (caminho === "/distribuicoes/previa") return busca.get("versao_id") === "11" ? resposta(PREVIA) : recusa("versão errada", 404);
     if (caminho === "/distribuicoes" && r.method() === "GET") {
       return resposta([{ ...distribuicao(40, "em_andamento", [{ estado: "pronta" }, { estado: "baixando" }, { estado: "na_fila" }, { estado: "na_fila" }]),
         maquinas: undefined, limite_simultaneas: undefined }]);
     }
-    if (caminho === "/distribuicoes" && r.method() === "POST") return resposta(distribuicao(41, "em_andamento", [naDistribuicao(1, "MAQ-01", "enviada")]), 201);
+    if (caminho === "/distribuicoes" && r.method() === "POST") {
+      aberta.estado.criada = distribuicao(41, "em_andamento", [naDistribuicao(1, "MAQ-01", "enviada")]);
+      aberta.estado.rascunho = null;
+      return resposta(aberta.estado.criada, 201);
+    }
     if (caminho === "/distribuicoes/41") return resposta(distribuicao(41, "em_andamento", [naDistribuicao(1, "MAQ-01", "enviada")]));
     return undefined;
   });
 
-  // A entrada: Técnico › Versões, só na versão publicada e assinada.
+  // A entrada: Técnico › Versões, só na versão publicada e assinada. Sem "Enviar e acompanhar" nem "Depreciar" (ADR-095).
   await abrir(page, "/automations/7#tecnico");
   const versoes = page.getByTestId("tecnico-versoes");
   await expect(versoes.getByTestId("distribuir-versao")).toHaveCount(1);
-  await expect(versoes.getByTestId("distribuir-versao")).toHaveAttribute("href", "/automations/7/versoes/11/distribuir");
+  await expect(versoes.getByRole("button", { name: /Enviar e acompanhar|Depreciar/ })).toHaveCount(0);
+  await expect(versoes.getByRole("button", { name: "Bloquear" }).first()).toBeVisible();
+  await expect(page.getByTestId("indicador-distribuicao")).toHaveCount(0);
   await versoes.getByTestId("distribuir-versao").click();
-  await expect(page).toHaveURL(/\/automations\/7\/versoes\/11\/distribuir$/, { timeout: 60_000 });
+  // Distribuir guarda o começo no Portal e abre a aba temporária "Distribuição" da automação.
+  await expect(page).toHaveURL(/\/automations\/7#distribuicao$/, { timeout: 60_000 });
+  expect(aberta.estado.puts[0]).toEqual({ versao_id: 11, maquinas: [], filtros: {}, etapa: "escolha" });
+  await expect(page.getByTestId("aba-distribuicao")).toHaveAttribute("data-tipo", "configuracao");
+  await expect(page.getByTestId("indicador-distribuicao")).toHaveText("Distribuição em configuração");
+  await expect(page.getByRole("button", { name: "Distribuição", exact: true })).toBeVisible();
 
   // Cabeçalho: a versão, o modo e o Python.
-  await expect(page.getByRole("heading", { name: "Distribuir v2.0.0" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Escolha as máquinas" })).toBeVisible();
   const cabecalho = page.getByTestId("versao-da-previa");
   for (const texto of ["dominio.ic", "Usa a tela", "Python 3.12.7", "Assinada"]) await expect(cabecalho).toContainText(texto);
-  await expect(page.getByTestId("distribuicoes-da-versao")).toContainText("1 de 4 prontas");
-  await expect(page.getByTestId("distribuicoes-da-versao").getByRole("link")).toHaveAttribute("href", "/automations/7/distribuicoes/40");
+  await expect(page.getByTestId("distribuicoes-da-versao")).toHaveCount(0);  // sem histórico de distribuições
 
   // Resumo por classe, com os seis rótulos.
   const esperado: Array<[string, string, string]> = [["compativel", "Compatível", "2"], ["compativel_com_instalacao", "Compatível com instalação", "1"],
@@ -268,6 +308,12 @@ test("Distribuir: prévia com as seis classes e os motivos, filtros, marcar toda
   await expect(linha("MAQ-04").getByRole("checkbox")).not.toBeChecked();
   await expect(page.getByTestId("distribuir")).toHaveText("Distribuir para 6 máquinas");
   expect(pedidos.some((p) => p.metodo === "POST" && p.caminho === "/distribuicoes")).toBe(false);
+  // A escolha fica guardada no Portal: recarregar a página volta igual.
+  await expect.poll(() => (aberta.estado.rascunho as { maquinas?: string[] } | null)?.maquinas?.length ?? 0).toBe(6);
+  await page.reload();
+  await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
+  await expect(page.getByTestId("escolhidas")).toHaveText("6 escolhida(s)");
+  await expect(page.getByTestId("rascunho-salvo")).toContainText("TI Biason");
 
   // A confirmação diz o que vai acontecer.
   await page.getByTestId("distribuir").click();
@@ -293,16 +339,25 @@ test("Distribuir: prévia com as seis classes e os motivos, filtros, marcar toda
   expect(pedidos.some((p) => p.metodo === "POST" && p.caminho === "/distribuicoes")).toBe(false);
 
   await page.getByTestId("confirmar-distribuir").click();
-  await expect(page).toHaveURL(/\/automations\/7\/distribuicoes\/41$/, { timeout: 60_000 });
+  // Confirmada: a mesma aba passa a acompanhar (segue no Portal mesmo saindo da tela).
+  await expect(page.getByTestId("aba-distribuicao")).toHaveAttribute("data-tipo", "distribuindo", { timeout: 30_000 });
+  await expect(page).toHaveURL(/\/automations\/7#distribuicao$/);
   const post = pedidos.filter((p) => p.metodo === "POST" && p.caminho === "/distribuicoes");
   expect(post.map((p) => p.corpo)).toEqual([{ versao_id: 11, maquinas: ["mch_01", "mch_02", "mch_03", "mch_05", "mch_06", "mch_07"], confirmado: true }]);
   await expect(page.getByTestId("situacao")).toHaveText("Em andamento");
+  await expect(page.getByTestId("indicador-distribuicao")).toHaveText("Distribuindo — 0/1 máquina");
+  await page.screenshot({ path: `${TELAS}/aba-distribuindo-1440.png`, animations: "disabled" });
   expect(erros).toEqual([]);
 });
 
 test("Distribuir: versão sem assinatura mostra o motivo do Portal (409)", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  const { erros } = await preparar(page, (_r, caminho) => {
+  const aberta = abertaSimulada();
+  const { erros } = await preparar(page, (r, caminho, corpo) => {
+    const t = tecnico(caminho);
+    if (t) return t;
+    const a = aberta.rota(r, caminho, corpo);
+    if (a) return a;
     if (caminho === "/distribuicoes/previa") return recusa("Assine a versão na janela do Portal Biason antes de distribuir.", 409);
     return undefined;
   });
@@ -314,9 +369,12 @@ test("Distribuir: versão sem assinatura mostra o motivo do Portal (409)", async
 
 test("Distribuir: máquina que entrou noutra distribuição desta versão leva à distribuição aberta (409)", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
-  const { erros } = await preparar(page, (r, caminho) => {
+  const aberta = abertaSimulada();
+  const { erros } = await preparar(page, (r, caminho, corpo) => {
     const t = tecnico(caminho);
     if (t) return t;
+    const a = aberta.rota(r, caminho, corpo);
+    if (a) return a;
     if (caminho === "/distribuicoes/previa") return resposta(PREVIA);
     if (caminho === "/distribuicoes" && r.method() === "GET") return resposta([]);
     if (caminho === "/distribuicoes" && r.method() === "POST") {
@@ -333,6 +391,54 @@ test("Distribuir: máquina que entrou noutra distribuição desta versão leva �
   const janela = page.getByTestId("confirmar-distribuicao");
   await expect(janela.getByRole("alert")).toContainText("Já em distribuição desta versão: MAQ-01.");
   await expect(janela.getByTestId("acompanhar-distribuicao-aberta")).toHaveAttribute("href", "/automations/7/distribuicoes/dst_aberta");
+  expect(erros).toEqual([]);
+});
+
+test("Distribuição com pendências: selo na lista, tentar de novo só as que falharam, encerrar fecha a aba e o link antigo avisa", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const dist = distribuicao(43, "com_problemas", [
+    naDistribuicao(1, "MAQ-01", "pronta", { terminado_em: em(-200) }),
+    naDistribuicao(2, "MAQ-02", "falhou", { erro: "Não baixou o pacote.", erro_codigo: "DOWNLOAD_FAILED", terminado_em: em(-100) })]);
+  let aberta = true;
+  const automacao = (tecnico("/automations/7") as Resposta).corpo;
+  const resumo = { tipo: "pendencias", distribuicao_id: 43, versao_id: 11, versao: "2.0.0", prontas: 1, falhas: 1, aguardando: 0, total: 2, desde: em(-900) };
+  const { erros, pedidos } = await preparar(page, (r, caminho) => {
+    const t = tecnico(caminho);
+    if (t) return t;
+    if (caminho === "/automations") return resposta([automacao]);
+    if (caminho === "/distribuicoes/abertas") return resposta(aberta ? [{ automation_id: 7, ...resumo }] : []);
+    if (caminho === "/automations/7/distribuicao-aberta") return resposta(aberta ? { aberta: resumo, distribuicao: dist } : { aberta: null });
+    if (caminho === "/distribuicoes/43" && r.method() === "GET") return resposta(dist);
+    if (caminho === "/distribuicoes/43/tentar-de-novo") return resposta({ ...dist, recusadas: {} });
+    if (caminho === "/distribuicoes/43/encerrar") { aberta = false; return resposta(dist); }
+    return undefined;
+  });
+
+  await abrir(page, "/automations");
+  const selo = page.getByTestId("selo-distribuicao");
+  await expect(selo).toHaveText("Distribuição com pendências");
+  await selo.click();
+  await expect(page).toHaveURL(/\/automations\/7#distribuicao$/, { timeout: 60_000 });
+  const aba = page.getByTestId("aba-distribuicao");
+  await expect(aba).toHaveAttribute("data-tipo", "pendencias");
+  await expect(aba).toContainText("1 de 2 máquinas receberam a versão. 1 falhou.");
+  await expect(page.getByTestId("indicador-distribuicao")).toHaveText("Distribuição com pendências");
+  await page.screenshot({ path: `${TELAS}/aba-pendencias-1440.png`, animations: "disabled" });
+
+  await page.getByTestId("tentar-de-novo-as-que-falharam").click();
+  await expect.poll(() => pedidos.filter((p) => p.caminho === "/distribuicoes/43/tentar-de-novo").length).toBe(1);
+  expect(pedidos.some((p) => /\/maquinas\/mch_01\/tentar-de-novo/.test(p.caminho))).toBe(false);
+
+  await page.getByTestId("encerrar-distribuicao").click();
+  await page.getByTestId("confirmar-encerrar").click();
+  await expect(page).toHaveURL(/\/automations\/7#tecnico$/);
+  await expect(page.getByRole("button", { name: "Distribuição", exact: true })).toHaveCount(0);
+  await expect(page.getByTestId("indicador-distribuicao")).toHaveCount(0);
+
+  // Um aviso antigo leva à aba que já fechou: diz que encerrou, sem recriar nada.
+  await abrir(page, "/automations/7#distribuicao");
+  await expect(page.getByTestId("distribuicao-encerrada")).toContainText("não tem distribuição aberta");
+  expect(pedidos.some((p) => p.metodo === "PUT" && p.caminho.includes("rascunho"))).toBe(false);
   expect(erros).toEqual([]);
 });
 

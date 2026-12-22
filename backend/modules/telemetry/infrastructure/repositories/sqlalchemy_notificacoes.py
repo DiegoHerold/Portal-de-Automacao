@@ -1,16 +1,16 @@
-"""Notificações (Fase 6): preferências, ocorrências, avisos por endereço e a leitura do que aconteceu."""
+"""Notificações (ADR-095): preferências, ocorrências, avisos por pessoa e a leitura do que aconteceu."""
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from modules.telemetry.domain.notificacoes import FILA_MINUTOS_PADRAO, Ocorrencia, Pessoa
+from modules.telemetry.domain.notificacoes import Destino, Ocorrencia, Pessoa, escolhas_de, endereco_valido
 from modules.telemetry.infrastructure.orm.models import (
     ExecutionEventRecord,
     NotificationDeliveryRecord,
@@ -19,56 +19,70 @@ from modules.telemetry.infrastructure.orm.models import (
 )
 
 GESTORES = ("admin", "manager")
+# Distribuição criada antes da janela ainda pode terminar dentro dela.
+JANELA_EXTRA = timedelta(days=7)
 FINAIS = ("succeeded", "partially_succeeded", "failed", "cancelled", "timed_out")
 
 
+def _slug(usuario: Any) -> str | None:
+    return getattr(getattr(usuario, "role", None), "slug", None)
+
+
 class SqlAlchemyNotificacoes:
-    def __init__(self, db: Session) -> None:
+    def __init__(self, db: Session, distribui: Any = None) -> None:
         self.db = db
+        # (usuario) -> bool: tem "Máquinas › Gerenciar" (quem distribui versões). Sem ele, ninguém escolhe distribuição.
+        self.distribui = distribui or (lambda _u: False)
 
     # --- preferências -------------------------------------------------------------------
-    def preferencia(self, user_id: int) -> tuple[list[str], int]:
-        linha = self.db.get(NotificationPreferenceRecord, user_id)
-        return (list(linha.tipos or []), linha.fila_minutos) if linha else ([], FILA_MINUTOS_PADRAO)
-
-    def gravar_preferencia(self, user_id: int, tipos: list[str], fila_minutos: int) -> None:
+    def preferencia(self, user_id: int) -> tuple[dict[str, Any] | None, str | None]:
+        """As escolhas gravadas por evento (None: nunca gravou) e o e-mail de destino escolhido."""
         linha = self.db.get(NotificationPreferenceRecord, user_id)
         if linha is None:
-            linha = NotificationPreferenceRecord(user_id=user_id)
+            return None, None
+        return (dict(linha.eventos) if linha.eventos is not None else None), linha.email_destino
+
+    def gravar_preferencia(self, user_id: int, eventos: dict[str, Any], email_destino: str | None) -> None:
+        linha = self.db.get(NotificationPreferenceRecord, user_id)
+        if linha is None:
+            linha = NotificationPreferenceRecord(user_id=user_id, tipos=[], fila_minutos=30)
             self.db.add(linha)
-        linha.tipos = sorted(tipos)
-        linha.fila_minutos = fila_minutos
+        linha.eventos = eventos
+        linha.email_destino = email_destino
         self.db.flush()
 
+    def restaurar_padrao(self, user_id: int) -> None:
+        linha = self.db.get(NotificationPreferenceRecord, user_id)
+        if linha is not None:
+            linha.eventos = None
+            self.db.flush()
+
+    def _pessoa(self, usuario: Any, pref: Any) -> Pessoa:
+        gestor = _slug(usuario) in GESTORES
+        distribui = bool(self.distribui(usuario))
+        return Pessoa(usuario.id, usuario.email, gestor, distribui,
+                      escolhas_de(pref.eventos if pref is not None else None, gestor, distribui),
+                      pref.email_destino if pref is not None else None)
+
     def pessoas(self) -> list[tuple[Pessoa, Any]]:
-        """Quem ligou ao menos um tipo e está ativo, com o registro do usuário (para a permissão)."""
+        """Todas as pessoas ativas, com a escolha de cada uma (ou o padrão do perfil) e o registro do usuário."""
         from modules.access.infrastructure.orm.models import AccessUserRecord
 
         linhas = self.db.execute(
-            select(NotificationPreferenceRecord, AccessUserRecord)
-            .join(AccessUserRecord, AccessUserRecord.id == NotificationPreferenceRecord.user_id)
+            select(AccessUserRecord, NotificationPreferenceRecord)
+            .outerjoin(NotificationPreferenceRecord, NotificationPreferenceRecord.user_id == AccessUserRecord.id)
             .where(AccessUserRecord.is_active.is_(True), AccessUserRecord.status == "active")
             .order_by(AccessUserRecord.id)
         ).all()
-        saida = []
-        for pref, usuario in linhas:
-            if not pref.tipos:
-                continue
-            slug = getattr(getattr(usuario, "role", None), "slug", None)
-            saida.append((Pessoa(usuario.id, usuario.email, slug in GESTORES, frozenset(pref.tipos), pref.fila_minutos), usuario))
-        return saida
+        return [(self._pessoa(usuario, pref), usuario) for usuario, pref in linhas]
 
     def pessoa(self, user_id: int) -> tuple[Pessoa, Any] | None:
-        """Uma pessoa ativa, mesmo sem preferência (quem pediu a execução, na espera por uma pessoa: ADR-094)."""
         from modules.access.infrastructure.orm.models import AccessUserRecord
 
         usuario = self.db.get(AccessUserRecord, user_id)
         if usuario is None or not usuario.is_active or usuario.status != "active":
             return None
-        pref = self.db.get(NotificationPreferenceRecord, user_id)
-        slug = getattr(getattr(usuario, "role", None), "slug", None)
-        return Pessoa(usuario.id, usuario.email, slug in GESTORES, frozenset(pref.tipos if pref else []),
-                      pref.fila_minutos if pref else FILA_MINUTOS_PADRAO), usuario
+        return self._pessoa(usuario, self.db.get(NotificationPreferenceRecord, user_id)), usuario
 
     # --- ocorrências e avisos ------------------------------------------------------------
     def registradas(self, chaves: list[str]) -> set[str]:
@@ -76,8 +90,9 @@ class SqlAlchemyNotificacoes:
             return set()
         return set(self.db.scalars(select(NotificationRecord.chave).where(NotificationRecord.chave.in_(chaves))))
 
-    def registrar(self, ocorrencia: Ocorrencia, destinatarios: list[tuple[int, str]]) -> bool:
-        """Grava a ocorrência e um aviso por endereço. Se a chave já existe, não faz nada."""
+    def registrar(self, ocorrencia: Ocorrencia, destinos: list[Destino] | list[tuple[int, str | None]]) -> bool:
+        """Grava a ocorrência e um aviso por pessoa (no portal e/ou por e-mail). Se a chave já existe, nada.
+        Aceita também ``(user_id, email)`` (aviso de fluxo: sempre no portal, e-mail se houver endereço)."""
         novo_id = f"ntf_{uuid4().hex}"
         criado = self.db.execute(insert(NotificationRecord).values(
             id=novo_id, chave=ocorrencia.chave, tipos=sorted(ocorrencia.tipos), titulo=ocorrencia.titulo[:300],
@@ -86,34 +101,101 @@ class SqlAlchemyNotificacoes:
         ).on_conflict_do_nothing(index_elements=["chave"]).returning(NotificationRecord.id)).scalar()
         if criado is None:
             return False
-        for user_id, email in destinatarios:
+        for d in destinos:
+            destino = d if isinstance(d, Destino) else Destino(int(d[0]), True, endereco_valido(d[1]))
+            if not destino.portal and not destino.email:
+                continue
             self.db.execute(insert(NotificationDeliveryRecord).values(
-                id=f"ntd_{uuid4().hex}", notification_id=criado, user_id=user_id, email=email,
-            ).on_conflict_do_nothing(index_elements=["notification_id", "email"]))
+                id=f"ntd_{uuid4().hex}", notification_id=criado, user_id=destino.user_id, email=destino.email,
+                no_portal=destino.portal, email_status="pendente" if destino.email else "desligado",
+                lida_em=None if destino.portal else func.now(),
+            ).on_conflict_do_nothing(index_elements=["notification_id", "user_id"]))
         self.db.flush()
         return True
 
-    def do_usuario(self, user_id: int, limite: int) -> tuple[list[dict[str, Any]], int]:
+    def nao_lidas(self, user_id: int) -> int:
+        return int(self.db.scalar(select(func.count()).select_from(NotificationDeliveryRecord).where(
+            NotificationDeliveryRecord.user_id == user_id, NotificationDeliveryRecord.no_portal.is_(True),
+            NotificationDeliveryRecord.lida_em.is_(None))) or 0)
+
+    def do_usuario(self, user_id: int, limite: int, *, so_nao_lidas: bool = False,
+                   antes: str | None = None) -> tuple[list[dict[str, Any]], int, str | None]:
+        """Os avisos do sininho, do mais novo; ``antes``: o cursor da página anterior (carregar mais)."""
+        filtro = [NotificationDeliveryRecord.user_id == user_id, NotificationDeliveryRecord.no_portal.is_(True)]
+        if so_nao_lidas:
+            filtro.append(NotificationDeliveryRecord.lida_em.is_(None))
+        if antes:
+            ref = self.db.execute(select(NotificationRecord.quando, NotificationDeliveryRecord.id)
+                                  .join(NotificationRecord, NotificationRecord.id == NotificationDeliveryRecord.notification_id)
+                                  .where(NotificationDeliveryRecord.id == antes, NotificationDeliveryRecord.user_id == user_id)
+                                  ).one_or_none()
+            if ref is not None:
+                filtro.append(or_(NotificationRecord.quando < ref[0],
+                                  (NotificationRecord.quando == ref[0]) & (NotificationDeliveryRecord.id < ref[1])))
         linhas = self.db.execute(
             select(NotificationDeliveryRecord, NotificationRecord)
             .join(NotificationRecord, NotificationRecord.id == NotificationDeliveryRecord.notification_id)
-            .where(NotificationDeliveryRecord.user_id == user_id)
-            .order_by(NotificationRecord.quando.desc()).limit(limite)
+            .where(*filtro)
+            .order_by(NotificationRecord.quando.desc(), NotificationDeliveryRecord.id.desc()).limit(limite + 1)
         ).all()
-        nao_lidas = self.db.scalar(select(func.count()).select_from(NotificationDeliveryRecord).where(
-            NotificationDeliveryRecord.user_id == user_id, NotificationDeliveryRecord.lida_em.is_(None))) or 0
-        return [{
-            "id": d.id, "tipos": list(n.tipos or []), "titulo": n.titulo, "texto": n.texto, "link": n.link,
-            "quando": n.quando.isoformat(), "lida": d.lida_em is not None, "email": d.email_status,
-        } for d, n in linhas], int(nao_lidas)
+        mais = len(linhas) > limite
+        linhas = linhas[:limite]
+        situacoes = self._situacoes([n for _, n in linhas])
+        avisos = [{
+            "id": d.id, "evento": (list(n.tipos or []) or [None])[0], "tipos": list(n.tipos or []), "titulo": n.titulo,
+            "texto": n.texto, "link": n.link, "quando": n.quando.isoformat(), "lida": d.lida_em is not None,
+            "automation_id": n.automation_id, "execution_id": n.execution_id, "chave": n.chave,
+            "situacao_atual": situacoes.get(n.id),
+        } for d, n in linhas]
+        return avisos, self.nao_lidas(user_id), (linhas[-1][0].id if mais and linhas else None)
 
-    def marcar_lidas(self, user_id: int, ids: list[str] | None, agora: datetime) -> int:
-        filtro = [NotificationDeliveryRecord.user_id == user_id, NotificationDeliveryRecord.lida_em.is_(None)]
+    def _situacoes(self, notificacoes: list[NotificationRecord]) -> dict[str, str]:
+        """Pendência que já não espera ninguém (a execução terminou, ou a espera acabou): o sininho diz que foi
+        resolvida, para ninguém tentar agir à toa. Só lê; não muda a pendência."""
+        from modules.orchestration.infrastructure.orm.models import OrchestrationExecutionRecord
+
+        de_intervencao = [n for n in notificacoes if "intervencao" in (n.tipos or []) and n.execution_id]
+        if not de_intervencao:
+            return {}
+        finais = dict(self.db.execute(
+            select(OrchestrationExecutionRecord.id, OrchestrationExecutionRecord.status)
+            .where(OrchestrationExecutionRecord.id.in_({n.execution_id for n in de_intervencao}))).all())
+        esperas = {n.chave.removeprefix("pessoa:") for n in de_intervencao if n.chave.startswith("pessoa:")}
+        encerradas = self._esperas_encerradas(esperas) if esperas else set()
+        saida = {}
+        for n in de_intervencao:
+            if finais.get(n.execution_id) in FINAIS:
+                saida[n.id] = "encerrada"
+            elif n.chave.removeprefix("pessoa:") in encerradas:
+                saida[n.id] = "resolvida"
+        return saida
+
+    def _esperas_encerradas(self, chaves: set[str]) -> set[str]:
+        from modules.telemetry.infrastructure.orm.models import AttemptPauseRecord
+
+        saida = set()
+        for chave in chaves:
+            tentativa, _, seq = chave.rpartition(":")
+            if not seq.isdigit():
+                continue
+            fim = self.db.scalar(select(AttemptPauseRecord.ended_at).where(
+                AttemptPauseRecord.execution_attempt_id == tentativa, AttemptPauseRecord.start_sequence == int(seq)))
+            if fim is not None:
+                saida.add(chave)
+        return saida
+
+    def marcar(self, user_id: int, ids: list[str] | None, lida: bool, agora: datetime) -> int:
+        """Lida ou não lida (só o estado do aviso: a pendência e a execução não mudam). ``ids`` None: todas."""
+        filtro = [NotificationDeliveryRecord.user_id == user_id, NotificationDeliveryRecord.no_portal.is_(True)]
         if ids is not None:
             filtro.append(NotificationDeliveryRecord.id.in_(ids))
-        r = self.db.execute(update(NotificationDeliveryRecord).where(*filtro).values(lida_em=agora))
+        filtro.append(NotificationDeliveryRecord.lida_em.is_(None) if lida else NotificationDeliveryRecord.lida_em.is_not(None))
+        r = self.db.execute(update(NotificationDeliveryRecord).where(*filtro).values(lida_em=agora if lida else None))
         self.db.flush()
         return int(r.rowcount or 0)
+
+    def marcar_lidas(self, user_id: int, ids: list[str] | None, agora: datetime) -> int:
+        return self.marcar(user_id, ids, True, agora)
 
     # --- envio por e-mail ----------------------------------------------------------------
     def pendentes(self, limite: int) -> list[tuple[NotificationDeliveryRecord, NotificationRecord]]:
@@ -127,10 +209,47 @@ class SqlAlchemyNotificacoes:
 
 
 class SqlAlchemyLeituraDeOcorrencias:
-    """O que aconteceu desde ``desde``: execuções que terminaram, atenções, máquinas e fila."""
+    """O que aconteceu desde ``desde``: execuções que terminaram, atenções, distribuições, máquinas e fila."""
 
     def __init__(self, db: Session) -> None:
         self.db = db
+
+    def solicitantes(self, ids: list[str]) -> dict[str, int | None]:
+        """Quem pediu cada execução: a pessoa do pedido; num agendamento, o dono do agendamento."""
+        from modules.orchestration.infrastructure.orm.models import OrchestrationExecutionRecord
+        from modules.orchestration.scheduling.infrastructure.orm.models import Schedule, ScheduleExecutionRecord
+
+        if not ids:
+            return {}
+        saida: dict[str, int | None] = {}
+        for execucao, pedido in self.db.execute(select(OrchestrationExecutionRecord.id, OrchestrationExecutionRecord.requested_by)
+                                                .where(OrchestrationExecutionRecord.id.in_(ids))).all():
+            saida[execucao] = int(pedido) if str(pedido or "").isdigit() else None
+        sem_pessoa = [e for e in ids if saida.get(e) is None]
+        if sem_pessoa:
+            for execucao, dono in self.db.execute(
+                    select(ScheduleExecutionRecord.execution_id, Schedule.created_by)
+                    .join(Schedule, Schedule.id == ScheduleExecutionRecord.schedule_id)
+                    .where(ScheduleExecutionRecord.execution_id.in_(sem_pessoa))).all():
+                if str(dono or "").isdigit():
+                    saida[execucao] = int(dono)
+        return saida
+
+    def _contagem_de_itens(self, ids: list[str]) -> dict[str, dict[str, int]]:
+        """Quantos itens terminaram em cada situação, por execução (o aviso resume, sem um por item)."""
+        if not ids:
+            return {}
+        situacao = ExecutionEventRecord.payload["payload"]["situacao"].astext
+        saida: dict[str, dict[str, int]] = {}
+        for execucao, sit, n in self.db.execute(
+                select(ExecutionEventRecord.execution_id, situacao, func.count())
+                .where(ExecutionEventRecord.execution_id.in_(ids), ExecutionEventRecord.event_type == "automation.event",
+                       ExecutionEventRecord.payload["type"].astext == "item.concluido")
+                .group_by(ExecutionEventRecord.execution_id, situacao)).all():
+            conta = saida.setdefault(execucao, {"total": 0})
+            conta[str(sit or "ok")] = int(n)
+            conta["total"] += int(n)
+        return saida
 
     def _automacao_das_execucoes(self, ids: list[str]) -> dict[str, tuple[int, str]]:
         from modules.catalog.infrastructure.orm.models import CatalogAutomationRecord, CatalogAutomationVersionRecord
@@ -154,9 +273,13 @@ class SqlAlchemyLeituraDeOcorrencias:
             .where(OrchestrationExecutionRecord.status.in_(FINAIS), OrchestrationExecutionRecord.completed_at >= desde)
             .order_by(OrchestrationExecutionRecord.completed_at)
         ))
-        nomes = self._automacao_das_execucoes([e.id for e in execucoes])
+        ids = [e.id for e in execucoes]
+        nomes = self._automacao_das_execucoes(ids)
+        quem = self.solicitantes(ids)
+        itens = self._contagem_de_itens(ids)
         return [{"execution_id": e.id, "situacao": e.status, "quando": e.completed_at, "falha": e.failure_summary,
-                 "automation_id": nomes.get(e.id, (None, None))[0], "automacao": nomes.get(e.id, (None, None))[1]}
+                 "automation_id": nomes.get(e.id, (None, None))[0], "automacao": nomes.get(e.id, (None, None))[1],
+                 "solicitante": quem.get(e.id), "itens": itens.get(e.id, {})}
                 for e in execucoes]
 
     def comunicacao(self, agora: datetime) -> list[dict[str, Any]]:
@@ -166,11 +289,14 @@ class SqlAlchemyLeituraDeOcorrencias:
         from modules.telemetry.infrastructure.repositories.sqlalchemy_painel import SqlAlchemyPainelReader
 
         rodando = [r for r in SqlAlchemyPainelReader(self.db).rodando() if r["modo"] == "direct"]
+        if not rodando:
+            return []
         paradas = SqlAlchemyDirectCommandStore(self.db).paradas_pedidas([r["tentativa_id"] for r in rodando])
+        quem = self.solicitantes([r["execucao_id"] for r in rodando])
         saida = []
         for r in rodando:
             base = {"execution_id": r["execucao_id"], "attempt_id": r["tentativa_id"], "automation_id": r["automation_id"],
-                    "automacao": r["automacao"]}
+                    "automacao": r["automacao"], "solicitante": quem.get(r["execucao_id"])}
             parada = paradas.get(r["tentativa_id"])
             if parada and parada["tipo"] == "cancelar" and agora - parada["pedido_em"] >= PRAZO_DO_CANCELAMENTO:
                 saida.append({**base, "tipo": "cancelamento_sem_resposta", "recebido": bool(parada["recebido_em"]),
@@ -187,14 +313,83 @@ class SqlAlchemyLeituraDeOcorrencias:
                    ExecutionEventRecord.received_at >= desde)
             .order_by(ExecutionEventRecord.received_at)
         ).all()
-        nomes = self._automacao_das_execucoes(list({e for e, _, _ in linhas}))
+        ids = list({e for e, _, _ in linhas})
+        nomes = self._automacao_das_execucoes(ids)
+        quem = self.solicitantes(ids)
         saida = []
         for execucao, payload, quando in linhas:
             corpo = (payload or {}).get("payload") or {}
             saida.append({"execution_id": execucao, "item": corpo.get("item"), "motivo": corpo.get("motivo"),
                           "quando": quando, "automation_id": nomes.get(execucao, (None, None))[0],
-                          "automacao": nomes.get(execucao, (None, None))[1]})
+                          "automacao": nomes.get(execucao, (None, None))[1], "solicitante": quem.get(execucao)})
         return saida
+
+    def responsaveis(self, ids: list[str]) -> dict[str, frozenset[int]]:
+        """Quem foi apontado para resolver as pendências de cada execução (os destinatários do aviso da pendência)."""
+        from modules.access.infrastructure.orm.models import AccessUserRecord
+        from modules.orchestration.pendencias.modelos import PendenciaAvisoRecord
+
+        if not ids:
+            return {}
+        enderecos: dict[str, set[str]] = {}
+        for execucao, destinatarios in self.db.execute(select(PendenciaAvisoRecord.execution_id,
+                                                              PendenciaAvisoRecord.destinatarios)
+                                                       .where(PendenciaAvisoRecord.execution_id.in_(ids))).all():
+            enderecos.setdefault(execucao, set()).update(str(d).strip().lower() for d in destinatarios or [] if d)
+        todos = set().union(*enderecos.values()) if enderecos else set()
+        if not todos:
+            return {}
+        por_email = {str(e).lower(): uid for uid, e in self.db.execute(
+            select(AccessUserRecord.id, AccessUserRecord.email).where(func.lower(AccessUserRecord.email).in_(todos))).all()}
+        return {e: frozenset(por_email[x] for x in lista if x in por_email) for e, lista in enderecos.items()}
+
+    def distribuicoes_terminadas(self, desde: datetime) -> list[dict[str, Any]]:
+        """Distribuições que acabaram (nenhuma máquina ainda na fila ou preparando), com o resultado consolidado."""
+        from modules.catalog.infrastructure.orm.models import CatalogAutomationRecord
+        from modules.fleet.domain import distribuicao as dominio
+        from modules.fleet.infrastructure.orm.models import DistribuicaoMaquinaRecord, DistribuicaoRecord
+
+        dists = list(self.db.scalars(select(DistribuicaoRecord).where(
+            DistribuicaoRecord.cancelada_em.is_(None), DistribuicaoRecord.criada_em >= desde - JANELA_EXTRA)))
+        if not dists:
+            return []
+        linhas: dict[str, list[Any]] = {}
+        for linha in self.db.scalars(select(DistribuicaoMaquinaRecord).where(
+                DistribuicaoMaquinaRecord.distribuicao_id.in_([d.id for d in dists]))):
+            linhas.setdefault(linha.distribuicao_id, []).append(linha)
+        nomes = dict(self.db.execute(select(CatalogAutomationRecord.id, CatalogAutomationRecord.name)
+                                     .where(CatalogAutomationRecord.id.in_({d.automation_id for d in dists}))).all())
+        saida = []
+        for d in dists:
+            estados = [x.estado for x in linhas.get(d.id, [])]
+            situacao = dominio.situacao(estados, cancelada=False)
+            if situacao not in (dominio.CONCLUIDA, dominio.COM_PROBLEMAS):
+                continue
+            quando = max((x.terminado_em for x in linhas.get(d.id, []) if x.terminado_em), default=None)
+            if quando is None or quando < desde:
+                continue
+            saida.append({"id": d.id, "situacao": situacao, "automation_id": d.automation_id,
+                          "automacao": nomes.get(d.automation_id), "versao": d.versao, "criada_por": d.criada_por,
+                          "prontas": sum(1 for e in estados if e == dominio.PRONTA),
+                          "falhas": sum(1 for e in estados if e in dominio.PODEM_TENTAR_DE_NOVO), "quando": quando})
+        return saida
+
+    def maquinas_monitoradas(self) -> list[dict[str, Any]]:
+        """As máquinas que deveriam estar disponíveis: ativas, com um Portal Biason aprovado e habilitado, fora de
+        manutenção (ou com instância do modo direto). Desligada de propósito (inativa, removida, em manutenção ou
+        desabilitada) não vira aviso."""
+        from modules.fleet.infrastructure.orm.models import AgentRecord, DirectInstanceRecord, MachineRecord
+
+        maquinas = {m.id: m for m in self.db.scalars(select(MachineRecord).where(MachineRecord.status == "ativa"))}
+        online: dict[str, bool] = {}
+        for agente in self.db.scalars(select(AgentRecord).where(AgentRecord.machine_id.in_(list(maquinas)))):
+            if not agente.enabled or agente.administrative_status not in ("enabled", "active") \
+                    or getattr(agente, "identity_status", "aprovada") != "aprovada":
+                continue
+            online[agente.machine_id] = online.get(agente.machine_id, False) or agente.connectivity_status == "online"
+        for instancia in self.db.scalars(select(DirectInstanceRecord).where(DirectInstanceRecord.machine_id.in_(list(maquinas)))):
+            online.setdefault(instancia.machine_id, False)
+        return [{"id": mid, "nome": maquinas[mid].name, "online": on} for mid, on in online.items()]
 
     def esperas_por_pessoa(self) -> list[dict[str, Any]]:
         """Execuções esperando uma pessoa agora (ADR-094)."""

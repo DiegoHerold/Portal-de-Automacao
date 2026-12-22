@@ -412,12 +412,12 @@ def test_criar_bloqueia_enfileira_e_admite_no_limite(cliente, sessao) -> None:
     assert criada and criada[0]["maquinas"] == escolhidas and criada[0]["contagem"]["bloqueada"] == 1
     lista = cliente.get(f"{API}/distribuicoes", params={"versao_id": versao.version_id}).json()
     assert [d["id"] for d in lista] == [detalhe["id"]] and lista[0]["situacao"] == "em_andamento"
-    # A máquina já numa distribuição aberta desta versão não entra noutra.
+    # ADR-095: enquanto uma distribuição da automação anda, não começa outra (nem com as mesmas máquinas).
     outra = cliente.post(f"{API}/distribuicoes", json={"versao_id": versao.version_id, "maquinas": [c.machine_id],
                                                       "confirmado": True})
-    assert outra.status_code == 409 and outra.json()["error"]["code"] == "MAQUINA_EM_DISTRIBUICAO"
-    # A recusa diz qual distribuição já tem a máquina: a tela leva para acompanhar.
-    assert outra.json()["error"]["details"]["distribuicoes"] == {c.machine_id: detalhe["id"]}
+    assert outra.status_code == 409 and outra.json()["error"]["code"] == "DISTRIBUICAO_EM_ANDAMENTO"
+    # A recusa diz qual distribuição está andando: a tela leva para a aba Distribuição.
+    assert outra.json()["error"]["details"]["distribuicao_id"] == detalhe["id"]
     previa = cliente.get(f"{API}/distribuicoes/previa", params={"versao_id": versao.version_id}).json()
     assert {m["id"]: m["em_distribuicao"] for m in previa["maquinas"]}[c.machine_id] == {
         "distribuicao_id": detalhe["id"], "estado": "na_fila"}
@@ -655,3 +655,95 @@ def test_download_do_pacote_aceita_range_e_nunca_redireciona(cliente, sessao) ->
     fora = cliente.get(rota, headers={**cab, "Range": f"bytes={len(versao.conteudo) + 10}-"}, follow_redirects=False)
     assert fora.status_code == 416  # o Content-Range da recusa é o do Starlette: */<tamanho>
     assert fora.headers["content-range"].endswith(f"*/{len(versao.conteudo)}")
+
+
+# --------------------------------------------------------------------------- a distribuição aberta (ADR-095)
+
+
+def test_distribuicao_aberta_do_rascunho_ao_encerramento(cliente, sessao) -> None:
+    """A aba temporária: o rascunho guardado no Portal, a distribuição andando (sem outra junto), tentar de novo só as
+    que falharam, encerrar a com pendências e o aviso consolidado do resultado."""
+    from modules.telemetry.infrastructure.adapters.notificacoes import build_detectar
+
+    versao = _versao(sessao)
+    outra_versao = _versao(sessao)
+    a, _ = _maquina(cliente, sessao)
+    b, _ = _maquina(cliente, sessao)
+    for ag in (a, b):
+        _inventario(sessao, ag)
+    aid = versao.automation_id
+    rota = f"{API}/automations/{aid}/distribuicao-aberta"
+    assert cliente.get(rota).json() == {"aberta": None}
+
+    # em configuração: guardado no Portal, volta igual depois (outra sessão, outro dia)
+    guardado = cliente.put(f"{rota}/rascunho", json={"versao_id": versao.version_id, "maquinas": [a.machine_id],
+                                                    "filtros": {"busca": "FIS"}, "etapa": "confirmacao"})
+    assert guardado.status_code == 200, guardado.text
+    lida = cliente.get(rota).json()
+    assert lida["aberta"]["tipo"] == "configuracao" and lida["aberta"]["total"] == 1
+    assert lida["rascunho"]["maquinas"] == [a.machine_id] and lida["rascunho"]["filtros"] == {"busca": "FIS"}
+    assert lida["rascunho"]["etapa"] == "confirmacao"
+    indicador = {d["automation_id"]: d for d in cliente.get(f"{API}/distribuicoes/abertas").json()}
+    assert indicador[aid]["tipo"] == "configuracao"
+    assert cliente.put(f"{rota}/rascunho", json={"versao_id": versao.version_id, "etapa": "outra"}).status_code == 422
+    assert cliente.put(f"{rota}/rascunho", json={"versao_id": outra_versao.version_id}).status_code == 422  # de outra automação
+
+    # confirmada: o rascunho sai e a distribuição anda no Portal
+    detalhe = _criar(cliente, versao, [a.machine_id, b.machine_id])
+    dist_id = detalhe["id"]
+    andando = cliente.get(rota).json()
+    assert andando["aberta"]["tipo"] == "distribuindo" and andando["aberta"]["total"] == 2
+    assert andando["distribuicao"]["id"] == dist_id and "rascunho" not in andando
+    recusa = cliente.put(f"{rota}/rascunho", json={"versao_id": versao.version_id, "maquinas": [b.machine_id]})
+    assert recusa.status_code == 409 and recusa.json()["error"]["code"] == "DISTRIBUICAO_EM_ANDAMENTO"
+    assert cliente.post(f"{API}/distribuicoes/{dist_id}/encerrar").status_code == 409  # ainda andando
+
+    item = {"key": versao.chave, "version": "1.0.0"}
+    revisao_a = _revisao(sessao, a.machine_id)
+    _andamento(sessao, a, revisao_a, [{**item, "state": "ok"}])
+    _andamento(sessao, b, _revisao(sessao, b.machine_id), [{**item, "state": "falhou", "error_code": "DOWNLOAD_FAILED"}])
+    pendente = cliente.get(rota).json()["aberta"]
+    assert (pendente["tipo"], pendente["prontas"], pendente["falhas"]) == ("pendencias", 1, 1)
+
+    # o aviso consolidado: um só, para quem distribuiu (o padrão é "iniciadas por mim"), com o link da aba
+    detector = build_detectar(sessao)
+    detector.execute()
+    aviso = sessao.execute(text("SELECT id, titulo, texto, link FROM notifications WHERE chave = :c"),
+                           {"c": f"distribuicao:{dist_id}:com_problemas:1"}).one()
+    assert aviso.texto == "1 máquina atualizada. 1 máquina apresentou falha." and aviso.link.endswith("#distribuicao")
+    assert aviso.titulo.endswith("— v1.0.0") and dist_id not in aviso.texto
+    assert sessao.execute(text("SELECT user_id FROM notification_deliveries WHERE notification_id = :n"),
+                          {"n": aviso.id}).scalars().all() == [1]
+    assert build_detectar(sessao).execute()["ocorrencias"] == 0  # nada repetido
+
+    # tentar de novo: só a que falhou volta; a pronta não recebe de novo
+    de_novo = cliente.post(f"{API}/distribuicoes/{dist_id}/tentar-de-novo")
+    assert de_novo.status_code == 200, de_novo.text
+    linhas = _por_maquina(de_novo.json())
+    assert linhas[b.machine_id]["estado"] == "enviada" and linhas[a.machine_id]["estado"] == "pronta"
+    assert _revisao(sessao, a.machine_id) == revisao_a and de_novo.json()["recusadas"] == {}
+    assert cliente.get(rota).json()["aberta"]["tipo"] == "distribuindo"
+
+    # falhou de novo: encerrar fecha a aba e o indicador
+    _andamento(sessao, b, _revisao(sessao, b.machine_id), [{**item, "state": "falhou", "error_code": "DOWNLOAD_FAILED"}])
+    assert cliente.get(rota).json()["aberta"]["tipo"] == "pendencias"
+    assert cliente.post(f"{API}/distribuicoes/{dist_id}/encerrar").status_code == 200
+    assert cliente.get(rota).json() == {"aberta": None}
+    assert aid not in {d["automation_id"] for d in cliente.get(f"{API}/distribuicoes/abertas").json()}
+    assert cliente.get(f"{API}/distribuicoes/{dist_id}").status_code == 200  # o registro técnico continua
+
+    # um rascunho descartado também fecha a aba
+    assert cliente.put(f"{rota}/rascunho", json={"versao_id": versao.version_id}).status_code == 200
+    assert cliente.delete(f"{rota}/rascunho").json() == {"descartado": True}
+    assert cliente.get(rota).json() == {"aberta": None}
+
+
+def test_quem_nao_distribui_nao_ve_a_distribuicao_aberta(cliente, sessao) -> None:
+    versao = _versao(sessao)
+    rota = f"{API}/automations/{versao.automation_id}/distribuicao-aberta"
+    assert cliente.put(f"{rota}/rascunho", json={"versao_id": versao.version_id}).status_code == 200
+    _, email = _pessoa(sessao)
+    with com_login(cliente, email) as cab:
+        assert cliente.get(rota, headers=cab).json() == {"aberta": None}
+        assert cliente.get(f"{API}/distribuicoes/abertas", headers=cab).json() == []
+        assert cliente.put(f"{rota}/rascunho", json={"versao_id": versao.version_id}, headers=cab).status_code == 403

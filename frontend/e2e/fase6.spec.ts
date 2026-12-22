@@ -8,6 +8,10 @@ import { API_DE_TESTE } from "../playwright.config";
  */
 
 const TELAS = "test-results/telas/fase-6";
+const ROTULOS: Record<string, string> = {
+  nenhuma: "Não receber", minhas: "Minhas execuções e agendamentos", selecionadas: "Automações selecionadas",
+  todas: "Todas as automações às quais tenho acesso", receber: "Receber alertas de infraestrutura",
+};
 
 type Pedido = { metodo: string; caminho: string; corpo: unknown };
 
@@ -23,9 +27,17 @@ async function preparar(page: Page, { papel = "admin", tema = "light" }: { papel
   await page.routeWebSocket(/api\.teste\.invalid/, (ws) => ws.close());
   const agora = Date.now();
   const em = (s: number) => new Date(agora + s * 1000).toISOString();
-  let lidas = false;
+  const avisos = [
+    { id: "ntd_1", evento: "falha", tipos: ["falha"], titulo: "Integração Contábil · Folha", texto: "A execução terminou com 3 itens que apresentaram falha.", link: "/execucoes/exe_8", quando: em(-120), lida: false, situacao_atual: null },
+    { id: "ntd_2", evento: "maquina_indisponivel", tipos: ["maquina_indisponivel"], titulo: "FOLHA-02 está indisponível para processamento", texto: "Sem sinal desde 14:55.", link: "/maquinas/mch_2", quando: em(-900), lida: false, situacao_atual: null },
+    { id: "ntd_3", evento: "intervencao", tipos: ["intervencao"], titulo: "Conferência do DET", texto: "A execução está aguardando a resolução de um CAPTCHA.", link: "/pendencias", quando: em(-7200), lida: true, situacao_atual: "resolvida" },
+  ];
   let prazos: Record<number, { imagens_dias: number | null; logs_dias: number | null }> = { 9: { imagens_dias: 30, logs_dias: 90 } };
-  let pref = { tipos: ["erro"], fila_minutos: 30 };
+  const escolha = (abrangencia: string) => ({ abrangencia, portal: true, email: false, automacoes: [] as number[] });
+  let pref: Record<string, ReturnType<typeof escolha>> = {
+    intervencao: escolha("minhas"), concluida: escolha("minhas"), falha: escolha("minhas"),
+    distribuicao: escolha("minhas"), maquina_indisponivel: escolha("nenhuma"), fila_sem_processamento: escolha("nenhuma"),
+  };
   let limpeza: Record<string, number | null> = { notificacoes: 7 };
   let limites: Record<string, number> = { "execution.max_concurrent": 20 };
   const gestor = papel === "admin";
@@ -38,21 +50,36 @@ async function preparar(page: Page, { papel = "admin", tema = "light" }: { papel
     const json = (b: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(b) });
     if (caminho === "/auth/me") return json({ id: 1, email: "operador@teste.invalid", name: "Operador de Teste", role: papel, permissions: [], rbac_permissions: gestor ? ["admin.system"] : [] });
     if (caminho.endsWith("/avisos")) return route.fulfill({ status: 200, contentType: "text/event-stream", body: "event: pronto\ndata: {}\n\n" });
-    if (caminho === "/notificacoes/lidas") { lidas = true; return json({ marcadas: 2 }); }
-    if (caminho === "/notificacoes") return json({ nao_lidas: lidas ? 0 : 2, avisos: [
-      { id: "ntd_1", tipos: ["erro", "termino"], titulo: "Integração Contábil · Folha: terminou com erro", texto: "A execução exe_8 terminou com erro. Motivo: Rubricas: o Total não bateu", link: "/execucoes/exe_8", quando: em(-120), lida: lidas, email: "pendente" },
-      { id: "ntd_2", tipos: ["maquina_offline"], titulo: "Máquina FOLHA-02 offline", texto: "A máquina FOLHA-02 parou de dar sinal às 14:55 (UTC).", link: "/maquinas", quando: em(-900), lida: lidas, email: "pendente" },
-      { id: "ntd_3", tipos: ["termino"], titulo: "Conferência de guias: concluída", texto: "A execução exe_7 terminou.", link: "/execucoes/exe_7", quando: em(-7200), lida: true, email: "pendente" },
-    ] });
+    if (caminho === "/notificacoes/lidas" || caminho === "/notificacoes/nao-lidas") {
+      const lida = caminho === "/notificacoes/lidas";
+      const ids: string[] | undefined = corpo?.ids;
+      for (const a of avisos) if (!ids || ids.includes(a.id)) a.lida = lida;
+      return json({ marcadas: ids?.length ?? avisos.length, nao_lidas: avisos.filter((a) => !a.lida).length });
+    }
+    if (caminho === "/notificacoes") {
+      const so = url.searchParams.get("so_nao_lidas") === "true";
+      return json({ nao_lidas: avisos.filter((a) => !a.lida).length, cursor: null, avisos: avisos.filter((a) => !so || !a.lida) });
+    }
     if (caminho === "/notificacoes/preferencias") {
-      if (req.method() === "PUT") pref = corpo;
-      const disponiveis = [
-        { tipo: "erro", rotulo: "Erro numa execução", so_gestores: false },
-        { tipo: "atencao", rotulo: "Item aguardando uma pessoa", so_gestores: false },
-        ...(gestor ? [{ tipo: "maquina_offline", rotulo: "Máquina offline", so_gestores: true }, { tipo: "fila_parada", rotulo: "Fila parada", so_gestores: true }] : []),
-        { tipo: "termino", rotulo: "Término de execução", so_gestores: false },
-      ];
-      return json({ ...pref, email: "operador@teste.invalid", disponiveis, fila_minutos_limites: [5, 1440], envio_por_email: "desligado" });
+      if (req.method() === "PUT") pref = { ...pref, ...corpo.eventos };
+      const linha = (evento: string, nome: string, abrangencias: string[]) => ({
+        evento, nome, descricao: `Quando ${nome.toLowerCase()}.`, configurada: true, escolha: pref[evento],
+        abrangencias: abrangencias.map((valor) => ({ valor, rotulo: ROTULOS[valor] })),
+      });
+      return json({
+        grupos: [
+          { id: "execucoes", titulo: "Execuções", eventos: [
+            linha("intervencao", "Intervenção humana necessária", ["nenhuma", "minhas", "selecionadas", "todas"]),
+            linha("concluida", "Execução concluída", ["nenhuma", "minhas", "selecionadas", "todas"]),
+            linha("falha", "Execução com falha", ["nenhuma", "minhas", "selecionadas", "todas"])] },
+          ...(gestor ? [{ id: "administracao", titulo: "Administração e infraestrutura", eventos: [
+            linha("distribuicao", "Resultado de distribuição", ["nenhuma", "minhas", "todas"]),
+            linha("maquina_indisponivel", "Máquina ou Agent indisponível", ["nenhuma", "receber"]),
+            linha("fila_sem_processamento", "Fila sem processamento", ["nenhuma", "receber"])] }] : []),
+        ],
+        automacoes: [{ id: 7, nome: "Integração Contábil · Folha" }, { id: 9, nome: "Conferência de guias" }],
+        email_da_conta: "operador@teste.invalid", email_destino: null, envio_por_email: "desligado",
+      });
     }
     if (caminho === "/governance/retencao-por-automacao") return json({ limites: { minimo: 1, maximo: 3650 }, automacoes: [
       { automation_id: 7, automacao: "Integração Contábil · Folha", imagens_dias: prazos[7]?.imagens_dias ?? null, logs_dias: prazos[7]?.logs_dias ?? null },
@@ -111,48 +138,112 @@ async function abrir(page: Page, rota: string) {
   await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
 }
 
-test("sino: avisos por ler, lista e marcar como lidos", async ({ page }) => {
+test("sino: contador de não lidas, marcar uma sem abrir, desfazer, filtrar e marcar todas", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const { pedidos, erros } = await preparar(page);
   await abrir(page, "/dashboard");
   await expect(page.getByTestId("avisos-por-ler")).toHaveText("2");
-  await page.getByRole("button", { name: "Avisos: 2 por ler" }).click();
-  const caixa = page.getByRole("dialog", { name: "Avisos" });
-  await expect(caixa.getByText("Integração Contábil · Folha: terminou com erro")).toBeVisible();
-  await expect(caixa.getByText("Máquina FOLHA-02 offline")).toBeVisible();
+  await page.getByRole("button", { name: "Notificações: 2 não lidas" }).click();
+  const caixa = page.getByRole("dialog", { name: "Notificações" });
+  await expect(caixa.getByText("A execução terminou com 3 itens que apresentaram falha.")).toBeVisible();
+  await expect(caixa.getByText("Já resolvida")).toBeVisible();  // a pendência que outra pessoa resolveu
+  await expect(caixa.getByRole("link", { name: "Configurar notificações" })).toBeVisible();
   await page.screenshot({ path: `${TELAS}/sino-de-avisos.png`, animations: "disabled" });
-  await caixa.getByRole("button", { name: "Marcar todos como lidos" }).click();
+
+  // marcar uma como lida sem abrir (o painel fica aberto) e desfazer
+  const primeira = caixa.getByTestId("aviso").first();
+  await primeira.getByRole("button", { name: "Marcar como lida" }).click();
+  await expect(page.getByTestId("avisos-por-ler")).toHaveText("1");
+  await expect(caixa).toBeVisible();
+  await primeira.getByRole("button", { name: "Marcar como não lida" }).click();
+  await expect(page.getByTestId("avisos-por-ler")).toHaveText("2");
+
+  // filtro Não lidas
+  await caixa.getByRole("tab", { name: /Não lidas/ }).click();
+  await expect(caixa.getByTestId("aviso")).toHaveCount(2);
+  await caixa.getByRole("tab", { name: "Todas" }).click();
+  await expect(caixa.getByTestId("aviso")).toHaveCount(3);
+
+  await caixa.getByRole("button", { name: "Marcar todas como lidas" }).click();
   await expect(page.getByTestId("avisos-por-ler")).toHaveCount(0);
-  expect(pedidos.filter((p) => p.caminho === "/notificacoes/lidas").map((p) => p.corpo)).toEqual([{}]);
+  expect(pedidos.filter((p) => p.caminho.startsWith("/notificacoes/") && p.metodo === "POST").map((p) => [p.caminho, p.corpo])).toEqual([
+    ["/notificacoes/lidas", { ids: ["ntd_1"] }], ["/notificacoes/nao-lidas", { ids: ["ntd_1"] }], ["/notificacoes/lidas", {}]]);
   expect(erros).toEqual([]);
 });
 
-test("notificações: cada pessoa escolhe; fila parada pede o tempo; e-mail desligado é dito", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 1000 });
+test("sino: fecha pelo sino, pelo X, clicando fora, com ESC e ao abrir um aviso (que fica lido)", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { pedidos, erros } = await preparar(page, { tema: "dark" });
+  await abrir(page, "/dashboard");
+  const sino = page.getByRole("button", { name: /^Notificações/ });
+  const caixa = page.getByRole("dialog", { name: "Notificações" });
+
+  await sino.click();
+  await expect(caixa).toBeVisible();
+  await sino.click();
+  await expect(caixa).toHaveCount(0);
+
+  await sino.click();
+  await caixa.getByRole("button", { name: "Fechar" }).click();
+  await expect(caixa).toHaveCount(0);
+
+  await sino.click();
+  await caixa.getByRole("tab", { name: /Não lidas/ }).click();  // mexer dentro não fecha
+  await expect(caixa).toBeVisible();
+  await page.mouse.click(400, 600);
+  await expect(caixa).toHaveCount(0);
+
+  await sino.click();
+  await page.keyboard.press("Escape");
+  await expect(caixa).toHaveCount(0);
+
+  await sino.click();
+  await page.screenshot({ path: `${TELAS}/sino-de-avisos-escuro.png`, animations: "disabled" });
+  await caixa.getByRole("link", { name: /Integração Contábil · Folha/ }).click();
+  await expect(page).toHaveURL(/\/execucoes\/exe_8$/);
+  await expect(caixa).toHaveCount(0);
+  await expect.poll(() => pedidos.filter((p) => p.caminho === "/notificacoes/lidas").map((p) => p.corpo)).toEqual([{ ids: ["ntd_1"] }]);
+  void erros;  // a página da execução não está simulada aqui
+});
+
+test("notificações: por evento, de quem e por onde; Não receber desliga os canais; só o que mudou vai ao Portal", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1200 });
   const { pedidos, erros } = await preparar(page);
   await abrir(page, "/settings#notificacoes");
-  const bloco = page.getByTestId("notificacoes");
-  await expect(bloco.getByText("O envio por e-mail ainda não está ligado no portal.", { exact: false })).toBeVisible();
-  await expect(bloco.getByLabel("Erro numa execução")).toBeChecked();
-  await bloco.getByLabel("Fila parada").check();
-  await bloco.getByLabel("Minutos da fila parada").fill("45");
-  await bloco.getByLabel("Término de execução").check();
-  await page.getByTestId("notificacoes").scrollIntoViewIfNeeded();
-  await page.screenshot({ path: `${TELAS}/notificacoes-preferencias.png`, animations: "disabled" });
-  await bloco.getByRole("button", { name: "Salvar notificações" }).click();
-  await expect.poll(() => pedidos.filter((p) => p.metodo === "PUT" && p.caminho === "/notificacoes/preferencias").map((p) => p.corpo))
-    .toEqual([{ tipos: ["erro", "fila_parada", "termino"], fila_minutos: 45 }]);
+  await expect(page.getByTestId("grupo-execucoes")).toBeVisible();
+  await expect(page.getByTestId("grupo-administracao")).toBeVisible();
+  const falha = page.getByTestId("evento-falha");
+  await expect(falha.getByLabel("De quem: Execução com falha")).toHaveValue("minhas");
+  await expect(falha.getByLabel("No portal: Execução com falha")).toBeChecked();
+  await expect(falha.getByLabel("Por e-mail: Execução com falha")).not.toBeChecked();
+
+  await falha.getByLabel("De quem: Execução com falha").selectOption("selecionadas");
+  await falha.getByText("Conferência de guias").click();
+  await falha.getByLabel("Por e-mail: Execução com falha").check();
+  const concluida = page.getByTestId("evento-concluida");
+  await concluida.getByLabel("De quem: Execução concluída").selectOption("nenhuma");
+  await expect(concluida.getByLabel("No portal: Execução concluída")).toBeDisabled();
+  const maquina = page.getByTestId("evento-maquina_indisponivel");
+  await maquina.getByLabel("De quem: Máquina ou Agent indisponível").selectOption("receber");
+  await page.getByLabel("E-mail para os avisos").fill("ti.avisos@teste.invalid");
+  await page.screenshot({ path: `${TELAS}/notificacoes-preferencias.png`, animations: "disabled", fullPage: true });
+  await page.getByRole("button", { name: "Salvar preferências" }).click();
+  await expect.poll(() => pedidos.filter((p) => p.metodo === "PUT" && p.caminho === "/notificacoes/preferencias").length).toBe(1);
+  const corpo = pedidos.find((p) => p.metodo === "PUT")!.corpo as { eventos: Record<string, { abrangencia: string; email: boolean; automacoes: number[] }>; email_destino: string };
+  expect(corpo.email_destino).toBe("ti.avisos@teste.invalid");
+  expect(corpo.eventos.falha).toMatchObject({ abrangencia: "selecionadas", email: true, automacoes: [9] });
+  expect(corpo.eventos.concluida.abrangencia).toBe("nenhuma");
+  expect(corpo.eventos.maquina_indisponivel.abrangencia).toBe("receber");
   expect(erros).toEqual([]);
 });
 
-test("notificações: quem não é gestor não vê máquina offline nem fila parada", async ({ page }) => {
+test("notificações: quem não é gestor não vê distribuição nem infraestrutura", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const { erros } = await preparar(page, { papel: "operator" });
   await abrir(page, "/settings#notificacoes");
-  const bloco = page.getByTestId("notificacoes");
-  await expect(bloco.getByLabel("Término de execução")).toBeVisible();
-  await expect(bloco.getByLabel("Máquina offline")).toHaveCount(0);
-  await expect(bloco.getByLabel("Fila parada")).toHaveCount(0);
+  await expect(page.getByTestId("evento-concluida")).toBeVisible();
+  await expect(page.getByTestId("grupo-administracao")).toHaveCount(0);
+  await expect(page.getByLabel("De quem: Máquina ou Agent indisponível")).toHaveCount(0);
   expect(erros).toEqual([]);
 });
 
@@ -211,7 +302,7 @@ test("resposta fora do formato nas notificações não derruba as Configuraçõe
   await expect(page.getByText("Não foi possível carregar as notificações.")).toBeVisible();
   await page.getByRole("button", { name: "Menu e atalhos" }).click();
   await expect(page.getByRole("heading", { name: "Menu e atalhos" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Avisos" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Notificações", exact: true }).first()).toBeVisible();
   expect(erros).toEqual([]);
 });
 

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, Monitor, Search, Send, ShieldCheck } from "lucide-react";
 
 import { DistribuicoesDaVersao } from "@/components/distribuicao/distribuicoes-da-versao";
@@ -39,6 +39,7 @@ import {
   type FiltrosDaPrevia,
   type MaquinaNaPrevia,
   type PreviaDaDistribuicao,
+  type RascunhoDaDistribuicao,
 } from "@/lib/distribuicao";
 import { AMBIENTES, grupoEAmbiente, rotuloDoTipo, type TipoDeMaquina } from "@/lib/maquinas-api";
 import { podeGerenciar } from "@/lib/permissions";
@@ -58,15 +59,22 @@ import { cn } from "@/lib/utils";
  */
 
 /** Dentro do assistente de publicação (12/12/2026): sem o título da página e, criada a distribuição, sem sair da tela. */
-const Embutida = createContext<{ embutido: boolean; onCriada?: (distribuicaoId: string) => void }>({ embutido: false });
+/** ADR-095 (aba temporária "Distribuição"): o rascunho guardado no Portal e quem guarda cada mudança. */
+type EscolhaGuardada = Pick<RascunhoDaDistribuicao, "maquinas" | "filtros" | "etapa">;
+const Embutida = createContext<{
+  embutido: boolean; onCriada?: (distribuicaoId: string) => void;
+  rascunho?: RascunhoDaDistribuicao | null; guardar?: (escolha: EscolhaGuardada) => void;
+}>({ embutido: false });
 
-export function DistribuirVersao({ automationId, versaoId, embutido = false, onCriada, maquinasIniciais = [] }: {
+export function DistribuirVersao({ automationId, versaoId, embutido = false, onCriada, maquinasIniciais = [], rascunho, guardar }: {
   automationId: string; versaoId: string; embutido?: boolean; onCriada?: (distribuicaoId: string) => void;
   /** Já marcadas ao abrir (Técnico › Como roda › Adicionar, 17/12/2026: ``?maquina=``). */
   maquinasIniciais?: string[];
+  /** A configuração guardada (volta à etapa e às máquinas escolhidas) e quem guarda a cada mudança. */
+  rascunho?: RascunhoDaDistribuicao | null; guardar?: (escolha: EscolhaGuardada) => void;
 }) {
   return (
-    <Embutida.Provider value={{ embutido, onCriada }}>
+    <Embutida.Provider value={{ embutido, onCriada, rascunho, guardar }}>
       <DistribuirVersaoDaPagina automationId={automationId} versaoId={versaoId} maquinasIniciais={maquinasIniciais} />
     </Embutida.Provider>
   );
@@ -136,10 +144,20 @@ function Cabecalho({ automationId, previa }: { automationId: string; previa?: Pr
 function Previa({ previa, automationId, recentes, maquinasIniciais = [] }: {
   previa: PreviaDaDistribuicao; automationId: string; recentes: DistribuicaoResumo[]; maquinasIniciais?: string[];
 }) {
-  const [filtros, setFiltros] = useState<FiltrosDaPrevia>(FILTROS_VAZIOS);
-  const [escolhidas, setEscolhidas] = useState<Set<string>>(
-    () => new Set(previa.maquinas.filter((m) => maquinasIniciais.includes(m.id) && podeEscolher(m)).map((m) => m.id)));
-  const [confirmando, setConfirmando] = useState(false);
+  const { rascunho, guardar } = useContext(Embutida);
+  const [filtros, setFiltros] = useState<FiltrosDaPrevia>(() => ({ ...FILTROS_VAZIOS, ...(rascunho?.filtros ?? {}) }));
+  const [escolhidas, setEscolhidas] = useState<Set<string>>(() => new Set(previa.maquinas
+    .filter((m) => (maquinasIniciais.includes(m.id) || (rascunho?.maquinas ?? []).includes(m.id)) && podeEscolher(m)).map((m) => m.id)));
+  const [confirmando, setConfirmando] = useState(() => rascunho?.etapa === "confirmacao" && escolhidas.size > 0);
+  // Cada mudança fica guardada no Portal (0,6 s depois da última): sair, recarregar ou voltar outro dia não perde nada.
+  const primeira = useRef(true);
+  useEffect(() => {
+    if (!guardar) return;
+    if (primeira.current) { primeira.current = false; return; }
+    const preenchidos = Object.fromEntries(Object.entries(filtros).filter(([, v]) => v)) as Partial<FiltrosDaPrevia>;
+    const t = window.setTimeout(() => guardar({ maquinas: [...escolhidas], filtros: preenchidos, etapa: confirmando ? "confirmacao" : "escolha" }), 600);
+    return () => window.clearTimeout(t);
+  }, [escolhidas, filtros, confirmando, guardar]);
   const opcoes = useMemo(() => opcoesDosFiltros(previa.maquinas), [previa.maquinas]);
   const visiveis = useMemo(() => filtrarPrevia(previa.maquinas, filtros), [previa.maquinas, filtros]);
   const escolhiveisVisiveis = visiveis.filter(podeEscolher);
@@ -172,7 +190,8 @@ function Previa({ previa, automationId, recentes, maquinasIniciais = [] }: {
     <div className="space-y-8">
       <Cabecalho automationId={automationId} previa={previa} />
 
-      <DistribuicoesDaVersao distribuicoes={recentes} automationId={previa.versao.automation_id ?? automationId} />
+      {/* Na aba temporária (ADR-095) não há lista de distribuições antigas: a aba é a distribuição aberta. */}
+      {!guardar && <DistribuicoesDaVersao distribuicoes={recentes} automationId={previa.versao.automation_id ?? automationId} />}
 
       <ResumoPorClasse previa={previa} ativa={filtros.classe} escolher={(c) => mudar("classe", filtros.classe === c ? "" : c)} />
 
@@ -357,7 +376,7 @@ function ConfirmarDistribuicao({ previa, escolhidas, fechar }: { previa: PreviaD
   const { token } = useAuth();
   const { toast } = useToast();
   const router = useRouter();
-  const { onCriada } = useContext(Embutida);
+  const { onCriada, guardar } = useContext(Embutida);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [aberta, setAberta] = useState<string | null>(null);
@@ -374,7 +393,8 @@ function ConfirmarDistribuicao({ previa, escolhidas, fechar }: { previa: PreviaD
       const d = await criarDistribuicao(token, v.id, ids);
       toast({ title: "Distribuição criada", description: `v${v.versao} para ${ids.length} máquina(s).`, kind: "success" });
       if (onCriada) {
-        fechar();
+        // Na aba temporária a janela fica até a aba trocar para o acompanhamento (fechar guardaria o rascunho de novo).
+        if (!guardar) fechar();
         onCriada(String(d.id));
       } else {
         router.push(telaDaDistribuicao(d.versao?.automation_id ?? v.automation_id, d.id));
@@ -462,8 +482,8 @@ function ConfirmarDistribuicao({ previa, escolhidas, fechar }: { previa: PreviaD
             <li>Até <b className="tabular-nums">{previa.limite_simultaneas}</b> máquinas baixam ou preparam ao mesmo tempo (limite do Portal todo). As
               outras esperam na fila, na ordem.</li>
             <li>Cada máquina baixa o pacote do Portal, confere a assinatura e prepara o ambiente.</li>
-            <li>Falha numa máquina não para as outras. Dá para tentar de novo máquina a máquina.</li>
-            <li>A tela da distribuição mostra o andamento e deixa cancelar o que ainda estiver na fila.</li>
+            <li>Falha numa máquina não para as outras. Dá para tentar de novo só as que falharam.</li>
+            <li>A aba Distribuição desta automação mostra o andamento, mesmo se você sair da tela, e deixa cancelar o que ainda estiver na fila.</li>
           </ul>
         </Bloco>
 

@@ -152,6 +152,67 @@ export function cancelarAFila(token: string | null, distribuicaoId: number | str
   return apiRequest<Distribuicao>(`/distribuicoes/${distribuicaoId}/cancelar`, { method: "POST", token });
 }
 
+// ---- A distribuição aberta (ADR-095): a aba temporária "Distribuição" e o indicador ----
+
+export type TipoDaAberta = "configuracao" | "distribuindo" | "pendencias";
+
+export type ResumoDaAberta = {
+  tipo: TipoDaAberta;
+  distribuicao_id: string | null;
+  versao_id: number;
+  versao: string | null;
+  prontas: number;
+  falhas: number;
+  aguardando: number;
+  total: number;
+  desde: string | null;
+};
+
+export type RascunhoDaDistribuicao = {
+  versao_id: number;
+  maquinas: string[];
+  filtros: Partial<FiltrosDaPrevia>;
+  etapa: "escolha" | "confirmacao";
+  atualizado_em: string | null;
+  atualizado_por: string | null;
+};
+
+export type DistribuicaoAberta = { aberta: ResumoDaAberta | null; rascunho?: RascunhoDaDistribuicao | null; distribuicao?: Distribuicao };
+
+/** A aba temporária dentro da automação. */
+export const ABA_DA_DISTRIBUICAO = "distribuicao";
+export const telaDaAbaDeDistribuicao = (automationId: number | string) => `/automations/${automationId}#${ABA_DA_DISTRIBUICAO}`;
+export const caminhoDaAberta = (automationId: number | string) => `/automations/${automationId}/distribuicao-aberta`;
+export const CAMINHO_DAS_ABERTAS = "/distribuicoes/abertas";
+
+export function guardarRascunho(token: string | null, automationId: number | string,
+  corpo: { versao_id: number; maquinas: string[]; filtros?: Partial<FiltrosDaPrevia>; etapa?: "escolha" | "confirmacao" }) {
+  return apiRequest<RascunhoDaDistribuicao>(`${caminhoDaAberta(automationId)}/rascunho`, { method: "PUT", token, body: JSON.stringify(corpo) });
+}
+
+export function descartarRascunho(token: string | null, automationId: number | string) {
+  return apiRequest<{ descartado: boolean }>(`${caminhoDaAberta(automationId)}/rascunho`, { method: "DELETE", token });
+}
+
+export function encerrarDistribuicao(token: string | null, distribuicaoId: number | string) {
+  return apiRequest<Distribuicao>(`/distribuicoes/${distribuicaoId}/encerrar`, { method: "POST", token });
+}
+
+export function tentarDeNovoAsQueFalharam(token: string | null, distribuicaoId: number | string) {
+  return apiRequest<Distribuicao & { recusadas: Record<string, string> }>(`/distribuicoes/${distribuicaoId}/tentar-de-novo`, { method: "POST", token });
+}
+
+/** "Distribuição em configuração", "Distribuindo — 3/5 máquinas" ou "Distribuição com pendências". */
+export function rotuloDaAberta(r: ResumoDaAberta): string {
+  if (r.tipo === "configuracao") return "Distribuição em configuração";
+  if (r.tipo === "distribuindo") return r.total > 0 ? `Distribuindo — ${r.prontas}/${r.total} ${r.total === 1 ? "máquina" : "máquinas"}` : "Distribuindo";
+  return "Distribuição com pendências";
+}
+
+export const TOM_DA_ABERTA: Record<TipoDaAberta, "info" | "warning" | "outline"> = {
+  configuracao: "outline", distribuindo: "info", pendencias: "warning",
+};
+
 // ---- Prévia: seleção, filtros e o resumo da confirmação ----
 
 /** Incompatível não se escolhe: o Portal bloquearia. */
