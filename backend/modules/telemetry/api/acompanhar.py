@@ -4,7 +4,8 @@
   "N s nesta tela", passos), decorrido, falta e término previsto, e as etapas com
   estimativa e tempo real. Precisa de ``ver_execucoes``; tela e passos só com
   ``ver_telas_e_logs``.
-- ``GET /execucoes/{id}/logs``: log ao vivo (``ver_telas_e_logs``).
+- ``GET /execucoes/{id}/logs``: log ao vivo (``ver_telas_e_logs``); ``com_passos=true`` junta os passos (cada
+  ação registrada com print) como linhas de nível ``passo``.
 - ``GET /execucoes/{id}/imagens/{imagem_id}?tamanho=``: a imagem, servida aqui depois da
   permissão. Nunca há URL pública. Ver é auditado.
 - ``GET /execucoes/{id}/avisos``: SSE que só avisa "mudou"; a tela busca o resto. O token
@@ -241,13 +242,15 @@ def _simples(resposta: dict[str, Any]) -> dict[str, Any]:
 @router.get("/{execution_id}/logs")
 def logs(execution_id: str, depois: str | None = Query(default=None, max_length=80),
          limite: int = Query(default=200, ge=1, le=500), esconder_espera: bool = Query(default=True),
+         com_passos: bool = Query(default=False),
          db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> dict[str, Any]:
     ensure_automation_grant(db, user, _automation_id(_detalhes(db, execution_id), db), VER_TELAS_E_LOGS)
     imagens = SqlAlchemyStepImageRepository(db)
     posicao = imagens.posicao(depois) if depois else None
     if depois and posicao is None:
         raise HTTPException(status_code=400, detail="Cursor desconhecido.")
-    linhas, cursor = imagens.logs(execution_id, depois_de=posicao, limite=limite, esconder_espera=esconder_espera)
+    linhas, cursor = imagens.logs(execution_id, depois_de=posicao, limite=limite, esconder_espera=esconder_espera,
+                                 com_passos=com_passos)
     return {"logs": linhas, "cursor": cursor or depois}
 
 

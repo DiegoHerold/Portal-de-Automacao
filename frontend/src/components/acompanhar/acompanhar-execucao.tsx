@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
+  Camera,
   ChevronLeft,
   ChevronRight,
   Eye,
@@ -84,7 +85,8 @@ export function AcompanharExecucao({ id, naJanela }: { id: string; naJanela?: { 
   const buscarLogs = useCallback(
     async (doInicio: boolean) => {
       if (!token || !podeLogs) return;
-      const params = new URLSearchParams({ limite: "300", esconder_espera: String(!mostrarEsperas) });
+      // Com os passos: cada ação aparece no log, também a que a automação só registrou com um print.
+      const params = new URLSearchParams({ limite: "300", esconder_espera: String(!mostrarEsperas), com_passos: "true" });
       if (!doInicio && cursor.current) params.set("depois", cursor.current);
       try {
         const pagina = await apiRequest<{ logs: LinhaDeLog[]; cursor: string | null }>(`/execucoes/${id}/logs?${params}`, { token });
@@ -228,7 +230,7 @@ export function AcompanharExecucao({ id, naJanela }: { id: string; naJanela?: { 
             <TelaAoVivo key={janela?.numero ?? "unica"} data={data} passou={passou} janela={janela} />
           )}
           <LogAoVivo linhas={janela ? logs.filter((l) => l.item != null && janela.itens.includes(l.item)) : logs}
-            janela={janela?.numero} mostrarEsperas={mostrarEsperas} alternar={() => setMostrarEsperas((v) => !v)}
+            janela={janela?.numero} janelas={janela ? undefined : janelas} mostrarEsperas={mostrarEsperas} alternar={() => setMostrarEsperas((v) => !v)}
             titulo={tecnica ? "Log ao vivo" : "Detalhes da execução"} />
         </div>
         </>
@@ -350,7 +352,7 @@ function Janelas({ data, janelas, passou, escolhida, escolher }: {
               </span>
               <span className="relative block bg-[hsl(var(--tela-fundo))]">
                 <ImagemDoPasso execucao={data.execucao.id} imagem={j.tela?.imagem_id ?? null} tamanho="media" alt={`Tela ${j.numero}: ${j.tela?.rotulo ?? "sem imagem ainda"}`}
-                  recusada={semImagem(j.tela?.imagem)} className={cn("aspect-video w-full", doAnterior && "opacity-40")} />
+                  recusada={semImagem(j.tela?.imagem)} pronta={j.tela?.imagem?.situacao === "pronta"} className={cn("aspect-video w-full", doAnterior && "opacity-40")} />
                 {doAnterior ? (
                   <span className="absolute bottom-2 left-2 rounded bg-[#0e1729]/85 px-2 py-0.5 text-xs text-white">tela do item anterior</span>
                 ) : segundos != null ? (
@@ -384,6 +386,7 @@ function TelaAoVivo({ data, passou, janela }: { data: Acompanhamento; passou: nu
   const escolhido: Passo | null = fixado ? passos.find((p) => p.id === fixado) ?? null : null;
   const imagemId = escolhido ? escolhido.imagem_id : tela?.imagem_id ?? null;
   const recusa = semImagem(escolhido ? escolhido.imagem : tela?.imagem);
+  const pronta = (escolhido ? escolhido.imagem : tela?.imagem)?.situacao === "pronta";
   const segundos = !escolhido && tela?.segundos_nesta_tela != null ? tela.segundos_nesta_tela + passou : null;
   const indice = escolhido ? comImagem.findIndex((p) => p.id === escolhido.id) : comImagem.length - 1;
 
@@ -418,7 +421,7 @@ function TelaAoVivo({ data, passou, janela }: { data: Acompanhamento; passou: nu
         </div>
       </header>
       <div className="relative bg-[hsl(var(--tela-fundo))]">
-        <ImagemDoPasso execucao={data.execucao.id} imagem={imagemId} tamanho="media" alt={(escolhido ?? tela)?.rotulo ?? "Tela"} recusada={recusa} className="aspect-video w-full" />
+        <ImagemDoPasso execucao={data.execucao.id} imagem={imagemId} tamanho="media" alt={(escolhido ?? tela)?.rotulo ?? "Tela"} recusada={recusa} pronta={pronta} className="aspect-video w-full" />
         {segundos != null && (
           <span className="titulo-condensado absolute bottom-3 left-3 rounded-md bg-[#0e1729]/85 px-2.5 py-1 text-base text-white ring-1 ring-nevoa/40">
             {nestaTela(segundos)}
@@ -440,7 +443,7 @@ function TelaAoVivo({ data, passou, janela }: { data: Acompanhamento; passou: nu
                 className={cn("w-28 shrink-0 overflow-hidden rounded-md border text-left", ativo ? "border-primary ring-2 ring-primary/40" : "border-border")}
                 title={`${p.rotulo ?? ""} · ${horario(p.quando)}`}
               >
-                <ImagemDoPasso execucao={data.execucao.id} imagem={p.imagem_id} tamanho="miniatura" alt={p.rotulo ?? "Passo"} recusada={semImagem(p.imagem)} className="aspect-video w-full" />
+                <ImagemDoPasso execucao={data.execucao.id} imagem={p.imagem_id} tamanho="miniatura" alt={p.rotulo ?? "Passo"} recusada={semImagem(p.imagem)} pronta={p.imagem?.situacao === "pronta"} className="aspect-video w-full" />
                 <span className={cn("block truncate px-1.5 py-1 text-xs", p.tipo === "falha" ? "text-destructive" : "text-muted-foreground")}>{p.rotulo}</span>
               </button>
             );
@@ -448,7 +451,7 @@ function TelaAoVivo({ data, passou, janela }: { data: Acompanhamento; passou: nu
         </div>
       )}
       <Modal open={ampliada} onClose={() => setAmpliada(false)} title={(escolhido ?? tela)?.rotulo ?? "Tela"} className="max-w-6xl">
-        {ampliada && imagemId ? <ImagemDoPasso execucao={data.execucao.id} imagem={imagemId} tamanho="cheia" alt="Tela ampliada" className="w-full" /> : null}
+        {ampliada && imagemId ? <ImagemDoPasso execucao={data.execucao.id} imagem={imagemId} tamanho="cheia" alt="Tela ampliada" pronta={pronta} className="w-full" /> : null}
       </Modal>
     </section>
   );
@@ -459,13 +462,20 @@ const CORES_NIVEL: Record<string, string> = {
   info: "text-foreground",
   aviso: "text-warning",
   erro: "text-destructive",
+  passo: "text-muted-foreground",
   critico: "text-destructive font-semibold",
 };
 
-function LogAoVivo({ linhas, janela, mostrarEsperas, alternar, titulo }: {
-  linhas: LinhaDeLog[]; janela?: number; mostrarEsperas: boolean; alternar: () => void; titulo: string;
+function LogAoVivo({ linhas, janela, janelas, mostrarEsperas, alternar, titulo }: {
+  linhas: LinhaDeLog[]; janela?: number; janelas?: Janela[]; mostrarEsperas: boolean; alternar: () => void; titulo: string;
 }) {
   const caixa = useRef<HTMLDivElement>(null);
+  // O log de todas as janelas juntas: cada linha diz de qual tela é.
+  const telaDoItem = useMemo(() => {
+    const mapa = new Map<string, number>();
+    if ((janelas?.length ?? 0) > 1) for (const j of janelas ?? []) for (const i of j.itens) mapa.set(i, j.numero);
+    return mapa;
+  }, [janelas]);
   const colado = useRef(true);
   useEffect(() => {
     const el = caixa.current;
@@ -495,9 +505,14 @@ function LogAoVivo({ linhas, janela, mostrarEsperas, alternar, titulo }: {
           <p className="py-8 text-center font-sans text-sm text-muted-foreground">Nada registrado ainda.</p>
         ) : (
           linhas.map((l) => (
-            <p key={l.id} className={cn("whitespace-pre-wrap break-words", CORES_NIVEL[l.nivel ?? "info"], l.espera && "opacity-60")}>
+            <p key={l.id} className={cn("whitespace-pre-wrap break-words", CORES_NIVEL[l.nivel ?? "info"], l.espera && "opacity-60")}
+              data-nivel={l.nivel ?? "info"}>
               <span className="mr-2 text-muted-foreground">{new Date(l.quando).toLocaleTimeString("pt-BR")}</span>
+              {l.item && telaDoItem.has(l.item) ? (
+                <span className="mr-1.5 rounded bg-secondary px-1 font-sans font-semibold text-titulo">Tela {telaDoItem.get(l.item)}</span>
+              ) : null}
               {l.item ? <span className="mr-1.5 text-muted-foreground">[{l.item}]</span> : null}
+              {l.nivel === "passo" && <Camera className="mr-1 inline h-3 w-3 align-[-2px]" aria-label="Ação com print" />}
               {l.texto}
             </p>
           ))

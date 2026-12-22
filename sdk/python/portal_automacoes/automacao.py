@@ -88,6 +88,7 @@ def interrompida_pelo_sdk(limpar: bool = True) -> bool:
         _interrompeu.clear()
     return houve
 ESPERA_MAXIMA_S = 30.0  # segundo plano: maior intervalo entre tentativas com o Portal fora do ar
+AVISO_DE_IMAGEM_S = 60.0  # o log da execução diz que faltou print no máximo uma vez por minuto
 LIMITE_ARQUIVO = 100 * 1024 * 1024  # o mesmo do Portal
 FATIA_DE_ESPERA_S = 0.5  # dormir(): de quanto em quanto confere o cancelamento
 NIVEIS_DO_LOGGING = {logging.DEBUG: "debug", logging.INFO: "info", logging.WARNING: "aviso", logging.ERROR: "erro",
@@ -167,6 +168,8 @@ class Automacao:
         self._acordar = threading.Event()
         self._fim = threading.Event()
         self._fora_do_ar_ate = 0.0
+        self._imagens_perdidas = 0
+        self._proximo_aviso_de_imagem = 0.0
         self._arquivos: list[tuple[Path, str, str | None]] = []  # entregues e ainda não enviados
         self._trava_arquivos = threading.Lock()  # só protege a lista; nunca segura outra trava
         self._enviador: threading.Thread | None = None
@@ -529,8 +532,9 @@ class Automacao:
 
     def _passo(self, rotulo: str, tipo: str, imagem: Any) -> None:
         imagem_id = None
+        motivo: str | None = None
         if imagem is not None and time.monotonic() < self._fora_do_ar_ate:
-            self._avisar(f"imagem do passo '{rotulo}' não enviada: Portal fora do ar")
+            motivo = "Portal fora do ar"
             imagem = None
         if imagem is not None:
             try:
@@ -539,14 +543,29 @@ class Automacao:
                 self._abrir_conexao()
                 self._transporte.enviar_imagem(imagem_id, jpeg)
             except imagens.ImagemRecusada as exc:
-                self._avisar(f"imagem do passo '{rotulo}' não enviada: {exc}")
-                imagem_id = None
+                motivo, imagem_id = str(exc), None
             except (FalhaDeTransporte, Recusado, OSError) as exc:
-                self._avisar(f"imagem do passo '{rotulo}' não enviada: {exc}")
-                imagem_id = None
+                motivo, imagem_id = str(exc), None
                 if isinstance(exc, FalhaDeTransporte):
                     self._fora_do_ar_ate = time.monotonic() + ESPERA_MAXIMA_S
         self._emitir("passo", {"rotulo": rotulo[:200], "tipo": tipo, "imagem_id": imagem_id, "item": self._item})
+        if motivo is not None:
+            self._imagem_nao_enviada(rotulo, motivo)
+
+    def _imagem_nao_enviada(self, rotulo: str, motivo: str) -> None:
+        """Antes ficava só na saída local, e a tela do Portal mostrava "Passo sem imagem" sem dizer por quê. Agora vai
+        também ao log da execução, no máximo uma linha a cada ``AVISO_DE_IMAGEM_S`` (contando as que faltaram)."""
+        self._avisar(f"imagem do passo '{rotulo}' não enviada: {motivo}")
+        agora = time.monotonic()
+        with self._trava:
+            self._imagens_perdidas += 1
+            if agora < self._proximo_aviso_de_imagem:
+                return
+            perdidas, self._imagens_perdidas = self._imagens_perdidas, 0
+            self._proximo_aviso_de_imagem = agora + AVISO_DE_IMAGEM_S
+        rotulo = rotulo[:120]
+        self.log(f"O print do passo '{rotulo}' não chegou ao Portal: {motivo}." if perdidas == 1 else
+                 f"{perdidas} prints não chegaram ao Portal; o último, do passo '{rotulo}': {motivo}.", nivel="aviso")
 
     def arquivo(self, caminho: str | os.PathLike[str], nome: str | None = None, item: Any = ...) -> None:
         """Arquivo que a automação entregou (planilha, TXT...): aparece na aba Arquivos do

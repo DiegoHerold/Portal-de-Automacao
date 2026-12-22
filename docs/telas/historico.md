@@ -74,7 +74,13 @@ linha do tempo de Máquinas e das Pendências.
   que a janela estava fazendo. Terminada a execução, os
   quadros ficam, com a última tela de cada janela e quantos itens passaram por ela.
 - **Log ao vivo**: até as últimas 1000 linhas, com hora, item e cor por nível; acompanha o fim do
-  log enquanto a pessoa não rolar para cima. Botão "Mostrar esperas / Ocultar esperas".
+  log enquanto a pessoa não rolar para cima. Botão "Mostrar esperas / Ocultar esperas". Cada passo
+  (ação registrada com print) também entra no log, com um ícone de câmera; com várias janelas e o log
+  de todas junto, cada linha diz de qual **Tela** é.
+- **Imagem chegando**: o passo e o print chegam ao Portal separados (no modo agente, o Agent sobe o
+  print logo depois). Enquanto o print não chegou, o quadro mostra "Imagem chegando…" e tenta de novo
+  sozinho por cerca de 2 min; depois disso, "Imagem indisponível" com **Tentar de novo**. Se a
+  automação não conseguiu mandar o print, o log diz por quê.
 - **Etapas: estimativa e tempo real**: por etapa e item, a situação (A fazer, Fazendo, Feita,
   Erro, Interrompida), a estimativa, o tempo real e de onde veio a estimativa.
 - **Onde roda**: um cartão por job com máquina, modo (direto ou Agent), tentativa, situação,
@@ -123,7 +129,8 @@ técnicos. O corte é no servidor (`backend/modules/telemetry/application/visao_
   - `GET /execucoes/{id}/acompanhar` — tudo da tela Acompanhar. Cada job traz `despacho`
     (`{preferencial, usada, alternativa, motivo, ordem, modo, prioridade_pedida, prioridade_aplicada,
     espera_s, em}`, ou `null` em job de antes de 17/12/2026; ADR-079).
-  - `GET /execucoes/{id}/logs?depois=&limite=300&esconder_espera=` — log ao vivo.
+  - `GET /execucoes/{id}/logs?depois=&limite=300&esconder_espera=&com_passos=true` — log ao vivo; com
+    `com_passos`, os passos vêm como linhas de nível `passo` (com o `imagem_id`).
   - `GET /execucoes/{id}/imagens/{imagem_id}?tamanho=miniatura|media|cheia` — imagens.
   - `GET /execucoes/{id}/avisos` — SSE de mudança.
   - `GET /pendencias/execucoes/{id}` — itens aguardando uma pessoa.

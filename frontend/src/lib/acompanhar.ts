@@ -134,11 +134,13 @@ export type Acompanhamento = {
 
 export type LinhaDeLog = {
   id: string;
+  /** ``passo``: uma ação registrada com print (``com_passos=true`` na rota de logs). */
   nivel: string | null;
   texto: string | null;
   item: string | null;
   espera: boolean;
   quando: string;
+  imagem_id?: string | null;
 };
 
 export const SITUACOES: Record<string, { texto: string; tom: "success" | "warning" | "destructive" | "info" | "neutral" }> = {

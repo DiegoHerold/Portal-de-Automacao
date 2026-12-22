@@ -294,6 +294,20 @@ def test_imagem_vazia_ou_corrompida_nunca_sai_da_maquina(
     passo = next(e for e in transporte.recebidos if e["type"] == "passo")
     assert "imagem_id" not in passo["payload"]
     assert transporte.imagens == {}
+    # Quem acompanha no Portal fica sabendo por que o passo está sem print.
+    avisos = [e["payload"] for e in transporte.recebidos if e["type"] == "log" and e["payload"]["nivel"] == "aviso"]
+    assert len(avisos) == 1 and avisos[0]["texto"].startswith("O print do passo 'Gerar acionado' não chegou ao Portal")
+
+
+def test_print_que_falta_avisa_no_log_uma_vez_por_minuto(automacao: Automacao, transporte: TransporteMemoria) -> None:
+    cinza = Image.new("RGB", (200, 120), (128, 128, 128))
+    with automacao as a:
+        for n in range(3):
+            a.passo(f"Tela {n}", imagem=cinza)
+        a._proximo_aviso_de_imagem = 0.0  # passou um minuto
+        a.passo("Tela 3", imagem=cinza)
+    textos = [e["payload"]["texto"] for e in transporte.recebidos if e["type"] == "log"]
+    assert len(textos) == 2 and textos[1].startswith("3 prints não chegaram ao Portal; o último, do passo 'Tela 3'")
 
 
 # -- escolha do modo pela configuração --------------------------------------------------

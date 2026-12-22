@@ -256,6 +256,17 @@ def test_logs_ultimos_cursor_espera_oculta_e_segredo_removido(cliente, sessao, j
           f"cursor traz só os 10 novos")
 
 
+def test_logs_com_passos_mostram_cada_acao_na_ordem(cliente, sessao, job) -> None:
+    """A tela pede ``com_passos``: a ação que a automação só registrou com print também aparece no log."""
+    _eventos(cliente, job, _roteiro(job, datetime.now(UTC) - timedelta(seconds=30)))
+    base = f"/api/v1/execucoes/{job.execution_id}/logs"
+    linhas = cliente.get(base, params={"com_passos": "true"}).json()["logs"]
+    assert [(linha["nivel"], linha["texto"]) for linha in linhas][:3] == [
+        ("passo", "Abriu Rubricas"), ("info", "Centro 1 de 50"), ("passo", "Salvou o centro 18")]
+    assert linhas[0]["item"] == "5066" and linhas[0]["imagem_id"] == "img_a"
+    assert all(linha["nivel"] != "passo" for linha in cliente.get(base).json()["logs"])  # sem pedir, como antes
+
+
 # -- Concessões ------------------------------------------------------------------------------
 
 def test_concessao_por_time_da_telas_e_logs_e_fica_na_auditoria(cliente, sessao, job) -> None:

@@ -152,8 +152,10 @@ def test_imagem_com_portal_fora_do_ar_nao_segura_o_passo(tmp_path: Path) -> None
     a = Automacao(lento, FilaLocal(tmp_path / "f.db"), log_local=io.StringIO(), segundo_plano=True)
     a._fora_do_ar_ate = time.monotonic() + 30
     a.passo("Abriu: Rubricas", imagem=b"qualquer")  # não tenta enviar: entra só o texto
-    evento = json.loads(json.dumps(a._fila.pendentes()[-1]))
-    assert evento["type"] == "passo" and evento["payload"].get("imagem_id") is None
+    pendentes = json.loads(json.dumps(a._fila.pendentes()))
+    evento = next(e for e in pendentes if e["type"] == "passo")
+    assert evento["payload"].get("imagem_id") is None
+    assert "Portal fora do ar" in pendentes[-1]["payload"]["texto"]  # e o log da execução diz por quê
     a.fechar(tempo_limite_s=0.5)
 
 

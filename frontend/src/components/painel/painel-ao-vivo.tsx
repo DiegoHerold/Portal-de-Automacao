@@ -320,7 +320,7 @@ function TelasJuntas({ e }: { e: ExecucaoAoVivo }) {
       {janelas.map((j) => (
         <div key={j.numero} className={cn("relative", j.pausa && "ring-2 ring-inset ring-warning")} title={j.rotulo ?? j.item ?? undefined}>
           <ImagemDoPasso execucao={e.execucao_id} imagem={j.tela?.imagem_id ?? null} tamanho="media" alt={`Tela ${j.numero}: ${j.tela?.rotulo ?? "sem imagem ainda"}`}
-            recusada={semImagem(j.tela?.imagem)} className="aspect-video w-full" />
+            recusada={semImagem(j.tela?.imagem)} pronta={j.tela?.imagem?.situacao === "pronta"} className="aspect-video w-full" />
           <span className={cn("absolute inset-x-0 bottom-0 truncate px-2 py-0.5 text-xs text-white", j.pausa ? "bg-warning font-semibold text-warning-foreground" : "bg-[#0e1729]/85")}>
             {j.pausa ? `Esperando: ${j.rotulo ?? j.item}` : j.item ? j.rotulo ?? j.item : "Entre um item e outro"}
           </span>
@@ -348,7 +348,7 @@ export function Monitor({ e, passou, aoMudar }: { e: ExecucaoAoVivo; passou: num
               imagem={e.tela?.imagem_id ?? null}
               tamanho="media"
               alt={e.tela?.rotulo ?? "Tela"}
-              recusada={semImagem(e.tela?.imagem)}
+              recusada={semImagem(e.tela?.imagem)} pronta={e.tela?.imagem?.situacao === "pronta"}
               className="aspect-video w-full"
             />
           )}
@@ -438,7 +438,7 @@ function QuadroAoVivo({ e, passou, compacto }: { e: ExecucaoAoVivo; passou: numb
         <div className="relative bg-[hsl(var(--tela-fundo))]">
           {juntas ? <TelasJuntas e={e} /> : (
             <ImagemDoPasso execucao={e.execucao_id} imagem={e.tela?.imagem_id ?? null} tamanho="media" alt={e.tela?.rotulo ?? "Tela"}
-              recusada={semImagem(e.tela?.imagem)} className="aspect-video w-full" />
+              recusada={semImagem(e.tela?.imagem)} pronta={e.tela?.imagem?.situacao === "pronta"} className="aspect-video w-full" />
           )}
           {segundos != null && !juntas && (
             <span className="titulo-condensado absolute bottom-2 left-2 rounded bg-[#0e1729]/85 px-2 py-0.5 text-white">{nestaTela(segundos)}</span>
