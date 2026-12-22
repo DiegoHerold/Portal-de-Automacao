@@ -20,7 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from infrastructure.database import get_db
-from modules.access.api.authorization import ensure_automation_action, ensure_automation_grant, ensure_permission
+from modules.access.api.authorization import automacao_permite, ensure_automation_action, ensure_automation_grant, ensure_permission
 from modules.access.api.dependencies import get_current_user
 from modules.access.application.use_cases import PermissionChecker
 from modules.access.domain.concessao import VER_EXECUCOES
@@ -53,7 +53,7 @@ def _pode(db: Session, user: Any, *, automation_id: int | None = None, acao: str
     checker = PermissionChecker(build_access_adapters(db).access)
     try:
         if acao is not None:
-            checker.ensure_automation_action(user, automation_id, acao)
+            automacao_permite(db, user, automation_id, acao)
         if permissao is not None:
             checker.ensure_permission(user, permissao)
         return True

@@ -15,6 +15,9 @@ from modules.governance.infrastructure.repositories import SqlAlchemyAuditEventR
 
 ADMIN_LIKE_ROLES = {RoleSlug.ADMIN.value, RoleSlug.MANAGER.value}
 
+# Ações da categoria que o papel não dá sozinho: quem vê e quem executa vem dos times (ADR-096).
+ACOES_SO_PELOS_TIMES = frozenset({"can_view", "can_execute"})
+
 
 class PermissionChecker:
     def __init__(self, access: AccessRepository) -> None:
@@ -25,6 +28,10 @@ class PermissionChecker:
         if role_slug == RoleSlug.ADMIN.value:
             return True
         rbac_permissions = set(_rbac_permissions(user))
+        if category_id is not None and _permission_to_legacy_action(permission) in ACOES_SO_PELOS_TIMES:
+            # ADR-096 (22/12/2026): ver e executar as automações de uma categoria vem só dos times (ou das
+            # permissões próprias da categoria); o papel abre a tela, não libera todas as categorias.
+            return _legacy_category_allowed(user, category_id, permission)
         role_id = getattr(user, "role_id", None) or getattr(getattr(user, "role", None), "id", None)
         if role_id is not None:
             rbac_permissions.update(self.access.list_permissions_for_role(int(role_id)))

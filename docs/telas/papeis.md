@@ -18,6 +18,7 @@ Regras:
 - O esconder/mostrar da tela é só conforto: o backend confere de novo em cada pedido.
 - **Admin** passa em tudo, sempre. A coluna dele mostra "Tudo" e não muda.
 - O papel abre a tela; o que aparece dentro dela ainda depende dos times. Ex.: com Histórico em Ver, a pessoa só vê as execuções das automações que os times (ou as exceções) dão a ela.
+- O papel nunca libera automações sozinho (ADR-096, 22/12/2026): Automações › Ver mostra a aba, e Execuções › Gerenciar os botões, mas quais automações a pessoa vê e executa vem só dos times (por categoria) e dos acessos da automação. Sem time e sem acesso, a pessoa não vê nenhuma; só o admin vê todas.
 - **Configurações** não tem funcionalidade: qualquer pessoa logada abre.
 - **Papéis de antes** (sem a tabela salva): o nível de cada funcionalidade é deduzido das permissões gravadas e do nome do papel. Na primeira vez que um administrador muda a tabela de um papel, ela passa a mandar.
 

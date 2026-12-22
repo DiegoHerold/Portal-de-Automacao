@@ -11,12 +11,10 @@ from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from infrastructure.database import get_db, get_session_factory
-from modules.access.api.authorization import acesso_por_automacao, ensure_automation_action, precisa
+from modules.access.api.authorization import acesso_por_automacao, automacao_permite, ensure_automation_action, precisa
 from modules.access.domain.concessao import VER_EXECUCOES
 from modules.access.api.dependencies import get_current_user
-from modules.access.application.use_cases import PermissionChecker
 from modules.access.domain import AuthorizationDenied
-from modules.access.infrastructure.adapters import build_access_adapters
 from modules.dispatch.application.use_cases.queue import TEXTOS
 from modules.dispatch.infrastructure.adapters.fila import build_continuar, build_encerrar, build_fila, build_parar
 from modules.orchestration.application.use_cases.queue import FilaError
@@ -33,7 +31,7 @@ def _pode(db: Session, user: Any, automation_id: int | None, acao: str) -> bool:
     if automation_id is None:
         return False
     try:
-        PermissionChecker(build_access_adapters(db).access).ensure_automation_action(user, automation_id, acao)
+        automacao_permite(db, user, automation_id, acao)
         return True
     except (AuthorizationDenied, Exception):  # noqa: BLE001 - sem permissão ou automação inexistente: não mostra
         return False

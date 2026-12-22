@@ -14,11 +14,28 @@ from modules.access.infrastructure.adapters import build_access_adapters
 
 def ensure_automation_action(db: Session, user: Any, automation_id: int, action: str) -> int:
     try:
-        return PermissionChecker(build_access_adapters(db).access).ensure_automation_action(user, automation_id, action)
+        return automacao_permite(db, user, automation_id, action)
     except AccessResourceNotFound as exc:
         raise http_error(status.HTTP_404_NOT_FOUND, "NOT_FOUND", str(exc)) from exc
     except AuthorizationDenied as exc:
         raise http_error(status.HTTP_403_FORBIDDEN, "PERMISSION_DENIED", str(exc)) from exc
+
+
+# Ação antiga da categoria -> concessão na automação que também a dá (ADR-096).
+_PELA_CONCESSAO = {"can_view": "ver_execucoes", "can_execute": "executar"}
+
+
+def automacao_permite(db: Session, user: Any, automation_id: int, action: str) -> int:
+    """Ver e executar uma automação: pelos times (categoria) ou por uma concessão na própria automação
+    (Acessos; direto ou pelo time). As outras ações seguem só a categoria. Devolve a categoria."""
+    checker = PermissionChecker(build_access_adapters(db).access)
+    try:
+        return checker.ensure_automation_action(user, automation_id, action)
+    except AuthorizationDenied:
+        concessao = _PELA_CONCESSAO.get(action)
+        if concessao is None or not acesso_por_automacao(db).pode(user, automation_id, concessao):
+            raise
+        return int(build_access_adapters(db).access.get_automation_category_id(automation_id))
 
 
 def tem_alguma(db: Session, user: Any, *chaves: str) -> bool:
