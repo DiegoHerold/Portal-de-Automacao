@@ -189,6 +189,35 @@ def test_automacao_que_roda_a_lista_inteira_pede_todos_os_ativos(cliente, sessao
     print(f"\nlista inteira: todos=true -> {len(ativos) - 1} itens ativos num job; o inativo ficou fora")
 
 
+def test_agendamento_de_quem_roda_a_lista_inteira_leva_todos_os_ativos(cliente, sessao, admin, tmp_path) -> None:
+    """28/12/2026 (o DET agendado parava com "Cadastre as empresas no Portal"): o agendamento não escolhe itens; a
+    automação com ``itens.juntos`` recebe todos os ativos de agora. Quem escolhe itens segue sem lista inteira."""
+    from modules.orchestration.scheduling.infrastructure.adapters.execution_creator import ModuleScheduleExecutionCreator
+
+    agendamento = SimpleNamespace(id=1, target_type="automation", automation_id=admin.automation_id,
+                                  automation_version_id=None, payload={"competencia": "10/2026"}, created_by=str(admin.id))
+    criador = ModuleScheduleExecutionCreator(sessao)
+    assert criador._lista_inteira(agendamento) is None  # a Integração Contábil escolhe as empresas: caminho de antes
+    sessao.execute(text("UPDATE automation_versions SET manifest = jsonb_set(manifest, '{items,together}', 'true') "
+                        "WHERE id = :v"), {"v": admin.version_id})
+    sessao.commit()
+    base = f"/api/v1/automations/{admin.automation_id}/itens"
+    novos = cliente.post(f"{base}/importar/previa", files={"arquivo": ("empresas.db", _empresas_db(tmp_path), "x")}).json()["novos"]
+    cliente.post(f"{base}/importar", json={"itens": novos})
+    ativos = sorted(i["chave"] for i in novos if i["ativo"])
+
+    resultado = criador.create_execution(agendamento, None, None)
+    assert resultado["itens"] == len(ativos) and resultado["execution_id"]
+    sessao.expire_all()
+    origem, quem = sessao.execute(text("SELECT origin, requested_by FROM orchestration_executions WHERE id = :e"),
+                                  {"e": resultado["execution_id"]}).one()
+    assert origem == "schedule" and quem == str(admin.id)
+    entrada = sessao.execute(text("SELECT input FROM task_executions WHERE execution_id = :e"),
+                             {"e": resultado["execution_id"]}).scalars().all()
+    assert len(entrada) == 1 and sorted(i["chave"] for i in entrada[0]["dados_dos_itens"]) == ativos  # num job só
+    print(f"\nagendamento da lista inteira: {len(ativos)} itens ativos num job, origem schedule")
+
+
 # -- Painel, linha do tempo e Histórico --------------------------------------------------------------
 
 @pytest.fixture

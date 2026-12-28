@@ -46,6 +46,10 @@ Painel lateral com a situação da ocorrência, a situação do agendamento e ab
 - **Criar**: pelo botão Criar, clicando num horário vazio (Dia/Semana; o horário clicado já vem preenchido), clicando e arrastando para escolher o horário, ou clicando num dia vazio no Mês (vem às 08:00; dois cliques abrem o dia). Criar a partir de um dia já marca **Uma vez**.
 - **Formulário** (Novo agendamento / Editar agendamento; 22/12/2026):
   - **Automação** (escolha na lista) e, embaixo, "Costuma levar X (N itens em J janelas)": a mesma duração prevista da agenda.
+    O agendamento não escolhe itens. Automação que roda a lista inteira (`itens.juntos` ou `itens.selecionar: false`
+    no manifesto, como a Conferência do DET) recebe, a cada disparo, todos os itens ativos do cadastro naquele momento,
+    como o Executar (28/12/2026). Sem nenhum item ativo, o disparo falha com "Nenhum item ativo. Cadastre ou importe na
+    aba Itens." no histórico do agendamento.
   - **Quando**, três escolhas lado a lado:
     - **Uma vez**: o dia (vem hoje, ou amanhã se o horário já passou) e o horário.
     - **Repetir**: Todo dia, Dias da semana (Seg a Dom) ou Todo mês (dia do mês; 0 = último dia, tratado como dia 28), mais o horário.

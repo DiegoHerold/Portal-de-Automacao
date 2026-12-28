@@ -24,6 +24,9 @@ class ModuleScheduleExecutionCreator:
         return self._create_automation(schedule, schedule_execution, actor)
 
     def _create_automation(self, schedule: ScheduleDTO, schedule_execution: ScheduleExecutionDTO, actor: ActorDTO) -> dict:
+        lista_inteira = self._lista_inteira(schedule)
+        if lista_inteira is not None:
+            return lista_inteira
         version_id = schedule.automation_version_id
         if version_id is None:
             if schedule.automation_id is None:
@@ -88,3 +91,32 @@ class ModuleScheduleExecutionCreator:
                 adapters.agent_selection,
             ).execute(details.execution.id)
         return {"execution_id": details.execution.id, "flow_execution_id": None, "target_type": "automation"}
+
+    def _lista_inteira(self, schedule: ScheduleDTO) -> dict | None:
+        """28/12/2026: automação que roda a lista inteira (``itens.juntos`` ou ``itens.selecionar: false``, como o DET)
+        recebe, no agendamento, todos os itens ativos de agora, pelo mesmo pedido do Executar. Antes ia sem nenhum item
+        e a automação parava ("Cadastre as empresas..."). As outras seguem como antes."""
+        from fastapi import HTTPException
+
+        from modules.catalog.api.itens import pedir_execucao_da_automacao
+        from modules.catalog.infrastructure.repositories.sqlalchemy_itens import SqlAlchemyItemRegistry
+
+        automation_id = schedule.automation_id
+        if automation_id is None and schedule.automation_version_id is not None:
+            versao = SqlAlchemyCatalogRepository(self.db).get_version(schedule.automation_version_id)
+            automation_id = getattr(versao, "automation_id", None)
+        if automation_id is None:
+            return None
+        spec = SqlAlchemyItemRegistry(self.db).spec(int(automation_id))
+        if spec is None or not (spec.together or not spec.selectable):
+            return None
+        try:
+            resultado = pedir_execucao_da_automacao(
+                self.db, int(automation_id), {"todos": True, "parametros": dict(schedule.payload or {})},
+                solicitante=str(getattr(schedule, "created_by", None) or "agendamento"), origem="schedule")
+        except HTTPException as exc:  # o mesmo motivo do Executar, no histórico do agendamento
+            detalhe = exc.detail if isinstance(exc.detail, str) else "Campos do agendamento inválidos: " + json.dumps(
+                exc.detail.get("campos", exc.detail) if isinstance(exc.detail, dict) else exc.detail, ensure_ascii=False)
+            raise ValueError(detalhe) from exc
+        return {"execution_id": resultado.get("execution_id"), "flow_execution_id": None, "target_type": "automation",
+                "itens": len(resultado.get("itens") or [])}
