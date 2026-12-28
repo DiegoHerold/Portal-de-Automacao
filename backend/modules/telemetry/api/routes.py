@@ -240,26 +240,49 @@ def get_execution_times(
     automation_id: int,
     itens: int | None = Query(None, ge=0, le=100000),
     janelas: int | None = Query(None, ge=1, le=20),
+    maquina: str | None = Query(None, max_length=80),
     db: Session = Depends(get_db),
     user: Any = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """A execução inteira (regra 12): as últimas execuções terminadas, com o tempo exato, quantos itens, em quantas
-    janelas e as pausas, e quanto a próxima deve levar (``itens``/``janelas``: os de uma execução imaginada)."""
+    """A execução inteira (regra 12, ADR-098): as últimas execuções terminadas, com o tempo exato, quantos itens, em
+    quantas janelas, as pausas, a preparação e o encerramento; e quanto a próxima deve levar, aprendido delas.
+    ``itens``/``janelas``/``maquina``: os de uma execução imaginada. Sem ``itens``, quem roda a lista inteira usa os
+    itens ativos (cada um com o seu tempo)."""
     from modules.telemetry.domain.estimativas import estimar_execucao
-    from modules.telemetry.infrastructure.repositories.tempos_das_execucoes import resumos_de_execucoes
+    from modules.telemetry.infrastructure.repositories.tempos_das_execucoes import (
+        itens_da_proxima,
+        nomes_das_maquinas,
+        resumos_de_execucoes,
+    )
 
     ensure_automation_action(db, user, automation_id, "can_view")
+    tecnica = visao_tecnica(db, user)  # ADR-082: sem ela, nada de máquinas
     resumos = resumos_de_execucoes(db, [automation_id]).get(automation_id, [])
-    estimativa = estimar_execucao(resumos, itens, janelas)
+    chaves = itens_da_proxima(db, automation_id) if itens is None else None
+    estimativa = estimar_execucao(resumos, itens, janelas, chaves, maquina if tecnica else None)
+    origem = "simulado" if itens is not None else "ativos" if chaves else "mediana"
+    nomes = nomes_das_maquinas(db, {r.maquina for r in resumos if r.maquina}) if tecnica else {}
+    maquinas = []
+    for maquina_id, nome in sorted(nomes.items(), key=lambda m: m[1]):
+        fator = estimar_execucao(resumos, itens, janelas, chaves, maquina_id).fator_maquina
+        maquinas.append({"id": maquina_id, "nome": nome, "fator": fator,
+                         "execucoes": sum(1 for r in resumos if r.maquina == maquina_id)})
     return {
         "automation_id": automation_id,
         "estimativa": {"segundos": estimativa.segundos, "por_item_s": estimativa.por_item_s, "itens": estimativa.itens,
                        "janelas": estimativa.janelas, "amostras": estimativa.amostras, "base": estimativa.base,
-                       "texto": estimativa.texto()},
+                       "texto": estimativa.texto(), "antes_s": estimativa.antes_s, "itens_s": estimativa.itens_s,
+                       "depois_s": estimativa.depois_s, "aproveitamento": estimativa.aproveitamento,
+                       "fator_maquina": estimativa.fator_maquina, "maquina": estimativa.maquina,
+                       "com_tempo_proprio": estimativa.com_tempo_proprio,
+                       "ritmo_das_janelas": estimativa.ritmo_das_janelas, "origem_dos_itens": origem},
+        "maquinas": maquinas,
         "execucoes": [{"execucao_id": r.execution_id, "situacao": r.situacao, "iniciada_em": r.inicio.isoformat(),
                        "concluida_em": r.fim.isoformat(), "duracao_s": r.duracao_s, "pausado_s": r.pausado_s,
                        "liquida_s": r.liquida_s, "itens": r.itens, "itens_ok": r.itens_ok, "itens_erro": r.itens_erro,
-                       "janelas": r.janelas, "por_item_s": r.por_item_s} for r in resumos],
+                       "janelas": r.janelas, "por_item_s": r.por_item_s, "antes_s": r.antes_s, "itens_s": r.itens_s,
+                       "depois_s": r.depois_s, "maquina": nomes.get(r.maquina) if r.maquina else None}
+                      for r in resumos[:12]],
     }
 
 

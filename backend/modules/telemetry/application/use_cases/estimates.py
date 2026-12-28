@@ -13,11 +13,14 @@ from typing import Any, Iterable
 from modules.telemetry.application.dto import AttemptTelemetryContextDTO
 from modules.telemetry.domain.estimativas import (
     AMOSTRAS,
+    ETAPA_DA_EXECUCAO,
     Base,
     EstimativaEtapa,
     EtapaDeclarada,
     estimar_etapa,
+    estimar_execucao,
     execucoes_concluidas,
+    falta_pela_execucao,
     itens_ao_mesmo_tempo,
     somar,
 )
@@ -30,6 +33,21 @@ TEXTOS_MOTIVO = {
 
 def chave(item: str | None, etapa: str) -> str:
     return f"{item or ''}|{etapa}"
+
+
+CHAVE_DA_EXECUCAO = chave(None, ETAPA_DA_EXECUCAO)
+
+
+def prever_pela_execucao(steps: Any, automation_id: int, corte: datetime, chaves: list[str] | None,
+                         maquina: str | None = None, execucao_atual: str | None = None) -> Any:
+    """A previsão aprendida da execução inteira (regra 12, ADR-098), com o que terminou antes de ``corte``.
+    ``None`` quando o histórico não é lido aqui (testes) ou não há base."""
+    ler = getattr(steps, "tempos_de_execucoes", None)
+    if ler is None:
+        return None
+    resumos = [r for r in ler(automation_id) if r.fim < corte and r.execution_id != execucao_atual]
+    estimativa = estimar_execucao(resumos, chaves=chaves or None, maquina=maquina)
+    return estimativa if estimativa.segundos is not None else None
 
 
 def _payload(estimativa: EstimativaEtapa) -> dict[str, Any]:
@@ -59,14 +77,22 @@ class EstimateService:
         self.plans = plans     # callable(task_execution_id) -> list[StepPlan]
 
     def freeze(self, ctx: AttemptTelemetryContextDTO, manifesto: Any, itens: Iterable[str]) -> None:
-        """Congela a estimativa das etapas destes itens (e das etapas sem item) na tentativa."""
-        if not manifesto.steps:
-            return
+        """Congela a estimativa das etapas destes itens (e das etapas sem item) na tentativa, e a da execução inteira
+        com todos os itens do job e a máquina (ADR-098), que é a base de quanto falta."""
         corte = ctx.execution_created_at or datetime.now(timezone.utc)
         ja = self.steps.snapshot(ctx.execution_attempt_id)
+        entradas: dict[str, dict[str, Any]] = {}
+        if CHAVE_DA_EXECUCAO not in ja:
+            prevista = prever_pela_execucao(self.steps, manifesto.automation_id, corte,
+                                            self.items.item_keys(ctx.task_execution_id), ctx.machine_id, ctx.execution_id)
+            if prevista is not None:
+                entradas[CHAVE_DA_EXECUCAO] = prevista.congelada()
+        if not manifesto.steps:
+            self.steps.freeze(execution_attempt_id=ctx.execution_attempt_id, execution_id=ctx.execution_id,
+                              task_execution_id=ctx.task_execution_id, cutoff=corte, entries=entradas)
+            return
         historico = self.steps.history(manifesto.automation_id, [s.chave for s in manifesto.steps])
         restantes = self._restantes(ctx.task_execution_id)
-        entradas: dict[str, dict[str, Any]] = {}
         alvos: list[str | None] = [None, *itens]
         for etapa in manifesto.steps:
             for item in alvos:
@@ -214,8 +240,15 @@ class QueueEstimates:
         self.attempts_of_job = attempts_of_job  # task_execution_id -> id da tentativa mais recente | None
 
     def estimar_job(self, automation_version_id: int, itens: list[dict[str, Any]], corte: datetime, job_id: str) -> Any:
-        """Soma das etapas do job (regra 10), com a base até ``corte``. Sem etapas declaradas: sem previsão."""
+        """A previsão aprendida da execução inteira com os itens do job (regra 12, ADR-098). Sem ela (nenhuma execução
+        que deu certo), a soma das etapas do job (regra 10), com a base até ``corte``. Sem etapas: sem previsão."""
         manifesto = self.manifests.get(automation_version_id)
+        if manifesto is not None:
+            prevista = prever_pela_execucao(self.steps, manifesto.automation_id, corte,
+                                            [i["chave"] for i in itens if i and i.get("chave")])
+            if prevista is not None:
+                return somar([EstimativaEtapa(ETAPA_DA_EXECUCAO, None, prevista.segundos,
+                                              Base("execucoes", prevista.amostras))])
         if manifesto is None or not manifesto.steps:
             return somar([EstimativaEtapa("execucao", None, None, None, "sem_historico_etapa")])
         historico = self.steps.history(manifesto.automation_id, [s.chave for s in manifesto.steps])
@@ -237,7 +270,13 @@ class QueueEstimates:
 
     def restante(self, execution_id: str, job_id: str, desde: datetime | None, agora: datetime) -> tuple[float | None, str | None]:
         tentativa = self.attempts_of_job(job_id)
-        snapshot = self.steps.snapshot(tentativa) if tentativa else {}
+        snapshot = dict(self.steps.snapshot(tentativa)) if tentativa else {}
+        prevista = snapshot.pop(CHAVE_DA_EXECUCAO, None)
+        if prevista and prevista.get("segundos") is not None:
+            # ADR-098: pelos itens que faltam (os que não começaram inteiros, os que rodam pelo que falta deles).
+            ler = getattr(self.steps, "itens_do_job", None)
+            falta = falta_pela_execucao(prevista, ler(job_id) if ler else [], desde or agora, agora)
+            return (falta, None) if falta is not None else (None, "acima_da_estimativa")
         valores = [d.get("segundos") for d in snapshot.values()]
         por_item = sum(float(d.get("segundos") or 0) for d in snapshot.values() if d.get("item"))
         if not valores or any(v is None for v in valores):

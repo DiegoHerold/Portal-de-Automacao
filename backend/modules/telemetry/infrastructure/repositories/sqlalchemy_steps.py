@@ -56,6 +56,24 @@ class SqlAlchemyManifestReader:
 class SqlAlchemyStepRunStore:
     def __init__(self, db: Session) -> None:
         self.db = db
+        self._tempos: dict[int, list[Any]] = {}
+
+    # -- a execução inteira (regra 12, ADR-098) ---------------------------------------------
+    def tempos_de_execucoes(self, automation_id: int) -> list[Any]:
+        """As execuções terminadas mais recentes da automação, com o tempo de cada item (uma leitura por pedido)."""
+        if automation_id not in self._tempos:
+            from modules.telemetry.infrastructure.repositories.tempos_das_execucoes import resumos_de_execucoes
+
+            self._tempos[automation_id] = resumos_de_execucoes(self.db, [automation_id]).get(automation_id, [])
+        return self._tempos[automation_id]
+
+    def itens_do_job(self, task_execution_id: str) -> list[tuple[str, datetime | None, datetime | None]]:
+        """(item, começou, terminou) dos itens do job, para saber quanto falta."""
+        from modules.orchestration.infrastructure.orm.models import ExecutionItemRecord
+
+        return [(k, a, b) for k, a, b in self.db.execute(
+            select(ExecutionItemRecord.item_key, ExecutionItemRecord.started_at, ExecutionItemRecord.completed_at)
+            .where(ExecutionItemRecord.task_execution_id == task_execution_id))]
 
     # -- etapas -------------------------------------------------------------------------
     def open(self, *, run_id: str, execution_id: str, task_execution_id: str, execution_attempt_id: str,

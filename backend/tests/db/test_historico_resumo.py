@@ -50,3 +50,42 @@ def test_resumo_e_periodo(cliente, sessao) -> None:
         dela = cliente.get("/api/v1/historico/resumo", params={"dias": 2}).json()
         assert dela["total"] == 1 and dela["concluidas"] == 1  # papel abre a área; o time/concessão diz quais automações
     assert cliente.get("/api/v1/historico/resumo", params={"dias": 0}).status_code == 422
+
+
+def test_filtros_valem_para_todo_o_periodo_e_nao_so_para_as_mais_recentes(cliente, sessao) -> None:
+    """28/12/2026: automação e busca eram filtradas depois de ler as 120 mais recentes; quem rodou pouco sumia."""
+    rara, v_rara = automacao(sessao)
+    muita, v_muita = automacao(sessao)
+    m = maquina(sessao, f"HIST-{uuid.uuid4().hex[:4]}")
+    agora = datetime.now(UTC) + timedelta(days=2)  # mais novas que as dos outros testes do banco
+    antiga = _rodou(sessao, v_rara, m, rara, agora - timedelta(days=3), ["EMPRESA-ZETA-77"])
+    for n in range(130):
+        _rodou(sessao, v_muita, m, muita, agora - timedelta(minutes=n), [f"c{n}"])
+    parcial = _rodou(sessao, v_rara, m, rara, agora - timedelta(days=1), [])
+    esgotada = _rodou(sessao, v_rara, m, rara, agora - timedelta(days=2), [])
+    sessao.execute(text("UPDATE orchestration_executions SET status = 'partially_succeeded' WHERE id = :e"), {"e": parcial})
+    sessao.execute(text("UPDATE orchestration_executions SET status = 'timed_out' WHERE id = :e"), {"e": esgotada})
+    sessao.commit()
+
+    def ids(**filtros) -> list[str]:
+        resposta = cliente.get("/api/v1/historico", params={"dias": 30, **filtros})
+        assert resposta.status_code == 200, resposta.text
+        return [l["execucao_id"] for l in resposta.json()["execucoes"]]
+
+    assert ids(automacao=rara) == [parcial, esgotada, antiga]
+    assert ids(busca="zeta-77") == [antiga]  # pelo item, sem diferença de maiúsculas
+    nome = sessao.execute(text("SELECT name FROM automations WHERE id = :a"), {"a": rara}).scalar_one()
+    assert set(ids(busca=nome[-8:])) == {parcial, esgotada, antiga}  # pelo nome da automação
+    assert antiga not in ids(busca="%")  # % é texto, não curinga que traz tudo
+    # Situação em grupo, igual aos números do topo.
+    assert ids(automacao=rara, situacao="concluidas") == [parcial, antiga]
+    assert ids(automacao=rara, situacao="com_falha") == [esgotada]
+    # O resumo acompanha a busca.
+    resumo = cliente.get("/api/v1/historico/resumo", params={"dias": 30, "busca": "zeta-77"}).json()
+    assert (resumo["total"], resumo["concluidas"]) == (1, 1)
+    # Paginação: o cursor continua de onde parou, sem repetir nem pular.
+    primeira = cliente.get("/api/v1/historico", params={"dias": 30, "automacao": muita, "limite": 50}).json()
+    segunda = cliente.get("/api/v1/historico", params={"dias": 30, "automacao": muita, "limite": 100,
+                                                       "antes": primeira["cursor"]}).json()
+    vistas = [l["execucao_id"] for l in primeira["execucoes"] + segunda["execucoes"]]
+    assert len(vistas) == len(set(vistas)) == 130 and segunda["cursor"] is None

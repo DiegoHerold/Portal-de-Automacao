@@ -53,8 +53,15 @@ def test_tempo_exato_de_cada_execucao_e_a_estimativa_na_agenda(cliente, sessao) 
             recente["itens"], recente["janelas"], recente["por_item_s"]) == (e2, 200, 80, 120, 2, 1, 60)
     assert (antiga["itens"], antiga["itens_ok"], antiga["itens_erro"], antiga["janelas"], antiga["por_item_s"]) == (6, 5, 1, 3, 60)
     # A próxima: a mediana das empresas (6 e 2: 4) com as janelas da mais recente (1): 4 x 60 s.
-    assert corpo["estimativa"] == {"segundos": 240, "por_item_s": 60, "itens": 4, "janelas": 1, "amostras": 2,
-                                   "base": "por_item", "texto": "tempo por item das últimas 2 execuções"}
+    # ADR-098: aprendida do tempo de cada empresa (60 s; a do CAPTCHA, 100 s menos os 80 s esperando = 20 s), sem
+    # preparação nem encerramento neste exemplo.
+    e = corpo["estimativa"]
+    assert {k: e[k] for k in ("segundos", "por_item_s", "itens", "janelas", "amostras", "base", "texto", "antes_s",
+                              "depois_s", "origem_dos_itens")} == {
+        "segundos": 240, "por_item_s": 60, "itens": 4, "janelas": 1, "amostras": 2, "base": "aprendida",
+        "texto": "aprendido das últimas 2 execuções que deram certo", "antes_s": 0, "depois_s": 0,
+        "origem_dos_itens": "mediana"}
+    assert (recente["antes_s"], recente["itens_s"], recente["depois_s"]) == (0, 120, 0)
     # Simulando 40 empresas em 3 janelas.
     assert cliente.get(f"/api/v1/automations/{automation_id}/tempos/geral?itens=40&janelas=3").json()["estimativa"]["segundos"] == 800
 

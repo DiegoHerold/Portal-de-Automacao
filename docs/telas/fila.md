@@ -33,8 +33,12 @@ ainda não começou. Também é onde se decide o que fazer com jobs perdidos.
 
 Um pedido com vários itens vira um job por grupo (a matriz com as filiais) ou por item. A automação que
 trabalha em várias janelas declara `itens.juntos: true` no `automation.yaml`, e o pedido vira um job só,
-com todos os itens (ADR-083). Enquanto espera, a estimativa dele é a de um item por vez; rodando, conta as
-janelas.
+com todos os itens (ADR-083).
+
+A estimativa (28/12/2026, ADR-098) é a mesma do Histórico › Quanto tempo leva, aprendida das últimas execuções que
+deram certo, com os itens do job (cada um com o seu tempo) e as janelas: preparação + itens ÷ janelas + encerramento.
+Só sem nenhuma execução que deu certo vale a soma das etapas ("pelo menos N", "Sem previsão"). Rodando, o que falta
+conta os itens que ainda não começaram e o que falta dos que estão rodando.
 
 Motivos que citam uma automação que a pessoa não vê aparecem sem o nome dela.
 

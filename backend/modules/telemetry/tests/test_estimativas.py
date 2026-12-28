@@ -488,3 +488,104 @@ def test_regra_12_sem_itens_usa_a_mediana_das_execucoes_e_sem_nada_nao_inventa()
     assert estimar_execucao([_resumo(1, 100, 0), _resumo(2, 300, 0), _resumo(3, 200, 0)]).segundos == 200
     vazia = estimar_execucao([_resumo(1, 100, 3, situacao="failed")])
     assert (vazia.segundos, vazia.base) == (None, "sem_historico")
+
+
+# -- Regra 12 aprendida (ADR-098): preparação + itens pelas janelas + encerramento ------------------
+
+def _medida(n: int, duracoes: dict[str, float], janelas: int = 1, antes: float = 30, depois: float = 10,
+            maquina: str | None = "m1", folga: float = 1.0, situacao: str = "succeeded"):
+    """Execução com o tempo de cada item: o trecho dos itens é a soma ÷ janelas × ``folga`` (troca de item)."""
+    from modules.telemetry.domain.estimativas import ResumoDeExecucao
+
+    itens_s = sum(duracoes.values()) / janelas * folga
+    total = antes + itens_s + depois
+    inicio = T0 + timedelta(days=n)
+    return ResumoDeExecucao(f"x{n}", situacao, inicio, inicio + timedelta(seconds=total), total, 0, len(duracoes),
+                            len(duracoes), 0, janelas, maquina, antes, itens_s, depois, tuple(sorted(duracoes.items())))
+
+
+def test_regra_12_aprendida_separa_a_preparacao_dos_itens() -> None:
+    from modules.telemetry.domain.estimativas import estimar_execucao
+
+    # Rodou com 10 e com 2 empresas: cada uma leva 60 s, e abrir + login leva 30 s, o relatório 10 s.
+    resumos = [_medida(1, {f"c{i}": 60 for i in range(10)}), _medida(2, {"c0": 60, "c1": 60})]
+    e = estimar_execucao(resumos, itens=20)
+    assert (e.base, e.antes_s, e.depois_s, e.por_item_s, e.segundos) == ("aprendida", 30, 10, 60, 30 + 20 * 60 + 10)
+    # A regra antiga dividia a preparação pelos itens: 2 empresas "custavam" 80 s cada.
+    assert estimar_execucao(resumos, itens=1).segundos == 100
+
+
+def test_regra_12_aprendida_cada_empresa_com_o_seu_tempo() -> None:
+    from modules.telemetry.domain.estimativas import estimar_execucao
+
+    resumos = [_medida(1, {"lenta": 300, "a": 60, "b": 60}), _medida(2, {"lenta": 280, "a": 50, "b": 70})]
+    e = estimar_execucao(resumos, chaves=["lenta", "a", "nova"])
+    assert e.com_tempo_proprio == 2
+    assert dict(e.por_chave) == {"lenta": 290, "a": 55, "nova": e.por_item_s}
+    assert e.segundos == 30 + 290 + 55 + e.por_item_s + 10
+
+
+def test_regra_12_aprendida_janelas_dividem_e_o_aproveitamento_entra() -> None:
+    from modules.telemetry.domain.estimativas import estimar_execucao
+
+    # 12 empresas em 3 janelas, 60 s cada, com 10% de folga na troca: 12 × 60 ÷ 3 × 1,1 = 264 s.
+    resumos = [_medida(1, {f"c{i}": 60 for i in range(12)}, janelas=3, folga=1.1)]
+    e = estimar_execucao(resumos)
+    assert (e.janelas, e.itens, round(e.aproveitamento, 2), round(e.itens_s), e.ritmo_das_janelas) == (3, 12, 1.1, 264, "medido")
+    # Menos itens que janelas: o item mais demorado manda.
+    assert estimar_execucao(resumos, itens=2).itens_s == 60
+
+
+def test_regra_12_aprendida_mais_janelas_deixam_cada_item_mais_lento() -> None:
+    from modules.telemetry.domain.estimativas import estimar_execucao
+
+    # Numa janela, 60 s por empresa; com 3 janelas a máquina divide e cada uma leva 90 s.
+    resumos = [_medida(1, {"a": 60, "b": 60, "c": 60}), _medida(2, {f"c{i}": 90 for i in range(6)}, janelas=3)]
+    assert estimar_execucao(resumos, chaves=["a", "b", "c"], janelas=3).por_chave == (("a", 90), ("b", 90), ("c", 90))
+    assert estimar_execucao(resumos, chaves=["a"], janelas=1).por_chave == (("a", 60),)
+    # Sem nenhuma execução com 4 janelas: supõe o ritmo de cada amostra e diz isso.
+    assert estimar_execucao(resumos, janelas=4).ritmo_das_janelas == "suposto"
+
+
+def test_regra_12_aprendida_maquina_mais_lenta() -> None:
+    from modules.telemetry.domain.estimativas import estimar_execucao
+
+    resumos = [_medida(1, {"a": 100, "b": 100}, maquina="lenta"), _medida(2, {"a": 50, "b": 50}, maquina="rapida"),
+               _medida(3, {"a": 50, "b": 50}, maquina="rapida")]
+    lenta = estimar_execucao(resumos, chaves=["a", "b"], maquina="lenta")
+    assert (lenta.fator_maquina, lenta.por_chave) == (2.0, (("a", 100), ("b", 100)))
+    rapida = estimar_execucao(resumos, chaves=["a", "b"], maquina="rapida")
+    assert (rapida.fator_maquina, rapida.por_chave) == (0.5, (("a", 50), ("b", 50)))
+    assert estimar_execucao(resumos, chaves=["a"], maquina="nunca_rodou").fator_maquina is None
+
+
+def test_regra_12_aprendida_so_com_as_que_deram_certo_e_antigas_seguem_a_regra_velha() -> None:
+    from modules.telemetry.domain.estimativas import estimar_execucao
+
+    assert estimar_execucao([_medida(1, {"a": 60}, situacao="failed")]).base == "sem_historico"
+    # Execução antiga, sem o tempo de cada item: a conta de antes.
+    assert estimar_execucao([_resumo(1, 1200, 20)]).base == "por_item"
+
+
+def test_falta_pela_execucao_conta_os_itens_que_faltam() -> None:
+    from modules.telemetry.domain.estimativas import falta_pela_execucao
+
+    prevista = {"segundos": 400, "antes_s": 30, "depois_s": 10, "por_item_s": 60, "itens": 6, "janelas": 3,
+                "aproveitamento": 1.0, "por_chave": {f"c{i}": 60 for i in range(6)}}
+    inicio = AGORA
+
+    def em(s: float):
+        return AGORA + timedelta(seconds=s)
+
+    # Antes de qualquer item: o que falta da preparação + 6 × 60 ÷ 3 + o encerramento.
+    assert falta_pela_execucao(prevista, [], inicio, em(10)) == 20 + 120 + 10
+    # 3 rodando há 20 s e 3 esperando: (3 × 40 + 3 × 60) ÷ 3 + 10.
+    rodando = [(f"c{i}", em(30), None) for i in range(3)]
+    assert falta_pela_execucao(prevista, rodando, inicio, em(50)) == 100 + 10
+    # Todos terminaram há 4 s: só o resto do encerramento.
+    feitos = [(f"c{i}", em(30), em(100)) for i in range(6)]
+    assert falta_pela_execucao(prevista, feitos, inicio, em(104)) == 6
+    # Passou do encerramento: sem número (acima do previsto).
+    assert falta_pela_execucao(prevista, feitos, inicio, em(200)) is None
+    # Sem itens: o total menos o decorrido.
+    assert falta_pela_execucao({"segundos": 100}, [], inicio, em(30)) == 70

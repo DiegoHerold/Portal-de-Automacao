@@ -32,10 +32,15 @@ type TempoDeEtapa = {
 type ExecucaoMedida = {
   execucao_id: string; situacao: string; iniciada_em: string; concluida_em: string; duracao_s: number; pausado_s: number;
   liquida_s: number; itens: number; itens_ok: number; itens_erro: number; janelas: number; por_item_s: number | null;
+  antes_s: number | null; itens_s: number | null; depois_s: number | null; maquina: string | null;
 };
 type TemposGerais = {
   estimativa: { segundos: number | null; por_item_s: number | null; itens: number | null; janelas: number; amostras: number;
-    base: "por_item" | "execucao" | "sem_historico"; texto: string };
+    base: "aprendida" | "por_item" | "execucao" | "sem_historico"; texto: string;
+    antes_s: number | null; itens_s: number | null; depois_s: number | null; aproveitamento: number;
+    fator_maquina: number | null; maquina: string | null; com_tempo_proprio: number;
+    ritmo_das_janelas: "medido" | "suposto" | null; origem_dos_itens: "ativos" | "simulado" | "mediana" };
+  maquinas: Array<{ id: string; nome: string; fator: number | null; execucoes: number }>;
   execucoes: ExecucaoMedida[];
 };
 type Resumo = { dias: number | null; total: number; concluidas: number; com_falha: number; canceladas: number; duracao_media_s: number | null };
@@ -44,9 +49,9 @@ type Pagina = { execucoes: ExecucaoNoHistorico[]; cursor: string | null };
 const PERIODOS = [{ dias: 1, rotulo: "Hoje" }, { dias: 7, rotulo: "7 dias" }, { dias: 30, rotulo: "30 dias" }, { dias: 0, rotulo: "Tudo" }];
 const SITUACOES_FILTRO = [
   { valor: "", rotulo: "Todas" },
-  { valor: "succeeded", rotulo: "Concluídas" },
-  { valor: "failed", rotulo: "Com falha" },
-  { valor: "cancelled", rotulo: "Canceladas" },
+  { valor: "concluidas", rotulo: "Concluídas" },
+  { valor: "com_falha", rotulo: "Com falha" },
+  { valor: "canceladas", rotulo: "Canceladas" },
 ];
 
 /** O que rodou, agrupado por dia, e quanto cada etapa costuma levar (a base das previsões). */
@@ -122,7 +127,10 @@ function Execucoes() {
   if (automacao) params.set("automacao", automacao);
   if (dias) params.set("dias", String(dias));
   const pagina = useApi<Pagina>(`/historico?${params}`, { pollMs: 60000 });
-  const resumo = useApi<Resumo>(`/historico/resumo?${dias ? `dias=${dias}` : "dias=3650"}${automacao ? `&automacao=${automacao}` : ""}`, { pollMs: 60000 });
+  const filtrosDoResumo = new URLSearchParams({ dias: String(dias || 3650) });
+  if (automacao) filtrosDoResumo.set("automacao", automacao);
+  if (buscaAplicada) filtrosDoResumo.set("busca", buscaAplicada);
+  const resumo = useApi<Resumo>(`/historico/resumo?${filtrosDoResumo}`, { pollMs: 60000 });
 
   useEffect(() => {
     setMais([]);
@@ -308,43 +316,106 @@ function Tempos() {
   );
 }
 
-/** A execução inteira: o tempo exato de cada uma, quantos itens, em quantas janelas, e quanto a próxima deve levar. */
+/** "15% a mais" / "10% a menos" / "no mesmo ritmo" das outras máquinas. */
+function diferenca(fator: number | null): string {
+  if (fator == null) return "";
+  const p = Math.round((fator - 1) * 100);
+  return p === 0 ? "no mesmo ritmo das outras" : p > 0 ? `${p}% a mais que as outras` : `${-p}% a menos que as outras`;
+}
+
+/** A execução inteira: o tempo exato de cada uma, e quanto a próxima deve levar, aprendido delas (ADR-098). */
 function TemposPorExecucao({ automacao }: { automacao: string }) {
   const [itens, setItens] = useState("");
   const [janelas, setJanelas] = useState("");
+  const [maquina, setMaquina] = useState("");
   const consulta = new URLSearchParams();
   if (/^\d+$/.test(itens)) consulta.set("itens", itens);
   if (/^\d+$/.test(janelas) && Number(janelas) >= 1) consulta.set("janelas", janelas);
+  if (maquina) consulta.set("maquina", maquina);
   const tempos = useApi<TemposGerais>(`/automations/${automacao}/tempos/geral${consulta.size ? `?${consulta}` : ""}`);
+  useEffect(() => { setItens(""); setJanelas(""); setMaquina(""); }, [automacao]);
   if (tempos.error) return <ErrorState message={tempos.error} />;
   if (!tempos.data) return <div className="skeleton h-64 w-full rounded-xl" />;
-  const { estimativa: e, execucoes } = tempos.data;
+  const { estimativa: e, execucoes, maquinas = [] } = tempos.data;
   const maior = Math.max(1, ...execucoes.map((x) => x.duracao_s));
+  const aprendida = e.base === "aprendida";
+  const partes = aprendida && e.segundos ? [
+    { rotulo: "Preparação", valor: e.antes_s ?? 0, cor: "bg-muted-foreground/40", dica: "do início ao primeiro item: abrir, entrar" },
+    { rotulo: e.itens === 1 ? "1 item" : `${e.itens} itens`, valor: e.itens_s ?? 0, cor: "bg-primary", dica: `em ${e.janelas} janela(s)` },
+    { rotulo: "Encerramento", valor: e.depois_s ?? 0, cor: "bg-muted-foreground/70", dica: "do último item ao fim: relatório, e-mail" },
+  ] : [];
+  const nomeDaMaquina = maquinas.find((m) => m.id === e.maquina)?.nome;
+  const notas: string[] = [];
+  if (aprendida) {
+    if (e.origem_dos_itens === "ativos") notas.push(`Todos os itens ativos (${e.itens}); ${e.com_tempo_proprio} com o tempo próprio de cada um, o resto com o tempo típico de um item.`);
+    else if (e.origem_dos_itens === "mediana") notas.push(`${e.itens} item(ns): a quantidade típica das últimas execuções.`);
+    notas.push(`Um item leva ${duracaoExata(e.por_item_s)} numa janela${e.janelas > 1 ? `, com ${e.janelas} janelas abertas ao mesmo tempo` : ""}.`);
+    if (e.ritmo_das_janelas === "suposto") notas.push(`Nunca rodou com ${e.janelas} janela(s): supõe o mesmo ritmo por item das execuções que existem.`);
+    if (e.janelas > 1 && e.aproveitamento > 1.02) notas.push(`A troca de um item para o outro nas janelas soma ${Math.round((e.aproveitamento - 1) * 100)}%.`);
+    if (nomeDaMaquina && e.fator_maquina != null) notas.push(`${nomeDaMaquina} costuma levar ${diferenca(e.fator_maquina)}.`);
+    else if (nomeDaMaquina) notas.push(`${nomeDaMaquina}: sem outra máquina para comparar.`);
+  }
   return (
     <div className="space-y-6" data-testid="tempos-por-execucao">
-      <div className="grid gap-4 rounded-xl border border-border bg-card p-6 shadow-sm md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
-        <div>
-          <p className="text-sm text-muted-foreground">A próxima execução deve levar</p>
-          <p className="text-4xl font-semibold tabular-nums text-titulo" data-testid="estimativa-da-execucao">
-            {e.segundos != null ? duracaoExata(e.segundos) : "sem histórico"}
-          </p>
-          <p className="mt-1 text-base text-muted-foreground">
-            {e.base === "por_item"
-              ? <>{e.itens} item(ns) em {e.janelas} janela(s) · <b className="text-foreground">{duracaoExata(e.por_item_s)}</b> por item · {e.texto}</>
-              : e.texto}
-          </p>
-        </div>
-        {e.base === "por_item" && (
-          <div className="flex items-end gap-3" aria-label="Simular outra quantidade">
-            <label className="flex flex-col gap-1 text-sm text-muted-foreground">Itens
-              <input inputMode="numeric" value={itens} onChange={(x) => setItens(x.target.value.replace(/\D/g, ""))} placeholder={String(e.itens ?? "")}
-                className="h-10 w-24 rounded-lg border border-input bg-background px-3 text-base tabular-nums text-foreground" data-testid="simular-itens" />
-            </label>
-            <label className="flex flex-col gap-1 text-sm text-muted-foreground">Janelas
-              <input inputMode="numeric" value={janelas} onChange={(x) => setJanelas(x.target.value.replace(/\D/g, ""))} placeholder={String(e.janelas)}
-                className="h-10 w-20 rounded-lg border border-input bg-background px-3 text-base tabular-nums text-foreground" data-testid="simular-janelas" />
-            </label>
+      <div className="space-y-5 rounded-xl border border-border bg-card p-6 shadow-sm">
+        <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
+          <div>
+            <p className="text-sm text-muted-foreground">A próxima execução deve levar</p>
+            <p className="text-4xl font-semibold tabular-nums text-titulo" data-testid="estimativa-da-execucao">
+              {e.segundos != null ? duracaoExata(e.segundos) : "sem histórico"}
+            </p>
+            <p className="mt-1 text-base text-muted-foreground">
+              {e.base === "por_item"
+                ? <>{e.itens} item(ns) em {e.janelas} janela(s) · <b className="text-foreground">{duracaoExata(e.por_item_s)}</b> por item · {e.texto}</>
+                : e.texto}
+            </p>
           </div>
+          {(aprendida || e.base === "por_item") && (
+            <div className="flex flex-wrap items-end gap-3" aria-label="Simular outra execução">
+              <label className="flex flex-col gap-1 text-sm text-muted-foreground">Itens
+                <input inputMode="numeric" value={itens} onChange={(x) => setItens(x.target.value.replace(/\D/g, ""))} placeholder={String(e.itens ?? "")}
+                  className="h-10 w-24 rounded-lg border border-input bg-background px-3 text-base tabular-nums text-foreground" data-testid="simular-itens" />
+              </label>
+              <label className="flex flex-col gap-1 text-sm text-muted-foreground">Janelas
+                <input inputMode="numeric" value={janelas} onChange={(x) => setJanelas(x.target.value.replace(/\D/g, ""))} placeholder={String(e.janelas)}
+                  className="h-10 w-20 rounded-lg border border-input bg-background px-3 text-base tabular-nums text-foreground" data-testid="simular-janelas" />
+              </label>
+              {aprendida && maquinas.length > 0 && (
+                <label className="flex flex-col gap-1 text-sm text-muted-foreground">Máquina
+                  <select value={maquina} onChange={(x) => setMaquina(x.target.value)} data-testid="simular-maquina"
+                    className="h-10 rounded-lg border border-input bg-background px-3 text-base text-foreground">
+                    <option value="">Qualquer</option>
+                    {maquinas.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
+                  </select>
+                </label>
+              )}
+            </div>
+          )}
+        </div>
+        {partes.length > 0 && (
+          <div className="space-y-2" data-testid="partes-da-estimativa">
+            <div className="flex h-3 overflow-hidden rounded-full bg-muted" aria-hidden>
+              {partes.map((p) => <div key={p.rotulo} className={cn("h-full", p.cor)} style={{ width: `${(p.valor / (e.segundos || 1)) * 100}%` }} />)}
+            </div>
+            <dl className="grid gap-3 sm:grid-cols-3">
+              {partes.map((p) => (
+                <div key={p.rotulo}>
+                  <dt className="flex items-center gap-2 text-sm text-muted-foreground"><span className={cn("h-2.5 w-2.5 rounded-full", p.cor)} />{p.rotulo}</dt>
+                  <dd className="text-lg font-semibold tabular-nums text-titulo">{duracaoExata(p.valor)} <span className="text-sm font-normal text-muted-foreground">{p.dica}</span></dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        )}
+        {notas.length > 0 && (
+          <ul className="space-y-1 border-t border-border pt-4 text-sm text-muted-foreground" data-testid="notas-da-estimativa">
+            {notas.map((n) => <li key={n}>{n}</li>)}
+          </ul>
+        )}
+        {aprendida && maquinas.length > 1 && (
+          <p className="text-sm text-muted-foreground" data-testid="ritmo-das-maquinas">
+            Por máquina: {maquinas.map((m) => `${m.nome} ${m.fator == null ? "(sem comparação)" : m.fator === 1 ? "(no ritmo)" : `(${m.fator > 1 ? "+" : "−"}${Math.abs(Math.round((m.fator - 1) * 100))}%)`}`).join(" · ")}
+          </p>
         )}
       </div>
 
@@ -364,6 +435,7 @@ function TemposPorExecucao({ automacao }: { automacao: string }) {
                   <div>
                     <p className="font-medium tabular-nums text-titulo">{horario(x.iniciada_em)}</p>
                     <Badge tone={s.tom} className="mt-0.5">{s.texto}</Badge>
+                    {x.maquina && <p className="mt-0.5 text-sm text-muted-foreground">{x.maquina}</p>}
                   </div>
                   <p className="text-base tabular-nums">
                     <b className="text-titulo">{x.itens}</b>
@@ -381,6 +453,9 @@ function TemposPorExecucao({ automacao }: { automacao: string }) {
                     {x.pausado_s >= 1 && (
                       <p className="text-sm text-muted-foreground">{duracaoExata(x.liquida_s)} trabalhando · <span className="text-warning">{duracaoExata(x.pausado_s)} esperando</span></p>
                     )}
+                    {x.itens_s != null && (
+                      <p className="text-sm text-muted-foreground">preparação {duracaoExata(x.antes_s)} · itens {duracaoExata(x.itens_s)} · encerramento {duracaoExata(x.depois_s)}</p>
+                    )}
                   </div>
                   <p className="text-base tabular-nums md:text-right">{x.por_item_s != null ? duracaoExata(x.por_item_s) : "—"}</p>
                 </Link>
@@ -391,7 +466,8 @@ function TemposPorExecucao({ automacao }: { automacao: string }) {
       )}
       <p className="text-sm text-muted-foreground">
         Tempo exato do início ao fim. Em amarelo, o tempo parado esperando uma pessoa ou um reinício: fica fora da estimativa.
-        Por item: quanto um item ocupa uma janela. A estimativa usa a mediana disso nas últimas 5 execuções que deram certo.
+        Por item: quanto um item ocupa uma janela. A previsão aprende das últimas 10 execuções que deram certo: a preparação,
+        o tempo de cada item (das 5 últimas vezes dele), quantas janelas rodam juntas e a máquina.
       </p>
     </div>
   );

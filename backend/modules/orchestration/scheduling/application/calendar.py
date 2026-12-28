@@ -49,7 +49,6 @@ MAX_SCHEDULES = 500
 MAX_OCCURRENCES_PER_SCHEDULE = 500
 MIN_VISUAL_WIDTH_SECONDS = 15 * 60
 ACTIVE_SCHEDULE_EXECUTION_STATUSES = {"created", "running"}
-DURATION_HISTORY_SAMPLE = 20
 FINISHED_EXECUTION_STATUSES = {"succeeded", "partially_succeeded", "failed", "cancelled", "timed_out"}
 
 
@@ -666,11 +665,11 @@ def _load_agent_names(db: Session, execution_ids: set[str]) -> dict[str, str]:
 
 
 def _load_duration_estimates(db: Session, schedules: list[ScheduleDTO]) -> dict[tuple[str, str], tuple[float, str, int]]:
-    """Quanto a próxima execução deve levar (22/12/2026, ADR-092): a mesma estimativa do Histórico (regra 12): tempo
-    por item das últimas execuções que deram certo, sem as pausas, com os itens e as janelas da mais recente. Muda a
+    """Quanto a próxima execução deve levar (ADR-092; aprendida desde 28/12/2026, ADR-098): a mesma estimativa do
+    Histórico (regra 12): preparação + itens pelas janelas + encerramento, das últimas execuções que deram certo. Muda a
     cada execução que termina, então o bloco na agenda acompanha. Vale para a automação, em qualquer versão."""
     from modules.telemetry.domain.estimativas import estimar_execucao
-    from modules.telemetry.infrastructure.repositories.tempos_das_execucoes import resumos_de_execucoes
+    from modules.telemetry.infrastructure.repositories.tempos_das_execucoes import itens_da_proxima, resumos_de_execucoes
 
     versoes = {int(s.automation_version_id) for s in schedules if s.automation_version_id}
     da_versao: dict[int, int] = {}
@@ -678,11 +677,12 @@ def _load_duration_estimates(db: Session, schedules: list[ScheduleDTO]) -> dict[
         da_versao = dict(db.execute(select(CatalogAutomationVersionRecord.id, CatalogAutomationVersionRecord.automation_id)
                                     .where(CatalogAutomationVersionRecord.id.in_(versoes))).all())
     automacoes = {int(s.automation_id) for s in schedules if s.automation_id} | set(da_versao.values())
-    resumos = resumos_de_execucoes(db, sorted(automacoes), limite=DURATION_HISTORY_SAMPLE + 2)
+    resumos = resumos_de_execucoes(db, sorted(automacoes))
     result: dict[tuple[str, str], tuple[float, str, int]] = {}
     por_automacao: dict[int, tuple[float, str, int]] = {}
     for automation_id in automacoes:
-        estimativa = estimar_execucao(resumos.get(automation_id, []))
+        # Quem roda a lista inteira (o DET): os itens ativos, cada um com o seu tempo (ADR-098).
+        estimativa = estimar_execucao(resumos.get(automation_id, []), chaves=itens_da_proxima(db, automation_id))
         if estimativa.segundos is not None:
             por_automacao[automation_id] = (estimativa.segundos, _confidence(estimativa.amostras * 2), estimativa.amostras)
             result[("automation", str(automation_id))] = por_automacao[automation_id]

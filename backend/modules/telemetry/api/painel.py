@@ -53,6 +53,17 @@ class _Permissoes:
         self.central = PermissionChecker(build_access_adapters(db).access).has_permission(user, CENTRAL_DE_TELAS)
         self.tecnica = visao_tecnica(db, user)  # ADR-082: sem ela, nada de máquinas na resposta
         self._cache: dict[tuple[int, str], bool] = {}
+        self.db = db
+
+    def permitidas(self, acao: str) -> set[int] | None:
+        """As automações em que a pessoa pode ``acao`` (``None``: todas), para filtrar já na consulta."""
+        if self.central:
+            return None
+        from sqlalchemy import select
+
+        from modules.catalog.infrastructure.orm.models import CatalogAutomationRecord
+
+        return {a for a in self.db.scalars(select(CatalogAutomationRecord.id)) if self.pode(a, acao)}
 
     def pode(self, automation_id: int | None, acao: str) -> bool:
         if automation_id is None:
@@ -242,8 +253,8 @@ def historico(busca: str | None = Query(default=None, max_length=120), automacao
         raise HTTPException(status_code=422, detail="antes: data inválida.") from exc
     permissoes = _Permissoes(db, user)
     linhas, cursor = SqlAlchemyPainelReader(db).historico(busca=busca, automation_id=automacao, situacao=situacao,
-                                                          antes_de=antes_de, limite=limite, desde=_desde(dias))
-    linhas = [l for l in linhas if permissoes.pode(l["automation_id"], VER_EXECUCOES)]
+                                                          antes_de=antes_de, limite=limite, desde=_desde(dias),
+                                                          permitidas=permissoes.permitidas(VER_EXECUCOES))
     if not permissoes.tecnica:
         from modules.telemetry.application.visao_simples import linha_simples
 
@@ -296,11 +307,12 @@ def _desde(dias: int | None) -> datetime | None:
 
 @router.get("/historico/resumo", dependencies=[Depends(precisa("historico.ver", "automacoes.ver"))])
 def resumo_do_historico(dias: int | None = Query(default=7, ge=1, le=3650), automacao: int | None = None,
+                        busca: str | None = Query(default=None, max_length=120),
                         db: Session = Depends(get_db), user: Any = Depends(get_current_user)) -> dict[str, Any]:
     """Quantas execuções terminaram no período, quantas deram certo, falharam ou pararam, e o tempo médio."""
     permissoes = _Permissoes(db, user)
-    linhas = [l for l in SqlAlchemyPainelReader(db).resumo(desde=_desde(dias), automation_id=automacao)
-              if permissoes.pode(l["automation_id"], VER_EXECUCOES)]
+    linhas = SqlAlchemyPainelReader(db).resumo(desde=_desde(dias), automation_id=automacao, busca=busca,
+                                               permitidas=permissoes.permitidas(VER_EXECUCOES))
     duracoes = [l["duracao_s"] for l in linhas if l["duracao_s"] is not None and l["status"] in ("succeeded", "partially_succeeded")]
     conta = lambda *s: sum(1 for l in linhas if l["status"] in s)  # noqa: E731
     return {"dias": dias, "total": len(linhas), "concluidas": conta("succeeded", "partially_succeeded"),

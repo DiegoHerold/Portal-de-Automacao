@@ -33,6 +33,8 @@ export function useApi<T>(path: string | null, { pollMs, enabled = true, semMemo
   const [error, setError] = useState<string | null>(null);
   const mounted = useRef(true);
   const temDados = useRef(data !== null);
+  // Só a resposta do pedido mais recente vale: trocar um filtro rápido não deixa a resposta antiga cobrir a nova.
+  const ultimoPedido = useRef(0);
 
   // A full URL is the request identity. Show what the session already has for it, or nothing.
   useEffect(() => {
@@ -47,6 +49,8 @@ export function useApi<T>(path: string | null, { pollMs, enabled = true, semMemo
   const load = useCallback(
     async (forcar = false) => {
       if (!token || !path || !enabled) return;
+      const pedido = ++ultimoPedido.current;
+      const vale = () => mounted.current && pedido === ultimoPedido.current;
       if (temDados.current) setAtualizando(true);
       else setLoading(true);
       try {
@@ -55,15 +59,15 @@ export function useApi<T>(path: string | null, { pollMs, enabled = true, semMemo
         const result = forcar || semMemoria
           ? await pedir().then((valor) => { guardar(path, valor); return valor; })
           : await buscarUmaVez<T>(path, pedir);
-        if (mounted.current) {
+        if (vale()) {
           setData(result);
           temDados.current = true;
           setError(null);
         }
       } catch (err) {
-        if (mounted.current) setError(err instanceof Error ? err.message : "Falha ao carregar dados.");
+        if (vale()) setError(err instanceof Error ? err.message : "Falha ao carregar dados.");
       } finally {
-        if (mounted.current) {
+        if (vale()) {
           setLoading(false);
           setAtualizando(false);
         }

@@ -1,7 +1,8 @@
 # Histórico
 
 Mostra o que já rodou: quando, quanto tempo levou comparado ao previsto e como terminou. Também
-mostra quanto cada etapa costuma levar, que é a base das previsões da Fila e do Painel. Daqui se
+mostra quanto cada execução e cada etapa costumam levar: a previsão aprendida daqui (ADR-098) é a mesma da Fila,
+do Painel, do Acompanhar e da Agenda. Daqui se
 abre a tela **Acompanhar** de qualquer execução.
 
 ## O que aparece
@@ -14,12 +15,13 @@ Duas abas no topo (a escolhida fica na URL, `?aba=tempos`):
   tempo esgotado ou perdida) e Tempo médio (só das concluídas).
 - **Período**: Hoje, 7 dias (padrão), 30 dias ou Tudo. Os dias contam no fuso de São Paulo.
 - **Filtros** (escondidos atrás do botão "Filtros", com o número de filtros ativos):
-  - situação: Todas, Concluídas, Com falha, Canceladas;
+  - situação: Todas, Concluídas (inclui "concluída com atenção"), Com falha (inclui tempo esgotado e perdida),
+    Canceladas: os mesmos grupos dos números do topo;
   - automação;
-  - busca por nome da automação ou item (ex.: 5081).
+  - busca por nome da automação, item ou nome do item (ex.: 5081), sem diferença de maiúsculas.
   - "Limpar filtros" desfaz os três.
-  - O filtro de situação é exato: "Concluídas" não inclui "concluída com atenção" e "Com falha"
-    não inclui tempo esgotado nem perdida (o resumo do topo inclui).
+  - Desde 28/12/2026 os filtros valem para o período inteiro: antes eram aplicados só às 120 execuções mais recentes,
+    e uma automação que rodou pouco aparecia vazia. O resumo do topo acompanha o período, a automação e a busca.
 - **Lista agrupada por dia** ("Hoje", "Ontem", depois o dia da semana e a data), com a quantidade
   do dia. Cada linha mostra:
   - automação, itens (e "e mais N"), máquinas e a mensagem de falha, quando houver;
@@ -37,13 +39,23 @@ Escolha a automação. Duas visões (22/12/2026, ADR-092), **Por execução** (a
 é exato ("48 s", "4 min 12 s", "1 h 03 min"), nunca "< 1 min"; na aba Execuções, a duração também.
 
 **Por execução** (para automação que não precisa ser vista empresa a empresa, como o DET):
-- **A próxima execução deve levar**: o número em destaque, com "N item(ns) em J janela(s) · X por item" e de onde veio
-  (o tempo por item das últimas execuções que deram certo, com a mediana dos itens dessas execuções e as janelas da mais recente). Campos
-  **Itens** e **Janelas** simulam outra quantidade.
+- **A próxima execução deve levar** (28/12/2026, ADR-098): o número em destaque, aprendido das últimas 10 execuções que
+  deram certo, e de onde vem cada parte, numa barra com três pedaços:
+  - **Preparação**: do início ao primeiro item (abrir o programa, entrar);
+  - **N itens**: cada item com a mediana das 5 últimas vezes dele (item novo: o tempo típico de um item), divididos
+    pelas janelas;
+  - **Encerramento**: do último item ao fim (relatório, e-mail).
+- Embaixo, o que entrou na conta: quantos itens e de onde (quem roda a lista inteira usa todos os itens ativos;
+  as outras, a quantidade típica), quanto um item leva numa janela, a folga da troca de item nas janelas, e a máquina.
+  "Nunca rodou com N janelas" quando a simulação pede janelas que nenhuma execução usou.
+- **Por máquina** (quem tem Detalhes técnicos): quanto cada máquina costuma levar a mais ou a menos que as outras.
+- Campos **Itens**, **Janelas** e **Máquina** simulam outra execução.
+- Execução antiga, sem o tempo de cada item: vale a conta anterior ("N item(ns) em J janela(s) · X por item").
 - As últimas execuções terminadas (até 12), cada uma com: quando e a situação; itens (quantos ok e com erro);
-  janelas; o tempo exato do início ao fim, com a barra (em amarelo o tempo parado esperando uma pessoa ou um
-  reinício, "X trabalhando · Y esperando"); e o tempo por item (quanto um item ocupa uma janela). Clicar abre
-  **Acompanhar**.
+  janelas; a máquina (com Detalhes técnicos); o tempo exato do início ao fim, com a barra (em amarelo o tempo parado
+  esperando uma pessoa ou um reinício, "X trabalhando · Y esperando"), e "preparação · itens · encerramento"; e o tempo
+  por item (quanto um item ocupa uma janela). A espera de uma janela só (o CAPTCHA de uma delas) não conta como
+  parada quando as outras seguem. Clicar abre **Acompanhar**.
 
 **Por item**:
 - Escolha um item (lista com filtro por código ou nome; se a lista de itens não
@@ -140,15 +152,19 @@ técnicos. O corte é no servidor (`backend/modules/telemetry/application/visao_
   `frontend/src/components/acompanhar/imagem-do-passo.tsx`, `frontend/src/lib/acompanhar.ts`
 - API:
   - `GET /historico?dias=&situacao=&automacao=&busca=&limite=40&antes=` — execuções terminadas,
-    com cursor.
-  - `GET /historico/resumo?dias=&automacao=` — os números do topo.
+    com cursor. `situacao`: `concluidas`, `com_falha`, `canceladas` ou um status exato.
+  - `GET /historico/resumo?dias=&automacao=&busca=` — os números do topo.
   - `GET /automations` — lista para os filtros.
   - `GET /automations/{id}/itens?limite=500`, `GET /automations/{id}/tempos?item=` — aba
     "Quanto tempo leva", por item.
-  - `GET /automations/{id}/tempos/geral?itens=&janelas=` — por execução: `{estimativa {segundos, por_item_s, itens,
-    janelas, amostras, base (por_item | execucao | sem_historico), texto}, execucoes [{execucao_id, situacao,
-    iniciada_em, concluida_em, duracao_s, pausado_s, liquida_s, itens, itens_ok, itens_erro, janelas, por_item_s}]}`
-    (`backend/modules/telemetry/infrastructure/repositories/tempos_das_execucoes.py`).
+  - `GET /automations/{id}/tempos/geral?itens=&janelas=&maquina=` — por execução: `{estimativa {segundos, por_item_s,
+    itens, janelas, amostras, base (aprendida | por_item | execucao | sem_historico), texto, antes_s, itens_s, depois_s,
+    aproveitamento, fator_maquina, maquina, com_tempo_proprio, ritmo_das_janelas (medido | suposto), origem_dos_itens
+    (ativos | simulado | mediana)}, maquinas [{id, nome, fator, execucoes}] (só com Detalhes técnicos), execucoes
+    [{execucao_id, situacao, iniciada_em, concluida_em, duracao_s, pausado_s, liquida_s, itens, itens_ok, itens_erro,
+    janelas, por_item_s, antes_s, itens_s, depois_s, maquina}]}`
+    (`backend/modules/telemetry/infrastructure/repositories/tempos_das_execucoes.py`; a conta em
+    `estimar_execucao` de `backend/modules/telemetry/domain/estimativas.py`).
   - `GET /execucoes/{id}/acompanhar` — tudo da tela Acompanhar. Cada job traz `despacho`
     (`{preferencial, usada, alternativa, motivo, ordem, modo, prioridade_pedida, prioridade_aplicada,
     espera_s, em}`, ou `null` em job de antes de 17/12/2026; ADR-079).

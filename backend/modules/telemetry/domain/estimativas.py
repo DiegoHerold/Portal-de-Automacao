@@ -16,9 +16,12 @@ ela veio. Nenhuma regra inventa número.
 9. Sem base: sem número, com o motivo, e fora da soma.
 10. Job = soma das etapas; execução = soma dos jobs.
 11. Toda estimativa diz de onde veio.
-12. A execução inteira (Histórico, Agenda): segundos por item das últimas execuções que deram certo (o tempo sem as
-    pausas, vezes as janelas, dividido pelos itens), vezes os itens, dividido pelas janelas. Sem dizer quantos: a
-    mediana dos itens dessas execuções (uma rodada de um item só não encolhe a previsão) e as janelas da mais recente.
+12. A execução inteira (Histórico, Agenda, Fila, quanto falta; 28/12/2026, ADR-098), aprendida das últimas 10
+    execuções que deram certo: preparação (do início ao primeiro item) + os itens divididos pelas janelas +
+    encerramento (do último item ao fim). Cada item vale a mediana das 5 últimas vezes dele (item novo: o tempo típico
+    de um item); a quantidade de janelas, a máquina e o aproveitamento das janelas corrigem o tempo de um item.
+    Sem o tempo de cada item (execução antiga): segundos por item da execução vezes os itens, dividido pelas janelas.
+    Sem dizer quantos itens: a mediana dos itens dessas execuções e as janelas da mais recente.
 """
 
 from __future__ import annotations
@@ -69,6 +72,9 @@ class Base:
     def texto(self) -> str:
         if self.tipo == "outros_itens":
             return f"mediana de {self.amostras} item(ns) da automação (este item ainda não tem histórico)"
+        if self.tipo == "execucoes":
+            de = f"últimas {self.amostras} execuções" if self.amostras != 1 else "última execução"
+            return f"aprendido das {de} que deram certo"
         alvo = {"item": "do item", "automacao": "da automação"}[self.tipo]
         return f"últimas {self.amostras} execuções {alvo}" if self.amostras != 1 else f"última execução {alvo}"
 
@@ -234,6 +240,12 @@ class ResumoDeExecucao:
     itens_ok: int = 0
     itens_erro: int = 0
     janelas: int = 1
+    # 28/12/2026 (ADR-098): o que a previsão aprende de cada execução.
+    maquina: str | None = None                    # id da máquina em que rodou
+    antes_s: float | None = None                  # do início ao primeiro item (abrir o programa, login), sem pausas
+    itens_s: float | None = None                  # do primeiro item ao fim do último, sem as pausas que param tudo
+    depois_s: float | None = None                 # do fim do último item ao fim (relatório, e-mail)
+    duracoes: tuple[tuple[str, float], ...] = ()  # (item, quanto ele ocupou uma janela), só os que terminaram
 
     @property
     def liquida_s(self) -> float:
@@ -241,8 +253,19 @@ class ResumoDeExecucao:
 
     @property
     def por_item_s(self) -> float | None:
-        """Quanto um item ocupa uma janela: com 3 janelas, 3 itens andam juntos."""
+        """Quanto um item ocupa uma janela: medido item a item quando há; senão, com 3 janelas, 3 itens andam juntos."""
+        if self.duracoes:
+            return sum(d for _, d in self.duracoes) / len(self.duracoes)
         return self.liquida_s * self.janelas / self.itens if self.itens else None
+
+    @property
+    def aproveitamento(self) -> float | None:
+        """Quanto as janelas ficaram ocupadas: 1 = sempre um item em cada; 1,2 = 20% a mais (a troca de um item para o
+        outro, janela parada). Só conta com itens bastantes para encher as janelas duas vezes."""
+        soma = sum(d for _, d in self.duracoes)
+        if self.itens_s is None or soma <= 0 or len(self.duracoes) < 2 * self.janelas:
+            return None
+        return min(max(self.itens_s * self.janelas / soma, 1.0), 3.0)
 
 
 @dataclass(frozen=True)
@@ -252,19 +275,49 @@ class EstimativaDaExecucao:
     itens: int | None
     janelas: int
     amostras: int
-    base: str                 # por_item | execucao | sem_historico
+    base: str                 # aprendida | por_item | execucao | sem_historico
+    # 28/12/2026 (ADR-098): de onde vem cada parte, para a tela explicar.
+    antes_s: float | None = None
+    itens_s: float | None = None
+    depois_s: float | None = None
+    aproveitamento: float = 1.0
+    maquina: str | None = None
+    fator_maquina: float | None = None   # 1,15: a máquina costuma levar 15% a mais que as outras
+    com_tempo_proprio: int = 0           # itens com histórico próprio (o resto usa o tempo típico de um item)
+    ritmo_das_janelas: str | None = None  # medido | suposto (nenhuma execução com essa quantidade de janelas)
+    por_chave: tuple[tuple[str, float], ...] = ()
 
     def texto(self) -> str:
         if self.base == "sem_historico":
             return "sem execução que tenha dado certo para medir"
         de = f"últimas {self.amostras} execuções" if self.amostras != 1 else "última execução"
+        if self.base == "aprendida":
+            return f"aprendido das {de} que deram certo"
         return f"tempo por item das {de}" if self.base == "por_item" else de
 
+    def congelada(self) -> dict[str, object]:
+        """O que fica guardado no início da execução para calcular quanto falta enquanto ela roda."""
+        return {"etapa": ETAPA_DA_EXECUCAO, "item": None, "segundos": self.segundos, "base": {"tipo": "execucoes",
+                "amostras": self.amostras}, "motivo": None, "antes_s": self.antes_s, "depois_s": self.depois_s,
+                "por_item_s": self.por_item_s, "itens": self.itens, "janelas": self.janelas,
+                "aproveitamento": self.aproveitamento, "por_chave": dict(self.por_chave)}
 
-def estimar_execucao(resumos: Sequence[ResumoDeExecucao], itens: int | None = None,
-                     janelas: int | None = None) -> EstimativaDaExecucao:
-    """Regra 12. ``itens`` vazio: a mediana dos itens das últimas que deram certo; ``janelas`` vazio: as da mais recente."""
+
+ETAPA_DA_EXECUCAO = "__execucao"
+AMOSTRAS_DO_APRENDIZADO = 10
+
+
+def estimar_execucao(resumos: Sequence[ResumoDeExecucao], itens: int | None = None, janelas: int | None = None,
+                     chaves: Sequence[str] | None = None, maquina: str | None = None) -> EstimativaDaExecucao:
+    """Regra 12. ``chaves``: os itens que vão rodar (cada um com o seu tempo); ``itens``: só quantos; nenhum dos dois:
+    a mediana dos itens das últimas que deram certo. ``janelas`` vazio: as da mais recente. ``maquina``: o id da
+    máquina, quando se sabe onde vai rodar."""
     boas = sorted((r for r in resumos if r.situacao in SUCESSO), key=lambda r: r.fim, reverse=True)
+    aprendida = _aprender(boas, itens, janelas, chaves, maquina)
+    if aprendida is not None:
+        return aprendida
+    if itens is None and chaves is not None:
+        itens = len(chaves)
     com_itens = [r for r in boas if r.itens > 0][:AMOSTRAS]
     if com_itens:
         por_item = median(r.por_item_s for r in com_itens)  # type: ignore[type-var]
@@ -275,6 +328,105 @@ def estimar_execucao(resumos: Sequence[ResumoDeExecucao], itens: int | None = No
     if ultimas:
         return EstimativaDaExecucao(median(r.liquida_s for r in ultimas), None, None, 1, len(ultimas), "execucao")
     return EstimativaDaExecucao(None, None, itens, max(janelas or 1, 1), 0, "sem_historico")
+
+
+def _media(r: ResumoDeExecucao) -> float:
+    return sum(d for _, d in r.duracoes) / len(r.duracoes)
+
+
+def _aprender(boas: Sequence[ResumoDeExecucao], itens: int | None, janelas: int | None,
+              chaves: Sequence[str] | None, maquina: str | None) -> EstimativaDaExecucao | None:
+    """Regra 12 com o tempo de cada item medido (ADR-098): preparação + itens divididos pelas janelas + encerramento.
+
+    - Cada item usa a mediana das 5 últimas vezes dele; item novo, o tempo típico de um item.
+    - Mais janelas disputam a mesma máquina: o tempo de um item é medido com cada quantidade de janelas, e uma
+      amostra de outra quantidade é corrigida por essa diferença.
+    - A máquina: quanto ela costuma levar a mais ou a menos que as outras, com as janelas igualadas.
+    - O aproveitamento das janelas (a troca de um item para o outro) vem das execuções com as mesmas janelas.
+    """
+    medidas = [r for r in boas if r.duracoes and r.itens_s is not None][:AMOSTRAS_DO_APRENDIZADO]
+    if not medidas:
+        return None
+    juntas = max(1, janelas or medidas[0].janelas)
+    ritmo = {jj: median(_media(r) for r in medidas if r.janelas == jj) for jj in {r.janelas for r in medidas}}
+
+    def para_as_janelas(r: ResumoDeExecucao) -> float:
+        return ritmo[juntas] / ritmo[r.janelas] if juntas in ritmo and ritmo[r.janelas] > 0 else 1.0
+
+    fator: float | None = None
+    if maquina is not None:
+        na = [_media(r) * para_as_janelas(r) for r in medidas if r.maquina == maquina]
+        fora = [_media(r) * para_as_janelas(r) for r in medidas if r.maquina != maquina]
+        if na and fora and median(fora) > 0:
+            fator = min(max(median(na) / median(fora), 0.5), 2.0)
+
+    def ajuste(r: ResumoDeExecucao) -> float:
+        return para_as_janelas(r) * (fator if fator is not None and r.maquina != maquina else 1.0)
+
+    por_chave: dict[str, list[float]] = {}
+    for r in medidas:
+        a = ajuste(r)
+        for chave, d in r.duracoes:
+            amostras = por_chave.setdefault(chave, [])
+            if len(amostras) < AMOSTRAS:
+                amostras.append(d * a)
+    padrao = median(_media(r) * ajuste(r) for r in medidas)
+    if chaves is not None:
+        tempos = tuple((c, median(por_chave[c]) if c in por_chave else padrao) for c in dict.fromkeys(chaves))
+        quantos, proprios = len(tempos), sum(1 for c, _ in tempos if c in por_chave)
+        soma, maior = sum(t for _, t in tempos), max((t for _, t in tempos), default=0.0)
+    else:
+        quantos = max(itens, 0) if itens is not None else round(median(r.itens for r in medidas[:AMOSTRAS]))
+        tempos, proprios = (), 0
+        soma, maior = padrao * quantos, padrao if quantos else 0.0
+    aproveitamentos = ([r.aproveitamento for r in medidas if r.janelas == juntas and r.aproveitamento is not None]
+                       or [r.aproveitamento for r in medidas if r.aproveitamento is not None])
+    aproveitamento = median(aproveitamentos) if aproveitamentos else 1.0  # type: ignore[type-var]
+    # Cada item com a sua janela (menos itens que janelas): o mais demorado manda, sem troca de item.
+    parte_itens = (maior if quantos <= juntas else max(soma * aproveitamento / juntas, maior)) if quantos else 0.0
+    na_maquina = [r for r in medidas if maquina is not None and r.maquina == maquina]
+    fixas = na_maquina if len(na_maquina) >= 2 else medidas
+    antes = median(r.antes_s or 0.0 for r in fixas)
+    depois = median(r.depois_s or 0.0 for r in fixas)
+    return EstimativaDaExecucao(antes + parte_itens + depois, padrao, quantos, juntas, len(medidas), "aprendida",
+                                antes, parte_itens, depois, aproveitamento, maquina, fator, proprios,
+                                "medido" if juntas in ritmo else "suposto", tempos)
+
+
+def falta_pela_execucao(prevista: dict, itens: Iterable[tuple[str, datetime | None, datetime | None]],
+                        inicio: datetime, agora: datetime) -> float | None:
+    """Quanto falta de um job rodando, pela previsão aprendida congelada no início e pelos itens: os que ainda não
+    começaram contam inteiros, os que estão rodando contam o que falta deles, divididos pelas janelas. ``None``: já
+    passou do previsto."""
+    itens = list(itens)
+    if not prevista.get("itens") and not prevista.get("por_chave") and not itens:
+        falta = float(prevista.get("segundos") or 0.0) - max((agora - inicio).total_seconds(), 0.0)
+        return falta if falta > 0 else None
+    por_chave = {str(k): float(v) for k, v in (prevista.get("por_chave") or {}).items()}
+    padrao = float(prevista.get("por_item_s") or 0.0)
+    janelas = max(int(prevista.get("janelas") or 1), 1)
+    aproveitamento = float(prevista.get("aproveitamento") or 1.0)
+    estado: dict[str, tuple[datetime | None, datetime | None]] = {}
+    for chave, comecou, terminou in itens:
+        estado[chave] = (comecou, terminou) if comecou is not None or chave not in estado else estado[chave]
+    tempo = lambda k: por_chave.get(k, padrao)  # noqa: E731
+    conhecidas = list(dict.fromkeys([*por_chave, *estado]))
+    pendentes = [k for k in conhecidas if estado.get(k, (None, None))[0] is None]
+    rodando = [k for k in conhecidas if estado.get(k, (None, None))[0] is not None and estado[k][1] is None]
+    sem_chave = max(int(prevista.get("itens") or 0) - len(conhecidas), 0)
+    restos = [max(tempo(k) - (agora - estado[k][0]).total_seconds(), 0.0) for k in rodando]  # type: ignore[operator]
+    soma = sum(tempo(k) for k in pendentes) + sem_chave * padrao + sum(restos)
+    abertas = len(pendentes) + len(rodando) + sem_chave
+    maior = max(max(restos, default=0.0), max((tempo(k) for k in pendentes), default=padrao if sem_chave else 0.0))
+    parte_itens = (maior if abertas <= janelas else max(soma * aproveitamento / janelas, maior)) if abertas else 0.0
+    comecados = [(a, b) for a, b in estado.values() if a is not None]
+    antes = 0.0 if comecados else max(float(prevista.get("antes_s") or 0.0) - (agora - inicio).total_seconds(), 0.0)
+    depois = float(prevista.get("depois_s") or 0.0)
+    if not abertas and comecados:
+        ultimo = max((b for _, b in comecados if b is not None), default=agora)
+        depois = max(depois - (agora - ultimo).total_seconds(), 0.0)
+    falta = antes + parte_itens + depois
+    return falta if falta > 0 else None
 
 
 def somar(partes: Sequence[EstimativaEtapa | EstimativaSoma]) -> EstimativaSoma:

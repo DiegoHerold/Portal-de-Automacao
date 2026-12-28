@@ -98,13 +98,21 @@ async function preparar(page: Page) {
       { chave: "5076", rotulo: "Filial de teste", grupo: "5081", atributos: {}, ativo: true }] });
     if (caminho === "/automations/7/tempos/geral") {
       const itens = Number(q.get("itens") ?? 40);
+      const parteDosItens = itens * 63 * 1.1 / 3;
+      const maquina = q.get("maquina");
       return json({ automation_id: 7,
-        estimativa: { segundos: itens * 63 / 3, por_item_s: 63, itens, janelas: 3, amostras: 2, base: "por_item", texto: "tempo por item das últimas 2 execuções" },
+        estimativa: { segundos: 60 + parteDosItens + 30, por_item_s: 63, itens, janelas: 3, amostras: 2, base: "aprendida",
+          texto: "aprendido das últimas 2 execuções que deram certo", antes_s: 60, itens_s: parteDosItens, depois_s: 30,
+          aproveitamento: 1.1, fator_maquina: maquina === "maq_2" ? 1.15 : null, maquina, com_tempo_proprio: 35,
+          ritmo_das_janelas: "medido", origem_dos_itens: q.get("itens") ? "simulado" : "ativos" },
+        maquinas: [{ id: "maq_1", nome: "FOLHA-01", fator: 0.9, execucoes: 1 }, { id: "maq_2", nome: "FOLHA-02", fator: 1.15, execucoes: 1 }],
         execucoes: [
           { execucao_id: "exe_9", situacao: "succeeded", iniciada_em: em(-2000), concluida_em: em(-200), duracao_s: 1140, pausado_s: 300,
-            liquida_s: 840, itens: 40, itens_ok: 38, itens_erro: 2, janelas: 3, por_item_s: 63 },
+            liquida_s: 840, itens: 40, itens_ok: 38, itens_erro: 2, janelas: 3, por_item_s: 63, antes_s: 60, itens_s: 750, depois_s: 30,
+            maquina: "FOLHA-01" },
           { execucao_id: "exe_8", situacao: "partially_succeeded", iniciada_em: em(-90_000), concluida_em: em(-89_000), duracao_s: 252,
-            liquida_s: 252, pausado_s: 0, itens: 4, itens_ok: 4, itens_erro: 0, janelas: 1, por_item_s: 63 }] });
+            liquida_s: 252, pausado_s: 0, itens: 4, itens_ok: 4, itens_erro: 0, janelas: 1, por_item_s: 63, antes_s: null, itens_s: null,
+            depois_s: null, maquina: "FOLHA-02" }] });
     }
     if (caminho === "/automations/7/tempos") return json({ etapas: [
       { etapa: "abrir", nome: "Abrir a Domínio", base: "automacao", execucoes: 12, tipico_s: 90, por_tarefa_s: null, ultimo_s: 85, quando: em(-200), falhas: 0 },
@@ -144,7 +152,7 @@ test("histórico: resumo do período, execuções por dia e filtros escondidos",
   await expect.poll(() => pedidos.some((p) => p.caminho === "/historico/resumo" && p.busca.get("dias") === "30")).toBe(true);
   await page.getByRole("button", { name: /^Filtros/ }).click();
   await page.getByLabel("Situação").getByRole("button", { name: "Com falha" }).click();
-  await expect.poll(() => pedidos.some((p) => p.caminho === "/historico" && p.busca.get("situacao") === "failed")).toBe(true);
+  await expect.poll(() => pedidos.some((p) => p.caminho === "/historico" && p.busca.get("situacao") === "com_falha")).toBe(true);
   await expect(page.getByRole("button", { name: "Filtros (1)" })).toBeVisible();
   expect(erros).toEqual([]);
 });
@@ -157,18 +165,31 @@ test("histórico: quanto tempo leva, escolhendo a automação e o item da lista"
   await expect(page).toHaveURL(/aba=tempos/);
   await expect(page.getByText("Escolha a automação para ver quanto cada execução levou")).toBeVisible();
   await page.getByLabel("Automação").selectOption("7");
-  // Por execução (o padrão): quantos itens, janelas, o tempo exato e quanto a próxima deve levar.
+  // Por execução (o padrão): quanto a próxima deve levar, aprendido das últimas (ADR-098), e de onde vem cada parte.
   const porExecucao = page.getByTestId("tempos-por-execucao");
-  await expect(page.getByTestId("estimativa-da-execucao")).toHaveText("14 min");
-  await expect(porExecucao).toContainText("40 item(ns) em 3 janela(s) · 1 min 03 s por item");
+  await expect(page.getByTestId("estimativa-da-execucao")).toHaveText("16 min 54 s");
+  await expect(porExecucao).toContainText("aprendido das últimas 2 execuções que deram certo");
+  const partes = page.getByTestId("partes-da-estimativa");
+  await expect(partes).toContainText("Preparação1 min");
+  await expect(partes).toContainText("40 itens15 min 24 s");
+  await expect(partes).toContainText("Encerramento30 s");
+  const notas = page.getByTestId("notas-da-estimativa");
+  await expect(notas).toContainText("Todos os itens ativos (40); 35 com o tempo próprio de cada um");
+  await expect(notas).toContainText("Um item leva 1 min 03 s numa janela, com 3 janelas abertas ao mesmo tempo.");
+  await expect(notas).toContainText("A troca de um item para o outro nas janelas soma 10%.");
+  await expect(page.getByTestId("ritmo-das-maquinas")).toHaveText("Por máquina: FOLHA-01 (−10%) · FOLHA-02 (+15%)");
+  await page.getByTestId("simular-maquina").selectOption("maq_2");
+  await expect(notas).toContainText("FOLHA-02 costuma levar 15% a mais que as outras.");
   const linhas = porExecucao.getByTestId("execucao-medida");
   await expect(linhas).toHaveCount(2);
   await expect(linhas.first()).toContainText("19 min");
   await expect(linhas.first()).toContainText("14 min trabalhando · 5 min esperando");
   await expect(linhas.first()).toContainText("38 ok · 2 erro");
+  await expect(linhas.first()).toContainText("FOLHA-01");
+  await expect(linhas.first()).toContainText("preparação 1 min · itens 12 min 30 s · encerramento 30 s");
   await expect(linhas.nth(1)).toContainText("4 min 12 s");
   await page.getByTestId("simular-itens").fill("10");
-  await expect(page.getByTestId("estimativa-da-execucao")).toHaveText("3 min 30 s");
+  await expect(page.getByTestId("estimativa-da-execucao")).toHaveText("5 min 21 s");
   await page.screenshot({ path: `${TELAS}/historico-tempos-execucao-1920.png`, fullPage: true, animations: "disabled" });
   // Por item: quanto cada etapa leva para um item.
   await page.getByTestId("visao-item").click();
