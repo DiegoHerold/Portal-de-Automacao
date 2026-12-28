@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, CornerDownRight, Play, Search } from "lucide-react";
 
 import { useApi } from "@/hooks/use-api";
@@ -50,9 +50,10 @@ export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = []
   const cadastroInteiro = temItens && form.data?.item?.selecionar === false;
   // 22/12/2026: a caixa das filiais só para quem declara matriz e filial (itens.grupo), como a Integração Contábil.
   const temGrupo = !!form.data?.item?.grupo;
-  // itens.juntos (ex.: o DET): por padrão vai a lista inteira; escolher itens é opcional, para uma execução específica (28/12/2026).
+  // itens.juntos (ex.: o DET): a lista abre com todos marcados; desmarcar tira só desta execução (28/12/2026).
+  // Todos marcados: o pedido vai com "todos" (os ativos de agora), mesmo vindo da aba Itens com alguns marcados.
   const juntos = !!form.data?.item?.juntos;
-  const [escolher, setEscolher] = useState(false);
+  const preencheu = useRef(false);
   // Sempre a lista de agora (16/12/2026): a da memória da sessão pode ser de antes de o dump entrar no cadastro.
   const lista = useApi<ListaDeItens>(aberto && temItens ? `/automations/${id}/itens?ativos=true&limite=${cadastroInteiro ? 1 : 500}` : null, { semMemoria: true });
   const [escolhidos, setEscolhidos] = useState<Set<string>>(new Set(preEscolhidos));
@@ -66,7 +67,7 @@ export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = []
   useEffect(() => {
     if (aberto) {
       setEscolhidos(new Set(preEscolhidos));
-      setEscolher(false);
+      preencheu.current = false;
       setOrdem([]);
       setErros({});
       setGeral(null);
@@ -79,13 +80,20 @@ export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = []
 
   const nomeItem = form.data?.item?.nome ?? "Item";
   const itens = lista.data?.itens ?? [];
+  useEffect(() => {
+    if (!aberto || !juntos || !lista.data || preencheu.current) return;
+    preencheu.current = true;
+    setEscolhidos(new Set(lista.data.itens.map((i) => i.chave)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aberto, juntos, lista.data]);
   const visiveis = useMemo(() => {
     const termo = busca.trim().toLowerCase();
     return termo ? itens.filter((i) => i.chave.toLowerCase().includes(termo) || i.rotulo.toLowerCase().includes(termo)) : itens;
   }, [itens, busca]);
   const larguraDoCodigo = useMemo(() => colunaDoCodigo(itens), [itens]);
   const filiais = !cadastroInteiro && temGrupo && comFiliais;
-  const todos = temItens && (cadastroInteiro || (juntos && !escolher));  // o pedido vai com todos os itens ativos
+  const todosMarcados = juntos && itens.length > 0 && itens.every((i) => escolhidos.has(i.chave));
+  const todos = temItens && (cadastroInteiro || todosMarcados);  // o pedido vai com todos os itens ativos
   const ativos = lista.data?.contagem.ativos ?? 0;
   const filiaisDe = (chave: string) => itens.filter((i) => i.grupo === chave).length;
   const comAsFiliais = filiais ? [...escolhidos].reduce((n, c) => n + filiaisDe(c), 0) : 0;
@@ -144,7 +152,8 @@ export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = []
   const faltaItem = temItens && (todos ? ativos === 0 : escolhidos.size === 0);
   return (
     <Modal open={aberto} onClose={fechar} title={`${confirmarLocal ? "Rodar" : "Executar"} ${nome}`} className="max-w-3xl"
-      description={temItens && !todos ? `Escolha ${nomeItem.toLowerCase()}s e confira as informações do pedido.` : "Confira as informações do pedido."}
+      description={juntos ? `Vão todas as ${nomeItem.toLowerCase()}s ativas. Desmarque as que não quiser nesta execução.`
+        : temItens && !todos ? `Escolha ${nomeItem.toLowerCase()}s e confira as informações do pedido.` : "Confira as informações do pedido."}
       footer={<>
         <Button variant="ghost" onClick={fechar}>Cancelar</Button>
         <Button onClick={() => void acionar()} disabled={enviando || faltaItem || !form.data}>
@@ -162,28 +171,14 @@ export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = []
                 : `Executa todos os ${nomeItem.toLowerCase()}s ativos do cadastro (${ativos}).`}
             </p>
           )}
-          {todos && !cadastroInteiro && (
-            <section className="space-y-3" data-testid="lista-inteira">
-              <h3 className="titulo-condensado text-xl">1. {nomeItem}s</h3>
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border px-4 py-3">
-                {!lista.data && !lista.error ? (
-                  <span className="flex items-center gap-2 text-muted-foreground"><Spinner className="h-4 w-4" /> Carregando {nomeItem.toLowerCase()}s…</span>
-                ) : ativos === 0 ? (
-                  <span className="text-muted-foreground">Nenhum {nomeItem.toLowerCase()} ativo. Cadastre ou importe na aba Itens.</span>
-                ) : (
-                  <span>Executa a lista inteira da aba Itens: <strong className="tabular">{ativos}</strong> {nomeItem.toLowerCase()}(s).</span>
-                )}
-                <Button variant="outline" onClick={() => setEscolher(true)}>Escolher {nomeItem.toLowerCase()}s (opcional)</Button>
-              </div>
-            </section>
-          )}
-          {temItens && !todos && (
-            <section className="space-y-3">
+          {temItens && !cadastroInteiro && (
+            <section className="space-y-3" data-testid={juntos ? "lista-inteira" : undefined}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="titulo-condensado text-xl">1. {nomeItem}s</h3>
                 <span className="flex items-center gap-3 text-sm text-muted-foreground">
-                  {escolhidos.size} escolhido(s){comAsFiliais ? ` + ${comAsFiliais} filial(is)` : ""}
-                  {juntos && <Button variant="ghost" onClick={() => setEscolher(false)}>Voltar à lista inteira</Button>}
+                  {juntos
+                    ? todosMarcados ? `Todas: ${ativos}` : `${escolhidos.size} de ${ativos}`
+                    : <>{escolhidos.size} escolhido(s){comAsFiliais ? ` + ${comAsFiliais} filial(is)` : ""}</>}
                 </span>
               </div>
               <div className="flex flex-wrap gap-2">
