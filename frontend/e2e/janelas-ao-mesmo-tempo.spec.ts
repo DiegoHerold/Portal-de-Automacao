@@ -97,7 +97,8 @@ async function preparar(page: Page, { rodando = true, tema = "light", central = 
         itens: Object.entries(EMPRESAS).map(([chave, rotulo]) => ({ chave, rotulo })), tentativa: 1, desde: em(-300), decorrido_s: 300, falta_s: 620, motivo_sem_previsao: null,
         termino_previsto: em(620), etapa: { etapa: "notificacao", item: "3" }, item: { item: "4", rotulo: EMPRESAS["4"] }, progresso: { atual: 1, total: 4, rotulo: null },
         pausa: null, atencoes: 0, situacao: SITUACAO, pode_controlar: true, pode_ver_tela: true, tela: JANELAS[2].tela, janelas: JANELAS, log: [...LOGS,
-          { id: "m1", nivel: "marco", marco: "etapa.concluida", situacao: "ok", texto: "Notificacao concluída", item: "3", espera: false, quando: em(-2) },
+          { id: "m0", nivel: "marco", marco: "etapa.concluida", situacao: "ok", texto: "Conferir concluída", item: "3", espera: false, quando: em(-3) },
+          { id: "m1", nivel: "marco", marco: "item.concluido", situacao: "ok", texto: "Item concluído: 3 mensagens", item: "3", espera: false, quando: em(-2) },
           { id: "m2", nivel: "marco", marco: "item.concluido", situacao: "erro", texto: "Item com erro: CNPJ não encontrado", item: "4", espera: false, quando: em(-1) }] }],
     });
     if (caminho === "/painel/recentes") return json({ maquinas: [], automacoes: [] });
@@ -160,8 +161,11 @@ test("painel: o cartão mostra as três telas e continua em 'rodando'", async ({
   await expect(cartao).toContainText("3 itens ao mesmo tempo");
   await expect(cartao).toContainText("Esperando: Oficina Norte ME");  // a que espera fica grande
   const log = cartao.getByTestId("log-do-painel");
-  await expect(log.locator('[data-tom="sucesso"]')).toContainText("Notificacao concluída");
-  await expect(log.locator('[data-tom="erro"]')).toContainText("CNPJ não encontrado");
+  // Item concluído: o nome da empresa, numa linha; a etapa concluída do mesmo item não se repete (28/12/2026).
+  await expect(log.locator('[data-tom="sucesso"]')).toHaveCount(1);
+  await expect(log.locator('[data-tom="sucesso"]')).toHaveText(`3${EMPRESAS["3"]}`);  // o número da janela e o nome
+  await expect(log.locator('[data-tom="erro"]')).toContainText(EMPRESAS["4"]);
+  await expect(log.locator('[data-tom="erro"]')).toContainText("com erro: CNPJ não encontrado");
   await foto(page, "painel");
   await cartao.getByRole("button", { name: "Ver a janela 1 grande" }).click();  // a pequena vira a grande
   await expect(page).toHaveURL(/dashboard/);

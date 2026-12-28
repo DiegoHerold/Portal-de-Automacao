@@ -27,6 +27,9 @@ tela do grupo Monitorar (título "Agora").
     entram no meio do log e ficam em cor: etapa ou item concluído em verde, item com erro em vermelho, item
     que precisa de uma pessoa em laranja; avisos e erros do log também. Com várias janelas, cada linha
     leva o número da janela do item. Um prefixo como "[Arquivos]" vira uma etiqueta pequena.
+    Desde 28/12/2026, cada linha ocupa uma linha só: item concluído mostra o nome da empresa (o resumo fica no texto ao
+    passar o mouse); com erro ou precisando de uma pessoa, o motivo vai numa linha menor embaixo do nome. A etapa
+    concluída de um item que deu certo não aparece, porque o "item concluído" logo depois já diz o mesmo.
 - **Pausadas ou esperando**: os mesmos cartões, para execuções paradas em algo. Uma linha
   colorida diz o quê: cancelamento sem resposta, comunicação não ativa (modo direto, com o
   horário em que será cancelada), cancelando, parada pedida, pausa declarada, espera declarada
@@ -39,7 +42,8 @@ tela do grupo Monitorar (título "Agora").
 - **Últimas automações**: até 3 cartões, um por automação, com a situação da última execução,
   quando, em qual máquina e quais itens. Relê a cada 60 s. Link para o Histórico.
 - **Central de telas** (só para quem gerencia o Painel): botão "Monitores / Central de telas" e
-  escolha de 1, 2, 4, 6 ou 9 telas por vez. Cada quadro é uma máquina: a tela ao vivo, o log (as 8 últimas
+  escolha de 1, 2, 4, 6 ou 9 telas por vez. Cada quadro é uma máquina: a tela ao vivo (dois terços da largura; o log
+  fica ao lado, na mesma altura da tela, com as linhas mais novas embaixo), o log (as 8 últimas
   linhas, com os marcos em cor como no cartão), a
   situação, o progresso e os tempos (de 6 telas em diante, sem log nem tempos). Máquina sem
   execução mostra "Livre" (ou a situação) e o próximo job previsto. O modo e a grade ficam

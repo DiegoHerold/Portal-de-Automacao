@@ -457,7 +457,7 @@ function QuadroAoVivo({ e, passou, compacto }: { e: ExecucaoAoVivo; passou: numb
         </span>
         <span className="h-2.5 w-2.5 shrink-0 animate-pulse-dot rounded-full bg-success" />
       </Link>
-      <div className={cn("grid", !compacto && "md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]")}>
+      <div className={cn("grid", !compacto && "md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]")}>
         <div className="relative bg-[hsl(var(--tela-fundo))]">
           {juntas ? <TelasJuntas e={e} /> : (
             <ImagemDoPasso execucao={e.execucao_id} imagem={e.tela?.imagem_id ?? null} tamanho="media" alt={e.tela?.rotulo ?? "Tela"}
@@ -468,8 +468,11 @@ function QuadroAoVivo({ e, passou, compacto }: { e: ExecucaoAoVivo; passou: numb
           )}
         </div>
         {!compacto && (
-          <div className="max-h-80 overflow-hidden border-t border-border bg-muted/40 p-2 md:border-l md:border-t-0">
-            <LogDoPainel e={e} />
+          // A tela manda na altura do quadro; o log ocupa a mesma altura, com as linhas mais novas embaixo (28/12/2026).
+          <div className="relative max-h-60 overflow-hidden border-t border-border bg-muted/40 md:max-h-none md:border-l md:border-t-0">
+            <div className="flex h-full flex-col justify-end overflow-hidden p-2 md:absolute md:inset-0">
+              <LogDoPainel e={e} />
+            </div>
           </div>
         )}
       </div>
