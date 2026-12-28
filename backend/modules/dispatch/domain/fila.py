@@ -204,8 +204,33 @@ def _vagas(maquinas: Sequence[Maquina], agora: datetime) -> dict[str, list[_Vaga
 
 def prever(jobs: Iterable[JobNaFila], maquinas: Sequence[Maquina], agora: datetime) -> list[Previsao]:
     """Início e término previstos de cada job, na ordem da fila."""
-    por_id = {m.id: m for m in maquinas}
+    return _simular(jobs, maquinas, _vagas(maquinas, agora))
+
+
+def prever_agendados(jobs: Iterable[JobNaFila], maquinas: Sequence[Maquina], agora: datetime,
+                     agendados: Sequence[tuple[JobNaFila, datetime]]) -> dict[str, Previsao]:
+    """A Agenda (28/12/2026): depois da fila de agora, as execuções agendadas em ordem de horário. Cada uma começa no
+    horário dela ou quando a máquina para onde iria fica livre (o que vier depois) e ocupa a vaga pelo tempo previsto;
+    a seguinte já conta com isso. Sem máquina conhecida ou sem estimativa: sem previsão (a Agenda usa o horário)."""
     vagas = _vagas(maquinas, agora)
+    _simular(jobs, maquinas, vagas)
+    saida: dict[str, Previsao] = {}
+    for job, quando in sorted(agendados, key=lambda a: (a[1], a[0].id)):
+        candidatas = [v for m in sorted(alvos(job)) for v in vagas.get(f"{m}|{job.pool}", []) if v.livre_em is not None]
+        if not candidatas or job.estimativa_s is None:
+            saida[job.id] = Previsao(job.id, 0, None, None, None)
+            continue
+        vaga = min(candidatas, key=lambda v: (max(v.livre_em, quando), _ordem(job, v.maquina), v.maquina))  # type: ignore[type-var]
+        inicio = max(vaga.livre_em, quando)  # type: ignore[type-var]
+        fim = inicio + timedelta(seconds=job.estimativa_s)
+        vaga.livre_em = fim
+        saida[job.id] = Previsao(job.id, 0, vaga.maquina, inicio, fim)
+    return saida
+
+
+def _simular(jobs: Iterable[JobNaFila], maquinas: Sequence[Maquina], vagas: dict[str, list[_Vaga]]) -> list[Previsao]:
+    """A fila na ordem, ocupando as vagas (``vagas`` termina com a hora em que cada uma fica livre)."""
+    por_id = {m.id: m for m in maquinas}
     previsoes: list[Previsao] = []
     for posicao, job in enumerate(ordenar(jobs), 1):
         destinos = alvos(job)

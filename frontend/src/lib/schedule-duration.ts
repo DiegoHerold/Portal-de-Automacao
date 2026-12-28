@@ -38,14 +38,16 @@ export function durationSummary(item: ScheduleCalendarItem, nowMs: number = Date
 
 /** "Planejado 08:00" ou, quando há estimativa, "Planejado 08:00 · término estimado aprox. 10:00". */
 export function plannedRangeLabel(item: ScheduleCalendarItem): string {
-  const start = formatTime(item.planned_start);
+  const start = formatTime(item.actual_start ?? item.predicted_start ?? item.planned_start);
   if (item.actual_end) {
     return `${start} – ${formatTime(item.actual_end)}`;
   }
+  // ADR-099: começa depois do que está na fila e termina pela previsão da automação.
+  const fila = !item.actual_start && item.predicted_start ? ` (agendado ${formatTime(item.planned_start)}, espera a fila)` : "";
   if (item.is_estimated && item.effective_end) {
-    return `${start} – aprox. ${formatTime(item.effective_end)}`;
+    return `${start} – ${formatTime(item.effective_end)}${fila}`;
   }
-  return start;
+  return start + fila;
 }
 
 /** Janela [start, end) usada para layout (lanes, densidade) — nunca de largura zero. */

@@ -124,6 +124,10 @@ export type ScheduleCalendarItem = {
   schedule_type: ScheduleType | string;
   timezone: string;
   is_one_time: boolean;
+  /** Quando deve começar de fato, depois do que está rodando e na fila (ADR-099). null: no horário agendado. */
+  predicted_start?: string | null;
+  /** Em que máquina deve rodar, pela mesma conta da Fila. */
+  predicted_machine?: string | null;
   overlap_group: number | null;
   overlap_index: number | null;
   overlap_count: number | null;

@@ -10,11 +10,17 @@ Agenda das automações que rodam sozinhas em dia e hora marcados. A tela é um 
   - Abre mostrando das 8 h às 18 h; no dia de hoje, começa 1 h 30 antes da hora atual.
   - Uma linha vermelha marca a hora atual.
   - Ocorrências que se sobrepõem ficam lado a lado.
-  - O tamanho do bloco é a duração real (se já rodou) ou a prevista (mínimo de 30 min na tela). A prevista é a mesma
+  - O tamanho do bloco é a duração real (se já rodou) ou a prevista (mínimo de 15 min na tela, só para dar para
+    clicar; o horário escrito no bloco é sempre o da previsão, por exemplo "15:50 – 15:59"). A prevista é a mesma
     do Histórico › Quanto tempo leva (ADR-092, aprendida desde 28/12/2026, ADR-098): preparação + itens ÷ janelas +
     encerramento, das últimas execuções que deram certo, sem as pausas, em qualquer versão da automação. Quem roda a lista
     inteira (o DET) prevê com os itens ativos, cada um com o seu tempo; as outras, com a quantidade típica de itens. Muda a
     cada execução que termina, e o bloco acompanha.
+  - Começa depois da fila (ADR-099): a ocorrência que ainda não começou fica onde deve começar de fato. Se a máquina
+    onde ela rodaria está ocupada (o que está rodando, a fila e as agendadas antes dela, cada uma pela sua previsão), o
+    bloco desce para quando a máquina fica livre e escreve "· depois da fila"; ao passar o mouse, "agendado às 15:55,
+    espera a fila". É a mesma conta e são as mesmas máquinas da Fila. Vale para os próximos 7 dias; sem máquina que
+    possa rodá-la, fica no horário agendado. O Resumo do cartão mostra o mesmo horário.
   - Botões **+** e **−** no rodapé (ou Ctrl + roda do mouse) esticam ou encolhem as horas.
   - Clicar no dia do cabeçalho abre a visão Dia; na visão Dia há setas para o dia anterior e o seguinte.
 - **Mês**: cabe inteiro na tela, sem rolar (as semanas dividem a altura que sobra). Cada dia mostra as ocorrências que cabem na altura dele (hora e nome) e "+ N mais", que abre o dia.

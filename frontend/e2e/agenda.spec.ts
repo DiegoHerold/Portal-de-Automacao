@@ -326,3 +326,29 @@ test("novo agendamento: Uma vez em destaque, a cada N horas e quanto a automaç�
     .toMatchObject({ automation_id: 7, recurrence_type: "once", specific_date: DIAS[4], time_of_day: "08:00", schedule_type: null, interval_seconds: null });
   expect(erros).toEqual([]);
 });
+
+test("bloco pela previsão da automação: termina pela estimativa e, com fila, começa depois dela (ADR-099)", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const { erros } = await preparar(page);
+  const det = { ...base, id: "occ_det", schedule_id: 6, execution_id: null, target_name: "Conferência do DET", schedule_name: null,
+    planned_start: `${DIAS[3]}T15:50:00-03:00`, effective_end: `${DIAS[3]}T15:59:26-03:00`, estimated_duration_seconds: 566,
+    status: "scheduled", temporal_status: "future_scheduled", recurrence_type: "once", schedule_type: "once", is_one_time: true };
+  const gob = { ...det, id: "occ_gob", schedule_id: 8, target_name: "GOB Parcelamentos", planned_start: `${DIAS[3]}T15:55:00-03:00`,
+    predicted_start: `${DIAS[3]}T15:59:26-03:00`, predicted_machine: "MAQ10", effective_end: `${DIAS[3]}T16:29:26-03:00`,
+    estimated_duration_seconds: 1800 };
+  await page.route(`${API_DE_TESTE}/schedules/calendar**`, (route) => route.fulfill({ status: 200, contentType: "application/json",
+    body: JSON.stringify({ range: { date_from: DIAS[0], date_to: DIAS[6], timezone: "America/Sao_Paulo" }, items: [det, gob], density: [],
+      summary: { total: 2, completed: 0, running: 0, failed: 0, future: 2, cancelled: 0, skipped: 0, peak_from: null, peak_to: null, peak_count: 0 } }) }));
+  await abrir(page, `/schedules?visao=dia&data=${DIAS[3]}`);
+  const grade = page.getByTestId("grade-de-horas");
+  await grade.locator(".overflow-y-auto").first().evaluate((el) => { el.scrollTop = el.scrollHeight * (14.5 / 24); });
+  const blocoDet = grade.locator("[data-ocorrencia='6']");
+  const blocoGob = grade.locator("[data-ocorrencia='8']");
+  await expect(blocoDet).toContainText("15:50 – 15:59");                  // a previsão, não 30 min de bloco
+  await expect(blocoGob).toContainText("15:59 – 16:29 · depois da fila");  // espera o DET terminar na máquina
+  await expect(blocoGob).toHaveAttribute("title", /agendado às 15:55, espera a fila/);
+  const [a, b] = [await blocoDet.boundingBox(), await blocoGob.boundingBox()];
+  expect(b!.y).toBeGreaterThan(a!.y);                                      // o GOB começa depois, onde começa de fato
+  await page.screenshot({ path: `${TELAS}/previsao-e-fila.png`, animations: "disabled" });
+  expect(erros).toEqual([]);
+});

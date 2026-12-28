@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 from sqlalchemy.orm import Session
 
@@ -111,3 +112,35 @@ def build_continuar(db: Session) -> ContinuarExecucao:
     store = SqlAlchemyQueueStore(db)
     return ContinuarExecucao(orch.executions, orch.tasks, store,
                              EnfileirarExecucao(orch.executions, orch.automation_versions, store), etapas_concluidas)
+
+
+def prever_agendados(db: Session, agora: Any, pedidos: list[dict[str, Any]]) -> dict[str, Any]:
+    """Para a Agenda: ``pedidos`` com ``{id, automation_id, version_id (ou None: a publicada mais nova), estimativa_s,
+    quando}``. Devolve ``{id: Previsao}`` (início e término depois da fila de agora e das agendadas antes)."""
+    from sqlalchemy import select
+
+    from modules.catalog.infrastructure.orm.models import CatalogAutomationVersionRecord
+    from modules.dispatch.domain.policies import required_pool_for_execution_mode
+
+    if not pedidos:
+        return {}
+    automacoes = {p["automation_id"] for p in pedidos}
+    versoes: dict[int, tuple[int, dict]] = {}
+    mais_nova: dict[int, int] = {}
+    for vid, aid, status, manifesto in db.execute(
+        select(CatalogAutomationVersionRecord.id, CatalogAutomationVersionRecord.automation_id,
+               CatalogAutomationVersionRecord.status, CatalogAutomationVersionRecord.manifest)
+        .where(CatalogAutomationVersionRecord.automation_id.in_(automacoes))
+        .order_by(CatalogAutomationVersionRecord.published_at.asc().nulls_first(), CatalogAutomationVersionRecord.id.asc())
+    ):
+        versoes[vid] = (aid, manifesto if isinstance(manifesto, dict) else {})
+        if status == "published":
+            mais_nova[aid] = vid
+    prontos = []
+    for p in pedidos:
+        vid = p.get("version_id") or mais_nova.get(p["automation_id"])
+        manifesto = versoes.get(vid, (None, {}))[1] if vid else {}
+        execucao = manifesto.get("execution") if isinstance(manifesto.get("execution"), dict) else {}
+        prontos.append({**p, "version_id": vid,
+                        "pool": required_pool_for_execution_mode(str(execucao.get("mode") or "background"))})
+    return build_fila(db).ver.agendados(agora, prontos)

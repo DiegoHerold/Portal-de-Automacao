@@ -21,11 +21,19 @@ function tomDe(item: ScheduleCalendarItem): keyof typeof COR {
 export const corDe = (item: ScheduleCalendarItem) => COR[tomDe(item)].bloco;
 export const pontoDe = (item: ScheduleCalendarItem) => COR[tomDe(item)].ponto;
 
-export function duracaoMin(item: ScheduleCalendarItem): number {
+/** Quando a ocorrência começa: a hora real, a prevista depois da fila (ADR-099) ou a agendada. */
+export const inicioDe = (item: ScheduleCalendarItem) => item.actual_start ?? item.predicted_start ?? item.planned_start;
+
+/** Quantos minutos dura pela previsão (ou de fato, se já terminou). */
+export function duracaoReal(item: ScheduleCalendarItem): number {
   const fim = item.effective_end ? Date.parse(item.effective_end) : null;
-  const inicio = Date.parse(item.actual_start ?? item.planned_start);
-  const min = fim ? (fim - inicio) / 60000 : (item.estimated_duration_seconds ?? 0) / 60;
-  return Math.max(DURACAO_MINIMA_MIN, Math.round(min) || DURACAO_MINIMA_MIN);
+  const min = fim ? (fim - Date.parse(inicioDe(item))) / 60000 : (item.estimated_duration_seconds ?? 0) / 60;
+  return Math.max(0, min);
+}
+
+/** Altura do bloco: a duração real, com um mínimo para dar para clicar. */
+export function duracaoMin(item: ScheduleCalendarItem): number {
+  return Math.max(DURACAO_MINIMA_MIN, Math.round(duracaoReal(item)) || DURACAO_MINIMA_MIN);
 }
 
 /** Só a ocorrência que ainda vai acontecer pode ser arrastada (a que já rodou é histórico). */

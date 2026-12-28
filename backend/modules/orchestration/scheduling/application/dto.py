@@ -97,6 +97,9 @@ class ScheduleCalendarItemDTO:
     schedule_type: str
     timezone: str
     is_one_time: bool
+    # Agenda (ADR-099): quando deve começar de fato, depois do que está rodando e na fila. None: no horário.
+    predicted_start: datetime | None = None
+    predicted_machine: str | None = None
     overlap_group: int | None = None
     overlap_index: int | None = None
     overlap_count: int | None = None

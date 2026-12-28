@@ -29,6 +29,7 @@ from modules.dispatch.domain.fila import (
     ordenar,
     pode_repetir_sozinho,
     prever,
+    prever_agendados,
     proximo_job,
     vagas_livres,
 )
@@ -442,3 +443,33 @@ def test_prazo_olha_a_maquina_sem_a_versao_so_quando_nao_ha_outra() -> None:
     assert destinos_do_prazo(nenhuma) == {"A", "B"}
     assert destinos_do_prazo(nenhuma, {"B"}) == {"A"}  # B não tem os dados da automação
     assert destinos_do_prazo(dataclasses.replace(nenhuma, restrita=True)) == set()  # lista sem máquina habilitada
+
+
+# -- Agenda pela previsão (ADR-099) -------------------------------------------------------
+
+def test_agendada_com_maquina_livre_comeca_no_horario_e_termina_pela_previsao() -> None:
+    det = job("det", 566, maquinas=frozenset({"A"}))
+    p = prever_agendados([], [maquina("A")], AGORA, [(det, AGORA + timedelta(minutes=10))])["det"]
+    assert minutos(p) == ("A", 10, 10 + 566 / 60)
+
+
+def test_agendada_espera_a_fila_da_maquina_e_a_seguinte_espera_a_anterior() -> None:
+    fila = [job("j1", 30 * 60, maquinas=frozenset({"A"}))]
+    det = job("det", 10 * 60, maquinas=frozenset({"A"}))
+    gob = job("gob", 5 * 60, maquinas=frozenset({"A"}))
+    previsoes = prever_agendados(fila, [maquina("A")], AGORA,
+                                 [(gob, AGORA + timedelta(minutes=12)), (det, AGORA + timedelta(minutes=10))])
+    assert minutos(previsoes["det"]) == ("A", 30, 40)   # depois do que está na fila
+    assert minutos(previsoes["gob"]) == ("A", 40, 45)   # depois do DET, agendado antes dele
+
+
+def test_agendada_vai_para_a_maquina_que_fica_livre_antes() -> None:
+    fila = [job("j1", 30 * 60, maquinas=frozenset({"A"}))]
+    p = prever_agendados(fila, [maquina("A"), maquina("B")], AGORA, [(job("det", 600), AGORA)])["det"]
+    assert minutos(p) == ("B", 0, 10)
+
+
+def test_agendada_sem_maquina_ou_sem_estimativa_fica_sem_previsao() -> None:
+    previsoes = prever_agendados([], [maquina("A")], AGORA, [(job("x", 600, maquinas=frozenset({"Z"})), AGORA),
+                                                             (job("y", None), AGORA)])
+    assert previsoes["x"].inicio is None and previsoes["y"].inicio is None

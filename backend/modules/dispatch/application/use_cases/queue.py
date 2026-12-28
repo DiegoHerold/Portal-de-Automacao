@@ -30,6 +30,7 @@ from modules.dispatch.domain.fila import (
     motivo_do_desvio,
     preferencial,
     prever,
+    prever_agendados,
     prioridade_efetiva,
     pronto_para_entregar,
     proximo_job,
@@ -326,6 +327,29 @@ class VerFila:
                                else f"aguardando {quem}, que já passou da estimativa")
             motivo["automation_id"] = automation_id
         return motivo
+
+    def agendados(self, agora: datetime, pedidos: list[dict[str, Any]]) -> dict[str, Any]:
+        """A Agenda (28/12/2026): quando cada execução agendada deve começar e terminar, depois do que está rodando e
+        na fila, nas mesmas máquinas que o despacho usaria. ``pedidos``: ``{id, automation_id, version_id, pool,
+        estimativa_s, quando}``. Devolve ``{id: Previsao}``."""
+        jobs, maquinas, _detalhes, lidas = self.montar.execute(agora)
+        politicas: dict[Any, tuple[tuple[str, ...] | None, str]] = {}
+        versoes: dict[int, frozenset[str]] = {}
+        agendados = []
+        for p in pedidos:
+            automation_id, version_id = p["automation_id"], p["version_id"]
+            da_automacao, modo = self.montar._politica(automation_id, politicas)
+            fora = self.montar._sem_os_dados(automation_id, version_id) if version_id else frozenset()
+            if version_id:
+                fora = fora | so_pelo_agent(lidas, automation_id, self.montar._sem_a_versao(version_id, versoes))
+            agendados.append((JobNaFila(
+                id=p["id"], pool=p["pool"], prioridade=0, lote=p["id"], enfileirado_em=p["quando"],
+                estimativa_s=p["estimativa_s"], maquinas_compativeis=_compativeis(lidas, automation_id) - fora,
+                maquinas_em_ordem=da_automacao or (), restrita=da_automacao is not None,
+                aguardar_preferida=modo == "aguardar"), p["quando"]))
+        nomes = {m.id: m.nome for m in lidas}
+        return {chave: replace(p, maquina_id=nomes.get(p.maquina_id, p.maquina_id) if p.maquina_id else None)
+                for chave, p in prever_agendados(jobs, maquinas, agora, agendados).items()}
 
     def execute(self, agora: datetime) -> dict[str, Any]:
         jobs, maquinas, detalhes, lidas = self.montar.execute(agora)

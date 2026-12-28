@@ -13,7 +13,8 @@
 import type { Schedule, ScheduleWritePayload } from "@/types/schedule";
 
 export const FUSO_PADRAO = "America/Sao_Paulo";
-export const DURACAO_MINIMA_MIN = 30;
+/** Altura mínima do bloco na grade, só para dar para clicar; o horário escrito é sempre o da previsão (ADR-099). */
+export const DURACAO_MINIMA_MIN = 15;
 const DIAS = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"];
 
 /** Dia ("AAAA-MM-DD") e minuto do dia de um instante, no fuso pedido. */

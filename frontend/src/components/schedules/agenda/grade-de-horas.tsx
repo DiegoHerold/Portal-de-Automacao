@@ -3,10 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Minus, Plus } from "lucide-react";
 
-import { horaTexto, lado, noFuso, noPasso } from "@/lib/agenda";
+import { FUSO_PADRAO, horaTexto, lado, noFuso, noPasso } from "@/lib/agenda";
 import { addDays, isSameDay, toDateKey } from "@/lib/calendar";
 import { cn } from "@/lib/utils";
-import { SEMANA, corDe, duracaoMin, nomeDe, podeArrastar, type Comum } from "@/components/schedules/agenda/agenda-comum";
+import { SEMANA, corDe, duracaoMin, duracaoReal, nomeDe, podeArrastar, type Comum } from "@/components/schedules/agenda/agenda-comum";
 import { Button } from "@/components/ui/button";
 import type { ScheduleCalendarItem } from "@/types/schedule";
 
@@ -194,11 +194,11 @@ export function GradeDeHoras({ dias, porDia, carregando, podeEscrever, arraste, 
                   const largura = 100 / total;
                   return (
                     <button key={item.id} type="button" draggable={arrastavel} data-ocorrencia={item.schedule_id}
-                      title={`${nomeDe(item)} · ${horaTexto(inicio)}`}
-                      className={cn("absolute overflow-hidden rounded-md border-l-4 px-2 py-1 text-left shadow-sm transition-opacity hover:z-10 hover:shadow-md focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                        corDe(item), arrastavel ? "cursor-grab active:cursor-grabbing" : "cursor-pointer",
+                      title={`${nomeDe(item)} · ${horaTexto(inicio)} – ${horaTexto(inicio + Math.round(duracaoReal(item)))}${item.predicted_start ? ` (agendado às ${horaTexto(noFuso(item.planned_start, item.timezone || FUSO_PADRAO).minutos)}, espera a fila)` : ""}`}
+                      className={cn("absolute overflow-hidden rounded-md border-l-4 px-2 text-left shadow-sm transition-opacity hover:z-10 hover:shadow-md focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        px(fim - inicio) >= 40 ? "py-1" : "flex items-center py-0", corDe(item), arrastavel ? "cursor-grab active:cursor-grabbing" : "cursor-pointer",
                         arraste?.item.id === item.id && "opacity-40")}
-                      style={{ top: `${px(inicio)}px`, height: `${Math.max(px(fim - inicio) - 2, 18)}px`,
+                      style={{ top: `${px(inicio)}px`, height: `${Math.max(px(fim - inicio) - 2, 20)}px`,
                         left: `calc(${coluna * largura}% + 2px)`, width: `calc(${largura}% - 6px)` }}
                       onClick={(ev) => abrir(item, ev.clientX, ev.clientY)}
                       onDragStart={(ev) => {
@@ -211,8 +211,20 @@ export function GradeDeHoras({ dias, porDia, carregando, podeEscrever, arraste, 
                         setArraste(null);
                         setAlvo(null);
                       }}>
-                      <span className="block truncate text-sm font-semibold leading-tight">{nomeDe(item)}</span>
-                      {px(fim - inicio) >= 40 && <span className="block truncate text-xs opacity-80">{horaTexto(inicio)} – {horaTexto(fim)}</span>}
+                      {/* Bloco curto (uma automação de poucos minutos): o horário vai na mesma linha do nome. */}
+                      {(() => {
+                        const horario = `${horaTexto(inicio)} – ${horaTexto(inicio + Math.round(duracaoReal(item)))}${item.predicted_start ? " · depois da fila" : ""}`;
+                        return px(fim - inicio) >= 40 ? (
+                          <>
+                            <span className="block truncate text-sm font-semibold leading-tight">{nomeDe(item)}</span>
+                            <span className="block truncate text-xs opacity-80">{horario}</span>
+                          </>
+                        ) : (
+                          <span className="block truncate text-sm leading-tight">
+                            <span className="font-semibold">{nomeDe(item)}</span> <span className="text-xs opacity-80">{horario}</span>
+                          </span>
+                        );
+                      })()}
                     </button>
                   );
                 })}

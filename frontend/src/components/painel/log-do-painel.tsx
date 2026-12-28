@@ -72,9 +72,11 @@ export function LogDoPainel({ e, className }: { e: ExecucaoAoVivo; className?: s
         const { etiqueta, texto } = separarEtiqueta(l.texto ?? "");
         const numero = l.item ? numeroDoItem.get(l.item) : undefined;
         const rotulo = l.item ? rotuloDoItem.get(l.item) ?? l.item : null;
-        // Item concluído: o nome da empresa numa linha só (28/12/2026); o resumo fica no texto ao passar o mouse.
-        const doItem = l.nivel === "marco" && l.marco === "item.concluido" && rotulo;
-        const resultado = doItem ? RESULTADO_DO_ITEM[l.situacao ?? ""] : undefined;
+        // Marco de uma empresa (28/12/2026): o nome dela em cima, nunca espremido ao lado do texto. Item que deu
+        // certo: só o nome (o ícone verde diz o resto); os outros marcos: o que houve numa linha menor, embaixo.
+        const doItem = l.nivel === "marco" && rotulo && e.itens.length !== 1;
+        const concluidoOk = l.marco === "item.concluido" && !RESULTADO_DO_ITEM[l.situacao ?? ""];
+        const detalhe = doItem && !concluidoOk ? (l.marco === "item.concluido" ? texto.replace(/^Item /, "") : texto) : null;
         return (
           <li key={l.id} data-tom={tom} title={[rotulo, l.texto].filter(Boolean).join(" · ")}
             className={cn("flex min-w-0 items-center gap-2 rounded px-2 py-0.5 leading-6", TONS[tom])}>
@@ -85,18 +87,12 @@ export function LogDoPainel({ e, className }: { e: ExecucaoAoVivo; className?: s
             {ICONES[tom] ?? (l.nivel === "marco" ? <CircleSlash className="h-4 w-4 shrink-0" /> : null)}
             {etiqueta && <span className="shrink-0 rounded bg-foreground/10 px-1.5 text-xs font-medium text-muted-foreground">{etiqueta}</span>}
             {doItem ? (
-              // Com erro ou precisando de uma pessoa: o motivo numa linha menor, embaixo do nome.
               <span className="min-w-0 flex-1">
                 <span className="block truncate">{rotulo}</span>
-                {resultado && <span className="block truncate text-xs font-normal leading-4">{texto.replace(/^Item /, "")}</span>}
+                {detalhe && <span className="block truncate text-xs font-normal leading-4">{detalhe}</span>}
               </span>
             ) : (
-              <>
-                <span className="min-w-0 truncate">{texto}</span>
-                {l.nivel === "marco" && rotulo && numero == null && e.itens.length !== 1 && (
-                  <span className="ml-auto max-w-[45%] shrink-0 truncate pl-2 text-xs font-normal opacity-80">{rotulo}</span>
-                )}
-              </>
+              <span className="min-w-0 truncate">{texto}</span>
             )}
           </li>
         );

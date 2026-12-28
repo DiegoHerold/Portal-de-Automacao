@@ -28,7 +28,8 @@ tela do grupo Monitorar (título "Agora").
     que precisa de uma pessoa em laranja; avisos e erros do log também. Com várias janelas, cada linha
     leva o número da janela do item. Um prefixo como "[Arquivos]" vira uma etiqueta pequena.
     Desde 28/12/2026, cada linha ocupa uma linha só: item concluído mostra o nome da empresa (o resumo fica no texto ao
-    passar o mouse); com erro ou precisando de uma pessoa, o motivo vai numa linha menor embaixo do nome. A etapa
+    passar o mouse); os outros marcos de uma empresa (com erro, precisa de uma pessoa, etapa que não deu certo) mostram
+    o nome em cima e o que houve numa linha menor embaixo, nunca o texto espremido ao lado do nome. A etapa
     concluída de um item que deu certo não aparece, porque o "item concluído" logo depois já diz o mesmo.
 - **Pausadas ou esperando**: os mesmos cartões, para execuções paradas em algo. Uma linha
   colorida diz o quê: cancelamento sem resposta, comunicação não ativa (modo direto, com o

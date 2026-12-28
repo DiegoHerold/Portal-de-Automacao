@@ -16,7 +16,8 @@ lanes sem gerar coordenadas de pixel.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import logging
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
@@ -50,6 +51,9 @@ MAX_OCCURRENCES_PER_SCHEDULE = 500
 MIN_VISUAL_WIDTH_SECONDS = 15 * 60
 ACTIVE_SCHEDULE_EXECUTION_STATUSES = {"created", "running"}
 FINISHED_EXECUTION_STATUSES = {"succeeded", "partially_succeeded", "failed", "cancelled", "timed_out"}
+
+
+logger = logging.getLogger(__name__)
 
 
 class CalendarQueryError(ValueError):
@@ -397,10 +401,12 @@ def build_schedule_calendar(
                 )
             )
 
+    draft_items = _com_a_fila(db, draft_items, schedule_by_id, current_time)
     filtered_items = _apply_post_filters(draft_items, statuses=statuses, search=search)
 
     intervals = [
-        _Interval(key=idx, start=item.planned_start, end=item.effective_end or item.planned_start)
+        _Interval(key=idx, start=item.predicted_start or item.planned_start,
+                  end=item.effective_end or item.predicted_start or item.planned_start)
         for idx, item in enumerate(filtered_items)
     ]
     overlap_info = compute_overlap_groups(intervals)
@@ -550,6 +556,58 @@ def _build_item(
         timezone=schedule.timezone,
         is_one_time=schedule.is_one_time,
     )
+
+
+# Agenda pela previsão (ADR-099): até onde se projeta a fila e quantas ocorrências, para a conta continuar leve.
+PROJECAO_DA_FILA = timedelta(days=7)
+MAX_PROJETADAS = 300
+_A_PROJETAR = {"future_scheduled", "future_overlap_risk", "awaiting_trigger", "delayed"}
+
+
+def _com_a_fila(db: Session, items: list[ScheduleCalendarItemDTO], schedule_by_id: dict[int | None, ScheduleDTO],
+                now: datetime) -> list[ScheduleCalendarItemDTO]:
+    """Cada execução agendada que ainda não começou começa no horário dela ou quando uma máquina que pode rodá-la
+    ficar livre (o que está rodando, a fila e as agendadas antes, cada uma pela sua previsão), e termina pela
+    previsão dela. A mesma conta e as mesmas máquinas da Fila (``prever_agendados``)."""
+    candidatos = sorted(
+        (i for i in items
+         if i.target_type == "automation" and i.execution_id is None and i.estimated_duration_seconds
+         and i.temporal_status in _A_PROJETAR and i.planned_start <= now + PROJECAO_DA_FILA),
+        key=lambda i: i.planned_start)[:MAX_PROJETADAS]
+    versoes = {int(s.automation_version_id) for i in candidatos
+               if (s := schedule_by_id.get(i.schedule_id)) and not s.automation_id and s.automation_version_id}
+    da_versao = dict(db.execute(select(CatalogAutomationVersionRecord.id, CatalogAutomationVersionRecord.automation_id)
+                                .where(CatalogAutomationVersionRecord.id.in_(versoes))).all()) if versoes else {}
+    pedidos = []
+    for item in candidatos:
+        schedule = schedule_by_id.get(item.schedule_id)
+        if schedule is None:
+            continue
+        automation_id = schedule.automation_id or da_versao.get(int(schedule.automation_version_id or 0))
+        if not automation_id:
+            continue
+        pedidos.append({"id": item.id, "automation_id": int(automation_id),
+                        "version_id": int(schedule.automation_version_id) if schedule.automation_version_id else None,
+                        "estimativa_s": float(item.estimated_duration_seconds), "quando": max(item.planned_start, now)})
+    if not pedidos:
+        return items
+    try:
+        from modules.dispatch.infrastructure.adapters.fila import prever_agendados
+
+        previsoes = prever_agendados(db, now, pedidos)
+    except Exception:  # a agenda continua no horário se a fila não puder ser lida
+        logger.warning("Agenda: não deu para projetar a fila.", exc_info=True)
+        return items
+    saida = []
+    for item in items:
+        previsao = previsoes.get(item.id)
+        if previsao is None or previsao.inicio is None:
+            saida.append(item)
+            continue
+        inicio = previsao.inicio if previsao.inicio > item.planned_start + timedelta(seconds=30) else None
+        saida.append(replace(item, predicted_start=inicio, predicted_machine=previsao.maquina_id,
+                             effective_end=previsao.fim or item.effective_end))
+    return saida
 
 
 def _apply_post_filters(

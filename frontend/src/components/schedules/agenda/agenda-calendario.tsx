@@ -14,7 +14,7 @@ import { hasPermission } from "@/lib/permissions";
 import { triggerSchedule, updateSchedule } from "@/lib/schedule-api";
 import { temporalStatusMeta } from "@/lib/status";
 import { cn } from "@/lib/utils";
-import { SEMANA, corDe, duracaoMin, nomeDe, podeArrastar, pontoDe, type Alvo, type Arraste, type Comum } from "@/components/schedules/agenda/agenda-comum";
+import { SEMANA, corDe, duracaoMin, inicioDe, nomeDe, podeArrastar, pontoDe, type Alvo, type Arraste, type Comum } from "@/components/schedules/agenda/agenda-comum";
 import { GradeDeHoras } from "@/components/schedules/agenda/grade-de-horas";
 import { ScheduleDetailSheet } from "@/components/schedules/schedule-detail-sheet";
 import { ScheduleFormSheet, type PrefillDoAgendamento } from "@/components/schedules/schedule-form-sheet";
@@ -72,7 +72,7 @@ export function AgendaCalendario() {
   const porDia = useMemo(() => {
     const mapa = new Map<string, Array<{ item: ScheduleCalendarItem; inicio: number; fim: number }>>();
     for (const item of calendario.data?.items ?? []) {
-      const { dia, minutos } = noFuso(item.actual_start ?? item.planned_start, item.timezone || FUSO_PADRAO);
+      const { dia, minutos } = noFuso(inicioDe(item), item.timezone || FUSO_PADRAO);
       const lista = mapa.get(dia) ?? [];
       lista.push({ item, inicio: minutos, fim: Math.min(minutos + duracaoMin(item), 1440) });
       mapa.set(dia, lista);

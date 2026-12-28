@@ -165,6 +165,8 @@ class ScheduleCalendarItemResponse(BaseModel):
     schedule_type: str
     timezone: str
     is_one_time: bool
+    predicted_start: datetime | None = None
+    predicted_machine: str | None = None
     overlap_group: int | None = None
     overlap_index: int | None = None
     overlap_count: int | None = None
