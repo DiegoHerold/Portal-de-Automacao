@@ -271,19 +271,18 @@ test("itens: escolher, pedir execução e importar com prévia", async ({ page }
   expect(erros).toEqual([]);
 });
 
-test("lista inteira: automação que roda todos os itens (como o DET) pede sempre todos, sem escolher empresas", async ({ page }) => {
+test("lista inteira: automação que roda todos os itens (como o DET) pede todos por padrão; escolher empresas é opcional", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const { erros, pedidos } = await preparar(page);
   await page.route((url) => url.href.startsWith(API_DE_TESTE) && url.pathname.endsWith("/automations/7/formulario"), (rota) => rota.fulfill({
     status: 200, contentType: "application/json", body: JSON.stringify({ origem: "manifesto", versao: 0, pode_editar: true,
       item: { nome: "Empresa", chave: "cnpj", grupo: null, juntos: true }, entrada: [], tipos: [], colunas: [] }) }));
   const enviados = () => pedidos.filter((p) => p.caminho.endsWith("/pedir-execucao")).map((p) => p.corpo);
-  // Mesmo com uma empresa marcada na aba Itens, a janela pede a lista inteira e não oferece escolher.
+  // Mesmo com uma empresa marcada na aba Itens, a janela começa na lista inteira; escolher é opcional.
   await abrir(page, "/automations/7/itens");
   await page.getByLabel("Escolher Matriz de teste").check();
   await page.getByRole("button", { name: "Executar", exact: true }).click();
   await expect(page.getByTestId("lista-inteira")).toContainText("Executa a lista inteira da aba Itens: 4 empresa(s).");
-  await expect(page.getByRole("button", { name: /Escolher .*opcional/ })).toHaveCount(0);
   await expect(page.getByText("Incluir as filiais de cada matriz escolhida")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: /Informações do pedido/ })).toHaveCount(0);
   await expect(page.getByLabel("Competência", { exact: true })).toHaveCount(0);
@@ -291,6 +290,20 @@ test("lista inteira: automação que roda todos os itens (como o DET) pede sempr
   await page.screenshot({ path: `${TELAS}/executar-lista-inteira.png`, animations: "disabled" });
   await page.getByRole("button", { name: /Executar 4 empresa/ }).click();
   await expect.poll(enviados).toEqual([{ todos: true, parametros: {} }]);
+  // Execução específica: escolhe, vê a marcada da aba Itens e pede só ela.
+  await abrir(page, "/automations/7/itens");
+  await page.getByLabel("Escolher Matriz de teste").check();
+  await page.getByRole("button", { name: "Executar", exact: true }).click();
+  await page.getByRole("button", { name: "Escolher empresas (opcional)" }).click();
+  await expect(page.getByTestId("lista-inteira")).toHaveCount(0);
+  await expect(page.getByTestId("executar").getByLabel("Escolher Matriz de teste")).toBeChecked();
+  await expect(page.getByText("Incluir as filiais de cada matriz escolhida")).toHaveCount(0);
+  // Voltar à lista inteira desfaz a escolha.
+  await page.getByRole("button", { name: "Voltar à lista inteira" }).click();
+  await expect(page.getByTestId("lista-inteira")).toContainText("4 empresa(s)");
+  await page.getByRole("button", { name: "Escolher empresas (opcional)" }).click();
+  await page.getByRole("button", { name: /Executar 1 empresa/ }).click();
+  await expect.poll(enviados).toEqual([{ todos: true, parametros: {} }, { chaves: ["5081"], com_filiais: false, parametros: {} }]);
   expect(erros).toEqual([]);
 });
 

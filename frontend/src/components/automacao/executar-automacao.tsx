@@ -50,8 +50,9 @@ export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = []
   const cadastroInteiro = temItens && form.data?.item?.selecionar === false;
   // 22/12/2026: a caixa das filiais só para quem declara matriz e filial (itens.grupo), como a Integração Contábil.
   const temGrupo = !!form.data?.item?.grupo;
-  // itens.juntos (ex.: o DET): roda sempre a lista inteira; não há escolha de itens (22/12/2026).
+  // itens.juntos (ex.: o DET): por padrão vai a lista inteira; escolher itens é opcional, para uma execução específica (28/12/2026).
   const juntos = !!form.data?.item?.juntos;
+  const [escolher, setEscolher] = useState(false);
   // Sempre a lista de agora (16/12/2026): a da memória da sessão pode ser de antes de o dump entrar no cadastro.
   const lista = useApi<ListaDeItens>(aberto && temItens ? `/automations/${id}/itens?ativos=true&limite=${cadastroInteiro ? 1 : 500}` : null, { semMemoria: true });
   const [escolhidos, setEscolhidos] = useState<Set<string>>(new Set(preEscolhidos));
@@ -65,6 +66,7 @@ export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = []
   useEffect(() => {
     if (aberto) {
       setEscolhidos(new Set(preEscolhidos));
+      setEscolher(false);
       setOrdem([]);
       setErros({});
       setGeral(null);
@@ -83,7 +85,7 @@ export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = []
   }, [itens, busca]);
   const larguraDoCodigo = useMemo(() => colunaDoCodigo(itens), [itens]);
   const filiais = !cadastroInteiro && temGrupo && comFiliais;
-  const todos = temItens && (cadastroInteiro || juntos);  // o pedido vai com todos os itens ativos
+  const todos = temItens && (cadastroInteiro || (juntos && !escolher));  // o pedido vai com todos os itens ativos
   const ativos = lista.data?.contagem.ativos ?? 0;
   const filiaisDe = (chave: string) => itens.filter((i) => i.grupo === chave).length;
   const comAsFiliais = filiais ? [...escolhidos].reduce((n, c) => n + filiaisDe(c), 0) : 0;
@@ -171,6 +173,7 @@ export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = []
                 ) : (
                   <span>Executa a lista inteira da aba Itens: <strong className="tabular">{ativos}</strong> {nomeItem.toLowerCase()}(s).</span>
                 )}
+                <Button variant="outline" onClick={() => setEscolher(true)}>Escolher {nomeItem.toLowerCase()}s (opcional)</Button>
               </div>
             </section>
           )}
@@ -178,8 +181,9 @@ export function ExecutarAutomacao({ id, nome, aberto, fechar, preEscolhidos = []
             <section className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="titulo-condensado text-xl">1. {nomeItem}s</h3>
-                <span className="text-sm text-muted-foreground">
+                <span className="flex items-center gap-3 text-sm text-muted-foreground">
                   {escolhidos.size} escolhido(s){comAsFiliais ? ` + ${comAsFiliais} filial(is)` : ""}
+                  {juntos && <Button variant="ghost" onClick={() => setEscolher(false)}>Voltar à lista inteira</Button>}
                 </span>
               </div>
               <div className="flex flex-wrap gap-2">
